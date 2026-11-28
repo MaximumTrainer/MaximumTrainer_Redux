@@ -1480,6 +1480,8 @@ void WorkoutDialog::start_or_pause_workout() {
             soundPlayer->playSoundStartWorkout();
         ui->widget_topMenu->setButtonStartPaused(true);
         ui->widget_workoutPlot->removeMainMessage();
+        if (m_raceView)
+            m_raceView->setMessage(QString());
         if (m_simulatedDataNotice)
             QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
         isWorkoutStarted = true;
@@ -1499,6 +1501,8 @@ void WorkoutDialog::start_or_pause_workout() {
             soundPlayer->playSoundStartWorkout();
         ui->widget_topMenu->setButtonStartPaused(true);
         ui->widget_workoutPlot->removeMainMessage();
+        if (m_raceView)
+            m_raceView->setMessage(QString());
         isWorkoutPaused = false;
         // Clear dropout state if user manually resumes
         if (m_dropoutPaused) {
@@ -2652,21 +2656,24 @@ void WorkoutDialog::setMessagePlot() {
     QString toShow;
 
 
+    const bool course = m_race != nullptr;
     if (!isWorkoutStarted) {
         showMessage = true;
+        const QString startPedal = course ? tr("To start the course, pedal over ")
+                                          : tr("To start workout, pedal over ");
 
         if (trigger == 0) {
-            toShow = tr("To start workout, pedal over ");
+            toShow = startPedal;
             toShow += QString::number(account->value_cadence_start) + " ";
             toShow += tr("rpm");
         }
         else if (trigger == 1) {
-            toShow = tr("To start workout, pedal over ");
+            toShow = startPedal;
             toShow += QString::number(account->value_power_start) + " ";
             toShow += tr("watts");
         }
         else if (trigger == 2) {
-            toShow = tr("To start workout, pedal over ");
+            toShow = startPedal;
             toShow += QString::number(account->value_speed_start) + " ";
             if (account->distance_in_km)
                 toShow += tr("km/h");
@@ -2674,24 +2681,27 @@ void WorkoutDialog::setMessagePlot() {
                 toShow += tr("mph");
         }
         else {
-            toShow = tr("To start workout, press Space or the start button");
+            toShow = course ? tr("To start the course, press Space or the start button")
+                            : tr("To start workout, press Space or the start button");
         }
     }
     else if (isWorkoutPaused) {
         showMessage = true;
+        const QString resumePedal = course ? tr("To resume the course, pedal over ")
+                                           : tr("To resume workout, pedal over ");
 
         if (trigger == 0) {
-            toShow = tr("To resume workout, pedal over ");
+            toShow = resumePedal;
             toShow += QString::number(account->value_cadence_start) + " ";
             toShow += tr("rpm");
         }
         else if (trigger == 1) {
-            toShow = tr("To resume workout, pedal over ");
+            toShow = resumePedal;
             toShow += QString::number(account->value_power_start) + " ";
             toShow += tr("watts");
         }
         else if (trigger == 2) {
-            toShow = tr("To resume workout, pedal over ");
+            toShow = resumePedal;
             toShow += QString::number(account->value_speed_start) + " ";
             if (account->distance_in_km)
                 toShow += tr("km/h");
@@ -2699,11 +2709,15 @@ void WorkoutDialog::setMessagePlot() {
                 toShow += tr("mph");
         }
         else {
-            toShow = tr("To resume workout, press Space or the resume button");
+            toShow = course ? tr("To resume the course, press Space or the resume button")
+                            : tr("To resume workout, press Space or the resume button");
         }
     }
     if (showMessage) {
         ui->widget_workoutPlot->setMessage(toShow);
+        // A course hides the workout graph, so the prompt goes on the map too.
+        if (m_raceView)
+            m_raceView->setMessage(toShow);
     }
 }
 
@@ -3424,6 +3438,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     connect(m_raceTimer, &QTimer::timeout, this, &WorkoutDialog::stepRace);
     m_raceClock.start();
     m_raceTimer->start();
+    setMessagePlot();   // the start prompt was drawn on the graph this view hides
     qInfo() << "Bot race on" << course.id() << "rider" << riderKg << "kg," << bots.count << "bots"
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }

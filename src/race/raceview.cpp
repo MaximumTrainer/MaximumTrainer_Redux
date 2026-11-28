@@ -165,6 +165,34 @@ void RaceView::paintEvent(QPaintEvent *)
     paintProfile(painter, profile);
     if (m_race->youFinished())
         paintFinish(painter, map);
+    else if (!m_message.isEmpty())
+        paintMessage(painter, map);
+}
+
+void RaceView::setMessage(const QString &message)
+{
+    if (message == m_message)
+        return;
+    m_message = message;
+    update();
+}
+
+void RaceView::paintMessage(QPainter &painter, const QRectF &area) const
+{
+    QFont big = font();
+    big.setBold(true);
+    big.setPointSizeF(font().pointSizeF() * 1.4);
+    painter.setFont(big);
+    const QFontMetricsF metrics(big);
+    const double width = std::min(area.width() - 40, metrics.horizontalAdvance(m_message) + 48);
+    // Low on the map, clear of the panels and of your dot at the start line.
+    const QRectF box(area.center().x() - width / 2, area.bottom() - 84, width, 60);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 170));
+    painter.drawRoundedRect(box, 10, 10);
+    painter.setPen(Qt::white);
+    painter.drawText(box, Qt::AlignCenter | Qt::TextWordWrap, m_message);
+    painter.setFont(font());
 }
 
 void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) const

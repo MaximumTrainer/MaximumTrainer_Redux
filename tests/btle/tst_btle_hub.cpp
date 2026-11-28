@@ -200,7 +200,7 @@ private slots:
     void zwiftClick_stopCutsHubsOffBeforeClosingThem();
     void ftms_ergAfterSimulationResetsTheTrainerFirst();
     void ftms_simulationAfterErgResetsTheTrainerFirst();
-    void ftms_resistanceAfterSimulationNeedsNoReset();
+    void ftms_resistanceAfterSimulationResetsTheTrainerFirst();
     void ftms_resetNotSupportedSendsTheTargetDirectly();
     void ftms_newConnectionResetsTheTrainerOnce();
     void ftms_resetNotSupportedOnConnectStillSendsTarget();
@@ -1743,25 +1743,30 @@ void TstBtleHub::ftms_simulationAfterErgResetsTheTrainerFirst()
     QCOMPARE(lastWrite(writes), resistanceLevel(40));
 }
 
-void TstBtleHub::ftms_resistanceAfterSimulationNeedsNoReset()
+// 28 Nov course: the ride before left the trainer a flat road (0x11); the
+// course's Resistance Level commands were confirmed and ignored.
+void TstBtleHub::ftms_resistanceAfterSimulationResetsTheTrainerFirst()
 {
     FtmsControl control;
     QSignalSpy writes(&control, &FtmsControl::writeRequested);
     grantControl(control, writes);
     control.setTarget(flatRoad());
     control.onControlPointIndication(answer(0x11, 0x01));
-    control.setTarget(resistanceLevel(40));
-    QCOMPARE(lastWrite(writes), resistanceLevel(40));
-
-    control.onControlPointIndication(answer(0x04, 0x01));
-    control.setTarget(targetPower(150));   // and a power change within ERG needs none either
+    control.setTarget(resistanceLevel(14));
+    QCOMPARE(lastWrite(writes), kReset);
     control.onControlPointIndication(answer(0x01, 0x01));
     grantAgain(control, writes);
-    control.onControlPointIndication(answer(0x05, 0x01));
+    QCOMPARE(lastWrite(writes), resistanceLevel(14));
+    control.onControlPointIndication(answer(0x04, 0x01));
+
+    // Gear changes within the same mode need no reset.
     const int sent = writes.count();
-    control.setTarget(targetPower(160));
+    control.setTarget(resistanceLevel(18));
     QCOMPARE(writes.count(), sent + 1);
-    QCOMPARE(lastWrite(writes), targetPower(160));
+    QCOMPARE(lastWrite(writes), resistanceLevel(18));
+    control.onControlPointIndication(answer(0x04, 0x01));
+    control.setTarget(targetPower(150));
+    QCOMPARE(lastWrite(writes), kReset);
 }
 
 void TstBtleHub::ftms_resetNotSupportedSendsTheTargetDirectly()
