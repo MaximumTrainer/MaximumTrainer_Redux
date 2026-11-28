@@ -227,6 +227,34 @@ private slots:
         QVERIFY2(yourPlaceChanges < 100, qPrintable(QString::number(yourPlaceChanges)));
     }
 
+    // 28 Nov: a course started on its own at 20 W with no prompt, because the
+    // prompt sits on the workout graph a course hides.
+    void race_mapShowsHowToStartAndResume()
+    {
+        m_account->start_trigger = 1;   // power
+        m_account->value_power_start = 20;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view);
+        QCOMPARE(view->message(), QStringLiteral("To start the course, pedal over 20 watts"));
+
+        dialog->start_or_pause_workout();   // start
+        QVERIFY(view->message().isEmpty());
+        dialog->start_or_pause_workout();   // pause
+        QCOMPARE(view->message(), QStringLiteral("To resume the course, pedal over 20 watts"));
+        dialog->start_or_pause_workout();   // resume
+        QVERIFY(view->message().isEmpty());
+
+        m_account->start_trigger = 3;   // button
+        delete dialog;
+    }
+
     void race_followsPowerAndSteersTheTrainer()
     {
         m_account->weight_kg = kRiderKg;

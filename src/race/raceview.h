@@ -31,6 +31,9 @@ public:
     void setTopStrip(QWidget *strip);
     /// Light the ▲ (direction > 0) or ▼ button briefly after a shift.
     void flashShift(int direction);
+    /// A prompt over the map (how to start or resume); empty hides it.
+    void setMessage(const QString &message);
+    QString message() const { return m_message; }
     /// Cadence and heart rate for the card (power comes from the race). 0 = none.
     void setLiveMetrics(int cadenceRpm, int heartRateBpm);
     /// Your FTP and power-zone upper bounds (% of FTP, see PowerZones).
@@ -71,6 +74,7 @@ private:
     void paintStandings(QPainter &painter, const QRectF &area) const;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;
+    void paintMessage(QPainter &painter, const QRectF &area) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     QRectF zoomBounds() const;                     // the stretch of road around you
@@ -97,6 +101,7 @@ private:
     int m_gear = 1;
     int m_gearCount = 1;
     bool m_gearVisible = false;
+    QString m_message;
     int m_shiftDirection = 0;
     qint64 m_shiftAtMs = 0;
     mutable QRectF m_gearUpRect;

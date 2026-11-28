@@ -7,6 +7,7 @@
 namespace {
 constexpr quint8 kRequestControl = 0x00;
 constexpr quint8 kReset = 0x01;
+constexpr quint8 kSetResistance = 0x04;
 constexpr quint8 kSetTargetPower = 0x05;
 constexpr quint8 kStartOrResume = 0x07;
 constexpr quint8 kResponseCode = 0x80;
@@ -24,10 +25,25 @@ QString opcodeText(quint8 opcode)
     return QStringLiteral("0x%1").arg(opcode, 2, 16, QLatin1Char('0'));
 }
 
+// Each kind of target is its own trainer mode: the JetBlack Victory confirms
+// Resistance Level after Indoor Bike Simulation (28 Nov course) the same way it
+// confirms ERG after simulation, and keeps riding as a flat road.
 FtmsControl::TrainerMode modeOf(const QByteArray &target)
 {
-    return quint8(target.at(0)) == kSetTargetPower ? FtmsControl::TrainerMode::Erg
-                                                   : FtmsControl::TrainerMode::Other;
+    switch (quint8(target.at(0))) {
+    case kSetTargetPower:    return FtmsControl::TrainerMode::Erg;
+    case kSetResistance:     return FtmsControl::TrainerMode::Resistance;
+    default:                 return FtmsControl::TrainerMode::Simulation;
+    }
+}
+
+QString modeText(FtmsControl::TrainerMode mode)
+{
+    switch (mode) {
+    case FtmsControl::TrainerMode::Erg:        return QStringLiteral("ERG");
+    case FtmsControl::TrainerMode::Resistance: return QStringLiteral("resistance level");
+    default:                                   return QStringLiteral("simulation");
+    }
 }
 
 qint16 int16At(const QByteArray &payload, int offset)
@@ -153,8 +169,7 @@ void FtmsControl::pump()
     if (m_trainerMode != TrainerMode::None && m_trainerMode != TrainerMode::Unknown
             && modeOf(m_target) != m_trainerMode && !m_resetUnsupported) {
         LOG_INFO("BtleHub", QStringLiteral("FTMS switching to %1: resetting the trainer first")
-                                .arg(modeOf(m_target) == TrainerMode::Erg ? QStringLiteral("ERG")
-                                                                          : QStringLiteral("simulation/resistance")));
+                                .arg(modeText(modeOf(m_target))));
         write(QByteArray(1, char(kReset)));
         return;
     }

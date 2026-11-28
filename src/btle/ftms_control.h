@@ -15,8 +15,8 @@ class QTimer;
 /// control is requested again whenever the trainer drops it (Machine Status
 /// "control permission lost" or "reset", a target refused with "control not
 /// permitted", a Request Control that never got an answer). Each grant is
-/// followed by Start or Resume before the target, and switching between ERG and
-/// simulation/resistance goes through Reset first.
+/// followed by Start or Resume before the target, and switching between ERG,
+/// resistance level and simulation goes through Reset first.
 class FtmsControl : public QObject
 {
     Q_OBJECT
@@ -24,7 +24,7 @@ class FtmsControl : public QObject
 public:
     /// What the trainer was last told to do on this connection; Unknown until
     /// the first Reset on a new connection, None right after a Reset.
-    enum class TrainerMode { Unknown, None, Erg, Other };
+    enum class TrainerMode { Unknown, None, Erg, Resistance, Simulation };
 
     explicit FtmsControl(QObject *parent = nullptr);
 
