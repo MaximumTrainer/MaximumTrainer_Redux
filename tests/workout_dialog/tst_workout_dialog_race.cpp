@@ -228,11 +228,33 @@ private slots:
     }
 
     // 28 Nov: a course started on its own at 20 W with no prompt, because the
-    // prompt sits on the workout graph a course hides.
+    // prompt sits on the workout graph a course hides. Every start trigger
+    // (Settings) words it its own way.
+    void race_mapShowsHowToStartAndResume_data()
+    {
+        QTest::addColumn<int>("trigger");
+        QTest::addColumn<QString>("start");
+        QTest::addColumn<QString>("resume");
+        QTest::newRow("cadence") << 0 << QStringLiteral("To start the course, pedal over 35 rpm")
+                                 << QStringLiteral("To resume the course, pedal over 35 rpm");
+        QTest::newRow("power") << 1 << QStringLiteral("To start the course, pedal over 20 watts")
+                               << QStringLiteral("To resume the course, pedal over 20 watts");
+        QTest::newRow("speed") << 2 << QStringLiteral("To start the course, pedal over 8 km/h")
+                               << QStringLiteral("To resume the course, pedal over 8 km/h");
+        QTest::newRow("button") << 3 << QStringLiteral("To start the course, press Space or the start button")
+                                << QStringLiteral("To resume the course, press Space or the resume button");
+    }
+
     void race_mapShowsHowToStartAndResume()
     {
-        m_account->start_trigger = 1;   // power
+        QFETCH(int, trigger);
+        QFETCH(QString, start);
+        QFETCH(QString, resume);
+        m_account->start_trigger = trigger;
+        m_account->value_cadence_start = 35;
         m_account->value_power_start = 20;
+        m_account->value_speed_start = 8;
+        m_account->distance_in_km = true;
         m_account->display_video = 0;
         m_account->isOffline = true;
 
@@ -242,16 +264,16 @@ private slots:
         dialog->setRace(*course, RaceBot::FieldSettings());
         auto *view = dialog->findChild<RaceView *>();
         QVERIFY(view);
-        QCOMPARE(view->message(), QStringLiteral("To start the course, pedal over 20 watts"));
+        QCOMPARE(view->message(), start);
 
         dialog->start_or_pause_workout();   // start
         QVERIFY(view->message().isEmpty());
         dialog->start_or_pause_workout();   // pause
-        QCOMPARE(view->message(), QStringLiteral("To resume the course, pedal over 20 watts"));
+        QCOMPARE(view->message(), resume);
         dialog->start_or_pause_workout();   // resume
         QVERIFY(view->message().isEmpty());
 
-        m_account->start_trigger = 3;   // button
+        m_account->start_trigger = 3;
         delete dialog;
     }
 
