@@ -1924,9 +1924,19 @@ void WorkoutDialog::sendSlopes(double slope) {
 
 
     if (trainerControlUserId != -1) {
+        forgetErgTarget();
         emit setSlope(trainerControlUserId, slope);
     }
 
+}
+
+// The trainer no longer holds an ERG target, so the next ERG interval must send
+// its target even when it equals the one before (1 Dec: 202 W - sprint - 202 W
+// was skipped and the trainer stayed on the sprint's gear).
+void WorkoutDialog::forgetErgTarget()
+{
+    stopErgSmoothing();
+    m_ergSmoothLast = 0;
 }
 
 // Virtual shifting (#293) — drive a single-cog trainer's resistance from a
@@ -1947,8 +1957,7 @@ void WorkoutDialog::trainerConnected()
 {
     LOG_INFO("WorkoutDialog", QStringLiteral("trainer wired to the workout, sending the current target"));
     enableTrainerControl();
-    stopErgSmoothing();
-    m_ergSmoothLast = 0;
+    forgetErgTarget();
     targetPowerChanged_f(m_lastPowerTargetPct, m_lastPowerTargetRange);
 }
 
@@ -2022,6 +2031,7 @@ void WorkoutDialog::sendGearLoad() {
     if (!gearsDriveNow())
         return;
 
+    forgetErgTarget();
     if (m_trainerSupportsResistanceLevel) {
         // Instant, real-gear feel: a fixed brake the rider's power works against.
         emit setResistance(trainerControlUserId, VirtualGear::resistanceLevel(m_virtualGear, gearRoadFactor()));
@@ -2636,7 +2646,7 @@ void WorkoutDialog::setWidgetsStopped(bool b) {
 
 void WorkoutDialog::achievementReceived(Achievement achievement) {
 
-    earnedAchievements.append(achievement);   // also listed on the post-workout panel
+    addOrReplaceRecord(earnedAchievements, achievement);   // also listed on the post-workout panel
     m_achievementToast->enqueue(achievement);
 }
 
@@ -3137,14 +3147,6 @@ void WorkoutDialog::showTestResult() {
         const int lthrToSave = (newLTHR > 0) ? newLTHR : account->LTHR;
         saveTestResult(ftpToSave, newLTHR > 0 ? lthrToSave : 0);
     }
-
-    else {
-        mainPlot->setAlertMessage(true, false, workout.getName() + tr(" completed!")
-                                  + "<div style='color:white;height:7px;'>------------------------------------</div><br/> "
-                                  + tr("Nice work! "), 500);
-    }
-
-
 }
 
 

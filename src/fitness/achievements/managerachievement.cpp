@@ -233,6 +233,8 @@ void ManagerAchievement::announceBests(const QVector<PersonalBestTracker::Event>
             ? tr("Your previous best ever was %1 W.").arg(previous)
             : tr("Your best of the last 90 days was %1 W.").arg(previous);
         LOG_INFO("Achievements", name + QStringLiteral(" (was %1 W)").arg(previous));
-        emit achievementCompleted(Achievement(0, name, description, QString()));
+        Achievement achievement(0, name, description, QString());
+        achievement.setRecordKey(QStringLiteral("power_best_%1").arg(event.seconds));
+        emit achievementCompleted(achievement);
     }
 }
