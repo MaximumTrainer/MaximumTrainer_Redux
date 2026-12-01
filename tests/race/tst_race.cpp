@@ -65,6 +65,12 @@ private slots:
     void muchStronger_rideAwayFromAWheel();
     void muchWeaker_areDropped();
     void scenery_staysOffEveryLegOfAHairpin();
+    void wheel_holdsUpToTheDraftSavingOnTheFlat();
+    void bunch_holdsWeakerRidersThanOneWheelDoes();
+    void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
+    void mixedWeights_holdingAWheelCostsWhatThePhysicsSays_data();
+    void mixedWeights_holdingAWheelCostsWhatThePhysicsSays();
+    void mixedWeights_nobodyIsGivenMoreThanTheirWatts();
     void gears_easyEndHasManySmallSteps();
     void gears_climbingMakesTheSameGearHarder();
 };
@@ -579,6 +585,114 @@ void TstRace::scenery_staysOffEveryLegOfAHairpin()
     QCOMPARE(distanceToRoute(hairpin, {6.6, 50}), 3.4);     // inside: on the other leg's verge
     QCOMPARE(distanceToRoute(hairpin, {5, 110}), 10.0);     // beyond the bend
     QCOMPARE(distanceToRoute({{3, 4}}, {0, 0}), std::numeric_limits<double>::max());   // no road at all
+}
+
+namespace {
+constexpr double kBikeKg = 9.0;
+constexpr double kCda = 0.35;
+
+// You ride \a yourWatts 1.5 m behind a line of \a botCount bots (1.5 m apart);
+// how many of 10 seeds still have a wheel within 10 m after five minutes.
+int seedsHoldingTheWheel(double grade, double yourKg, double yourWatts, double botKg, double botWattsPerKg,
+                         int botCount = 1)
+{
+    int held = 0;
+    for (quint32 seed = 1; seed <= 10; ++seed) {
+        RaceSimulation race(steadyRoad(grade), QStringLiteral("You"), yourKg, kBikeKg, kCda);
+        for (int bot = 0; bot < botCount; ++bot)
+            race.addBot(RaceBot(QStringLiteral("Bot"), botWattsPerKg, botKg, seed * 10 + static_cast<quint32>(bot)));
+        QVector<double> gapsBehindM{1.5 * botCount};
+        for (int bot = 0; bot < botCount; ++bot)
+            gapsBehindM.append(1.5 * (botCount - 1 - bot));
+        lineUp(race, yourWatts, gapsBehindM);
+        const double startSec = race.elapsedSec();
+        while (race.elapsedSec() < startSec + 300)
+            race.step(0.04);
+        double nearestM = 1e9;
+        for (int index = 1; index < race.riders().size(); ++index)
+            nearestM = std::min(nearestM, race.riders().at(index).distanceM - race.you().distanceM);
+        held += nearestM < 10.0 ? 1 : 0;
+    }
+    return held;
+}
+
+double soloSpeedMps(double watts, double massKg, double grade)
+{
+    double speed = 0.0;
+    for (int tick = 0; tick < 20000; ++tick)
+        speed = RacePhysics::stepSpeed(speed, watts, massKg, kCda, grade, 0.0, 0.05);
+    return speed;
+}
+}
+
+// One wheel saves about 31 % of the power on the flat at 1.5 m, so about a
+// fifth weaker holds on and a third weaker does not.
+void TstRace::wheel_holdsUpToTheDraftSavingOnTheFlat()
+{
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.4 * 74, 74, 3.0), 10);
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.0 * 74, 74, 3.0), 0);
+}
+
+void TstRace::bunch_holdsWeakerRidersThanOneWheelDoes()
+{
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.0 * 74, 74, 3.0, 6), 10);
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 1.6 * 74, 74, 3.0, 6), 0);
+}
+
+// On the flat air drag sets the pace, so absolute watts count: a heavy rider at
+// 2.2 W/kg (209 W) sits on a light rider at 3.0 W/kg (180 W). Uphill W/kg wins.
+void TstRace::heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb()
+{
+    QCOMPARE(seedsHoldingTheWheel(0.0, 95, 2.2 * 95, 60, 3.0), 10);
+    QCOMPARE(seedsHoldingTheWheel(0.06, 95, 2.2 * 95, 60, 3.0), 0);
+}
+
+void TstRace::mixedWeights_holdingAWheelCostsWhatThePhysicsSays_data()
+{
+    QTest::addColumn<double>("yourKg");
+    QTest::addColumn<double>("botKg");
+    QTest::addColumn<double>("grade");
+    QTest::newRow("light behind heavy, flat") << 55.0 << 90.0 << 0.0;
+    QTest::newRow("heavy behind light, flat") << 90.0 << 55.0 << 0.0;
+    QTest::newRow("same weight, flat") << 74.0 << 74.0 << 0.0;
+    QTest::newRow("very heavy behind light, flat") << 105.0 << 58.0 << 0.0;
+    QTest::newRow("light behind heavy, 3 %") << 55.0 << 90.0 << 0.03;
+    QTest::newRow("heavy behind light, 3 %") << 90.0 << 55.0 << 0.03;
+}
+
+// Whatever the two riders weigh, 10 % over the watts the wheel's speed takes in
+// its draft holds it, and 10 % under does not.
+void TstRace::mixedWeights_holdingAWheelCostsWhatThePhysicsSays()
+{
+    QFETCH(double, yourKg);
+    QFETCH(double, botKg);
+    QFETCH(double, grade);
+    constexpr double kBotWattsPerKg = 3.0;
+    const double wheelMps = soloSpeedMps(kBotWattsPerKg * botKg, botKg + kBikeKg, grade);
+    const double neededW = RacePhysics::steadyPower(wheelMps, yourKg + kBikeKg, kCda, grade,
+                                                    RacePhysics::draftReduction({1.5}));
+    const QString context = QStringLiteral("needs %1 W").arg(neededW, 0, 'f', 0);
+    QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 1.1 * neededW, botKg, kBotWattsPerKg) == 10, qPrintable(context));
+    QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 0.9 * neededW, botKg, kBotWattsPerKg) == 0, qPrintable(context));
+}
+
+void TstRace::mixedWeights_nobodyIsGivenMoreThanTheirWatts()
+{
+    for (const double grade : {0.0, 0.04}) {
+        RaceSimulation race(steadyRoad(grade), QStringLiteral("You"), 58, kBikeKg, kCda);
+        quint32 seed = 1;
+        for (const double botKg : {52.0, 64.0, 75.0, 88.0, 101.0, 115.0})
+            race.addBot(RaceBot(QStringLiteral("Bot"), 3.0, botKg, seed++));
+        race.setYourPower(2.8 * 58);
+        while (race.elapsedSec() < 300) {
+            const double before = race.you().speedMps;
+            race.step(0.04);
+            const RaceSimulation::Rider &you = race.you();
+            const double worth = RacePhysics::powerForStep(before, you.speedMps, you.massKg, you.cda, grade,
+                                                           you.draftReduction, 0.04);
+            QVERIFY2(before < 0.5 || worth <= 2.8 * 58 + 0.1, qPrintable(QString::number(worth)));
+        }
+    }
 }
 
 void TstRace::gears_easyEndHasManySmallSteps()
