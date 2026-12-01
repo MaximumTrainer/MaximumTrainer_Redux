@@ -60,6 +60,28 @@ Workout makeErgWorkout()
                    "ERG pause/resume", "Base", Workout::T_ENDURANCE);
 }
 
+Interval ergInterval(int seconds)
+{
+    Interval steady;
+    steady.setTime(QTime(0, 0, 0).addSecs(seconds));
+    steady.setPowerStepType(Interval::FLAT);
+    steady.setTargetFTP_start(kTargetShareOfFtp);
+    steady.setTargetFTP_end(kTargetShareOfFtp);
+    steady.setTargetFTP_range(5);
+    steady.setRightPowerTarget(-1.0);
+    return steady;
+}
+
+// 1 Dec ride: 202 W, a sprint on the gears, 202 W again.
+Workout makeErgSprintErgWorkout()
+{
+    Interval sprint;
+    sprint.setTime(QTime(0, 0, 3));
+    sprint.setPowerStepType(Interval::NONE);
+    return Workout("erg_sprint.workout", Workout::USER_MADE, {ergInterval(3), sprint, ergInterval(600)},
+                   "ERG sprint", "MaximumTrainer", "ERG - gears - ERG", "Base", Workout::T_ENDURANCE);
+}
+
 double lastLoad(const QSignalSpy &spy)
 {
     return spy.isEmpty() ? -1.0 : spy.last().at(1).toDouble();
@@ -170,6 +192,37 @@ private slots:
         delete m_dialog;                      // closing must not send one either
         m_dialog = nullptr;
         QVERIFY2(m_loads->isEmpty(), "ERG off sent a target-power (ERG) command on close");
+    }
+
+    void ergReturnsAfterAGearIntervalWithTheSameTarget_data()
+    {
+        QTest::addColumn<int>("rampSeconds");
+        QTest::newRow("ERG smoothing") << 2;
+        QTest::newRow("no smoothing") << 0;
+    }
+
+    void ergReturnsAfterAGearIntervalWithTheSameTarget()
+    {
+        QFETCH(int, rampSeconds);
+        m_account->FTP = kFtpWatts;
+        m_account->control_trainer_resistance = true;
+        m_account->virtual_shifting = true;
+        m_account->erg_smoothing_duration_s = rampSeconds;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+
+        m_dialog = new WorkoutDialog(makeErgSprintErgWorkout(), QList<Radio>(), nullptr);
+        m_loads = new QSignalSpy(m_dialog, &WorkoutDialog::setLoad);
+        m_slopes = new QSignalSpy(m_dialog, &WorkoutDialog::setSlope);
+        m_resistances = new QSignalSpy(m_dialog, &WorkoutDialog::setResistance);
+        m_dialog->setResistanceLevelSupported(true);
+        m_dialog->enableTrainerControl();
+
+        m_dialog->start_or_pause_workout();
+        QTRY_COMPARE_WITH_TIMEOUT(lastLoad(*m_loads), double(kTargetWatts), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!m_resistances->isEmpty(), 6000);   // the sprint is on the gears
+        m_loads->clear();
+        QTRY_COMPARE_WITH_TIMEOUT(lastLoad(*m_loads), double(kTargetWatts), 6000);
     }
 
     void pauseAndResumeKeepErg()
