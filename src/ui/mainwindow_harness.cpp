@@ -205,7 +205,7 @@ void MainWindow::runSensorCheck(const QString &outDir)
     account->show_hr_widget            = true;
     account->show_power_widget         = true;
     account->show_cadence_widget       = true;
-    account->show_speed_widget         = true;
+    account->show_calories_widget      = true;
     account->show_oxygen_widget        = true;
     account->show_power_balance_widget = true;
     account->display_video             = 0;
@@ -266,9 +266,9 @@ void MainWindow::sensorCheckNextStep()
         m_scReport << QStringLiteral("CADENCE  : injected 92 rpm    -> sensor_cadence.png");
         break;
     case 3:   // Speed
-        m_ssWorkoutDlg->TrainerSpeedDataReceived(1, 34.5);
+        m_ssWorkoutDlg->VirtualSpeedDataReceived(1, 34.5 / 3.6, 0.0);
         grab(QStringLiteral("speed"));
-        m_scReport << QStringLiteral("SPEED    : injected 34.5 km/h -> sensor_speed.png");
+        m_scReport << QStringLiteral("SPEED    : injected 34.5 km/h (virtual, Workout card) -> sensor_speed.png");
         break;
     case 4:   // Oxygen (Moxy SmO2 / tHb)
         m_ssWorkoutDlg->OxygenValueChanged(1, 62.0, 12.5);

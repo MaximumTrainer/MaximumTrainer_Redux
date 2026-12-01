@@ -23,7 +23,6 @@
         <file alias="power2">resources/images/fa-bolt.png</file>
         <file alias="heart2">resources/images/fa-heart.png</file>
         <file alias="crank2">resources/images/fa-gear.png</file>
-        <file alias="speed">resources/images/fa-dashboard.png</file>
         <file alias="volume">resources/images/volume.png</file>
         <file alias="volume_mute">resources/images/volume_mute.png</file>
         <file alias="folder">resources/images/folder.png</file>

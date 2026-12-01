@@ -18,7 +18,6 @@ void IconItem::draw( QPainter *painter,
     if (iconType == "POWER")           path = ":/image/icon/power2";
     else if (iconType == "CADENCE")    path = ":/image/icon/crank2";
     else if (iconType == "HEART_RATE") path = ":/image/icon/heart2";
-    else if (iconType == "SPEED")      path = ":/image/icon/speed";
     if (path.isEmpty())
         return;
 

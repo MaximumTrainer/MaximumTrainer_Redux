@@ -29,9 +29,6 @@ QLabel#label_imagePower, #label_imagePower_2, #label_imagePower_4, #label_imageP
 QLabel#label_imageCadence, #label_imageCadence_2, #label_imageCadence_4, #label_imageCadence_sound {
 	image: url(:/image/icon/crank2);
 }
-QLabel#label_imageSpeed, #label_imageSpeed_2, #label_imageSpeed_4 {
-	image: url(:/image/icon/speed);
-}
 QLabel#label_imageCalories {
 	image: url(:/image/icon/burn);
 }
@@ -124,11 +121,6 @@ QLabel#label_imageCalories {
                <item>
                 <property name="text">
                  <string>Power</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>Speed</string>
                 </property>
                </item>
                <item>
@@ -561,25 +553,14 @@ QLabel#label_imageCalories {
                  </property>
                 </item>
               </widget></item>
-<item row="4" column="0"><widget class="QLabel" name="label_widgetSpeed"><property name="text"><string>Speed</string></property></widget></item>
-<item row="4" column="1"><widget class="QCheckBox" name="checkBox_enableSpeed">
+<item row="4" column="0"><widget class="QLabel" name="label_widgetOxygen"><property name="text"><string>Muscle oxygen</string></property></widget></item>
+<item row="4" column="1"><widget class="QCheckBox" name="checkBox_enableOxygen">
              <property name="text">
               <string>Show</string>
              </property>
             </widget></item>
-<item row="4" column="2"><widget class="QCheckBox" name="checkBox_showTrainerSpeed">
-             <property name="text">
-              <string>Show trainer speed</string>
-             </property>
-            </widget></item>
-<item row="5" column="0"><widget class="QLabel" name="label_widgetOxygen"><property name="text"><string>Muscle oxygen</string></property></widget></item>
-<item row="5" column="1"><widget class="QCheckBox" name="checkBox_enableOxygen">
-             <property name="text">
-              <string>Show</string>
-             </property>
-            </widget></item>
-<item row="6" column="0"><widget class="QLabel" name="label_widgetStats"><property name="text"><string>Workout stats</string></property></widget></item>
-<item row="6" column="1"><widget class="QCheckBox" name="checkBox_enableCalories">
+<item row="5" column="0"><widget class="QLabel" name="label_widgetStats"><property name="toolTip"><string>NP, IF, TSS, kcal, distance and speed</string></property><property name="text"><string>Workout stats</string></property></widget></item>
+<item row="5" column="1"><widget class="QCheckBox" name="checkBox_enableCalories">
              <property name="text">
               <string>Show</string>
              </property>
@@ -738,19 +719,7 @@ QLabel#label_imageCalories {
               <bool>true</bool>
              </property>
             </widget></item>
-<item row="5" column="0"><widget class="QLabel" name="label_graphSpeed"><property name="text"><string>Speed</string></property></widget></item>
-<item row="5" column="2"><widget class="QCheckBox" name="checkBox_SpeedCurve">
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-               <horstretch>0</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-             <property name="text">
-              <string>Curve</string>
-             </property>
-            </widget></item>
-<item row="6" column="0" colspan="3"><spacer name="verticalSpacer_graph"><property name="orientation"><enum>Qt::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property></spacer></item>
+<item row="5" column="0" colspan="3"><spacer name="verticalSpacer_graph"><property name="orientation"><enum>Qt::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property></spacer></item>
 </layout>
 </widget>
        </item>

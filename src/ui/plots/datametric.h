@@ -7,7 +7,7 @@
 #include <qreadwritelock.h>
 
 // Thread-safe, append-only point series backing a live QwtSeriesData curve.
-// DataPower / DataHeartRate / DataCadence / DataSpeed were four byte-identical
+// DataPower / DataHeartRate / DataCadence were byte-identical
 // singletons; they now share this CRTP base, which holds all the storage and
 // locking logic. Each metric is a one-line `final` subclass (see the headers
 // below) so existing call sites — DataPower::instance().append(...) etc. —

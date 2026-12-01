@@ -80,7 +80,6 @@ public:
 
     // -----------------------------------  Settings ----------------------------------------------------------------------
     bool use_pm_for_cadence;
-    bool use_pm_for_speed;
 
     bool force_workout_window_on_top;
     bool show_included_workout;
@@ -122,19 +121,16 @@ public:
 
 
 
-    int start_trigger;             ///< 0 cadence, 1 power, 2 speed, 3 button press (new installs)
+    int start_trigger;             ///< 0 cadence, 1 power, 3 button press (new installs)
     int value_cadence_start;
     int value_power_start;
-    int value_speed_start;
 
     bool show_hr_widget;
     bool show_power_widget;
     bool show_power_balance_widget;
     bool show_cadence_widget;
-    bool show_speed_widget;
     bool show_calories_widget;
     bool show_oxygen_widget;
-    bool show_trainer_speed;
 
     int display_hr;
     int display_power;
@@ -153,11 +149,9 @@ public:
     bool show_hr_target;
     bool show_power_target;
     bool show_cadence_target;
-    bool show_speed_target;
     bool show_hr_curve;
     bool show_power_curve;
     bool show_cadence_curve;
-    bool show_speed_curve;
 
     /* ----- */
     int sound_player_vol;

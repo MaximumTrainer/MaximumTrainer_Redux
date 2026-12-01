@@ -20,23 +20,17 @@ public:
         POWER,
         HEART_RATE,
         CADENCE,
-        SPEED,
-        //        SPEED_MPH,
     };
 
     explicit InfoWidget(QWidget *parent = nullptr);
     ~InfoWidget() override;
     void setTypeInfoBox(TypeInfoBox type);
-    /// Rowing (Beta): CADENCE boxes read as Stroke Rate (spm) and SPEED boxes
-    /// format their km/h input as Pace per 500 m (m:ss).
+    /// Rowing (Beta): CADENCE boxes read as Stroke Rate (spm).
     void setRowingMode(bool rowing);
     void setUserData(double FTP, double LTHR);
 
 
     void setStopped(bool b);
-    void setUseMiles(bool b);
-
-    void setTrainerSpeedVisible(bool b);
     /// Shows or hides the Avg / Max rows (interval and workout); without them
     /// the box is just its title and current value, and can be much shorter.
     void setStatsVisible(bool visible);
@@ -53,7 +47,6 @@ public slots:
 
     void setValue( int v );
     void setValue( double v );
-    void setTrainerSpeed(double v); //for trainer speed
     void targetChanged(double percentageValue, int range);
     void maxIntervalChanged(double avg);
     void maxWorkoutChanged(double avg);
@@ -78,7 +71,6 @@ private:
     QLabel *m_unit       = nullptr;   ///< unit next to the value
     void refreshUnit();
     QString unitText() const;
-    bool useMile;
 
     int target;
     int targetRange;

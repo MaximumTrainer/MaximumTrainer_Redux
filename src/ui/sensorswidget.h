@@ -18,7 +18,7 @@ class Account;
  * SensorsWidget
  *
  * Main-window page (a FancyTabBar tab) that lets the user save one BLE device
- * per sensor role (Heart Rate, Power, Cadence/Speed, Trainer, Oxygen). Built
+ * per sensor role (Heart Rate, Power, Cadence, Trainer, Oxygen). Built
  * programmatically like HistoryWidget. Changes are persisted immediately via
  * BtleSensorStore — there is no OK/Cancel since this is a page, not a dialog.
  *

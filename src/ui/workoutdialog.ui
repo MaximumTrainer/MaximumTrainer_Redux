@@ -451,28 +451,7 @@ QwtScaleWidget {
             </property>
            </widget>
           </item>
-          <item>
-           <widget class="InfoWidget" name="wid_4_infoBoxSpeed" native="true">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>165</width>
-              <height>140</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>165</width>
-              <height>600</height>
-             </size>
-            </property>
-           </widget>
-          </item>
+          
           <item>
            <widget class="OxygenWidget" name="wid_oxygen" native="true">
             <property name="sizePolicy">

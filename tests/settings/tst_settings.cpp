@@ -21,6 +21,8 @@ private slots:
     void testDisplayPrefs_freshStoreGivesDefaults();
     void testRideDefaults_newInstallKeepsThemOnNextLaunch();
     void testRideDefaults_existingInstallKeepsOldOnes();
+    void testRetiredSpeedCard_turnsOnTheWorkoutStatsCard();
+    void testRetiredSpeedTrigger_becomesPower();
     void testDisplayPrefs_saveUsesOnDiskKeyNames();
     void testDisplayPrefs_roundTripsEveryField();
     void testUiStateKeys_onDiskNamesAndDefaults();
@@ -55,10 +57,8 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.show_power_widget, true);
         QCOMPARE(account.show_power_balance_widget, true);
         QCOMPARE(account.show_cadence_widget, true);
-        QCOMPARE(account.show_speed_widget, false);
         QCOMPARE(account.show_calories_widget, false);
         QCOMPARE(account.show_oxygen_widget, false);
-        QCOMPARE(account.show_trainer_speed, false);
         QCOMPARE(account.display_hr, 1);
         QCOMPARE(account.display_power, 2);
         QCOMPARE(account.display_power_balance, 1);
@@ -67,7 +67,6 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.start_trigger, 3);
         QCOMPARE(account.value_cadence_start, 40);
         QCOMPARE(account.value_power_start, 120);
-        QCOMPARE(account.value_speed_start, 20);
         QCOMPARE(account.last_index_selected_config_workout, 0);
         QCOMPARE(account.control_trainer_resistance, true);
         QCOMPARE(account.virtual_shifting, true);
@@ -76,7 +75,6 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.force_workout_window_on_top, false);
         QCOMPARE(account.strava_auto_upload, false);
         QCOMPARE(account.use_pm_for_cadence, false);
-        QCOMPARE(account.use_pm_for_speed, false);
         QCOMPARE(account.show_included_workout, true);
         QCOMPARE(account.rowing_mode, false);
         QCOMPARE(account.show_interval_remaining, true);
@@ -88,11 +86,9 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.show_hr_target, true);
         QCOMPARE(account.show_power_target, true);
         QCOMPARE(account.show_cadence_target, true);
-        QCOMPARE(account.show_speed_target, true);
         QCOMPARE(account.show_hr_curve, true);
         QCOMPARE(account.show_power_curve, true);
         QCOMPARE(account.show_cadence_curve, true);
-        QCOMPARE(account.show_speed_curve, false);
         QCOMPARE(account.sound_player_vol, 100);
         QCOMPARE(account.enable_sound, true);
         QCOMPARE(account.sound_interval, true);
@@ -124,6 +120,30 @@ void TstSettings::testRideDefaults_existingInstallKeepsOldOnes()
     QCOMPARE(account.start_trigger, 0);
 }
 
+void TstSettings::testRetiredSpeedCard_turnsOnTheWorkoutStatsCard()
+{
+    AppSettings::write(SettingKeys::DisplayPrefs::ShowSpeedWidget, true);
+    AppSettings::write(SettingKeys::DisplayPrefs::ShowTrainerSpeed, true);
+    {
+        const Account account;
+        QCOMPARE(account.show_calories_widget, true);
+    }
+    QVERIFY(!AppSettings::contains(QSettings(), SettingKeys::DisplayPrefs::ShowSpeedWidget));
+    QVERIFY(!AppSettings::contains(QSettings(), SettingKeys::DisplayPrefs::ShowTrainerSpeed));
+
+    init();
+    AppSettings::write(SettingKeys::DisplayPrefs::ShowSpeedWidget, false);
+    const Account account;
+    QCOMPARE(account.show_calories_widget, false);
+}
+
+void TstSettings::testRetiredSpeedTrigger_becomesPower()
+{
+    AppSettings::write(SettingKeys::DisplayPrefs::StartTrigger, 2);
+    const Account account;
+    QCOMPARE(account.start_trigger, 1);
+}
+
 void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
 {
     Account account;
@@ -135,10 +155,8 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "show_power_widget",
         "show_power_balance_widget",
         "show_cadence_widget",
-        "show_speed_widget",
         "show_calories_widget",
         "show_oxygen_widget",
-        "show_trainer_speed",
         "display_hr",
         "display_power",
         "display_power_balance",
@@ -147,7 +165,6 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "start_trigger",
         "value_cadence_start",
         "value_power_start",
-        "value_speed_start",
         "last_index_selected_config_workout",
         "control_trainer_resistance",
         "virtual_shifting",
@@ -156,7 +173,6 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "force_workout_window_on_top",
         "strava_auto_upload",
         "use_pm_for_cadence",
-        "use_pm_for_speed",
         "show_included_workout",
         "rowing_mode",
         "show_interval_remaining",
@@ -168,11 +184,9 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "show_hr_target",
         "show_power_target",
         "show_cadence_target",
-        "show_speed_target",
         "show_hr_curve",
         "show_power_curve",
         "show_cadence_curve",
-        "show_speed_curve",
         "sound_player_vol",
         "enable_sound",
         "sound_interval",
@@ -195,10 +209,8 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.show_power_widget = false;
         writer.show_power_balance_widget = false;
         writer.show_cadence_widget = false;
-        writer.show_speed_widget = false;
         writer.show_calories_widget = false;
         writer.show_oxygen_widget = false;
-        writer.show_trainer_speed = false;
         writer.display_hr = 8;
         writer.display_power = 9;
         writer.display_power_balance = 8;
@@ -207,7 +219,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.start_trigger = 7;
         writer.value_cadence_start = 47;
         writer.value_power_start = 127;
-        writer.value_speed_start = 27;
         writer.last_index_selected_config_workout = 7;
         writer.control_trainer_resistance = false;
         writer.virtual_shifting = true;
@@ -216,7 +227,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.force_workout_window_on_top = true;
         writer.strava_auto_upload = true;
         writer.use_pm_for_cadence = true;
-        writer.use_pm_for_speed = true;
         writer.show_included_workout = false;
         writer.rowing_mode = true;
         writer.show_interval_remaining = false;
@@ -228,11 +238,9 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.show_hr_target = false;
         writer.show_power_target = false;
         writer.show_cadence_target = false;
-        writer.show_speed_target = false;
         writer.show_hr_curve = false;
         writer.show_power_curve = false;
         writer.show_cadence_curve = false;
-        writer.show_speed_curve = true;
         writer.sound_player_vol = 107;
         writer.enable_sound = false;
         writer.sound_interval = false;
@@ -250,10 +258,8 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.show_power_widget, false);
         QCOMPARE(reader.show_power_balance_widget, false);
         QCOMPARE(reader.show_cadence_widget, false);
-        QCOMPARE(reader.show_speed_widget, false);
         QCOMPARE(reader.show_calories_widget, false);
         QCOMPARE(reader.show_oxygen_widget, false);
-        QCOMPARE(reader.show_trainer_speed, false);
         QCOMPARE(reader.display_hr, 8);
         QCOMPARE(reader.display_power, 9);
         QCOMPARE(reader.display_power_balance, 8);
@@ -262,7 +268,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.start_trigger, 7);
         QCOMPARE(reader.value_cadence_start, 47);
         QCOMPARE(reader.value_power_start, 127);
-        QCOMPARE(reader.value_speed_start, 27);
         QCOMPARE(reader.last_index_selected_config_workout, 7);
         QCOMPARE(reader.control_trainer_resistance, false);
         QCOMPARE(reader.virtual_shifting, true);
@@ -271,7 +276,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.force_workout_window_on_top, true);
         QCOMPARE(reader.strava_auto_upload, true);
         QCOMPARE(reader.use_pm_for_cadence, true);
-        QCOMPARE(reader.use_pm_for_speed, true);
         QCOMPARE(reader.show_included_workout, false);
         QCOMPARE(reader.rowing_mode, true);
         QCOMPARE(reader.show_interval_remaining, false);
@@ -283,11 +287,9 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.show_hr_target, false);
         QCOMPARE(reader.show_power_target, false);
         QCOMPARE(reader.show_cadence_target, false);
-        QCOMPARE(reader.show_speed_target, false);
         QCOMPARE(reader.show_hr_curve, false);
         QCOMPARE(reader.show_power_curve, false);
         QCOMPARE(reader.show_cadence_curve, false);
-        QCOMPARE(reader.show_speed_curve, true);
         QCOMPARE(reader.sound_player_vol, 107);
         QCOMPARE(reader.enable_sound, false);
         QCOMPARE(reader.sound_interval, false);

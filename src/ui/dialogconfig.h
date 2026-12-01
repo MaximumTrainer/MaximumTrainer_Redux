@@ -81,7 +81,6 @@ private slots:
     void on_checkBox_enableHR_clicked(bool checked);
     void on_checkBox_enablePower_clicked(bool checked);
     void on_checkBox_enableCadence_clicked(bool checked);
-    void on_checkBox_enableSpeed_clicked(bool checked);
     void on_checkBox_enableCalories_clicked(bool checked);
     void on_checkBox_enablePowerBalance_clicked(bool checked);
 
@@ -93,7 +92,6 @@ private slots:
     void on_checkBox_PowerCurve_clicked(bool checked);
     void on_checkBox_CadenceCurve_clicked(bool checked);
     void on_checkBox_HeartRateCurve_clicked(bool checked);
-    void on_checkBox_SpeedCurve_clicked(bool checked);
 
     void on_comboBox_displayVideo_activated(int index);
 
@@ -142,7 +140,6 @@ private slots:
 
 
 
-    void on_checkBox_showTrainerSpeed_clicked(bool checked);
 
     void on_spinBox_value_intervalmessage_duration_sec_valueChanged(int arg1);
 

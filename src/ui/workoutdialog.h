@@ -111,9 +111,6 @@ public:
     void showHeartRateDisplayWidget(int display);
     void showPowerDisplayWidget(int display);
     void showCadenceDisplayWidget(int display);
-    void showSpeedDisplayWidget();
-    void useVirtualSpeedData(bool useIt);
-    void showTrainerSpeed(bool show);
     void showCaloriesDisplayWidget();
     void showOxygenDisplayWidget();
     void showPowerBalanceWidget(int display);
@@ -149,9 +146,6 @@ signals:
     void sendSlopeData(int userID, double slope);
     void startClockSpeed();
 
-
-    //--Send to Hub
-    void sendSoloData(int wheelCircMM, QList<Sensor> lstSensor, bool usePmForCadence, bool usePmForSpeed);
 
     void stopDecodingMsgHub();
 
@@ -216,7 +210,6 @@ public slots:
     /// Dual recording only: goes to the second .fit file, never to the ride itself.
     void SecondaryPowerDataReceived(int userID, int watts);
     void PowerBalanceDataReceived(int userID, int rightPedalPercentage);
-    void TrainerSpeedDataReceived(int userID, double value);
     void VirtualSpeedDataReceived(int userID, double value, double timeAtThisSpeedSec);
     void OxygenValueChanged(int userID, double, double);
 
@@ -240,7 +233,7 @@ public slots:
 
 private slots:
 
-    void speedDataChosen(int userID, double value);
+    void speedDataChosen(double value);
 
     void closeWindow();
     void expandWindow();
@@ -375,7 +368,6 @@ private:
     FaderLabel *labelPairHr;
     FaderLabel *labelSpeedCadence;
     FaderLabel *labelCadence;
-    FaderLabel *labelSpeed;
     FaderLabel *labelFEC;
     FaderLabel *labelOxygen;
     FaderLabel *labelPower;
@@ -393,7 +385,6 @@ private:
     int m_lastAchievementMinute = 0;
     QString m_profileNote;   ///< test result save status, shown on the post-workout panel
     AchievementToast *m_achievementToast = nullptr;
-    TrendChart *m_speedTrend   = nullptr;
     TrendChart *m_balanceTrend = nullptr;
     TrendChart *m_oxygenTrend  = nullptr;
 
@@ -416,7 +407,6 @@ private:
     bool hrPairingDone;
     bool scPairingDone;
     bool cadencePairingDone;
-    bool speedPairingDone;
     bool powerPairingDone;
     bool fecPairingDone;
     bool oxygenPairingDone;
@@ -424,21 +414,16 @@ private:
 
     /// Identify sensors (solo)
     Sensor sensorHr;
-    Sensor sensorSpeedCadence;
     Sensor sensorCadence;
-    Sensor sensorSpeed;
     Sensor sensorPower;
     Sensor sensorFEC;
     Sensor sensorOxygen;
 
 
     bool usingHr;
-    bool usingSpeedCadence;
     bool usingCadence;
-    bool usingSpeed;
     bool usingPower;
     bool usingPowerSensorForCadence;
-    bool usingPowerSensorForSpeed;
     bool usingOxygen;
 
     int trainerControlUserId;

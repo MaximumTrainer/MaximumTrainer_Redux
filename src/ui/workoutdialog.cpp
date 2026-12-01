@@ -42,7 +42,6 @@
 #include "datacadence.h"
 #include "datapower.h"
 #include "dataheartrate.h"
-#include "dataspeed.h"
 #include "faderlabel.h"
 #include "clock.h"
 #include "workoututil.h"
@@ -100,7 +99,6 @@ WorkoutDialog::~WorkoutDialog() {
     DataCadence::instance().clearData();
     DataPower::instance().clearData();
     DataHeartRate::instance().clearData();
-    DataSpeed::instance().clearData();
 
 }
 
@@ -136,16 +134,13 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
 
     //Init
     usingHr = false;
-    usingSpeedCadence = false;
     usingCadence = false;
-    usingSpeed = false;
     usingPower = false;
     usingOxygen = false;
 
     hrPairingDone = false;
     scPairingDone = false;
     cadencePairingDone = false;
-    speedPairingDone = false;
     powerPairingDone = false;
     fecPairingDone = false;
     oxygenPairingDone = false;
@@ -255,15 +250,6 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     labelCadence->setAttribute(Qt::WA_TransparentForMouseEvents,true);
     labelCadence->setStyleSheet("background-color : rgba(1,1,1,220); color : white;");
 
-    labelSpeed = new FaderLabel(widgetLoading);
-    labelSpeed->setFont(fontLabel);
-    labelSpeed->setMinimumHeight(20);
-    labelSpeed->setMaximumHeight(20);
-    labelSpeed->setMaximumWidth(600);
-    labelSpeed->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
-    labelSpeed->setAlignment(Qt::AlignBottom | Qt::AlignLeft);
-    labelSpeed->setAttribute(Qt::WA_TransparentForMouseEvents,true);
-    labelSpeed->setStyleSheet("background-color : rgba(1,1,1,220); color : white;");
 
     labelFEC = new FaderLabel(widgetLoading);
     labelFEC->setFont(fontLabel);
@@ -308,7 +294,6 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     labelPairHr->setVisible(false);
     labelSpeedCadence->setVisible(false);
     labelCadence->setVisible(false);
-    labelSpeed->setVisible(false);
     labelFEC->setVisible(false);
     labelOxygen->setVisible(false);
     labelPower->setVisible(false);
@@ -318,7 +303,6 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     vLayout->addWidget(labelPairHr, Qt::AlignBottom);
     vLayout->addWidget(labelSpeedCadence, Qt::AlignBottom);
     vLayout->addWidget(labelCadence, Qt::AlignBottom);
-    vLayout->addWidget(labelSpeed, Qt::AlignBottom);
     vLayout->addWidget(labelFEC, Qt::AlignBottom);
     vLayout->addWidget(labelOxygen, Qt::AlignBottom);
     vLayout->addWidget(labelPower, Qt::AlignBottom);
@@ -463,12 +447,10 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     ui->wid_1_infoBoxHr->setTypeInfoBox(InfoWidget::HEART_RATE);
     ui->wid_2_infoBoxPower->setTypeInfoBox(InfoWidget::POWER);
     ui->wid_3_infoBoxCadence->setTypeInfoBox(InfoWidget::CADENCE);
-    ui->wid_4_infoBoxSpeed->setTypeInfoBox(InfoWidget::SPEED);
-    // Rowing (Beta): cadence box shows stroke rate, speed box shows pace /500m.
+    // Rowing (Beta): cadence box shows stroke rate, the speed shows pace /500m.
     ui->wid_3_infoBoxCadence->setRowingMode(account->rowing_mode);
-    ui->wid_4_infoBoxSpeed->setRowingMode(account->rowing_mode);
+    ui->wid_5_infoWorkout->setRowingMode(account->rowing_mode);
     if (!account->distance_in_km) {
-        ui->wid_4_infoBoxSpeed->setUseMiles(true);
         ui->wid_5_infoWorkout->setDistanceInMile(true);
     }
 
@@ -480,7 +462,6 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     ui->wid_1_infoBoxHr->setUserData(account->FTP, account->LTHR);
     ui->wid_2_infoBoxPower->setUserData(account->FTP, account->LTHR);
     ui->wid_3_infoBoxCadence->setUserData(account->FTP, account->LTHR);
-    ui->wid_4_infoBoxSpeed->setUserData(account->FTP, account->LTHR);
     // Set Workout Data to widgets
     ui->widget_workoutPlot->setWorkoutData(workout, true);
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, true);
@@ -673,10 +654,6 @@ void WorkoutDialog::initUI() {
     showHeartRateDisplayWidget(account->display_hr);
     showPowerDisplayWidget(account->display_power);
     showCadenceDisplayWidget(account->display_cadence);
-    showSpeedDisplayWidget();
-    showTrainerSpeed(account->show_trainer_speed);
-    // Speed is always virtual (derived from power).
-    useVirtualSpeedData(true);
     showOxygenDisplayWidget();
     showCaloriesDisplayWidget();
     showPowerBalanceWidget(account->display_power_balance);
@@ -690,7 +667,6 @@ void WorkoutDialog::initUI() {
     mainPlot->showHideCurveCadence(account->show_cadence_curve);
     mainPlot->showHideCurveHeartRate(account->show_hr_curve);
     mainPlot->showHideCurvePower(account->show_power_curve);
-    mainPlot->showHideCurveSpeed(account->show_speed_curve);
     /// VideoDisplay
     showVideoPlayer(account->display_video);
 
@@ -792,11 +768,9 @@ void WorkoutDialog::layoutBottomWidgets() {
     m_balanceTrend = new TrendChart(QColor(242, 184, 48), host);
     m_balanceTrend->setReference(50);
     m_balanceTrend->setFixedRange(30, 70);
-    m_speedTrend   = new TrendChart(QColor(143, 183, 255), host);
     m_oxygenTrend  = new TrendChart(QColor(196, 140, 255), host);
     card({ui->wid_2_balancePower}, 2, nullptr, m_balanceTrend);
     card({ui->wid_1_infoBoxHr, ui->wid_1_workoutPlot_HeartrateZoom}, 2, ui->wid_1_infoBoxHr);
-    card({ui->wid_4_infoBoxSpeed}, 2, nullptr, m_speedTrend);
     card({ui->wid_5_infoWorkout}, 1, nullptr, nullptr, tr("WORKOUT"));
     card({ui->wid_oxygen}, 1, nullptr, m_oxygenTrend, tr("MUSCLE O₂"));
     updateBottomCompaction();
@@ -809,7 +783,7 @@ void WorkoutDialog::updateBottomCompaction() {
         return;
     m_metricStatsShown = stats;
     for (InfoWidget *info : {ui->wid_1_infoBoxHr, ui->wid_2_infoBoxPower,
-                             ui->wid_3_infoBoxCadence, ui->wid_4_infoBoxSpeed})
+                             ui->wid_3_infoBoxCadence})
         info->setStatsVisible(stats);
 }
 
@@ -1761,37 +1735,15 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
 }
 
 
-void WorkoutDialog::TrainerSpeedDataReceived(int userID, double value) {
+/// VIRTUAL SPEED, COMING FROM POWER DATA CALCULATED TO SPEED
+/// VALUE IS M/S
+void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double timeAtThisSpeedSec) {
     Q_UNUSED(userID);
 
 
     // invalid value, show "-" to the user
-    if (value == -1) {
-        ui->wid_4_infoBoxSpeed->setTrainerSpeed(value);
-        return;
-    }
-    if (value < 0)
-        return;
-
-    // Mark pairing as done
-    markSensorPaired(speedPairingDone, labelSpeed);
-    markSensorPaired(scPairingDone, labelSpeedCadence);
-
-    // The displayed speed is always virtual (see VirtualSpeedDataReceived);
-    // a paired sensor's reading is only shown as the optional "trainer speed".
-    ui->wid_4_infoBoxSpeed->setTrainerSpeed(value);
-
-}
-
-
-/// VIRTUAL SPEED, COMING FROM POWER DATA CALCULATED TO SPEED
-/// VALUE IS M/S
-void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double timeAtThisSpeedSec) {
-
-
-    // invalid value, show "-" to the user
     if (valueMS == -1) {
-        ui->wid_4_infoBoxSpeed->setValue(valueMS);
+        ui->wid_5_infoWorkout->speedChanged(-1);
         return;
     }
     if (valueMS < 0)
@@ -1801,7 +1753,7 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
     double valueKMH = valueMS * 3.6;
 
 
-    speedDataChosen(userID, valueKMH);
+    speedDataChosen(valueKMH);
 
     //Update Distance Counter
     if (!isWorkoutPaused && !isWorkoutOver) {
@@ -1814,14 +1766,7 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
 
 
 /// value = KMH,
-void WorkoutDialog::speedDataChosen(int userID, double value) {
-
-    double valueUnit;
-    if (account->distance_in_km)
-        valueUnit = value;
-    else //mph
-        valueUnit = value*constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
-
+void WorkoutDialog::speedDataChosen(double value) {
 
     if (!isWorkoutPaused && !isWorkoutOver) {
 
@@ -1833,12 +1778,8 @@ void WorkoutDialog::speedDataChosen(int userID, double value) {
         //averaging 1sec
         m_secondSamples.addSample(0, SensorSecondAccumulator::Metric::Speed, value);
     }
-    applyStartTrigger(2, valueUnit, account->value_speed_start);
 
-
-    ui->wid_4_infoBoxSpeed->setValue(value);
-    if (m_speedTrend && userID == 1)
-        m_speedTrend->addValue(value);
+    ui->wid_5_infoWorkout->speedChanged(value);
 
 }
 
@@ -2556,34 +2497,6 @@ void WorkoutDialog::showCadenceDisplayWidget(int display) {
         ui->wid_3_infoBoxCadence->setVisible(false);
     }
 }
-void WorkoutDialog::showSpeedDisplayWidget() {
-    if (account->show_speed_widget) {
-        ui->wid_4_infoBoxSpeed->setVisible(true);
-    }
-    else { /// Hide
-        ui->wid_4_infoBoxSpeed->setVisible(false);
-    }
-}
-
-
-void WorkoutDialog::useVirtualSpeedData(bool useIt){
-
-    //Hide Trainer Speed field if we are using this data
-    if (useIt && account->show_trainer_speed) {
-        ui->wid_4_infoBoxSpeed->setTrainerSpeedVisible(useIt);
-    }
-    else if (!useIt) {
-        ui->wid_4_infoBoxSpeed->setTrainerSpeedVisible(useIt);
-    }
-    ui->wid_5_infoWorkout->setDistanceVisible(useIt);
-
-}
-
-void WorkoutDialog::showTrainerSpeed(bool show) {
-
-    ui->wid_4_infoBoxSpeed->setTrainerSpeedVisible(show);
-}
-
 void WorkoutDialog::showCaloriesDisplayWidget() {
 
     if (account->show_calories_widget) {
@@ -2651,7 +2564,7 @@ void WorkoutDialog::setMessagePlot() {
 
     bool showMessage = false; //only show if workout is paused or not started
 
-    /// 0=Cadence 1=Power 2=Speed 3=Button
+    /// 0=Cadence 1=Power 3=Button
     int trigger = account->start_trigger;
     QString toShow;
 
@@ -2672,14 +2585,6 @@ void WorkoutDialog::setMessagePlot() {
             toShow += QString::number(account->value_power_start) + " ";
             toShow += tr("watts");
         }
-        else if (trigger == 2) {
-            toShow = startPedal;
-            toShow += QString::number(account->value_speed_start) + " ";
-            if (account->distance_in_km)
-                toShow += tr("km/h");
-            else
-                toShow += tr("mph");
-        }
         else {
             toShow = course ? tr("To start the course, press Space or the start button")
                             : tr("To start workout, press Space or the start button");
@@ -2699,14 +2604,6 @@ void WorkoutDialog::setMessagePlot() {
             toShow = resumePedal;
             toShow += QString::number(account->value_power_start) + " ";
             toShow += tr("watts");
-        }
-        else if (trigger == 2) {
-            toShow = resumePedal;
-            toShow += QString::number(account->value_speed_start) + " ";
-            if (account->distance_in_km)
-                toShow += tr("km/h");
-            else
-                toShow += tr("mph");
         }
         else {
             toShow = course ? tr("To resume the course, press Space or the resume button")
@@ -2732,7 +2629,6 @@ void WorkoutDialog::setWidgetsStopped(bool b) {
     ui->wid_1_infoBoxHr->setStopped(b);
     ui->wid_2_infoBoxPower->setStopped(b);
     ui->wid_3_infoBoxCadence->setStopped(b);
-    ui->wid_4_infoBoxSpeed->setStopped(b);
     ui->wid_5_infoWorkout->setStopped(b);
     ui->wid_2_balancePower->setStopped(b);
 }
@@ -2746,14 +2642,13 @@ void WorkoutDialog::achievementReceived(Achievement achievement) {
 
 void WorkoutDialog::checkPairingCompleted() {
 
-    if (hrPairingDone && scPairingDone && cadencePairingDone && speedPairingDone && powerPairingDone && oxygenPairingDone && fecPairingDone)
+    if (hrPairingDone && scPairingDone && cadencePairingDone && powerPairingDone && oxygenPairingDone && fecPairingDone)
     {
         ui->widget_topMenu->setButtonStartReady(true);
 
         labelPairHr->fadeOutAfterPause(2000, 6000);
         labelSpeedCadence->fadeOutAfterPause(2000, 6000);
         labelCadence->fadeOutAfterPause(2000, 6000);;
-        labelSpeed->fadeOutAfterPause(2000, 6000);
         labelPower->fadeOutAfterPause(2000, 6000);
         labelFEC->fadeOutAfterPause(2000, 6000);
         labelOxygen->fadeOutAfterPause(2000, 6000);
@@ -3274,10 +3169,6 @@ void WorkoutDialog::connectDataWorkout() {
     connect(m_dataWorkout, &DataWorkout::avgCadenceIntervalChanged, ui->wid_3_infoBoxCadence, &InfoWidget::avgIntervalChanged);
     connect(m_dataWorkout, &DataWorkout::avgCadenceWorkoutChanged, ui->wid_3_infoBoxCadence, &InfoWidget::avgWorkoutChanged);
 
-    connect(m_dataWorkout, &DataWorkout::maxSpeedIntervalChanged, ui->wid_4_infoBoxSpeed, &InfoWidget::maxIntervalChanged);
-    connect(m_dataWorkout, &DataWorkout::maxSpeedWorkoutChanged, ui->wid_4_infoBoxSpeed, &InfoWidget::maxWorkoutChanged);
-    connect(m_dataWorkout, &DataWorkout::avgSpeedIntervalChanged, ui->wid_4_infoBoxSpeed, &InfoWidget::avgIntervalChanged);
-    connect(m_dataWorkout, &DataWorkout::avgSpeedWorkoutChanged, ui->wid_4_infoBoxSpeed, &InfoWidget::avgWorkoutChanged);
 
     connect(m_dataWorkout, &DataWorkout::maxPowerIntervalChanged, ui->wid_2_infoBoxPower, &InfoWidget::maxIntervalChanged);
     connect(m_dataWorkout, &DataWorkout::maxPowerWorkoutChanged, ui->wid_2_infoBoxPower, &InfoWidget::maxWorkoutChanged);

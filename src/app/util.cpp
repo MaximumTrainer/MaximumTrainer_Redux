@@ -464,8 +464,6 @@ QColor Util::getColor(Color color) {
     QColor colorHRShapeTarget(247, 143, 179);
     QColor lineHR("red");
 
-    /// Speed
-    QColor lineSpeed(170, 170, 255);
 
 
     QColor blue_too_low(14, 61, 170);
@@ -495,9 +493,6 @@ QColor Util::getColor(Color color) {
     }
     else if (color == Util::LINE_HEARTRATE) {
         return lineHR;
-    }
-    else if (color == Util::LINE_SPEED) {
-        return lineSpeed;
     }
     else if (color == Util::TOO_LOW ) {
         return blue_too_low;

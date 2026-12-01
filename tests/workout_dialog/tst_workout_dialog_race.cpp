@@ -239,8 +239,6 @@ private slots:
                                  << QStringLiteral("To resume the course, pedal over 35 rpm");
         QTest::newRow("power") << 1 << QStringLiteral("To start the course, pedal over 20 watts")
                                << QStringLiteral("To resume the course, pedal over 20 watts");
-        QTest::newRow("speed") << 2 << QStringLiteral("To start the course, pedal over 8 km/h")
-                               << QStringLiteral("To resume the course, pedal over 8 km/h");
         QTest::newRow("button") << 3 << QStringLiteral("To start the course, press Space or the start button")
                                 << QStringLiteral("To resume the course, press Space or the resume button");
     }
@@ -253,7 +251,6 @@ private slots:
         m_account->start_trigger = trigger;
         m_account->value_cadence_start = 35;
         m_account->value_power_start = 20;
-        m_account->value_speed_start = 8;
         m_account->distance_in_km = true;
         m_account->display_video = 0;
         m_account->isOffline = true;
