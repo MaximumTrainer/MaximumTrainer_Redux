@@ -274,6 +274,46 @@ private slots:
         delete dialog;
     }
 
+    // Riders drift across the road, they never jump: at most about a lane a
+    // second, easing in without overshooting.
+    void laneDrift_isGentleAndArrives()
+    {
+        double lane = 0.0;
+        for (int frame = 0; frame < 400; ++frame) {
+            const double next = RaceView::glideLane(lane, 5.0, 0.04);
+            QVERIFY2(next - lane <= 0.9 * 0.04 + 1e-9, qPrintable(QString::number(next - lane)));
+            QVERIFY(next >= lane && next <= 5.0);
+            lane = next;
+        }
+        QVERIFY2(std::abs(lane - 5.0) < 0.01, qPrintable(QString::number(lane)));
+        QCOMPARE(RaceView::glideLane(2.0, 3.0, 0.0), 2.0);   // paused: nobody moves
+    }
+
+    // The chase camera through every hairpin of the Alpe, over the climb
+    // banners and up to the finish arch, without a slow frame.
+    void chaseCamera_ridesAWholeMountainCourse()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, 8.0, 0.30);
+        for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 7))
+            race.addBot(bot);
+        RaceView view(&race);
+        view.resize(1350, 640);
+        QImage frame(view.size(), QImage::Format_ARGB32_Premultiplied);
+        qint64 slowestMs = 0;
+        QElapsedTimer clock;
+        while (!race.youFinished() && race.elapsedSec() < 3 * 3600) {
+            race.setYourPower(6.0 * kRiderKg);
+            race.step(2.0);
+            clock.start();
+            view.render(&frame);
+            slowestMs = std::max(slowestMs, clock.elapsed());
+        }
+        QVERIFY(race.youFinished());
+        QVERIFY2(slowestMs < 150, qPrintable(QStringLiteral("%1 ms").arg(slowestMs)));
+    }
+
     void race_followsPowerAndSteersTheTrainer()
     {
         m_account->weight_kg = kRiderKg;

@@ -1,6 +1,7 @@
 #include "raceview.h"
 
 #include "powerzones.h"
+#include "racecolours.h"
 #include "racesimulation.h"
 
 #include <QDateTime>
@@ -14,26 +15,17 @@
 
 namespace {
 
-const QColor kYou(0xf0, 0x8a, 0x44);
-const QColor kRider(0x7f, 0x9f, 0xd6);
-const QColor kDraft(0x4c, 0xc0, 0x8f);
-const QColor kProgress(0x4c, 0xc0, 0x8f);
-// Fixed, not from the palette: the workout window's theme makes "mid" nearly
-// the background colour, and the road vanished.
-const QColor kRoad(0x5b, 0x62, 0x6c);
-const QColor kSprint(0xef, 0x4b, 0x3f);
-const QColor kGradeEasy(0x7c, 0xc4, 0x7f);
-const QColor kGradeMid(0xe0, 0xc3, 0x41);
-const QColor kGradeHard(0xe8, 0xa2, 0x3a);
-const QColor kGradeSteep(0xd6, 0x55, 0x3d);
+using RaceColours::kDraft;
+using RaceColours::kRider;
+using RaceColours::kRoad;
+using RaceColours::kSprint;
+using RaceColours::kYou;
+const QColor kProgress = RaceColours::kDraft;
 
 constexpr double kStandingsWidth = 300.0;
 constexpr double kRowHeight = 30.0;
 constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
-constexpr double kRoadWidthPx = 80.0;   // four riders abreast
-constexpr double kNameRangeM = 30.0;   // riders this close get a name tag, where it fits
-constexpr double kZoomHalfM = 90.0;    // the map shows 180 m around you
 constexpr double kProfileMinSegmentM = 100.0;
 constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
@@ -101,13 +93,7 @@ void RaceView::resizeEvent(QResizeEvent *event)
 
 QColor RaceView::gradeColor(double grade) const
 {
-    if (grade < 0.03)
-        return kGradeEasy;
-    if (grade < 0.06)
-        return kGradeMid;
-    if (grade < 0.09)
-        return kGradeHard;
-    return kGradeSteep;
+    return RaceColours::grade(grade);
 }
 
 QPointF RaceView::project(double raceDistanceM) const
@@ -117,14 +103,6 @@ QPointF RaceView::project(double raceDistanceM) const
     const RaceCourse::Point &origin = course.points().constFirst();
     const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
     return {(point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat};
-}
-
-QRectF RaceView::zoomBounds() const
-{
-    // A fixed window centred on you: your dot stays still while the road and
-    // the riders around you move under it.
-    const QPointF centre = project(std::max(0.0, m_race->you().distanceM));
-    return {centre.x() - kZoomHalfM, centre.y() - kZoomHalfM, 2 * kZoomHalfM, 2 * kZoomHalfM};
 }
 
 QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin) const
@@ -140,7 +118,6 @@ QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRe
 
 void RaceView::paintEvent(QPaintEvent *)
 {
-
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(rect(), palette().color(QPalette::Window));
@@ -156,7 +133,7 @@ void RaceView::paintEvent(QPaintEvent *)
     const QRectF map(all.left(), middleTop, all.width() - standingsWidth, middleHeight);
     const QRectF standings(map.right(), middleTop, standingsWidth, middleHeight);
 
-    paintRoute(painter, map);
+    paintRoad(painter, map);
     paintProgressPanel(painter, map);
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);
@@ -185,7 +162,7 @@ void RaceView::paintMessage(QPainter &painter, const QRectF &area) const
     painter.setFont(big);
     const QFontMetricsF metrics(big);
     const double width = std::min(area.width() - 40, metrics.horizontalAdvance(m_message) + 48);
-    // Low on the map, clear of the panels and of your dot at the start line.
+    // Low on the map, clear of the panels and of you at the start line.
     const QRectF box(area.center().x() - width / 2, area.bottom() - 84, width, 60);
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(0, 0, 0, 170));
@@ -283,201 +260,21 @@ void RaceView::updateDisplayOrder()
     m_displayOrder.insert(yourPlace, 0);
 }
 
-void RaceView::paintRoute(QPainter &painter, const QRectF &area) const
+double RaceView::laneStepSec() const
 {
-    const RaceCourse &course = m_race->course();
-    const RaceSimulation::Rider &you = m_race->you();
-    const QRectF bounds = zoomBounds();
-    painter.save();
-    painter.setClipRect(area);
-    const QRectF &roadArea = area;   // you are in the middle of the map
+    const double now = m_race->elapsedSec();
+    const double step = m_laneRaceSec < 0.0 ? 0.0 : std::clamp(now - m_laneRaceSec, 0.0, 1.0);
+    m_laneRaceSec = now;
+    return step;
+}
 
-    QPainterPath road;
-    for (int index = 0; index < course.points().size(); ++index) {
-        const QPointF point = routePoint(course.points().at(index).distanceM, roadArea, bounds);
-        index == 0 ? road.moveTo(point) : road.lineTo(point);
-    }
-    // Wide enough for three riders side by side.
-    QPen roadPen(kRoad, kRoadWidthPx, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    painter.setPen(roadPen);
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(road);
-
-    const QPointF start = routePoint(0.0, roadArea, bounds);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::Text));
-    painter.drawEllipse(start, 5, 5);
-    if (!course.isLoop()) {
-        const QPointF finish = routePoint(course.totalDistanceM(), roadArea, bounds);
-        painter.drawRect(QRectF(finish.x() - 6, finish.y() - 6, 12, 12));
-    }
-
-    // Riders: furthest back first, so the leaders and you are drawn on top.
-    const QVector<int> &order = m_displayOrder;
-    QVector<int> positionOf(m_race->riders().size());
-    for (int place = 0; place < order.size(); ++place)
-        positionOf[order.at(place)] = place + 1;
-
-    QFont dotFont = font();
-    dotFont.setBold(true);
-    dotFont.setPointSizeF(font().pointSizeF() * 0.78);
-
-    // Lay the riders out like a bunch, four abreast. Each rider keeps a lane
-    // across the road from frame to frame and only moves over when the
-    // lane is taken by a rider just ahead, then glides across instead of
-    // jumping. Placed leader first, so the riders behind make way.
-    constexpr double kRadius = 8.5;
-    constexpr double kYourRadius = 10.0;
-    constexpr double kSlot = 2 * kRadius + 2;
-    constexpr double kLaneGlide = 0.12;   // share of the way to the new lane per frame
-    constexpr int kLanes = 4;
-    // Lane 0..3 across the road, centred on the road's middle line.
-    auto laneOffset = [](double lane) { return lane - (kLanes - 1) / 2.0; };
-    const int riderCount = static_cast<int>(m_race->riders().size());
-    if (m_lanes.size() != riderCount) {
-        m_lanes.resize(riderCount);
-        m_laneOffsets.resize(riderCount);
-        for (int index = 0; index < riderCount; ++index) {
-            m_lanes[index] = (index + 1) % kLanes;   // you start in an inside lane
-            m_laneOffsets[index] = m_lanes.at(index);
-        }
-    }
-    const double pixelsPerMetre = std::min(roadArea.width() - 56.0, roadArea.height() - 56.0) / (2.0 * kZoomHalfM);
-    const int wheel = you.draftingBehind;
-    QVector<QPointF> centres(riderCount);
-    QVector<QPointF> laneTargets;   // where the riders already placed are heading
-    for (const int index : order) {
-        const double distance = m_race->riders().at(index).distanceM;
-        const QPointF onRoad = routePoint(distance, roadArea, bounds);
-        const QPointF direction = routePoint(distance + 4.0, roadArea, bounds) - routePoint(distance - 4.0, roadArea, bounds);
-        const double length = std::hypot(direction.x(), direction.y());
-        const QPointF across = length > 0.01 ? QPointF(-direction.y() / length, direction.x() / length) : QPointF(0, 1);
-        auto clearOf = [&](int lane) {
-            const QPointF spot = onRoad + across * (laneOffset(lane) * kSlot);
-            return std::all_of(laneTargets.cbegin(), laneTargets.cend(), [&](const QPointF &other) {
-                return std::hypot(spot.x() - other.x(), spot.y() - other.y()) >= kSlot - 1.0;
-            });
-        };
-        // Stay put if you can; otherwise move one lane over if it is free; if
-        // neither neighbour is free, stay and overlap a little rather than hop.
-        int lane = m_lanes.at(index);
-        if (index == 0 && wheel >= 0) {
-            lane = m_lanes.at(wheel);
-        } else if (!clearOf(lane)) {
-            for (const int option : {lane - 1, lane + 1})
-                if (option >= 0 && option < kLanes && clearOf(option)) {
-                    lane = option;
-                    break;
-                }
-        }
-        m_lanes[index] = lane;
-        m_laneOffsets[index] += (lane - m_laneOffsets.at(index)) * kLaneGlide;
-        laneTargets.append(onRoad + across * (laneOffset(lane) * kSlot));
-        centres[index] = onRoad + across * (laneOffset(m_laneOffsets.at(index)) * kSlot);
-        if (index == 0) {
-            // Drafting: sit behind the wheel you follow instead of beside it. At
-            // map scale a wheel is centimetres away, so the dot slides back one slot.
-            const double wanted = wheel >= 0 ? std::max(0.0, kSlot - gapM(wheel) * pixelsPerMetre) : 0.0;
-            m_yourSlideBack += (wanted - m_yourSlideBack) * kLaneGlide;
-            if (length > 0.01)
-                centres[0] -= direction / length * m_yourSlideBack;
-            laneTargets.last() = centres[0];
-        }
-    }
-    // Anyone sprinting (1.5 x their own FTP or more), you too: the border flashes red.
-    const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
-    auto drawDot = [&](int index) {
-        const RaceSimulation::Rider &rider = m_race->riders().at(index);
-        const QPointF centre = centres.at(index);
-        const double radius = rider.isYou ? kYourRadius : kRadius;
-        painter.setPen(sprinting(index) && flashOn ? QPen(kSprint, 3.5) : QPen(palette().color(QPalette::Window), 2));
-        painter.setBrush(rider.isYou ? kYou : kRider);
-        painter.drawEllipse(centre, radius, radius);
-        if (rider.isYou && draftState() == DraftState::Drafting) {
-            painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(kDraft, 3));
-            painter.drawEllipse(centre, radius + 5, radius + 5);
-        }
-        painter.setFont(dotFont);
-        painter.setPen(Qt::white);
-        painter.drawText(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius),
-                         Qt::AlignCenter, QString::number(positionOf.at(index)));
-    };
-
-    // Dots back to front, you on top; numbers match the standings.
-    for (int place = static_cast<int>(order.size()) - 1; place >= 0; --place)
-        if (order.at(place) != 0)
-            drawDot(order.at(place));
-    drawDot(0);
-
-    // Name tags for the riders within kNameRangeM of you, where a tag fits
-    // without covering a dot or another tag (you are the orange dot, no tag).
-    // A tag keeps the side it had last frame while that side is free, so names
-    // don't hop around a rider in a moving bunch.
-    QVector<QRectF> taken;
-    for (int index = 0; index < centres.size(); ++index) {
-        const double radius = index == 0 ? kYourRadius : kRadius;
-        taken.append(QRectF(centres.at(index) - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius)));
-    }
-    taken.append(nowCardRect(area));   // drawn over the map
-    const QFontMetricsF tagMetrics(dotFont);
-    auto placeTag = [&](int index, bool mustShow) {
-        const RaceSimulation::Rider &rider = m_race->riders().at(index);
-        const QPointF centre = centres.at(index);
-        const double radius = rider.isYou ? kYourRadius + 6 : kRadius;   // clear of your draft ring
-        const QString label = rider.isYou
-            ? tr("%1 m \u00b7 -%2 %").arg(std::max(0.0, gapM(wheel)), 0, 'f', 1).arg(qRound(m_shownSaving * 100))
-            : rider.name;
-        const double width = tagMetrics.horizontalAdvance(label) + 12;
-        const QRectF candidates[] = {
-            {centre.x() + radius + 3, centre.y() - 9, width, 18},
-            {centre.x() - radius - 3 - width, centre.y() - 9, width, 18},
-            {centre.x() - width / 2, centre.y() - radius - 21, width, 18},
-            {centre.x() - width / 2, centre.y() + radius + 3, width, 18},
-        };
-        if (m_tagSides.size() != m_race->riders().size()) {
-            m_tagSides = QVector<int>(m_race->riders().size(), 0);
-            m_tagSides[0] = 1;   // your card is on the right
-        }
-        int chosen = -1;
-        for (int attempt = 0; attempt < 4; ++attempt) {
-            const int side = (m_tagSides.at(index) + attempt) % 4;
-            const QRectF &candidate = candidates[side];
-            if (std::none_of(taken.cbegin(), taken.cend(), [&](const QRectF &other) { return other.intersects(candidate); })) {
-                chosen = side;
-                break;
-            }
-        }
-        if (chosen < 0 && !mustShow)
-            return;
-        if (chosen >= 0)
-            m_tagSides[index] = chosen;
-        const QRectF tag = candidates[chosen >= 0 ? chosen : 2];
-        taken.append(tag);
-        const QColor colour = rider.isYou ? kDraft : kRider;
-        painter.setPen(rider.isYou ? Qt::NoPen : QPen(colour, 1));
-        painter.setBrush(rider.isYou ? colour : palette().color(QPalette::Base));
-        painter.drawRoundedRect(tag, 4, 4);
-        painter.setFont(dotFont);
-        painter.setPen(rider.isYou ? Qt::black : colour);
-        painter.drawText(tag, Qt::AlignCenter, label);
-    };
-    // How far back you are and the power you save, beside your dot while its ring is green.
-    if (draftState() == DraftState::Drafting) {
-        m_shownSaving = m_shownSaving <= 0.0 ? you.powerSaving : m_shownSaving + (you.powerSaving - m_shownSaving) * 0.1;
-        placeTag(0, true);
-    } else {
-        m_shownSaving = 0.0;
-    }
-    QVector<int> nearby;
-    for (int index = 1; index < m_race->riders().size(); ++index)
-        if (std::abs(gapM(index)) <= kNameRangeM)
-            nearby.append(index);
-    std::sort(nearby.begin(), nearby.end(), [&](int a, int b) { return std::abs(gapM(a)) < std::abs(gapM(b)); });
-    for (const int index : std::as_const(nearby))
-        placeTag(index, false);
-    painter.restore();
-    paintOverview(painter, area);
+double RaceView::glideLane(double current, double target, double stepSec)
+{
+    constexpr double kEaseSec = 0.9;
+    constexpr double kMaxLanesPerSec = 0.9;
+    const double eased = (target - current) * (1.0 - std::exp(-stepSec / kEaseSec));
+    const double limit = kMaxLanesPerSec * stepSec;
+    return current + std::clamp(eased, -limit, limit);
 }
 
 void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
@@ -497,17 +294,6 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(road);
 
-    // The window the big map is showing.
-    const QRectF zoom = zoomBounds();
-    const double scale = std::min((box.width() - 20) / m_projectedBounds.width(),
-                                  (box.height() - 20) / m_projectedBounds.height());
-    const QPointF centre = box.center() + QPointF((zoom.center().x() - m_projectedBounds.center().x()) * scale,
-                                                  -(zoom.center().y() - m_projectedBounds.center().y()) * scale);
-    const QRectF window(centre.x() - zoom.width() * scale / 2, centre.y() - zoom.height() * scale / 2,
-                        zoom.width() * scale, zoom.height() * scale);
-    painter.setPen(QPen(palette().color(QPalette::Text), 1, Qt::DashLine));
-    painter.drawRect(window.intersected(box.adjusted(2, 2, -2, -2)));
-
     painter.setPen(Qt::NoPen);
     for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 0; --index) {
         const RaceSimulation::Rider &rider = m_race->riders().at(index);
@@ -519,15 +305,11 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
 
 QRectF RaceView::nowCardRect(const QRectF &mapArea) const
 {
-    // Almost centred, just right of your dot (which sits in the middle of the
-    // map), so a glance from your dot to your numbers is short. See-through,
-    // so riders passing under it stay visible. Kept below the top-right panels.
-    constexpr double kRightOfYourDot = 60.0;
-    const double left = mapArea.center().x() + kRightOfYourDot;
-    const double width = std::min(kNowCardWidth, mapArea.right() - 12 - left);
-    const double belowPanels = gearPanelRect(mapArea).bottom() + 10;
-    const double top = std::max(mapArea.center().y() - kNowCardHeight / 2, belowPanels);
-    return {left, std::min(top, mapArea.bottom() - kNowCardHeight - 8), width, kNowCardHeight};
+    // In the sky, between the panels on the left and on the right.
+    const double left = progressPanelRect(mapArea).right() + 12;
+    const double right = mapArea.right() - 190.0 - 24;
+    const double width = std::min(kNowCardWidth, right - left);
+    return {left + (right - left - width) / 2, mapArea.top() + 12, width, kNowCardHeight};
 }
 
 void RaceView::setFtpWattsPerKg(double wattsPerKg)
