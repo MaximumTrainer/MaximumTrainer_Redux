@@ -46,7 +46,6 @@ public:
     void showHideCurvePower(bool show);
     void showHideCurveCadence(bool show);
     void showHideCurveHeartRate(bool show);
-    void showHideCurveSpeed(bool show);
 
     void showHideGrid(bool show);
     void showHideSeperator(bool show);
@@ -155,7 +154,6 @@ private:
     QwtPlotCurve *hrCurve;
     QwtPlotCurve *powerCurve;
     QwtPlotCurve *cadenceCurve;
-    QwtPlotCurve *speedCurve;
 
     bool showingMessage;
 

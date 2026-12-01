@@ -102,9 +102,6 @@ QLabel.labelImagePower {
 QLabel.labelImageCadence {
 	image: url(:/image/icon/crank2);
 }
-QLabel.labelImageSpeed {
-	image: url(:/image/icon/speed);
-}
 QLabel.labelImageCalories {
 	image: url(:/image/icon/burn);
 }

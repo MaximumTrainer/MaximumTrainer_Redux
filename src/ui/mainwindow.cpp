@@ -933,7 +933,6 @@ void MainWindow::connectSimulatorHub(SimulatorHub *hub, WorkoutDialog *dialog)
 {
     connect(hub, &SimulatorHub::signal_hr,      dialog, &WorkoutDialog::HrDataReceived);
     connect(hub, &SimulatorHub::signal_cadence, dialog, &WorkoutDialog::CadenceDataReceived);
-    connect(hub, &SimulatorHub::signal_speed,   dialog, &WorkoutDialog::TrainerSpeedDataReceived);
     connect(hub, &SimulatorHub::signal_power,   dialog, &WorkoutDialog::PowerDataReceived);
     connect(hub, &SimulatorHub::signal_balance, dialog, &WorkoutDialog::PowerBalanceDataReceived);
     connect(hub, &SimulatorHub::signal_oxygen,  dialog, &WorkoutDialog::OxygenValueChanged);
@@ -1042,7 +1041,6 @@ void MainWindow::startWorkoutWithConnectedHub(const Workout &workout, BtleHub *b
 
     connect(btleHub, &BtleHub::signal_hr, w, &WorkoutDialog::HrDataReceived);
     connect(btleHub, &BtleHub::signal_cadence, w, &WorkoutDialog::CadenceDataReceived);
-    connect(btleHub, &BtleHub::signal_speed, w, &WorkoutDialog::TrainerSpeedDataReceived);
     connect(btleHub, &BtleHub::signal_power, w, &WorkoutDialog::PowerDataReceived);
 #ifndef GC_WASM_BUILD
     // The Web Bluetooth hub has no L/R balance signal.
@@ -1203,7 +1201,6 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
 
     BtleHub *powerHub   = nullptr;
     BtleHub *cadenceHub = nullptr;
-    BtleHub *speedHub   = nullptr;
     BtleHub *hrHub      = nullptr;
 
     auto wireHr = [&](BtleHub *hub) {
@@ -1223,11 +1220,6 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
         cadenceHub = hub;
         connect(hub, &BtleHub::signal_cadence, w, &WorkoutDialog::CadenceDataReceived);
     };
-    auto wireSpeed = [&](BtleHub *hub) {
-        if (speedHub == hub) return;
-        speedHub = hub;
-        connect(hub, &BtleHub::signal_speed, w, &WorkoutDialog::TrainerSpeedDataReceived);
-    };
 
     // Wire the trainer first so resistance control is set up and its data takes
     // precedence, except cadence: a dedicated CadenceSpeed sensor owns that.
@@ -1236,7 +1228,6 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
         wirePower(hub);
         if (trainerSuppliesCadence(hubsByRoleIn.keys()))
             wireCadence(hub);
-        wireSpeed(hub);
         // Remember when this trainer bridges an HR strap so the sensors page can
         // mark the Heart Rate slot "provided by trainer" next time it opens.
         connect(hub, &BtleHub::signal_trainerProvidesHr, this,
@@ -1252,9 +1243,7 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
     if (hubsByRole.contains(BtleSensorRole::Power))
         wirePower(hubsByRole.value(BtleSensorRole::Power));
     if (hubsByRole.contains(BtleSensorRole::CadenceSpeed)) {
-        BtleHub *hub = hubsByRole.value(BtleSensorRole::CadenceSpeed);
-        wireCadence(hub);
-        wireSpeed(hub);
+        wireCadence(hubsByRole.value(BtleSensorRole::CadenceSpeed));
     }
     // A dedicated HR strap is more reliable than a trainer-bridged reading, so it
     // takes precedence; otherwise fall back to HR the trainer carries over FTMS.
@@ -1358,10 +1347,6 @@ void MainWindow::slotSystemThemeChanged()
 void MainWindow::setPmForCadence(bool usedFor) {
 
     account->use_pm_for_cadence = usedFor;
-}
-void MainWindow::setPmForSpeed(bool usedFor) {
-
-    account->use_pm_for_speed = usedFor;
 }
 
 

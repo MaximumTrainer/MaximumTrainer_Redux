@@ -44,9 +44,11 @@ inline constexpr SettingKey<bool> ShowHrWidget                   {"displayPrefs/
 inline constexpr SettingKey<bool> ShowPowerWidget                {"displayPrefs/show_power_widget",                   true};
 inline constexpr SettingKey<bool> ShowPowerBalanceWidget         {"displayPrefs/show_power_balance_widget",           true};
 inline constexpr SettingKey<bool> ShowCadenceWidget              {"displayPrefs/show_cadence_widget",                 true};
+/// Retired (speed moved to the workout stats card, which it turns on); removed at load.
 inline constexpr SettingKey<bool> ShowSpeedWidget                {"displayPrefs/show_speed_widget",                   false};
 inline constexpr SettingKey<bool> ShowCaloriesWidget             {"displayPrefs/show_calories_widget",                false};
 inline constexpr SettingKey<bool> ShowOxygenWidget               {"displayPrefs/show_oxygen_widget",                  false};
+/// Retired (sensor speed is no longer shown); removed at load.
 inline constexpr SettingKey<bool> ShowTrainerSpeed               {"displayPrefs/show_trainer_speed",                  false};
 inline constexpr SettingKey<int>  DisplayHr                      {"displayPrefs/display_hr",                          1};
 inline constexpr SettingKey<int>  DisplayPower                   {"displayPrefs/display_power",                       2};
@@ -58,6 +60,7 @@ inline constexpr SettingKey<int>  OffsetPower                    {"displayPrefs/
 inline constexpr SettingKey<int>  StartTrigger                   {"displayPrefs/start_trigger",                       3};
 inline constexpr SettingKey<int>  ValueCadenceStart              {"displayPrefs/value_cadence_start",                 40};
 inline constexpr SettingKey<int>  ValuePowerStart                {"displayPrefs/value_power_start",                   120};
+/// Retired (no speed start trigger); removed at load.
 inline constexpr SettingKey<int>  ValueSpeedStart                {"displayPrefs/value_speed_start",                   20};
 inline constexpr SettingKey<int>  LastIndexSelectedConfigWorkout {"displayPrefs/last_index_selected_config_workout",  0};
 /// Retired (no sub-tabs); removed at load.
@@ -70,6 +73,7 @@ inline constexpr SettingKey<bool> DistanceInKm                   {"displayPrefs/
 inline constexpr SettingKey<bool> ForceWorkoutWindowOnTop        {"displayPrefs/force_workout_window_on_top",         false};
 inline constexpr SettingKey<bool> StravaAutoUpload               {"displayPrefs/strava_auto_upload",                  false};
 inline constexpr SettingKey<bool> UsePmForCadence                {"displayPrefs/use_pm_for_cadence",                  false};
+/// Retired (never read); removed at load.
 inline constexpr SettingKey<bool> UsePmForSpeed                  {"displayPrefs/use_pm_for_speed",                    false};
 inline constexpr SettingKey<bool> ShowIncludedWorkout            {"displayPrefs/show_included_workout",               true};
 inline constexpr SettingKey<bool> RowingMode                     {"displayPrefs/rowing_mode",                         false};
@@ -84,10 +88,12 @@ inline constexpr SettingKey<bool> ShowGrid                       {"displayPrefs/
 inline constexpr SettingKey<bool> ShowHrTarget                   {"displayPrefs/show_hr_target",                      true};
 inline constexpr SettingKey<bool> ShowPowerTarget                {"displayPrefs/show_power_target",                   true};
 inline constexpr SettingKey<bool> ShowCadenceTarget              {"displayPrefs/show_cadence_target",                 true};
+/// Retired (never read); removed at load.
 inline constexpr SettingKey<bool> ShowSpeedTarget                {"displayPrefs/show_speed_target",                   true};
 inline constexpr SettingKey<bool> ShowHrCurve                    {"displayPrefs/show_hr_curve",                       true};
 inline constexpr SettingKey<bool> ShowPowerCurve                 {"displayPrefs/show_power_curve",                    true};
 inline constexpr SettingKey<bool> ShowCadenceCurve               {"displayPrefs/show_cadence_curve",                  true};
+/// Retired (no speed curve on the graph); removed at load.
 inline constexpr SettingKey<bool> ShowSpeedCurve                 {"displayPrefs/show_speed_curve",                    false};
 inline constexpr SettingKey<int>  SoundPlayerVol                 {"displayPrefs/sound_player_vol",                    100};
 inline constexpr SettingKey<bool> EnableSound                    {"displayPrefs/enable_sound",                        true};

@@ -7,7 +7,6 @@
 #include "datacadence.h"
 #include "datapower.h"
 #include "dataheartrate.h"
-#include "dataspeed.h"
 #include "util.h"
 #include "myconstants.h"
 
@@ -183,8 +182,6 @@ void DataWorkout::updateData(int secReceived,
     }
     // --- Speed ------------------------------------------------------------------
     if (averageSpeed1sec != -1) {
-        if (m_feedsGraphs)
-            DataSpeed::instance().append( QPointF( secReceived, averageSpeed1sec) );
         speedDataReceived(averageSpeed1sec);
         writeRecord = true;
         lastSpeed = averageSpeed1sec;

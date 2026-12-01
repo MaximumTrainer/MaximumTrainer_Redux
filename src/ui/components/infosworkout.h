@@ -19,8 +19,9 @@ public:
     ~infosWorkout() override;
 
     void setStopped(bool b);
-    void setDistanceVisible(bool b);
     void setDistanceInMile(bool b);
+    /// Rowing (Beta): the speed reads as time per 500 m.
+    void setRowingMode(bool rowing);
 
 
 
@@ -31,12 +32,15 @@ public slots:
     void calories_Changed(double a);
 
     void distanceChanged(double meters);
+    /// Virtual speed in km/h; negative = no data.
+    void speedChanged(double kmh);
 
 
 private:
     Ui::infosWorkout *ui;
 
     bool inMile;
+    bool m_rowing = false;
 
     bool isStopped;
     QLocale locale;

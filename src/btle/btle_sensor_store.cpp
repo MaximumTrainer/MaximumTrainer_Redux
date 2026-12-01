@@ -66,7 +66,7 @@ QString BtleSensorStore::roleDisplayName(BtleSensorRole role)
     switch (role) {
     case BtleSensorRole::HeartRate:    return QObject::tr("Heart Rate");
     case BtleSensorRole::Power:        return QObject::tr("Power");
-    case BtleSensorRole::CadenceSpeed: return QObject::tr("Cadence / Speed");
+    case BtleSensorRole::CadenceSpeed: return QObject::tr("Cadence");
     case BtleSensorRole::Trainer:      return QObject::tr("Trainer");
     case BtleSensorRole::Oxygen:       return QObject::tr("Oxygen");
     case BtleSensorRole::Rower:        return QObject::tr("Rower");

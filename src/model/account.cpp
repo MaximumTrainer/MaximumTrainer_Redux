@@ -166,10 +166,13 @@ void Account::loadDisplayPrefs() {
     show_power_widget         = AppSettings::read(settings, Keys::ShowPowerWidget);
     show_power_balance_widget = AppSettings::read(settings, Keys::ShowPowerBalanceWidget);
     show_cadence_widget       = AppSettings::read(settings, Keys::ShowCadenceWidget);
-    show_speed_widget         = AppSettings::read(settings, Keys::ShowSpeedWidget);
+    // The speed card moved into the workout stats card: keep showing it.
+    if (AppSettings::read(settings, Keys::ShowSpeedWidget))
+        AppSettings::write(settings, Keys::ShowCaloriesWidget, true);
+    AppSettings::remove(settings, Keys::ShowSpeedWidget);
+    AppSettings::remove(settings, Keys::ShowTrainerSpeed);
     show_calories_widget      = AppSettings::read(settings, Keys::ShowCaloriesWidget);
     show_oxygen_widget        = AppSettings::read(settings, Keys::ShowOxygenWidget);
-    show_trainer_speed        = AppSettings::read(settings, Keys::ShowTrainerSpeed);
 
     // Per-metric display mode
     display_hr            = AppSettings::read(settings, Keys::DisplayHr);
@@ -188,9 +191,11 @@ void Account::loadDisplayPrefs() {
 
     // Start-workout trigger and its per-mode threshold values.
     start_trigger       = AppSettings::read(settings, Keys::StartTrigger);
+    if (start_trigger == 2)   // retired speed trigger: speed is derived from power
+        start_trigger = 1;
     value_cadence_start = AppSettings::read(settings, Keys::ValueCadenceStart);
     value_power_start   = AppSettings::read(settings, Keys::ValuePowerStart);
-    value_speed_start   = AppSettings::read(settings, Keys::ValueSpeedStart);
+    AppSettings::remove(settings, Keys::ValueSpeedStart);
 
     // The last-selected config page.
     last_index_selected_config_workout = AppSettings::read(settings, Keys::LastIndexSelectedConfigWorkout);
@@ -207,7 +212,7 @@ void Account::loadDisplayPrefs() {
 
     // Power-meter / virtual-speed / included-content preferences.
     use_pm_for_cadence    = AppSettings::read(settings, Keys::UsePmForCadence);
-    use_pm_for_speed      = AppSettings::read(settings, Keys::UsePmForSpeed);
+    AppSettings::remove(settings, Keys::UsePmForSpeed);
     show_included_workout = AppSettings::read(settings, Keys::ShowIncludedWorkout);
     rowing_mode = AppSettings::read(settings, Keys::RowingMode);
 
@@ -226,11 +231,11 @@ void Account::loadDisplayPrefs() {
     show_hr_target          = AppSettings::read(settings, Keys::ShowHrTarget);
     show_power_target       = AppSettings::read(settings, Keys::ShowPowerTarget);
     show_cadence_target     = AppSettings::read(settings, Keys::ShowCadenceTarget);
-    show_speed_target       = AppSettings::read(settings, Keys::ShowSpeedTarget);
+    AppSettings::remove(settings, Keys::ShowSpeedTarget);
     show_hr_curve           = AppSettings::read(settings, Keys::ShowHrCurve);
     show_power_curve        = AppSettings::read(settings, Keys::ShowPowerCurve);
     show_cadence_curve      = AppSettings::read(settings, Keys::ShowCadenceCurve);
-    show_speed_curve        = AppSettings::read(settings, Keys::ShowSpeedCurve);
+    AppSettings::remove(settings, Keys::ShowSpeedCurve);
 
     // Sound
     sound_player_vol               = AppSettings::read(settings, Keys::SoundPlayerVol);
@@ -255,10 +260,8 @@ void Account::saveDisplayPrefs() {
     AppSettings::write(settings, Keys::ShowPowerWidget, show_power_widget);
     AppSettings::write(settings, Keys::ShowPowerBalanceWidget, show_power_balance_widget);
     AppSettings::write(settings, Keys::ShowCadenceWidget, show_cadence_widget);
-    AppSettings::write(settings, Keys::ShowSpeedWidget, show_speed_widget);
     AppSettings::write(settings, Keys::ShowCaloriesWidget, show_calories_widget);
     AppSettings::write(settings, Keys::ShowOxygenWidget, show_oxygen_widget);
-    AppSettings::write(settings, Keys::ShowTrainerSpeed, show_trainer_speed);
 
     AppSettings::write(settings, Keys::DisplayHr, display_hr);
     AppSettings::write(settings, Keys::DisplayPower, display_power);
@@ -272,7 +275,6 @@ void Account::saveDisplayPrefs() {
     AppSettings::write(settings, Keys::StartTrigger, start_trigger);
     AppSettings::write(settings, Keys::ValueCadenceStart, value_cadence_start);
     AppSettings::write(settings, Keys::ValuePowerStart, value_power_start);
-    AppSettings::write(settings, Keys::ValueSpeedStart, value_speed_start);
 
     // The last-selected config page.
     AppSettings::write(settings, Keys::LastIndexSelectedConfigWorkout, last_index_selected_config_workout);
@@ -290,7 +292,6 @@ void Account::saveDisplayPrefs() {
     // Power-meter / virtual-speed / included-content preferences.
     // Formerly server-saved; persisted locally so they survive a restart.
     AppSettings::write(settings, Keys::UsePmForCadence, use_pm_for_cadence);
-    AppSettings::write(settings, Keys::UsePmForSpeed, use_pm_for_speed);
     AppSettings::write(settings, Keys::ShowIncludedWorkout, show_included_workout);
     AppSettings::write(settings, Keys::RowingMode, rowing_mode);
 
@@ -304,11 +305,9 @@ void Account::saveDisplayPrefs() {
     AppSettings::write(settings, Keys::ShowHrTarget, show_hr_target);
     AppSettings::write(settings, Keys::ShowPowerTarget, show_power_target);
     AppSettings::write(settings, Keys::ShowCadenceTarget, show_cadence_target);
-    AppSettings::write(settings, Keys::ShowSpeedTarget, show_speed_target);
     AppSettings::write(settings, Keys::ShowHrCurve, show_hr_curve);
     AppSettings::write(settings, Keys::ShowPowerCurve, show_power_curve);
     AppSettings::write(settings, Keys::ShowCadenceCurve, show_cadence_curve);
-    AppSettings::write(settings, Keys::ShowSpeedCurve, show_speed_curve);
 
     AppSettings::write(settings, Keys::SoundPlayerVol, sound_player_vol);
     AppSettings::write(settings, Keys::EnableSound, enable_sound);

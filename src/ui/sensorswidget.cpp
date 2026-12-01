@@ -37,7 +37,7 @@ void SensorsWidget::addSimulatedSensorsGroup(QVBoxLayout *layout)
     QGroupBox *simulatedGroup = new QGroupBox(tr("Simulated Sensors"), this);
     QVBoxLayout *simulatedLayout = new QVBoxLayout(simulatedGroup);
     simulatedLayout->setSpacing(4);
-    m_simulatedSensorsCheck = new QCheckBox(tr("Use simulated sensors (power, heart rate, cadence, speed, and a 2nd power meter)"), simulatedGroup);
+    m_simulatedSensorsCheck = new QCheckBox(tr("Use simulated sensors (power, heart rate, cadence, and a 2nd power meter)"), simulatedGroup);
     m_simulatedSensorsCheck->setObjectName(QStringLiteral("checkSimulatedSensors"));
     connect(m_simulatedSensorsCheck, &QCheckBox::toggled, this, &SensorsWidget::onSimulatedSensorsToggled);
     simulatedLayout->addWidget(m_simulatedSensorsCheck);
@@ -296,7 +296,7 @@ void SensorsWidget::refreshRow(int rowIndex)
     if (!slot.deviceLabel)
         return;
 
-    // A paired FTMS trainer reports power, cadence and speed over one
+    // A paired FTMS trainer reports power and cadence over one
     // connection, so its dedicated slots are redundant — disable scanning and
     // show why. A previously-saved device stays clearable so it can be removed.
     // (BtleSensorStore is desktop-only; the WASM build never reaches here.)

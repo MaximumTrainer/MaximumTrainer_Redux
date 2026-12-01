@@ -392,21 +392,9 @@ void DialogConfig::initUi() {
         ui->label_value->setText(tr("watts"));
         ui->spinBox_value->setValue(account->value_power_start);
     }
-    /// 2 - Speed
-    else if (startTrigger == 2){
-        ui->comboBox_startTrigger->setCurrentIndex(2);
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        if (account->distance_in_km)
-            ui->label_value->setText(tr("km/h"));
-        else ///MPH
-            ui->label_value->setText(tr("mph"));
-        ui->spinBox_value->setValue(account->value_speed_start);
-    }
-    /// 2 - Button
+    /// 3 - Button
     else {
-        ui->comboBox_startTrigger->setCurrentIndex(3);
+        ui->comboBox_startTrigger->setCurrentIndex(2);
         ui->label_isOver->setVisible(false);
         ui->label_value->setVisible(false);
         ui->spinBox_value->setVisible(false);
@@ -428,13 +416,6 @@ void DialogConfig::initUi() {
     ///Cadence widget
     ui->checkBox_enableCadence->setChecked(account->show_cadence_widget);
     ui->comboBox_displayCadence->setEnabled(account->show_cadence_widget);
-
-    ///Speed widget
-    ui->checkBox_enableSpeed->setChecked(account->show_speed_widget);
-
-    ///Speed widget
-    ui->checkBox_showTrainerSpeed->setChecked(account->show_trainer_speed);
-
 
     ///Calories widget
     ui->checkBox_enableCalories->setChecked(account->show_calories_widget);
@@ -466,7 +447,6 @@ void DialogConfig::initUi() {
     ui->checkBox_CadenceCurve->setChecked(account->show_cadence_curve);
     ui->checkBox_HeartRateCurve->setChecked(account->show_hr_curve);
     ui->checkBox_PowerCurve->setChecked(account->show_power_curve);
-    ui->checkBox_SpeedCurve->setChecked(account->show_speed_curve);
 
     ui->horizontalSlider_volume->setValue(account->sound_player_vol);
     ui->label_valueVolume->setText(QString::number(account->sound_player_vol) + "%");
@@ -504,9 +484,6 @@ void DialogConfig::on_checkBox_CadenceCurve_clicked(bool checked) {
 }
 void DialogConfig::on_checkBox_HeartRateCurve_clicked(bool checked) {
     if (parentDialog) parentDialog->mainPlot->showHideCurveHeartRate(checked);
-}
-void DialogConfig::on_checkBox_SpeedCurve_clicked(bool checked) {
-    if (parentDialog) parentDialog->mainPlot->showHideCurveSpeed(checked);
 }
 
 void DialogConfig::on_checkBox_seperator_clicked(bool checked)
@@ -568,14 +545,6 @@ void DialogConfig::on_comboBox_displayHR_currentIndexChanged(int index) {
         if (parentDialog) parentDialog->showHeartRateDisplayWidget(index + 1);
 }
 
-void DialogConfig::on_checkBox_showTrainerSpeed_clicked(bool checked)
-{
-
-    account->show_trainer_speed = checked;
-    if (parentDialog) parentDialog->showTrainerSpeed(checked);
-}
-
-
 void DialogConfig::on_checkBox_enablePower_clicked(bool checked) {
 
     account->show_power_widget = checked;
@@ -634,12 +603,6 @@ void DialogConfig::on_comboBox_displayCadence_currentIndexChanged(int index) {
         if (parentDialog) parentDialog->showCadenceDisplayWidget(index + 1);
 }
 
-void DialogConfig::on_checkBox_enableSpeed_clicked(bool checked) {
-
-    account->show_speed_widget = checked;
-    if (parentDialog) parentDialog->showSpeedDisplayWidget();
-
-}
 void DialogConfig::on_checkBox_enableOxygen_clicked(bool checked)
 {
     account->show_oxygen_widget = checked;
@@ -655,7 +618,7 @@ void DialogConfig::on_checkBox_enableCalories_clicked(bool checked) {
 }
 
 
-/// Start workout with 0- Cadence 1- Power 2- Button
+/// Start workout with combo index 0- Cadence 1- Power 2- Button (saved as 3)
 void DialogConfig::on_comboBox_startTrigger_activated(int index) {
 
     if (index == 0) {
@@ -671,16 +634,6 @@ void DialogConfig::on_comboBox_startTrigger_activated(int index) {
         ui->spinBox_value->setVisible(true);
         ui->label_value->setText(tr("watts"));
         ui->spinBox_value->setValue(account->value_power_start);
-    }
-    else if (index == 2) {
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        if (account->distance_in_km)
-            ui->label_value->setText(tr("km/h"));
-        else ///MPH
-            ui->label_value->setText(tr("mph"));
-        ui->spinBox_value->setValue(account->value_speed_start);
     }
     else {
         ui->label_isOver->setVisible(false);
@@ -753,10 +706,6 @@ void DialogConfig::saveSettings() {
         account->start_trigger = 1;
         account->value_power_start = ui->spinBox_value->value();
     }
-    else if (startTrigger == 2) {
-        account->start_trigger = 2;
-        account->value_speed_start = ui->spinBox_value->value();
-    }
     /// 2 - Button
     else {
         account->start_trigger = 3;
@@ -787,7 +736,6 @@ void DialogConfig::saveSettings() {
     account->show_cadence_curve = ui->checkBox_CadenceCurve->isChecked();
     account->show_hr_curve = ui->checkBox_HeartRateCurve->isChecked();
     account->show_power_curve = ui->checkBox_PowerCurve->isChecked();
-    account->show_speed_curve = ui->checkBox_SpeedCurve->isChecked();
 
 
     account->sound_player_vol = ui->horizontalSlider_volume->value();

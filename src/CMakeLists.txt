@@ -83,7 +83,6 @@ target_sources(mt_core PRIVATE
     ui/plots/workoutplot.cpp ui/plots/workoutplotlist.cpp ui/plots/markeritem.cpp
     ui/plots/iconitem.cpp ui/plots/zoneitem.cpp ui/plots/workoutplotzoomer.cpp
     ui/plots/curvedatacadence.cpp ui/plots/curvedatapower.cpp ui/plots/curvedataheartrate.cpp
-    ui/plots/curvedataspeed.cpp
     # ui/workout_editor
     ui/workout_editor/repeatwidget.cpp ui/workout_editor/mycreatorplot.cpp
     ui/workout_editor/workoutcreator.cpp ui/workout_editor/intervaldelegate.cpp

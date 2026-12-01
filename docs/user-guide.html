@@ -574,7 +574,7 @@
               <tr><td>Smart trainer</td><td>Start pedalling for a few seconds</td></tr>
               <tr><td>Power meter</td><td>Start pedalling</td></tr>
               <tr><td>Heart rate strap</td><td>Moisten the electrode contacts and put it on</td></tr>
-              <tr><td>Speed / cadence sensor</td><td>Spin the crank or wheel</td></tr>
+              <tr><td>Cadence sensor</td><td>Spin the crank</td></tr>
               <tr><td>Moxy muscle-oxygen sensor</td><td>Press the activation button or begin exercise</td></tr>
             </tbody>
           </table>
@@ -584,7 +584,7 @@
         <p>
           Sensors are paired on the <strong>Devices</strong> tab in the left sidebar of the main
           window. It has one slot per sensor role — <strong>Trainer</strong>, <strong>Power</strong>,
-          <strong>Cadence / Speed</strong>, <strong>Heart Rate</strong>, and
+          <strong>Cadence</strong>, <strong>Heart Rate</strong>, and
           <strong>Muscle Oxygen</strong> — and you assign one device to each role.
         </p>
 
@@ -650,7 +650,7 @@
               <tr>
                 <td>Cycling Speed &amp; Cadence</td>
                 <td><code>0x1816</code></td>
-                <td>Speed (km/h) · Cadence (rpm)</td>
+                <td>Cadence (rpm)</td>
                 <td>❌ No</td>
               </tr>
               <tr>
@@ -755,7 +755,7 @@
               Trainer slot. The two pairings are saved <strong>separately</strong>, so switching
               between cycling and rowing never re-pairs your devices.</li>
           <li>The workout dashboard adapts: the cadence box shows
-              <strong>Stroke Rate (spm)</strong> and the speed box shows
+              <strong>Stroke Rate (spm)</strong> and the workout card shows
               <strong>Pace per 500&nbsp;m</strong> (e.g. <code>2:05</code>).</li>
           <li>Workout power targets and ERG control work as for cycling — rowing ergometer
               watts are real watts.</li>
@@ -1014,7 +1014,7 @@
               <tr><td><strong>Power</strong></td><td>Live power output in watts from your trainer or power meter.</td></tr>
               <tr><td><strong>Heart rate</strong></td><td>Live beats per minute from your HR strap. Metric boxes colour against the interval target: on target, too low, or too high.</td></tr>
               <tr><td><strong>Cadence</strong></td><td>Live pedalling cadence in rpm.</td></tr>
-              <tr><td><strong>Speed</strong></td><td>Live speed in km/h.</td></tr>
+              <tr><td><strong>Speed</strong></td><td>Virtual speed in km/h, worked out from your power and weight (in the workout card).</td></tr>
               <tr><td><strong>L/R Balance</strong></td><td>Left/right power split (%) — only shown when a dual-sided power meter is connected.</td></tr>
               <tr><td><strong>SmO₂ / tHb</strong></td><td>Muscle oxygen saturation and total haemoglobin — only shown when a Moxy sensor is connected.</td></tr>
               <tr><td><strong>Calories</strong></td><td>Estimated kilojoules / kcal burned, calculated from power data.</td></tr>
@@ -1047,12 +1047,11 @@
             <tbody>
               <tr><td><strong>Cadence</strong></td><td>your cadence rises above a set value (default 40 rpm)</td></tr>
               <tr><td><strong>Power</strong></td><td>your power rises above a set wattage</td></tr>
-              <tr><td><strong>Speed</strong></td><td>your speed rises above a set km/h (or mph)</td></tr>
               <tr><td><strong>Button press</strong> (default for new users)</td><td>only when you press <strong>Start</strong> (or <kbd>Space</kbd>) — no auto-start</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Cadence, Power and Speed also pause the workout when you drop below the value; with Button press, you pause it yourself.</p>
+        <p>Cadence and Power also pause the workout when you drop below the value; with Button press, you pause it yourself.</p>
 
         <h3>Playback controls</h3>
         <div class="guide-table-wrap">
@@ -1075,9 +1074,9 @@
           graph of the last seconds over the target band (the power band takes its zone colour). When
           you are off target the card gets a coloured bar on its left edge and the graph a tinted
           background: <strong>red</strong> below, <strong>amber</strong> above (the value takes the
-          same colour); on target the card stays plain and says <em>on target</em>. Speed, power balance and
-          muscle oxygen show a live 30-second trend; the workout card shows NP, IF, TSS, kcal and
-          distance. The power card also tags the current target with its zone (for example
+          same colour); on target the card stays plain and says <em>on target</em>. Power balance and
+          muscle oxygen show a live 30-second trend; the workout card shows NP, IF, TSS, kcal,
+          distance and speed. The power card also tags the current target with its zone (for example
           <em>Z4 Threshold</em>) in the zone's colour.
         </p>
 

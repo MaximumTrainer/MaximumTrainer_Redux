@@ -5,7 +5,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include "account.h"
-#include "myconstants.h"
 #include "powerzones.h"
 #include "util.h"
 
@@ -31,10 +30,8 @@ InfoWidget::InfoWidget(QWidget *parent) : QWidget(parent), ui(new Ui::InfoWidget
         QLabel#label_avgWorkout,  QLabel#label_maxWorkout { font: 600 13pt 'Inter'; }
         QLabel#label_WorkoutTxt, QLabel#label_AvgIntervalTxt,
         QLabel#label_AverageTxt, QLabel#label_MaximumTxt,
-        QLabel#label_trainerSpeedTxt { font: 600 8pt 'Inter'; color: #8d8d8d; }
     )"));
 
-    useMile = false;
 
     target = -1;
     ui->label_currentValue->setText(QStringLiteral("0"));
@@ -43,7 +40,6 @@ InfoWidget::InfoWidget(QWidget *parent) : QWidget(parent), ui(new Ui::InfoWidget
     ui->label_range->setVisible(false);
     ui->label_targetValue->setVisible(false);
     ui->label_imageTarget->setVisible(false);
-    ui->label_trainerSpeedTxt->setVisible(false);
 
 
     isStopped = true;
@@ -102,22 +98,7 @@ void InfoWidget::setUserData(double FTP, double LTHR) {
 }
 
 
-///Only for speed widget
 void InfoWidget::setValue(double v) {
-
-    // Rowing (Beta): the speed channel carries the pace-equivalent km/h from
-    // the rower; show it as time per 500 m instead of a speed.
-    if (rowingMode && type == InfoWidget::SPEED) {
-        if (v <= 0.5) {
-            ui->label_currentValue->setText(QStringLiteral("-"));
-            return;
-        }
-        const int paceSec = qRound(1800.0 / v);
-        ui->label_currentValue->setText(QStringLiteral("%1:%2")
-            .arg(paceSec / 60)
-            .arg(paceSec % 60, 2, 10, QLatin1Char('0')));
-        return;
-    }
 
     if (v == 0) {
         ui->label_currentValue->setText(QStringLiteral("0"));
@@ -126,33 +107,10 @@ void InfoWidget::setValue(double v) {
         ui->label_currentValue->setText(QStringLiteral("-"));
     }
     else {
-        if (useMile)
-            v = v* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
-
         ui->label_currentValue->setText(QString::number(v, 'f', 1));
     }
 }
 
-///Only for speed widget - trainer Speed in M/S
-/// //////////////////////////////////////////////////////////////////////////////////////////////////
-void InfoWidget::setTrainerSpeed(double v) {
-
-    if (v == 0) {
-        ui->label_trainerSpeed->setText("0");
-    }
-    else if(v < 0) {
-        ui->label_trainerSpeed->setText("-");
-    }
-    else {
-        if (useMile)
-            v = v* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
-
-        ui->label_trainerSpeed->setText("" + QString::number(v, 'f', 1));
-
-
-    }
-
-}
 
 
 void InfoWidget::setValue( int value ) {
@@ -229,47 +187,19 @@ void InfoWidget::targetChanged(double percentageValue, int range) {
 
 void InfoWidget::maxIntervalChanged(double avg) {
 
-    if (type == InfoWidget::SPEED) {
-
-        if (useMile) {
-            avg = avg* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
-        }
-
-        QString text =  locale.toString(avg, 'f', 1);
-        ui->label_maxInterval->setText(text);
-    }
-    else {
-        ui->label_maxInterval->setText(QString::number(qRound(avg)));
-    }
-
+    ui->label_maxInterval->setText(QString::number(qRound(avg)));
 }
 void InfoWidget::maxWorkoutChanged(double avg) {
 
-    if (type == InfoWidget::SPEED) {
-
-        if (useMile)
-            avg = avg* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
-
-        QString text =  locale.toString(avg, 'f', 1);
-        ui->label_maxWorkout->setText(text);
-    }
-    else {
-        ui->label_maxWorkout->setText(QString::number(qRound(avg)));
-    }
+    ui->label_maxWorkout->setText(QString::number(qRound(avg)));
 }
 void InfoWidget::avgIntervalChanged(double avg) {
-
-    if (useMile)
-        avg = avg* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
 
     QString text =  locale.toString(avg, 'f', 1);
     ui->label_avgInterval->setText(text);
 
 }
 void InfoWidget::avgWorkoutChanged(double avg) {
-
-    if (useMile)
-        avg = avg* constants::GLOBAL_CONST_CONVERT_KMH_TO_MILES;
 
     QString text =  locale.toString(avg, 'f', 1);
     ui->label_avgWorkout->setText(text);
@@ -285,7 +215,6 @@ void InfoWidget::setTypeInfoBox(TypeInfoBox type) {
     const qreal dpr = devicePixelRatioF();
     QPixmap pixmapPower   = Util::loadIconForDpr(":/image/icon/power2", size, dpr);
     QPixmap pixmapCadence = Util::loadIconForDpr(":/image/icon/crank2", size, dpr);
-    QPixmap pixmapSpeed   = Util::loadIconForDpr(":/image/icon/speed",  size, dpr);
     QPixmap pixmapHr      = Util::loadIconForDpr(":/image/icon/heart2", size, dpr);
     QPixmap pixmapTarget  = Util::loadIconForDpr(":/image/icon/target", size - 10, dpr);
 
@@ -295,7 +224,6 @@ void InfoWidget::setTypeInfoBox(TypeInfoBox type) {
     //    ui->label_imageTarget->setP margin left
 
     m_caption->setText(type == InfoWidget::HEART_RATE ? tr("HEART RATE")
-                       : type == InfoWidget::SPEED    ? tr("SPEED")
                        : type == InfoWidget::CADENCE  ? tr("CADENCE")
                                                       : tr("POWER"));
     refreshUnit();
@@ -307,16 +235,6 @@ void InfoWidget::setTypeInfoBox(TypeInfoBox type) {
 
         ui->label_image->setPixmap(pixmapHr);
         ui->label_image->setToolTip(tr("Heart Rate - bpm"));
-    }
-    else if (type == InfoWidget::SPEED) {
-        ui->label_image->setStyleSheet("image: url(:/image/icon/speed)");
-        ui->label_image->setToolTip(tr("Speed - km/h"));
-        ui->label_currentValue->setToolTip(tr("Speed - km/h"));
-
-        ui->label_image->setPixmap(pixmapSpeed);
-        ui->label_image->setToolTip(tr("Speed - km/h"));
-
-        ui->label_trainerSpeedTxt->setVisible(true);
     }
     else if (type == InfoWidget::CADENCE) {
         ui->label_currentValue->setToolTip(tr("Cadence - rpm"));
@@ -341,22 +259,15 @@ void InfoWidget::setRowingMode(bool rowing) {
     rowingMode = rowing;
     if (m_caption && rowing && type == InfoWidget::CADENCE)
         m_caption->setText(tr("STROKE RATE"));
-    if (m_caption && rowing && type == InfoWidget::SPEED)
-        m_caption->setText(tr("PACE"));
     refreshUnit();
     if (!rowing)
         return;
-    // Rowing (Beta): the cadence channel carries stroke rate and the speed
-    // channel carries the pace equivalent — relabel the tooltips to match.
+    // Rowing (Beta): the cadence channel carries stroke rate.
     if (type == InfoWidget::CADENCE) {
         ui->label_currentValue->setToolTip(tr("Stroke Rate - spm"));
         ui->label_targetValue->setToolTip(tr("Target Stroke Rate - spm"));
         ui->label_range->setToolTip(tr("Difference from Target Stroke Rate - spm"));
         ui->label_image->setToolTip(tr("Stroke Rate - spm"));
-    }
-    else if (type == InfoWidget::SPEED) {
-        ui->label_currentValue->setToolTip(tr("Pace - per 500 m"));
-        ui->label_image->setToolTip(tr("Pace - per 500 m"));
     }
 }
 
@@ -365,18 +276,6 @@ void InfoWidget::setStopped(bool b) {
     isStopped = b;
 }
 
-void InfoWidget::setUseMiles(bool b) {
-    useMile = b;
-    refreshUnit();
-    ui->label_image->setStyleSheet("image: url(:/image/icon/speed)");
-    ui->label_image->setToolTip(tr("Speed - mph"));
-    ui->label_currentValue->setToolTip(tr("Speed - mph"));
-}
-
-void InfoWidget::setTrainerSpeedVisible(bool b) {
-    ui->label_trainerSpeed->setVisible(b);
-    ui->label_trainerSpeedTxt->setVisible(b);
-}
 
 
 QString InfoWidget::unitText() const
@@ -385,8 +284,6 @@ QString InfoWidget::unitText() const
     case InfoWidget::POWER:      return QStringLiteral("W");
     case InfoWidget::HEART_RATE: return QStringLiteral("bpm");
     case InfoWidget::CADENCE:    return rowingMode ? QStringLiteral("spm") : QStringLiteral("rpm");
-    case InfoWidget::SPEED:      return rowingMode ? QStringLiteral("/500m")
-                                      : useMile ? QStringLiteral("mph") : QStringLiteral("km/h");
     default:                     return QString();
     }
 }

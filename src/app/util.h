@@ -28,7 +28,6 @@ public:
         LINE_HEARTRATE,
         SQUARE_HEARTRATE,
 
-        LINE_SPEED,
 
         TOO_LOW,
         TOO_HIGH,

@@ -159,7 +159,6 @@ public slots:
 
 
     void setPmForCadence(bool usedFor);
-    void setPmForSpeed(bool usedFor);
 
 
     void workoutExecuting();

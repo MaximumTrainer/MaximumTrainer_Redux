@@ -21,7 +21,6 @@
 #include "curvedatacadence.h"
 #include "curvedatapower.h"
 #include "curvedataheartrate.h"
-#include "curvedataspeed.h"
 
 
 /// TimeScaleDraw
@@ -420,7 +419,6 @@ void WorkoutPlot::init(bool firstInit) {
         QColor colorCadence = Util::getColor(Util::LINE_CADENCE);
         QColor colorPower = Util::getColor(Util::LINE_POWER);
         QColor colorHeartRate = Util::getColor(Util::LINE_HEARTRATE);
-        QColor colorSpeed = Util::getColor(Util::LINE_SPEED);
 
 
         grid = new QwtPlotGrid();
@@ -461,16 +459,6 @@ void WorkoutPlot::init(bool firstInit) {
         cadenceCurve->setPaintAttribute(QwtPlotCurve::FilterPoints, true);
         cadenceCurve->setData(new CurveDataCadence() );
         cadenceCurve->attach(this);
-
-        speedCurve = new QwtPlotCurve();
-        speedCurve->setRenderHint( QwtPlotItem::RenderAntialiased, true );
-        speedCurve->setStyle( QwtPlotCurve::Lines );
-        speedCurve->setPaintAttribute( QwtPlotCurve::ClipPolygons, false );
-        speedCurve->setZ(21);
-        speedCurve->setPen( QPen( colorSpeed, 1.5 ) );
-        speedCurve->setPaintAttribute(QwtPlotCurve::FilterPoints, true);
-        speedCurve->setData(new CurveDataSpeed() );
-        speedCurve->attach(this);
     }
 
 
@@ -1011,10 +999,6 @@ void WorkoutPlot::showHideCurveCadence(bool show) {
 }
 void WorkoutPlot::showHideCurveHeartRate(bool show) {
     hrCurve->setVisible(show);
-    replot();
-}
-void WorkoutPlot::showHideCurveSpeed(bool show) {
-    speedCurve->setVisible(show);
     replot();
 }
 

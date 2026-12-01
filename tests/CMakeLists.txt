@@ -262,7 +262,7 @@ mt_add_test(ui_screens_tests QWT
         "${SRC}/ui/components/faderlabel.cpp" "${SRC}/ui/components/shapefactory.cpp"
         "${SRC}/ui/components/sensorstatusstrip.cpp"
         "${SRC}/ui/plots/curvedatacadence.cpp" "${SRC}/ui/plots/curvedataheartrate.cpp"
-        "${SRC}/ui/plots/curvedatapower.cpp" "${SRC}/ui/plots/curvedataspeed.cpp"
+        "${SRC}/ui/plots/curvedatapower.cpp"
         "${SRC}/ui/plots/workoutplot.cpp" "${SRC}/ui/plots/zoneitem.cpp"
         "${SRC}/fitness/powerzones.cpp"
         "${SRC}/ui/workout_editor/myqwtpickermachine.cpp"
