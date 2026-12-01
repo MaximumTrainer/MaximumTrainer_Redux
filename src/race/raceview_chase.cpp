@@ -8,16 +8,16 @@
 #include <QPainter>
 #include <QPolygonF>
 #include <QVector3D>
-#include <QVector4D>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <optional>
 
 namespace {
 
 const QColor kYou(0xf0, 0x8a, 0x44);
-const QColor kRider(0x7f, 0x9f, 0xd6);
+const QColor kRider(0x5f, 0x86, 0xcc);
 const QColor kDraft(0x4c, 0xc0, 0x8f);
 const QColor kSprint(0xef, 0x4b, 0x3f);
 const QColor kRoad(0x5b, 0x62, 0x6c);
@@ -25,20 +25,28 @@ const QColor kSkyTop(0x4a, 0x7f, 0xbf);
 const QColor kSkyHorizon(0xb8, 0xd4, 0xec);
 const QColor kGrassNear(0x4f, 0x8a, 0x3c);
 const QColor kGrassFar(0x86, 0xb0, 0x6a);
+const QColor kHaze(0x9c, 0xbf, 0x8a);
+const QColor kShorts(0x2b, 0x2d, 0x33);
+const QColor kTyre(0x1c, 0x1d, 0x20);
+const QColor kTrunk(0x6b, 0x4a, 0x2f);
 
 constexpr double kRoadHalfWidthM = 3.2;
 constexpr double kLaneSpacingM = 1.2;
 constexpr int kLanes = 4;
-constexpr double kCameraBackM = 10.0;
-constexpr double kCameraUpM = 4.2;
+constexpr double kCameraBackM = 8.0;
+constexpr double kCameraUpM = 3.4;
 constexpr double kLookAheadM = 18.0;
+constexpr double kTurnChordM = 22.0;     // the camera faces where the road is 22 m on
+constexpr double kCameraTurnSec = 0.6;   // how quickly the camera follows a bend
+constexpr double kPitchShare = 0.6;      // tilts with 60 % of the slope, so climbs look like ramps
 constexpr double kViewDistanceM = 400.0;
+constexpr double kSceneryRangeM = 260.0;
 constexpr double kNearM = 0.3;
 constexpr double kFovDeg = 60.0;
-constexpr double kRiderRadiusM = 0.32;
-constexpr double kDotHeightM = 0.55;
 constexpr double kNameRangeM = 30.0;
 constexpr double kMinRiderGapM = 2.6;
+constexpr double kPostSpacingM = 10.0;
+constexpr double kTreeSlotM = 13.0;
 
 QColor gradeTint(double grade)
 {
@@ -57,6 +65,21 @@ QColor fade(const QColor &near, const QColor &far, double share)
     return QColor::fromRgbF(static_cast<float>(near.redF() + (far.redF() - near.redF()) * t),
                             static_cast<float>(near.greenF() + (far.greenF() - near.greenF()) * t),
                             static_cast<float>(near.blueF() + (far.blueF() - near.blueF()) * t));
+}
+
+// 0..1, the same for the same slot every lap.
+double scatter(qint64 slot, int salt)
+{
+    quint64 x = static_cast<quint64>(slot) * 0x9E3779B97F4A7C15ULL + static_cast<quint64>(salt) * 0xBF58476D1CE4E5B9ULL;
+    x ^= x >> 31;
+    x *= 0x94D049BB133111EBULL;
+    x ^= x >> 29;
+    return static_cast<double>(x % 10000) / 10000.0;
+}
+
+double wrapAngle(double radians)
+{
+    return std::remainder(radians, 2.0 * M_PI);
 }
 
 // Projects points seen by a camera onto the map area.
@@ -96,6 +119,78 @@ private:
     double m_focalPx = 1.0;
 };
 
+struct RiderLook {
+    QColor jersey;
+    int number = 0;
+    double pedalPhase = 0.0;   // radians
+    bool sprintFlash = false;
+    bool drafting = false;
+};
+
+// A rider seen from behind, standing on \a ground at \a pxPerM pixels per
+// metre. Returns the y of the top of the helmet, for the name tag.
+double drawRider(QPainter &painter, const QPointF &ground, double pxPerM, const RiderLook &look)
+{
+    auto at = [&](double x, double y) { return QPointF(ground.x() + x * pxPerM, ground.y() - y * pxPerM); };
+    auto box = [&](double left, double bottom, double right, double top) { return QRectF(at(left, top), at(right, bottom)); };
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 70));
+    painter.drawEllipse(ground, 0.45 * pxPerM, 0.12 * pxPerM);
+    if (look.drafting) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(kDraft, std::max(1.5, 0.06 * pxPerM)));
+        painter.drawEllipse(ground, 0.6 * pxPerM, 0.2 * pxPerM);
+        painter.setPen(Qt::NoPen);
+    }
+    if (pxPerM * 1.5 < 7.0) {   // far away: a speck in the jersey colour
+        painter.setBrush(look.jersey);
+        const double radius = std::max(1.5, 0.35 * pxPerM);
+        painter.drawEllipse(at(0, 0.7), radius, radius * 1.5);
+        return at(0, 1.5).y();
+    }
+
+    // Rear wheel, edge on.
+    painter.setBrush(kTyre);
+    painter.drawRoundedRect(box(-0.035, 0.0, 0.035, 0.68), 0.03 * pxPerM, 0.03 * pxPerM);
+    // Legs, pedalling: each foot goes round the crank, half a turn apart.
+    constexpr double kCrankM = 0.17;
+    for (const int side : {-1, 1}) {
+        const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
+        const double footY = 0.33 + kCrankM * std::sin(angle);
+        const double footX = side * 0.08;
+        painter.setPen(QPen(kShorts, 0.1 * pxPerM, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(at(side * 0.1, 0.86), at(footX, footY + 0.06));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.drawRoundedRect(box(footX - 0.05, footY, footX + 0.05, footY + 0.07), 0.02 * pxPerM, 0.02 * pxPerM);
+    }
+    // Arms reaching forward to the bars, then the back and the helmet.
+    painter.setPen(QPen(look.jersey.darker(115), 0.08 * pxPerM, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(at(-0.19, 1.16), at(-0.23, 0.98));
+    painter.drawLine(at(0.19, 1.16), at(0.23, 0.98));
+    painter.setPen(look.sprintFlash ? QPen(kSprint, std::max(2.0, 0.05 * pxPerM)) : QPen(Qt::NoPen));
+    painter.setBrush(look.jersey);
+    painter.drawRoundedRect(box(-0.2, 0.8, 0.2, 1.22), 0.09 * pxPerM, 0.09 * pxPerM);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(look.jersey.darker(140));
+    painter.drawEllipse(at(0, 1.34), 0.12 * pxPerM, 0.11 * pxPerM);
+
+    // The race number on the back, once it is big enough to read.
+    const QRectF bib = box(-0.11, 0.9, 0.11, 1.08);
+    if (bib.height() >= 9.0) {
+        painter.setBrush(Qt::white);
+        painter.drawRoundedRect(bib, 0.02 * pxPerM, 0.02 * pxPerM);
+        QFont bibFont = painter.font();
+        bibFont.setBold(true);
+        bibFont.setPixelSize(static_cast<int>(std::clamp(bib.height() * 0.8, 7.0, 40.0)));
+        painter.setFont(bibFont);
+        painter.setPen(Qt::black);
+        painter.drawText(bib, Qt::AlignCenter, QString::number(look.number));
+    }
+    return at(0, 1.46).y();
+}
+
 } // namespace
 
 void RaceView::setCamera(Camera camera)
@@ -103,6 +198,7 @@ void RaceView::setCamera(Camera camera)
     if (camera == m_camera)
         return;
     m_camera = camera;
+    m_cameraRaceSec = -1.0;
     update();
 }
 
@@ -150,15 +246,32 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
                          static_cast<float>(-(ground.y() - origin.y())));
     };
 
-    // The camera rides the road behind you; at the start it waits on the line.
-    QVector3D eye = world(yourDistance - kCameraBackM, 0.0, kCameraUpM);
-    if (yourDistance < kCameraBackM) {
-        const QPointF along = heading(0.0);
-        eye = world(0.0, 0.0, kCameraUpM)
-            - QVector3D(static_cast<float>(along.x()), 0.0f, static_cast<float>(-along.y()))
-                  * static_cast<float>(kCameraBackM - yourDistance);
+    // The camera faces where the road will be a little further on and turns
+    // towards it smoothly, so it swings round a hairpin instead of snapping.
+    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
+    const QPointF here = heading(yourDistance);
+    const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
+                                                                    : std::atan2(here.y(), here.x());
+    const double rise = course.elevationAt(std::min(yourDistance + kLookAheadM, lastDistance)) - originElevation;
+    const double wantedPitch = kPitchShare * std::atan2(rise, kLookAheadM);
+    const double raceSec = m_race->elapsedSec();
+    const double cameraStepSec = raceSec - m_cameraRaceSec;
+    if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
+        m_cameraYaw = wantedYaw;
+        m_cameraPitch = wantedPitch;
+    } else {
+        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
+        m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
+        m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
     }
-    const Lens lens(eye, world(yourDistance + kLookAheadM, 0.0, 0.4), area);
+    m_cameraRaceSec = raceSec;
+    const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
+    const double behindElevation = course.elevationAt(std::max(0.0, yourDistance - kCameraBackM)) - originElevation;
+    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
+        + QVector3D(0.0f, static_cast<float>(std::max(0.0, behindElevation) + kCameraUpM), 0.0f);
+    const QVector3D target = facing * static_cast<float>(kLookAheadM)
+        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
+    const Lens lens(eye, target, area);
 
     painter.save();
     painter.setClipRect(area);
@@ -181,10 +294,10 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
     };
     QVector<Slice> slices;
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
-    for (double distance = std::max(0.0, yourDistance - kCameraBackM - 2.0); distance <= roadEnd + 0.01;) {
+    for (double distance = std::max(0.0, yourDistance - kCameraBackM - 4.0); distance <= roadEnd + 0.01;) {
         slices.append({distance, world(distance, -kRoadHalfWidthM), world(distance, kRoadHalfWidthM),
                        world(distance, -0.08, 0.01), world(distance, 0.08, 0.01), course.gradeAt(distance)});
-        distance += 2.0 + (distance - yourDistance) / 25.0 * (distance > yourDistance ? 1.0 : 0.0);
+        distance += 2.0 + std::max(0.0, distance - yourDistance) / 25.0;
     }
     painter.setPen(Qt::NoPen);
     for (qsizetype index = slices.size() - 1; index >= 1; --index) {
@@ -197,15 +310,18 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
         if (!a || !b || !c || !d)
             continue;
         const double haze = (far.distance - yourDistance) / kViewDistanceM;
-        painter.setBrush(fade(kRoad, kGrassFar.lighter(115), haze * 0.6));
+        painter.setBrush(fade(kRoad, kHaze, haze * 0.6));
         painter.drawPolygon(QPolygonF({a->first, b->first, c->first, d->first}));
         // Edges in the gradient's colour, so a climb shows coming up.
-        const double edge = std::max(1.0, lens.pixels(0.25, a->second));
-        painter.setBrush(fade(gradeTint(near.grade), kGrassFar, haze * 0.6));
-        const QPointF inwardNear = (b->first - a->first) / std::max(1.0, std::hypot(b->first.x() - a->first.x(), b->first.y() - a->first.y())) * edge;
-        const QPointF inwardFar = (c->first - d->first) / std::max(1.0, std::hypot(c->first.x() - d->first.x(), c->first.y() - d->first.y())) * std::max(1.0, lens.pixels(0.25, d->second));
-        painter.drawPolygon(QPolygonF({a->first, a->first + inwardNear, d->first + inwardFar, d->first}));
-        painter.drawPolygon(QPolygonF({b->first, b->first - inwardNear, c->first - inwardFar, c->first}));
+        painter.setBrush(fade(gradeTint(near.grade), kHaze, haze * 0.6));
+        auto inward = [&](const QPointF &from, const QPointF &to, double depth) {
+            const QPointF across = to - from;
+            return across / std::max(1.0, std::hypot(across.x(), across.y())) * std::max(1.0, lens.pixels(0.25, depth));
+        };
+        const QPointF inNear = inward(a->first, b->first, a->second);
+        const QPointF inFar = inward(d->first, c->first, d->second);
+        painter.drawPolygon(QPolygonF({a->first, a->first + inNear, d->first + inFar, d->first}));
+        painter.drawPolygon(QPolygonF({b->first, b->first - inNear, c->first - inFar, c->first}));
         if (static_cast<int>(near.distance / 6.0) % 2 == 0) {
             const auto e = lens.project(near.centreLeft);
             const auto f = lens.project(near.centreRight);
@@ -238,8 +354,70 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
             }
     }
 
-    // Lanes in metres: each rider keeps a lane until a rider just ahead takes
-    // it, then glides over. You take the lane of the wheel you follow.
+    // Everything standing up (riders, posts, trees) is drawn far to near.
+    struct Sprite {
+        double depth;
+        std::function<void()> draw;
+    };
+    QVector<Sprite> sprites;
+
+    // Marker posts every 10 m on both verges: the nearest ones rush past and
+    // give the speed away.
+    const double sceneryEnd = std::min(yourDistance + kSceneryRangeM, lastDistance);
+    const double firstPost = std::ceil(std::max(0.0, yourDistance - kCameraBackM) / kPostSpacingM) * kPostSpacingM;
+    for (double distance = firstPost; distance <= sceneryEnd; distance += kPostSpacingM)
+        for (const int side : {-1, 1}) {
+            const auto foot = lens.project(world(distance, side * (kRoadHalfWidthM + 0.6)));
+            if (!foot)
+                continue;
+            const double pxPerM = lens.pixels(1.0, foot->second);
+            const double haze = (distance - yourDistance) / kSceneryRangeM;
+            const QPointF base = foot->first;
+            sprites.append({foot->second, [&painter, base, pxPerM, haze]() {
+                const double width = std::max(1.0, 0.1 * pxPerM);
+                const QRectF post(base.x() - width / 2, base.y() - pxPerM, width, pxPerM);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(fade(Qt::white, kHaze, haze));
+                painter.drawRect(post);
+                painter.setBrush(fade(kSprint, kHaze, haze));
+                painter.drawRect(QRectF(post.left(), post.top(), post.width(), post.height() * 0.2));
+            }});
+        }
+
+    // Trees off the verges, scattered the same way every lap.
+    const double lapLength = course.isLoop() ? course.lapDistanceM() : 1e12;
+    const auto firstSlot = static_cast<qint64>(std::floor(std::max(0.0, yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
+    const auto lastSlot = static_cast<qint64>(sceneryEnd / kTreeSlotM);
+    for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
+        for (const int side : {-1, 1}) {
+            const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
+            const qint64 key = static_cast<qint64>(std::fmod(slotDistance, lapLength) / kTreeSlotM) * 2 + (side > 0 ? 1 : 0);
+            if (scatter(key, 1) > 0.55)
+                continue;
+            const double distance = slotDistance + scatter(key, 2) * kTreeSlotM;
+            const double lateral = side * (kRoadHalfWidthM + 3.0 + scatter(key, 3) * 14.0);
+            const double heightM = 5.0 + scatter(key, 4) * 5.0;
+            const auto foot = lens.project(world(distance, lateral));
+            if (!foot || foot->second > kSceneryRangeM)
+                continue;
+            const double pxPerM = lens.pixels(1.0, foot->second);
+            const double haze = std::max(0.0, distance - yourDistance) / kSceneryRangeM;
+            const QColor leaves = scatter(key, 5) > 0.5 ? QColor(0x2f, 0x6b, 0x34) : QColor(0x3d, 0x7d, 0x2e);
+            const QPointF base = foot->first;
+            sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, leaves]() {
+                const double trunkWidth = std::max(1.0, 0.35 * pxPerM);
+                const double trunkHeight = 0.4 * heightM * pxPerM;
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(fade(kTrunk, kHaze, haze));
+                painter.drawRect(QRectF(base.x() - trunkWidth / 2, base.y() - trunkHeight, trunkWidth, trunkHeight));
+                painter.setBrush(fade(leaves, kHaze, haze * 0.8));
+                painter.drawEllipse(QPointF(base.x(), base.y() - 0.66 * heightM * pxPerM),
+                                    0.32 * heightM * pxPerM, 0.42 * heightM * pxPerM);
+            }});
+        }
+
+    // Riders. Each keeps a lane until a rider just ahead takes it, then drifts
+    // over; you drift in behind the wheel you follow.
     const int riderCount = static_cast<int>(riders.size());
     if (m_lanes.size() != riderCount) {
         m_lanes.resize(riderCount);
@@ -251,6 +429,7 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
     }
     auto lateralOf = [](double lane) { return (lane - (kLanes - 1) / 2.0) * kLaneSpacingM; };
     const int wheel = you.draftingBehind;
+    const double laneStep = laneStepSec();
     QVector<QPointF> placed;   // (distance, lateral) of the riders laid out so far
     for (const int index : m_displayOrder) {
         const double distance = riders.at(index).distanceM;
@@ -261,17 +440,20 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
             });
         };
         int lane = m_lanes.at(index);
+        double target = lane;
         if (index == 0 && wheel >= 0) {
-            lane = m_lanes.at(wheel);
+            target = m_laneOffsets.at(wheel);
+            lane = static_cast<int>(std::lround(target));
         } else if (!clearOf(lane)) {
             for (const int option : {lane - 1, lane + 1})
                 if (option >= 0 && option < kLanes && clearOf(option)) {
                     lane = option;
                     break;
                 }
+            target = lane;
         }
         m_lanes[index] = lane;
-        m_laneOffsets[index] += (lane - m_laneOffsets.at(index)) * 0.12;
+        m_laneOffsets[index] = glideLane(m_laneOffsets.at(index), target, laneStep);
         placed.append(QPointF(distance, lateralOf(lane)));
     }
 
@@ -279,85 +461,71 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
     for (int place = 0; place < m_displayOrder.size(); ++place)
         positionOf[m_displayOrder.at(place)] = place + 1;
 
-    struct Dot {
-        int index;
-        QPointF centre;
-        double radius;
-        double depth;
-    };
-    QVector<Dot> dots;
+    const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
+    const bool drafting = draftState() == DraftState::Drafting;
+    QVector<QRectF> tags;
+    std::optional<QPointF> yourFeet;
+    double yourPxPerM = 0.0;
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
         if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
             continue;
-        const double lateral = lateralOf(m_laneOffsets.at(index));
-        const auto centre = lens.project(world(rider.distanceM, lateral, kDotHeightM));
-        if (!centre)
+        const auto foot = lens.project(world(rider.distanceM, lateralOf(m_laneOffsets.at(index))));
+        if (!foot)
             continue;
-        const double scale = index == 0 ? 1.1 : 1.0;
-        dots.append({index, centre->first, lens.pixels(kRiderRadiusM * scale, centre->second), centre->second});
-        if (const auto shadow = lens.project(world(rider.distanceM, lateral, 0.02))) {
-            const double width = lens.pixels(kRiderRadiusM * 1.3, shadow->second);
-            painter.setBrush(QColor(0, 0, 0, 70));
-            painter.drawEllipse(shadow->first, width, width * 0.3);
+        const double pxPerM = lens.pixels(1.0, foot->second);
+        if (index == 0) {
+            yourFeet = foot->first;
+            yourPxPerM = pxPerM;
         }
-    }
-    std::sort(dots.begin(), dots.end(), [](const Dot &a, const Dot &b) { return a.depth > b.depth; });
-
-    QFont dotFont = font();
-    dotFont.setBold(true);
-    const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
-    QVector<QRectF> tags;
-    for (const Dot &dot : std::as_const(dots)) {
-        const RaceSimulation::Rider &rider = riders.at(dot.index);
-        const double outline = std::clamp(dot.radius * 0.12, 1.0, 4.0);
+        RiderLook look;
+        look.jersey = rider.isYou ? kYou : kRider;
+        look.number = positionOf.at(index);
+        // A crank turn every 2.7 m: about 90 rpm at 40 km/h, slower when slower.
+        look.pedalPhase = rider.distanceM / 2.7 * 2.0 * M_PI;
+        look.sprintFlash = sprinting(index) && flashOn;
+        look.drafting = rider.isYou && drafting;
         // Riders behind you are see-through, so they never hide you.
-        painter.setOpacity(!rider.isYou && gapM(dot.index) < 0.0 ? 0.4 : 1.0);
-        painter.setPen(sprinting(dot.index) && flashOn ? QPen(kSprint, outline * 1.8) : QPen(QColor(255, 255, 255, 200), outline));
-        painter.setBrush(rider.isYou ? kYou : kRider);
-        painter.drawEllipse(dot.centre, dot.radius, dot.radius);
-        if (rider.isYou && draftState() == DraftState::Drafting) {
-            painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(kDraft, outline * 1.5));
-            painter.drawEllipse(dot.centre, dot.radius * 1.3, dot.radius * 1.3);
-        }
-        if (dot.radius >= 7.0) {
-            dotFont.setPixelSize(static_cast<int>(std::clamp(dot.radius * 0.9, 8.0, 40.0)));
-            painter.setFont(dotFont);
+        const double opacity = !rider.isYou && gapM(index) < 0.0 ? 0.45 : 1.0;
+        const bool tagged = !rider.isYou && std::abs(gapM(index)) <= kNameRangeM;
+        const QString name = rider.name;
+        const QPointF base = foot->first;
+        sprites.append({foot->second, [this, &painter, &tags, base, pxPerM, look, opacity, tagged, name]() {
+            painter.setOpacity(opacity);
+            const double top = drawRider(painter, base, pxPerM, look);
+            painter.setOpacity(1.0);
+            if (!tagged || pxPerM < 6.0)
+                return;
+            QFont tagFont = font();
+            tagFont.setBold(true);
+            painter.setFont(tagFont);
+            const double width = QFontMetricsF(tagFont).horizontalAdvance(name) + 12;
+            const QRectF tag(base.x() - width / 2, top - 22, width, 18);
+            if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(tag); }))
+                return;
+            tags.append(tag);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0, 0, 0, 140));
+            painter.drawRoundedRect(tag, 4, 4);
             painter.setPen(Qt::white);
-            painter.drawText(QRectF(dot.centre.x() - dot.radius, dot.centre.y() - dot.radius, 2 * dot.radius, 2 * dot.radius),
-                             Qt::AlignCenter, QString::number(positionOf.at(dot.index)));
-        }
-        painter.setOpacity(1.0);
-        // Name tags over the riders near you, where one fits.
-        if (rider.isYou || std::abs(gapM(dot.index)) > kNameRangeM || dot.radius < 5.0)
-            continue;
-        QFont tagFont = font();
-        tagFont.setBold(true);
-        painter.setFont(tagFont);
-        const double width = QFontMetricsF(tagFont).horizontalAdvance(rider.name) + 12;
-        const QRectF tag(dot.centre.x() - width / 2, dot.centre.y() - dot.radius - 24, width, 18);
-        if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(tag); }))
-            continue;
-        tags.append(tag);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0, 0, 0, 140));
-        painter.drawRoundedRect(tag, 4, 4);
-        painter.setPen(Qt::white);
-        painter.drawText(tag, Qt::AlignCenter, rider.name);
+            painter.drawText(tag, Qt::AlignCenter, name);
+        }});
     }
 
-    // How far back you are and the power you save, under your dot while drafting.
-    if (draftState() == DraftState::Drafting) {
+    std::sort(sprites.begin(), sprites.end(), [](const Sprite &a, const Sprite &b) { return a.depth > b.depth; });
+    for (const Sprite &sprite : std::as_const(sprites))
+        sprite.draw();
+
+    // How far back you are and the power you save, under your wheel while drafting.
+    if (drafting) {
         m_shownSaving = m_shownSaving <= 0.0 ? you.powerSaving : m_shownSaving + (you.powerSaving - m_shownSaving) * 0.1;
-        const auto yours = std::find_if(dots.cbegin(), dots.cend(), [](const Dot &dot) { return dot.index == 0; });
-        if (yours != dots.cend()) {
+        if (yourFeet) {
             QFont tagFont = font();
             tagFont.setBold(true);
             painter.setFont(tagFont);
             const QString label = tr("%1 m · -%2 %").arg(std::max(0.0, gapM(wheel)), 0, 'f', 1).arg(qRound(m_shownSaving * 100));
             const double width = QFontMetricsF(tagFont).horizontalAdvance(label) + 14;
-            const QRectF tag(yours->centre.x() - width / 2, yours->centre.y() + yours->radius * 1.3 + 6, width, 20);
+            const QRectF tag(yourFeet->x() - width / 2, yourFeet->y() + 0.25 * yourPxPerM + 6, width, 20);
             painter.setPen(Qt::NoPen);
             painter.setBrush(kDraft);
             painter.drawRoundedRect(tag, 4, 4);

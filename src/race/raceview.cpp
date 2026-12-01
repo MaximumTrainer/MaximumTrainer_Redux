@@ -287,6 +287,23 @@ void RaceView::updateDisplayOrder()
     m_displayOrder.insert(yourPlace, 0);
 }
 
+double RaceView::laneStepSec() const
+{
+    const double now = m_race->elapsedSec();
+    const double step = m_laneRaceSec < 0.0 ? 0.0 : std::clamp(now - m_laneRaceSec, 0.0, 1.0);
+    m_laneRaceSec = now;
+    return step;
+}
+
+double RaceView::glideLane(double current, double target, double stepSec)
+{
+    constexpr double kEaseSec = 0.9;
+    constexpr double kMaxLanesPerSec = 0.9;
+    const double eased = (target - current) * (1.0 - std::exp(-stepSec / kEaseSec));
+    const double limit = kMaxLanesPerSec * stepSec;
+    return current + std::clamp(eased, -limit, limit);
+}
+
 void RaceView::paintRoute(QPainter &painter, const QRectF &area) const
 {
     const RaceCourse &course = m_race->course();
@@ -333,7 +350,6 @@ void RaceView::paintRoute(QPainter &painter, const QRectF &area) const
     constexpr double kRadius = 8.5;
     constexpr double kYourRadius = 10.0;
     constexpr double kSlot = 2 * kRadius + 2;
-    constexpr double kLaneGlide = 0.12;   // share of the way to the new lane per frame
     constexpr int kLanes = 4;
     // Lane 0..3 across the road, centred on the road's middle line.
     auto laneOffset = [](double lane) { return lane - (kLanes - 1) / 2.0; };
@@ -348,6 +364,7 @@ void RaceView::paintRoute(QPainter &painter, const QRectF &area) const
     }
     const double pixelsPerMetre = std::min(roadArea.width() - 56.0, roadArea.height() - 56.0) / (2.0 * kZoomHalfM);
     const int wheel = you.draftingBehind;
+    const double stepSec = laneStepSec();
     QVector<QPointF> centres(riderCount);
     QVector<QPointF> laneTargets;   // where the riders already placed are heading
     for (const int index : order) {
@@ -365,24 +382,29 @@ void RaceView::paintRoute(QPainter &painter, const QRectF &area) const
         // Stay put if you can; otherwise move one lane over if it is free; if
         // neither neighbour is free, stay and overlap a little rather than hop.
         int lane = m_lanes.at(index);
+        double target = lane;
         if (index == 0 && wheel >= 0) {
-            lane = m_lanes.at(wheel);
+            // Drift over behind the wheel you follow; a quick change of wheel
+            // only bends the drift instead of making you hop.
+            target = m_laneOffsets.at(wheel);
+            lane = static_cast<int>(std::lround(target));
         } else if (!clearOf(lane)) {
             for (const int option : {lane - 1, lane + 1})
                 if (option >= 0 && option < kLanes && clearOf(option)) {
                     lane = option;
                     break;
                 }
+            target = lane;
         }
         m_lanes[index] = lane;
-        m_laneOffsets[index] += (lane - m_laneOffsets.at(index)) * kLaneGlide;
+        m_laneOffsets[index] = glideLane(m_laneOffsets.at(index), target, stepSec);
         laneTargets.append(onRoad + across * (laneOffset(lane) * kSlot));
         centres[index] = onRoad + across * (laneOffset(m_laneOffsets.at(index)) * kSlot);
         if (index == 0) {
             // Drafting: sit behind the wheel you follow instead of beside it. At
             // map scale a wheel is centimetres away, so the dot slides back one slot.
             const double wanted = wheel >= 0 ? std::max(0.0, kSlot - gapM(wheel) * pixelsPerMetre) : 0.0;
-            m_yourSlideBack += (wanted - m_yourSlideBack) * kLaneGlide;
+            m_yourSlideBack += (wanted - m_yourSlideBack) * (1.0 - std::exp(-stepSec / 0.8));
             if (length > 0.01)
                 centres[0] -= direction / length * m_yourSlideBack;
             laneTargets.last() = centres[0];
