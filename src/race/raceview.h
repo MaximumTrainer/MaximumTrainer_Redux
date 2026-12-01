@@ -99,6 +99,7 @@ private:
     mutable double m_cameraYaw = 0.0;       // radians, east = 0; turns smoothly through bends
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at
+    qint64 m_lastPaintMs = 0;
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.
     double laneStepSec() const;

@@ -4,6 +4,8 @@
 #include "racesimulation.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -140,6 +142,18 @@ QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRe
 
 void RaceView::paintEvent(QPaintEvent *)
 {
+    // Diagnostics for the reported one-second freezes: a slow frame, or no
+    // frame at all for a while.
+    QElapsedTimer paintClock;
+    paintClock.start();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_lastPaintMs > 0 && nowMs - m_lastPaintMs > 300)
+        qWarning("race view: no frame for %lld ms", static_cast<long long>(nowMs - m_lastPaintMs));
+    m_lastPaintMs = nowMs;
+    const auto reportSlowFrame = qScopeGuard([&paintClock]() {
+        if (paintClock.elapsed() > 50)
+            qWarning("race view: frame took %lld ms", static_cast<long long>(paintClock.elapsed()));
+    });
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);

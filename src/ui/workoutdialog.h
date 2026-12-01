@@ -517,6 +517,7 @@ private:
     int m_raceCadence = 0;
     int m_raceHeartRate = 0;
     qint64 m_racePowerAtMs = 0;
+    bool m_racePowerWasFresh = true;
     bool testResultShown;
     /// One automatic refresh-and-retry when a Strava upload answers 401.
 

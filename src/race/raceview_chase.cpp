@@ -310,10 +310,16 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
         if (!a || !b || !c || !d)
             continue;
         const double haze = (far.distance - yourDistance) / kViewDistanceM;
-        painter.setBrush(fade(kRoad, kHaze, haze * 0.6));
+        // Outlined in their own colour: anti-aliased slices side by side
+        // otherwise leave a hairline of grass between them.
+        const QColor surface = fade(kRoad, kHaze, haze * 0.6);
+        painter.setPen(QPen(surface, 1.0));
+        painter.setBrush(surface);
         painter.drawPolygon(QPolygonF({a->first, b->first, c->first, d->first}));
         // Edges in the gradient's colour, so a climb shows coming up.
-        painter.setBrush(fade(gradeTint(near.grade), kHaze, haze * 0.6));
+        const QColor verge = fade(gradeTint(near.grade), kHaze, haze * 0.6);
+        painter.setPen(QPen(verge, 1.0));
+        painter.setBrush(verge);
         auto inward = [&](const QPointF &from, const QPointF &to, double depth) {
             const QPointF across = to - from;
             return across / std::max(1.0, std::hypot(across.x(), across.y())) * std::max(1.0, lens.pixels(0.25, depth));
@@ -328,6 +334,7 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
             const auto g = lens.project(far.centreRight);
             const auto h = lens.project(far.centreLeft);
             if (e && f && g && h) {
+                painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor(255, 255, 255, static_cast<int>(200 * (1.0 - haze))));
                 painter.drawPolygon(QPolygonF({e->first, f->first, g->first, h->first}));
             }
