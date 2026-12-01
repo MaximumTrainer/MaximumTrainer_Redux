@@ -127,68 +127,131 @@ struct RiderLook {
     bool drafting = false;
 };
 
-// A rider seen from behind, standing on \a ground at \a pxPerM pixels per
-// metre. Returns the y of the top of the helmet, for the name tag.
-double drawRider(QPainter &painter, const QPointF &ground, double pxPerM, const RiderLook &look)
+// A rider on a bike, built in 3D around \a ground so it turns, climbs and
+// leans with the road: \a forward along the bike, \a right across it, \a up
+// through the frame (tilted when leaning). Returns the screen y of the top of
+// the helmet (for the name tag), or nothing when off screen.
+std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVector3D &ground, const QVector3D &forward,
+                                const QVector3D &right, const QVector3D &up, const QVector3D &cameraForward,
+                                const RiderLook &look)
 {
-    auto at = [&](double x, double y) { return QPointF(ground.x() + x * pxPerM, ground.y() - y * pxPerM); };
-    auto box = [&](double left, double bottom, double right, double top) { return QRectF(at(left, top), at(right, bottom)); };
+    const auto groundOnScreen = lens.project(ground);
+    if (!groundOnScreen)
+        return std::nullopt;
+    const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
+    auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
+        return ground + forward * static_cast<float>(alongM) + right * static_cast<float>(acrossM)
+            + upAxis * static_cast<float>(upM);
+    };
+    const QVector3D level(0, 1, 0);
+    auto at = [&](double alongM, double acrossM, double upM) -> std::optional<QPointF> {
+        const auto projected = lens.project(point(alongM, acrossM, upM, up));
+        return projected ? std::optional<QPointF>(projected->first) : std::nullopt;
+    };
+    auto ring = [&](double alongR, double acrossR) {
+        QPolygonF outline;
+        for (int step = 0; step < 16; ++step) {
+            const double angle = step * M_PI / 8.0;
+            if (const auto projected = lens.project(point(alongR * std::cos(angle), acrossR * std::sin(angle), 0.01, level)))
+                outline.append(projected->first);
+        }
+        return outline;
+    };
+    auto stroke = [&](const QColor &colour, double widthM, std::initializer_list<std::optional<QPointF>> points) {
+        QPolygonF line;
+        for (const auto &projected : points) {
+            if (!projected)
+                return;
+            line.append(*projected);
+        }
+        painter.setPen(QPen(colour, std::max(1.0, widthM * pxPerM), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolyline(line);
+    };
 
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(0, 0, 0, 70));
-    painter.drawEllipse(ground, 0.45 * pxPerM, 0.12 * pxPerM);
+    painter.drawPolygon(ring(0.75, 0.3));
     if (look.drafting) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(kDraft, std::max(1.5, 0.06 * pxPerM)));
-        painter.drawEllipse(ground, 0.6 * pxPerM, 0.2 * pxPerM);
-        painter.setPen(Qt::NoPen);
+        painter.drawPolygon(ring(0.95, 0.5));
     }
     if (pxPerM * 1.5 < 7.0) {   // far away: a speck in the jersey colour
+        const auto body = at(0.0, 0.0, 0.8);
+        if (!body)
+            return std::nullopt;
+        painter.setPen(Qt::NoPen);
         painter.setBrush(look.jersey);
         const double radius = std::max(1.5, 0.35 * pxPerM);
-        painter.drawEllipse(at(0, 0.7), radius, radius * 1.5);
-        return at(0, 1.5).y();
+        painter.drawEllipse(*body, radius, radius * 1.5);
+        return body->y() - radius * 1.5;
     }
 
-    // Rear wheel, edge on.
-    painter.setBrush(kTyre);
-    painter.drawRoundedRect(box(-0.035, 0.0, 0.035, 0.68), 0.03 * pxPerM, 0.03 * pxPerM);
-    // Legs, pedalling: each foot goes round the crank, half a turn apart.
-    constexpr double kCrankM = 0.17;
-    for (const int side : {-1, 1}) {
-        const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
-        const double footY = 0.33 + kCrankM * std::sin(angle);
-        const double footX = side * 0.08;
-        painter.setPen(QPen(kShorts, 0.1 * pxPerM, Qt::SolidLine, Qt::RoundCap));
-        painter.drawLine(at(side * 0.1, 0.86), at(footX, footY + 0.06));
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(Qt::white);
-        painter.drawRoundedRect(box(footX - 0.05, footY, footX + 0.05, footY + 0.07), 0.02 * pxPerM, 0.02 * pxPerM);
+    // Wheels and frame: edge on from behind, round from the side.
+    constexpr double kWheelR = 0.34;
+    constexpr double kHubM = 0.5;
+    for (const double hub : {-kHubM, kHubM}) {
+        QPolygonF wheel;
+        for (int step = 0; step <= 16; ++step) {
+            const double angle = step * M_PI / 8.0;
+            if (const auto projected = at(hub + kWheelR * std::cos(angle), 0.0, kWheelR + kWheelR * std::sin(angle)))
+                wheel.append(*projected);
+        }
+        painter.setPen(QPen(kTyre, std::max(1.5, 0.045 * pxPerM)));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolyline(wheel);
     }
-    // Arms reaching forward to the bars, then the back and the helmet.
-    painter.setPen(QPen(look.jersey.darker(115), 0.08 * pxPerM, Qt::SolidLine, Qt::RoundCap));
-    painter.drawLine(at(-0.19, 1.16), at(-0.23, 0.98));
-    painter.drawLine(at(0.19, 1.16), at(0.23, 0.98));
-    painter.setPen(look.sprintFlash ? QPen(kSprint, std::max(2.0, 0.05 * pxPerM)) : QPen(Qt::NoPen));
-    painter.setBrush(look.jersey);
-    painter.drawRoundedRect(box(-0.2, 0.8, 0.2, 1.22), 0.09 * pxPerM, 0.09 * pxPerM);
+    const QColor frame(0x3a, 0x3d, 0x44);
+    stroke(frame, 0.035, {at(-kHubM, 0, kWheelR), at(-0.05, 0, 0.3), at(-0.2, 0, 0.85), at(0.42, 0, 0.92), at(kHubM, 0, kWheelR)});
+    stroke(frame, 0.035, {at(-0.05, 0, 0.3), at(0.42, 0, 0.92)});
+
+    // Legs round the cranks, half a turn apart; the far leg first.
+    constexpr double kCrankM = 0.17;
+    const auto rightHip = lens.project(point(0, 0.2, 0.6, up));
+    const auto leftHip = lens.project(point(0, -0.2, 0.6, up));
+    const bool rightIsFar = rightHip && leftHip && rightHip->second > leftHip->second;
+    for (const int side : {rightIsFar ? 1 : -1, rightIsFar ? -1 : 1}) {
+        const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
+        const double footAlong = -0.05 + kCrankM * std::cos(angle);
+        const double footUp = 0.3 + kCrankM * std::sin(angle);
+        const double kneeAlong = (-0.2 + footAlong) / 2.0 + 0.2;
+        const double kneeUp = (0.88 + footUp) / 2.0 + 0.1;
+        stroke(kShorts, 0.12, {at(-0.2, side * 0.1, 0.88), at(kneeAlong, side * 0.12, kneeUp)});
+        stroke(kShorts.lighter(130), 0.09, {at(kneeAlong, side * 0.12, kneeUp), at(footAlong, side * 0.12, footUp)});
+        stroke(Qt::white, 0.08, {at(footAlong - 0.04, side * 0.12, footUp), at(footAlong + 0.06, side * 0.12, footUp)});
+    }
+
+    // Back, arms to the bars, helmet.
+    if (look.sprintFlash)
+        stroke(kSprint, 0.44, {at(-0.18, 0, 0.92), at(0.2, 0, 1.18)});
+    stroke(look.jersey, 0.36, {at(-0.18, 0, 0.92), at(0.2, 0, 1.18)});
+    for (const int side : {-1, 1})
+        stroke(look.jersey.darker(115), 0.08, {at(0.2, side * 0.17, 1.17), at(0.44, side * 0.2, 0.95)});
+    const auto head = lens.project(point(0.34, 0, 1.34, up));
+    if (!head)
+        return std::nullopt;
+    const double headR = lens.pixels(0.12, head->second);
     painter.setPen(Qt::NoPen);
     painter.setBrush(look.jersey.darker(140));
-    painter.drawEllipse(at(0, 1.34), 0.12 * pxPerM, 0.11 * pxPerM);
+    painter.drawEllipse(head->first, headR, headR);
 
-    // The race number on the back, once it is big enough to read.
-    const QRectF bib = box(-0.11, 0.9, 0.11, 1.08);
-    if (bib.height() >= 9.0) {
+    // The race number on the back, while you see the rider's back.
+    const double fromBehind = QVector3D::dotProduct(forward, cameraForward);
+    const auto bibCentre = at(-0.02, 0, 1.04);
+    const double bibHeight = 0.16 * pxPerM;
+    if (fromBehind > 0.5 && bibCentre && bibHeight >= 9.0) {
+        const QRectF bib(bibCentre->x() - bibHeight * 0.7, bibCentre->y() - bibHeight / 2, bibHeight * 1.4, bibHeight);
         painter.setBrush(Qt::white);
         painter.drawRoundedRect(bib, 0.02 * pxPerM, 0.02 * pxPerM);
         QFont bibFont = painter.font();
         bibFont.setBold(true);
-        bibFont.setPixelSize(static_cast<int>(std::clamp(bib.height() * 0.8, 7.0, 40.0)));
+        bibFont.setPixelSize(static_cast<int>(std::clamp(bibHeight * 0.8, 7.0, 40.0)));
         painter.setFont(bibFont);
         painter.setPen(Qt::black);
         painter.drawText(bib, Qt::AlignCenter, QString::number(look.number));
     }
-    return at(0, 1.46).y();
+    return head->first.y() - headR;
 }
 
 } // namespace
@@ -473,41 +536,69 @@ void RaceView::paintChase(QPainter &painter, const QRectF &area) const
     QVector<QRectF> tags;
     std::optional<QPointF> yourFeet;
     double yourPxPerM = 0.0;
+    // Riders follow the road's line averaged over 16 m: the course is straight
+    // pieces every ~20 m, and a sharper sample would swing them at each joint.
+    auto smoothHeading = [&](double distance) {
+        const QPointF direction = project(std::min(distance + 8.0, lastDistance)) - project(std::max(0.0, distance - 8.0));
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : heading(distance);
+    };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
         if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
             continue;
-        const auto foot = lens.project(world(rider.distanceM, lateralOf(m_laneOffsets.at(index))));
-        if (!foot)
+        const double distance = std::clamp(rider.distanceM, 0.0, lastDistance);
+        const QPointF along = smoothHeading(distance);
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_laneOffsets.at(index));
+        const QVector3D ground(static_cast<float>(ground2d.x() - origin.x()),
+                               static_cast<float>(course.elevationAt(distance) - originElevation),
+                               static_cast<float>(-(ground2d.y() - origin.y())));
+        const auto groundOnScreen = lens.project(ground);
+        if (!groundOnScreen)
             continue;
-        const double pxPerM = lens.pixels(1.0, foot->second);
+        const double slope = (course.elevationAt(std::min(distance + 3.0, lastDistance))
+                              - course.elevationAt(std::max(0.0, distance - 3.0))) / 6.0;
+        const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
+                                            static_cast<float>(-along.y())).normalized();
+        const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
+        // Lean into the bend as a real rider does: tan(lean) = v^2 / (g r).
+        const QPointF before = smoothHeading(std::max(0.0, distance - 6.0));
+        const QPointF after = smoothHeading(std::min(distance + 6.0, lastDistance));
+        const double turnLeft = std::atan2(before.x() * after.y() - before.y() * after.x(),
+                                           before.x() * after.x() + before.y() * after.y());
+        const double curvature = turnLeft / 12.0;   // 1/m, positive turning left
+        const double leanRight = -std::clamp(std::atan(rider.speedMps * rider.speedMps * curvature / 9.81), -0.6, 0.6);
+        const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(leanRight))
+                              + right * static_cast<float>(std::sin(leanRight))).normalized();
+        const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
         if (index == 0) {
-            yourFeet = foot->first;
+            yourFeet = groundOnScreen->first;
             yourPxPerM = pxPerM;
         }
         RiderLook look;
         look.jersey = rider.isYou ? kYou : kRider;
         look.number = positionOf.at(index);
         // A crank turn every 2.7 m: about 90 rpm at 40 km/h, slower when slower.
-        look.pedalPhase = rider.distanceM / 2.7 * 2.0 * M_PI;
+        look.pedalPhase = -rider.distanceM / 2.7 * 2.0 * M_PI;
         look.sprintFlash = sprinting(index) && flashOn;
         look.drafting = rider.isYou && drafting;
         // Riders behind you are see-through, so they never hide you.
         const double opacity = !rider.isYou && gapM(index) < 0.0 ? 0.45 : 1.0;
         const bool tagged = !rider.isYou && std::abs(gapM(index)) <= kNameRangeM;
         const QString name = rider.name;
-        const QPointF base = foot->first;
-        sprites.append({foot->second, [this, &painter, &tags, base, pxPerM, look, opacity, tagged, name]() {
+        const QPointF base = groundOnScreen->first;
+        sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, up, facing, base,
+                                                 pxPerM, look, opacity, tagged, name]() {
             painter.setOpacity(opacity);
-            const double top = drawRider(painter, base, pxPerM, look);
+            const std::optional<double> top = drawRider(painter, lens, ground, forward, right, up, facing, look);
             painter.setOpacity(1.0);
-            if (!tagged || pxPerM < 6.0)
+            if (!top || !tagged || pxPerM < 6.0)
                 return;
             QFont tagFont = font();
             tagFont.setBold(true);
             painter.setFont(tagFont);
             const double width = QFontMetricsF(tagFont).horizontalAdvance(name) + 12;
-            const QRectF tag(base.x() - width / 2, top - 22, width, 18);
+            const QRectF tag(base.x() - width / 2, *top - 22, width, 18);
             if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(tag); }))
                 return;
             tags.append(tag);
