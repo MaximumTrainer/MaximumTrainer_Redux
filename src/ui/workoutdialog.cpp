@@ -2708,10 +2708,6 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         if (!event->isAutoRepeat())
             reject();
         return;
-    case Qt::Key_V:
-        if (m_raceView && !event->isAutoRepeat())
-            m_raceView->toggleCamera();
-        return;
     case Qt::Key_T:
         if (m_groupPanel && !event->isAutoRepeat())
             m_groupPanel->focusChat();
@@ -3344,14 +3340,8 @@ void WorkoutDialog::stepRace() {
     // Dropped sensor: no power for 3 s counts as freewheeling.
     constexpr qint64 kPowerStaleMs = 3000;
     const double dtSec = m_raceClock.restart() / 1000.0;
-    if (dtSec > 0.2)
-        qWarning("race tick %.0f ms late", (dtSec - 0.04) * 1000.0);
     // Your W/kg shows while you warm up, before the race moves.
     const bool fresh = QDateTime::currentMSecsSinceEpoch() - m_racePowerAtMs <= kPowerStaleMs;
-    if (fresh != m_racePowerWasFresh) {
-        qInfo("race power %s", fresh ? "back" : "stale (none for 3 s): riding on 0 W");
-        m_racePowerWasFresh = fresh;
-    }
     m_race->setYourPower(fresh ? m_racePowerW : 0);
     if (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver || m_race->youFinished()) {
         m_raceView->update();

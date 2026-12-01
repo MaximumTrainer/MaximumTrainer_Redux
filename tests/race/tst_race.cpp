@@ -3,6 +3,7 @@
 #include "racebot.h"
 #include "racecourse.h"
 #include "racephysics.h"
+#include "racescenery.h"
 #include "racesimulation.h"
 #include "virtual_gear.h"
 
@@ -63,6 +64,7 @@ private slots:
     void bunch_shelterCountsForHoldingItsWheels();
     void muchStronger_rideAwayFromAWheel();
     void muchWeaker_areDropped();
+    void scenery_staysOffEveryLegOfAHairpin();
     void gears_easyEndHasManySmallSteps();
     void gears_climbingMakesTheSameGearHarder();
 };
@@ -563,6 +565,20 @@ void TstRace::muchWeaker_areDropped()
     while (race.elapsedSec() < 300)
         race.step(0.04);
     QVERIFY(race.you().distanceM < race.riders().at(1).distanceM - 100.0);
+}
+
+// Up one side and back down 10 m over: beside the first leg, the inside of
+// the bend is the second leg's road.
+void TstRace::scenery_staysOffEveryLegOfAHairpin()
+{
+    const QVector<QPointF> hairpin{{0, 0}, {0, 100}, {10, 100}, {10, 0}};
+    using RaceScenery::distanceToRoute;
+    QCOMPARE(distanceToRoute(hairpin, {10, 50}), 0.0);
+    QCOMPARE(distanceToRoute(hairpin, {5, 50}), 5.0);
+    QCOMPARE(distanceToRoute(hairpin, {-6.6, 50}), 6.6);    // outside: clear
+    QCOMPARE(distanceToRoute(hairpin, {6.6, 50}), 3.4);     // inside: on the other leg's verge
+    QCOMPARE(distanceToRoute(hairpin, {5, 110}), 10.0);     // beyond the bend
+    QCOMPARE(distanceToRoute({{3, 4}}, {0, 0}), std::numeric_limits<double>::max());   // no road at all
 }
 
 void TstRace::gears_easyEndHasManySmallSteps()

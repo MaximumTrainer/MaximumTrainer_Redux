@@ -81,7 +81,7 @@ For everything about **using** the app — pairing sensors, finding / importing 
 
 | Courses (Beta) - ride Alpe d'Huez, Mont Ventoux, Central Park or Longchamp against bots |
 |---------------------------------------------------------------------------|
-| ![Course in progress - route from above with the riders, standings, live metrics, and the climb coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| ![Course in progress - the road in 3D with the riders, standings, live metrics, and the climb coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 

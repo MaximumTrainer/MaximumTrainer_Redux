@@ -1,14 +1,17 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include <QHash>
 #include <QPointF>
 #include <QVector>
 #include <QWidget>
 
+#include <optional>
+
 class RaceSimulation;
 
-/// The race screen: progress bar, the route seen from above with every rider
-/// as a numbered dot, the standings, and the whole course coloured by
+/// The race screen: progress bar, the road in 3D from a camera behind you with
+/// every rider on it, the standings, and the whole course coloured by
 /// gradient with what is coming next. Drawn natively; it only reads the
 /// simulation, so call update() after each race step.
 class RaceView : public QWidget
@@ -21,7 +24,7 @@ public:
     QSize sizeHint() const override { return {960, 520}; }
 
     /// Your FTP over your weight. A rider at 1.5 times their own FTP (a bot's:
-    /// its steady W/kg) is sprinting: the W/kg turns red and the dot flashes red.
+    /// its steady W/kg) is sprinting: the W/kg turns red and the rider stands and flashes red.
     void setFtpWattsPerKg(double wattsPerKg);
 
     /// The virtual gear, drawn top left of the map with ▼/▲ buttons.
@@ -42,20 +45,15 @@ public:
     void addRideTime(double seconds);
     const QVector<double> &secondsInZone() const { return m_zoneSeconds; }
 
-    /// Top: the route seen from above. Chase: a camera behind and above you,
-    /// looking up the road, the riders as dots on it.
-    enum class Camera { Top, Chase };
-    void setCamera(Camera camera);
-    Camera camera() const { return m_camera; }
-    void toggleCamera() { setCamera(m_camera == Camera::Top ? Camera::Chase : Camera::Top); }
-
-    /// The lane (0 to 3, across the road) a rider's dot is in, as last drawn.
-    int laneOf(int riderIndex) const { return riderIndex < m_lanes.size() ? m_lanes.at(riderIndex) : -1; }
-    /// Your draft, as the ring around your dot shows it.
+    /// Your draft, as the ring under your wheels shows it.
     enum class DraftState { None, Drafting };
     DraftState draftState() const;
     /// The standings order as last drawn.
     const QVector<int> &displayOrder() const { return m_displayOrder; }
+
+    /// \a current lane offset after \a stepSec of drifting towards \a target:
+    /// eased, and never faster than about a lane a second.
+    static double glideLane(double current, double target, double stepSec);
 
 signals:
     void gearUpClicked();
@@ -67,10 +65,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
-    void paintRoute(QPainter &painter, const QRectF &area) const;
-    void paintChase(QPainter &painter, const QRectF &area) const;
-    QRectF cameraButtonRect(const QRectF &mapArea) const;
-    void paintCameraButton(QPainter &painter, const QRectF &mapArea) const;
+    void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
     void paintProgressPanel(QPainter &painter, const QRectF &mapArea) const;
     QRectF progressPanelRect(const QRectF &mapArea) const;
@@ -87,25 +82,32 @@ private:
     void paintMessage(QPainter &painter, const QRectF &area) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
-    QRectF zoomBounds() const;                     // the stretch of road around you
     double gapM(int riderIndex) const;
     bool sprinting(int riderIndex) const;             // metres ahead of you (negative: behind)
     QPointF routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin = 28.0) const;
     QColor gradeColor(double grade) const;
 
     const RaceSimulation *m_race;
-    Camera m_camera = Camera::Chase;
-    mutable QRectF m_cameraButtonRect;
     mutable double m_cameraYaw = 0.0;       // radians, east = 0; turns smoothly through bends
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at
-    qint64 m_lastPaintMs = 0;
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.
     double laneStepSec() const;
-    /// \a current lane offset after \a stepSec of drifting towards \a target:
-    /// eased, and never faster than about a lane a second.
-    static double glideLane(double current, double target, double stepSec);
+    // Each rider's lane across the road and where they are on the way to it;
+    // kept between frames so riders don't hop sides.
+    mutable QVector<int> m_lanes;
+    mutable QVector<double> m_laneOffsets;
+    mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
+    mutable double m_pedalRaceSec = -1.0;
+    struct Climb {
+        double startM;
+        double lengthM;
+        double grade;
+    };
+    mutable std::optional<QVector<Climb>> m_climbs;   // the course's climbs, found once
+    mutable double m_reliefM = -1.0;                  // highest minus lowest point
+    mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;
@@ -113,8 +115,6 @@ private:
     // Each rider's lane across the road (0 to 3) and where their dot is on
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
-    mutable QVector<int> m_lanes;
-    mutable QVector<int> m_tagSides;          // which side of its dot each name tag sits
     int m_cadenceRpm = 0;
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
@@ -128,9 +128,7 @@ private:
     qint64 m_shiftAtMs = 0;
     mutable QRectF m_gearUpRect;
     mutable QRectF m_gearDownRect;
-    mutable QVector<double> m_laneOffsets;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
-    mutable double m_yourSlideBack = 0.0;   // pixels your dot sits behind the wheel you follow
 };
 
 #endif // RACEVIEW_H
