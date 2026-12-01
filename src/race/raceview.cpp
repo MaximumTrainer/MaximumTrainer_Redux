@@ -156,7 +156,11 @@ void RaceView::paintEvent(QPaintEvent *)
     const QRectF map(all.left(), middleTop, all.width() - standingsWidth, middleHeight);
     const QRectF standings(map.right(), middleTop, standingsWidth, middleHeight);
 
-    paintRoute(painter, map);
+    if (m_camera == Camera::Chase)
+        paintChase(painter, map);
+    else
+        paintRoute(painter, map);
+    paintCameraButton(painter, map);
     paintProgressPanel(painter, map);
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);
@@ -523,6 +527,13 @@ QRectF RaceView::nowCardRect(const QRectF &mapArea) const
     // map), so a glance from your dot to your numbers is short. See-through,
     // so riders passing under it stay visible. Kept below the top-right panels.
     constexpr double kRightOfYourDot = 60.0;
+    if (m_camera == Camera::Chase) {
+        // In the sky, between the panels on the left and on the right.
+        const double left = progressPanelRect(mapArea).right() + 12;
+        const double right = mapArea.right() - 190.0 - 24;
+        const double width = std::min(kNowCardWidth, right - left);
+        return {left + (right - left - width) / 2, mapArea.top() + 12, width, kNowCardHeight};
+    }
     const double left = mapArea.center().x() + kRightOfYourDot;
     const double width = std::min(kNowCardWidth, mapArea.right() - 12 - left);
     const double belowPanels = gearPanelRect(mapArea).bottom() + 10;
@@ -817,7 +828,9 @@ void RaceView::setLiveMetrics(int cadenceRpm, int heartRateBpm)
 
 void RaceView::mousePressEvent(QMouseEvent *event)
 {
-    if (m_gearVisible && m_gearUpRect.contains(event->position()))
+    if (m_cameraButtonRect.contains(event->position()))
+        toggleCamera();
+    else if (m_gearVisible && m_gearUpRect.contains(event->position()))
         emit gearUpClicked();
     else if (m_gearVisible && m_gearDownRect.contains(event->position()))
         emit gearDownClicked();

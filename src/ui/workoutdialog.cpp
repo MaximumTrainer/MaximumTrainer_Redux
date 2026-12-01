@@ -2708,6 +2708,10 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         if (!event->isAutoRepeat())
             reject();
         return;
+    case Qt::Key_V:
+        if (m_raceView && !event->isAutoRepeat())
+            m_raceView->toggleCamera();
+        return;
     case Qt::Key_T:
         if (m_groupPanel && !event->isAutoRepeat())
             m_groupPanel->focusChat();

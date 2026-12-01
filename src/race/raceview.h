@@ -42,6 +42,13 @@ public:
     void addRideTime(double seconds);
     const QVector<double> &secondsInZone() const { return m_zoneSeconds; }
 
+    /// Top: the route seen from above. Chase: a camera behind and above you,
+    /// looking up the road, the riders as dots on it.
+    enum class Camera { Top, Chase };
+    void setCamera(Camera camera);
+    Camera camera() const { return m_camera; }
+    void toggleCamera() { setCamera(m_camera == Camera::Top ? Camera::Chase : Camera::Top); }
+
     /// The lane (0 to 3, across the road) a rider's dot is in, as last drawn.
     int laneOf(int riderIndex) const { return riderIndex < m_lanes.size() ? m_lanes.at(riderIndex) : -1; }
     /// Your draft, as the ring around your dot shows it.
@@ -61,6 +68,9 @@ protected:
 
 private:
     void paintRoute(QPainter &painter, const QRectF &area) const;
+    void paintChase(QPainter &painter, const QRectF &area) const;
+    QRectF cameraButtonRect(const QRectF &mapArea) const;
+    void paintCameraButton(QPainter &painter, const QRectF &mapArea) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
     void paintProgressPanel(QPainter &painter, const QRectF &mapArea) const;
     QRectF progressPanelRect(const QRectF &mapArea) const;
@@ -84,6 +94,8 @@ private:
     QColor gradeColor(double grade) const;
 
     const RaceSimulation *m_race;
+    Camera m_camera = Camera::Chase;
+    mutable QRectF m_cameraButtonRect;
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;
