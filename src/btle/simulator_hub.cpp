@@ -64,7 +64,10 @@ void SimulatorHub::tick()
         drift(m_cadence, m_cadenceDir,  90.0,  80.0, 100.0, 2.0);
         drift(m_speed,   m_speedDir,    28.0,  23.0,  33.0, 1.0);
     }
-    drift(m_power,   m_powerDir,   200.0, 170.0, 260.0, 5.0);
+    if (m_powerTarget > 0)
+        drift(m_power, m_powerDir, m_powerTarget, m_powerTarget - 8.0, m_powerTarget + 8.0, 3.0);
+    else
+        drift(m_power, m_powerDir, 200.0, 170.0, 260.0, 5.0);
     drift(m_smo2,    m_smo2Dir,     65.0,  50.0,  80.0, 1.0);
     drift(m_thb,     m_thbDir,      13.0,  11.0,  15.0, 0.2);
     drift(m_balance, m_balanceDir,  48.0,  44.0,  54.0, 1.0);
@@ -86,14 +89,16 @@ void SimulatorHub::tick()
 // ──────────────────────────────────────────────────────────────────────────────
 void SimulatorHub::setLoad(int /*deviceId*/, double watts)
 {
-    // Nudge simulated power toward the requested load
-    m_power = clamp(watts, 100.0, 400.0);
+    // Hold power around the requested load, like a trainer in ERG
+    m_powerTarget = clamp(watts, 100.0, 400.0);
+    m_power = m_powerTarget;
 }
 
 void SimulatorHub::setSlope(int /*deviceId*/, double grade)
 {
     // Simulate power increase with positive grade
     double targetPower = 200.0 + grade * 15.0;
+    m_powerTarget = -1.0;
     m_power = clamp(targetPower, 100.0, 400.0);
 }
 

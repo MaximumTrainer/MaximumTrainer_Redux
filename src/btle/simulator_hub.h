@@ -30,6 +30,8 @@ public:
     void start();
     void setRowingMode(bool rowing);
     void setSecondaryPowerEnabled(bool enabled) { m_secondaryPower = enabled; }
+    /// Samples per real second follow a sped-up demo clock (Clock::setTimeScale).
+    void setTimeScale(double scale) { m_timer->setInterval(qMax(1, qRound(1000.0 / (scale > 0 ? scale : 1.0)))); }
     void stop();
 
 signals:
@@ -61,6 +63,7 @@ private:
     double m_cadence =  90.0;
     double m_speed   =  28.0;
     double m_power   = 200.0;
+    double m_powerTarget = -1.0;   ///< last ERG load; < 0 = none, drift in the default band
     double m_smo2    =  65.0;   // SmO2 % – typical mid-exercise value
     double m_thb     =  13.0;   // tHb g/dL – typical value
     double m_balance =  48.0;   // right pedal % (left slightly stronger, typical)

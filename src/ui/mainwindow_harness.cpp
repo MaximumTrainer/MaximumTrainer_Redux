@@ -2,6 +2,7 @@
 // --sensor-check BLE validation run and the demo workout view. Kept out
 // of mainwindow.cpp so product code and tooling don't interleave.
 #include "mainwindow.h"
+#include "clock.h"
 #include "setting_keys.h"
 #include "ui_mainwindow.h"
 
@@ -93,11 +94,13 @@
 
 // Delays (ms) applied AFTER completing each step, before starting the next.
 // Indexed by the step index that just finished: ssDelays[step] → next step.
+constexpr double kScreenshotTimeScale = 40.0;
+
 static const int ssDelays[] = {
     800,   // after step  0 (captured main window)      → switch to WorkoutCreator
     1000,  // after step  1 (loaded WorkoutCreator)     → capture WorkoutCreator
     500,   // after step  2 (captured WorkoutCreator)   → launch WorkoutDialog
-    9000,  // after step  3 (launched WorkoutDialog)    → capture running workout
+    26000, // after step  3 (started the demo at 40x)  → capture it about halfway (~17 of 35 min)
     200,   // after step  4 (captured workout)          → close WorkoutDialog
     0,     // after step  5 (closed WorkoutDialog)      → (unused)
     0,     // after step  6 (unused)
@@ -418,7 +421,17 @@ void MainWindow::screenshotNextStep()
 
     // ── Step 3: launch WorkoutDialog with SimulatorHub (non-modal) ───────
     case 3:
+        // A real ride on the simulated sensors, sped up so the shot shows a
+        // workout half done rather than the start prompt.
+        Clock::setTimeScale(kScreenshotTimeScale);
+        // The ERG ramp runs on a real-time timer: at 40x a 3 s ramp would
+        // smear every step change over two workout minutes.
+        m_ssErgSmoothing = account->erg_smoothing_duration_s;
+        account->erg_smoothing_duration_s = 0;
         launchDemoWorkout();
+        m_ssSimHub->setTimeScale(kScreenshotTimeScale);
+        connect(m_ssWorkoutDlg, &WorkoutDialog::setLoad, m_ssSimHub, &SimulatorHub::setLoad);
+        QMetaObject::invokeMethod(m_ssWorkoutDlg, "start_or_pause_workout", Qt::QueuedConnection);
         break;
 
     // ── Step 4: capture workout running ──────────────────────────────────
@@ -447,6 +460,8 @@ void MainWindow::screenshotNextStep()
             delete m_ssSimHub;
             m_ssSimHub = nullptr;
         }
+        Clock::setTimeScale(1.0);
+        account->erg_smoothing_duration_s = m_ssErgSmoothing;
         QCoreApplication::processEvents();
         break;
 

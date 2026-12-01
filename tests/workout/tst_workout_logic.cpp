@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "clock.h"
 #include "maptesttracker.h"
 #include "sensorsecondaccumulator.h"
 #include "targetalert.h"
@@ -9,6 +10,49 @@ class TstWorkoutLogic : public QObject
     Q_OBJECT
 
 private slots:
+    // The workout clock reports each second once and in order at normal speed.
+    void clock_reportsEachSecondOnceInOrder()
+    {
+        Clock clock(QStringLiteral("test"));
+        QSignalSpy seconds(&clock, &Clock::oneSecPassed);
+        clock.startClock();
+        QTest::qWait(3400);
+        clock.pauseClock();
+        QVERIFY2(seconds.count() >= 3, qPrintable(QString::number(seconds.count())));
+        for (int i = 0; i < seconds.count(); ++i)
+            QCOMPARE(seconds.at(i).at(0).toDouble(), double(i + 1));
+    }
+
+    // A tick that comes late (busy PC) still reports every second it crossed;
+    // one tick per second used to drop the ones in between.
+    void clock_lateTickReportsEverySecondItCrossed()
+    {
+        Clock clock(QStringLiteral("test"));
+        QSignalSpy seconds(&clock, &Clock::oneSecPassed);
+        clock.startClock();
+        QThread::msleep(2500);          // the event loop is blocked: no ticks
+        QTest::qWait(100);
+        clock.pauseClock();
+        QVERIFY2(seconds.count() >= 2, qPrintable(QString::number(seconds.count())));
+        for (int i = 0; i < seconds.count(); ++i)
+            QCOMPARE(seconds.at(i).at(0).toDouble(), double(i + 1));
+    }
+
+    // The screenshot demo's sped-up clock reports a gapless run of seconds.
+    void clock_timeScaleRunsFasterWithoutGaps()
+    {
+        Clock::setTimeScale(40.0);
+        Clock clock(QStringLiteral("test"));
+        QSignalSpy seconds(&clock, &Clock::oneSecPassed);
+        clock.startClock();
+        QTest::qWait(500);
+        clock.pauseClock();
+        Clock::setTimeScale(1.0);
+        QVERIFY2(seconds.count() >= 12, qPrintable(QString::number(seconds.count())));
+        for (int i = 0; i < seconds.count(); ++i)
+            QCOMPARE(seconds.at(i).at(0).toDouble(), double(i + 1));
+    }
+
     void accumulator_startsEmpty();
     void accumulator_averagesEachMetricPerRider();
     void accumulator_keepsLatestPedalAndOxygen();

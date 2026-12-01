@@ -9,7 +9,6 @@ Clock::Clock(QString objectName, QObject *parent) :
 
     this->setObjectName(objectName);
     totalTimeElapsed_msec = 0;
-    lastSecond = 0;
     totalTimePaused_msec = 0;
 
 
@@ -60,21 +59,14 @@ void Clock::resumeClock() {
 
 void Clock::timerClockTimeout() {
 
-
-    totalTimeElapsed_msec = d_clock.elapsed() - totalTimePaused_msec;
-    int timeElapsed_sec = totalTimeElapsed_msec/1000;
-
-
+    totalTimeElapsed_msec = (d_clock.elapsed() - totalTimePaused_msec) * s_timeScale;
+    const int timeElapsed_sec = totalTimeElapsed_msec/1000;
     emit oneCyclePassed(totalTimeElapsed_msec);
 
-
-    // Check if 1 sec has passed
-    int currentSecond = ((int)timeElapsed_sec) % 10;
-    if (currentSecond != lastSecond) {
-        emit oneSecPassed(timeElapsed_sec);
-    }
-
-    lastSecond = currentSecond;
+    // Every second is reported once, even if a late tick (or a sped-up demo
+    // clock) crossed more than one.
+    while (lastEmittedSecond < timeElapsed_sec)
+        emit oneSecPassed(++lastEmittedSecond);
 }
 
 
@@ -86,7 +78,8 @@ void Clock::startClockSpeed() {
     firstSpeedCheck = true;
 
     d_clock_speed.start();
-    timerSpeed->start(timerSpeedMs);
+    // Same physics step in workout time when a demo clock runs sped up.
+    timerSpeed->start(qMax(5, qRound(timerSpeedMs / s_timeScale)));
 }
 
 
@@ -120,7 +113,7 @@ void Clock::timerSpeedTimeout() {
 
     if (!firstSpeedCheck) {
 
-        double fractionSecond = diffTime / 1000.0;
+        double fractionSecond = diffTime / 1000.0 * s_timeScale;
 
         // Flat-road power→speed via the CyclingPhysics model, using rider+bike
         // mass (weightKG) and the rider's CdA.

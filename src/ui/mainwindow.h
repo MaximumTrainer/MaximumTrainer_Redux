@@ -274,6 +274,7 @@ private:
     QStringList    m_scLoadLog;    // captured setLoad/setSlope (trainer control)
     WorkoutDialog *m_ssWorkoutDlg = nullptr;
     SimulatorHub  *m_ssSimHub     = nullptr;
+    int m_ssErgSmoothing = 0;   ///< ERG ramp saved while the screenshot demo runs
 
 
 };

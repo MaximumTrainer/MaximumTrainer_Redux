@@ -113,9 +113,9 @@ mt_add_test(achievements_tests
 
 mt_add_test(workout_logic_tests
     SOURCES "${SRC}/workout/sensorsecondaccumulator.cpp" "${SRC}/workout/maptesttracker.cpp"
-        "${SRC}/workout/targetalert.cpp"
+        "${SRC}/workout/targetalert.cpp" "${SRC}/ui/components/clock.cpp"
         workout/tst_workout_logic.cpp
-    INCLUDES "${SRC}/workout")
+    INCLUDES "${SRC}/workout" "${SRC}/ui/components" "${SRC}/app" "${SRC}/fitness")
 
 mt_add_test(webengine_safe_mode_tests
     SOURCES ${LOGGER} "${SRC}/app/webengine_safe_mode.cpp"
