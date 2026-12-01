@@ -38,6 +38,22 @@ jobs:
     steps:
     - name: Install base tools
       run: |
+        # The bare container talks to archive.ubuntu.com directly, which timed out
+        # on 2026-12-01. Same fallback as the hosted steps (build.yml): every
+        # mirror that accepts a connection, in order, via apt's mirror+file
+        # method (apt fails over per download), with short timeouts. No curl
+        # yet, so probe with bash's /dev/tcp.
+        mirrors=""
+        for host in mirrors.edge.kernel.org azure.archive.ubuntu.com archive.ubuntu.com; do
+          if timeout 10 bash -c "exec 3<>/dev/tcp/$host/80" 2>/dev/null; then
+            mirrors="$mirrors http://$host/ubuntu/"
+          fi
+        done
+        [ -n "$mirrors" ] || mirrors=" http://azure.archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/"
+        echo "Using:$mirrors"
+        printf '%s\n' $mirrors > /etc/apt/apt-mirrors.txt
+        sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#mirror+file:/etc/apt/apt-mirrors.txt#g" /etc/apt/sources.list
+        printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/99-ci-timeouts
         apt-get -o Acquire::Retries=3 update -y
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
           sudo ca-certificates curl git file bzip2 xz-utils zstd unzip \
