@@ -593,6 +593,7 @@ private:
     int        m_ergSmoothDeviceId   = -1;     ///< device id to target
 
     void startErgSmoothing(double fromWatts, double toWatts);
+    void forgetErgTarget();
     void stopErgSmoothing();
     void ergSmoothStep();
 };

@@ -3,6 +3,7 @@
 #include <QStandardPaths>
 #include <QTimeZone>
 
+#include "achievement.h"
 #include "achievementcatalog.h"
 #include "achievementlivetracker.h"
 #include "achievementstore.h"
@@ -33,6 +34,28 @@ class TstAchievements : public QObject
     Q_OBJECT
 
 private slots:
+    void rideSummary_listsOnlyTheLatestValueOfEachRecord()
+    {
+        const auto best = [](const QString &name, const QString &key) {
+            Achievement achievement(0, name, QString(), QString());
+            achievement.setRecordKey(key);
+            return achievement;
+        };
+        QList<Achievement> earned;
+        addOrReplaceRecord(earned, best(QStringLiteral("5 s 431 W"), QStringLiteral("power_best_5")));
+        addOrReplaceRecord(earned, Achievement(0, QStringLiteral("Sprint 600"), QString(), QString()));
+        addOrReplaceRecord(earned, best(QStringLiteral("5 s 816 W"), QStringLiteral("power_best_5")));
+        addOrReplaceRecord(earned, best(QStringLiteral("1 min 276 W"), QStringLiteral("power_best_60")));
+        addOrReplaceRecord(earned, Achievement(0, QStringLiteral("Sprint 800"), QString(), QString()));
+        addOrReplaceRecord(earned, best(QStringLiteral("5 s 831 W"), QStringLiteral("power_best_5")));
+
+        QStringList names;
+        for (const Achievement &achievement : std::as_const(earned))
+            names << achievement.getName();
+        QCOMPARE(names, (QStringList{QStringLiteral("Sprint 600"), QStringLiteral("1 min 276 W"),
+                                     QStringLiteral("Sprint 800"), QStringLiteral("5 s 831 W")}));
+    }
+
     void goalStreak_consecutiveCalendarWeeks()
     {
         // Mondays: 2, 9, 16, 23 and 30 March 2026.

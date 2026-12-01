@@ -1,6 +1,5 @@
 #include "achievement.h"
 
-#include <QLabel>
 
 
 
@@ -40,4 +39,11 @@ bool Achievement::isCompleted() const {
 
 void Achievement::setCompleted(bool completed) {
     this->completed = completed;
+}
+
+void addOrReplaceRecord(QList<Achievement> &list, const Achievement &achievement)
+{
+    if (!achievement.recordKey().isEmpty())
+        list.removeIf([&](const Achievement &earlier) { return earlier.recordKey() == achievement.recordKey(); });
+    list.append(achievement);
 }
