@@ -391,7 +391,13 @@ jobs:
     - name: Install Playwright and browsers
       run: |
         npm install --no-save @playwright/test pngjs
-        npx playwright install chromium --with-deps
+        # --with-deps apt-installs fonts; a mirror timing out mid-download
+        # (2026-12-01) is worth another go before failing the job.
+        for attempt in 1 2 3; do
+          npx playwright install chromium --with-deps && break
+          [ "$attempt" = 3 ] && exit 1
+          echo "Playwright install failed (attempt $attempt), retrying in 30 s"; sleep 30
+        done
 
     - name: Start local HTTP server
       run: |
