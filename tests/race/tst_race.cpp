@@ -71,6 +71,8 @@ private slots:
     void mixedWeights_holdingAWheelCostsWhatThePhysicsSays_data();
     void mixedWeights_holdingAWheelCostsWhatThePhysicsSays();
     void mixedWeights_nobodyIsGivenMoreThanTheirWatts();
+    void cda_followsWeight();
+    void lightRider_atTheSameWattsPerKg_holdsAHeavyWheelOnTheFlat();
     void gears_easyEndHasManySmallSteps();
     void gears_climbingMakesTheSameGearHarder();
 };
@@ -368,7 +370,7 @@ void TstRace::bots_rideYourBikeAtAboutYourWeight()
     for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 2026, 74))
         race.addBot(bot);
     for (const RaceSimulation::Rider &rider : race.riders()) {
-        QCOMPARE(rider.cda, 0.35);
+        QCOMPARE(rider.cda, RacePhysics::cdaForWeight(0.35, rider.riderKg));
         QCOMPARE(rider.massKg - rider.riderKg, 9.0);
         QVERIFY(std::abs(rider.riderKg - 74.0) <= 3.0);
     }
@@ -589,7 +591,12 @@ void TstRace::scenery_staysOffEveryLegOfAHairpin()
 
 namespace {
 constexpr double kBikeKg = 9.0;
-constexpr double kCda = 0.35;
+constexpr double kCda = 0.35;   // a 75 kg rider's; each rider's follows their weight
+
+double cdaOf(double riderKg)
+{
+    return RacePhysics::cdaForWeight(kCda, riderKg);
+}
 
 // You ride \a yourWatts 1.5 m behind a line of \a botCount bots (1.5 m apart);
 // how many of 10 seeds still have a wheel within 10 m after five minutes.
@@ -616,11 +623,11 @@ int seedsHoldingTheWheel(double grade, double yourKg, double yourWatts, double b
     return held;
 }
 
-double soloSpeedMps(double watts, double massKg, double grade)
+double soloSpeedMps(double watts, double riderKg, double grade)
 {
     double speed = 0.0;
     for (int tick = 0; tick < 20000; ++tick)
-        speed = RacePhysics::stepSpeed(speed, watts, massKg, kCda, grade, 0.0, 0.05);
+        speed = RacePhysics::stepSpeed(speed, watts, riderKg + kBikeKg, cdaOf(riderKg), grade, 0.0, 0.05);
     return speed;
 }
 }
@@ -668,12 +675,31 @@ void TstRace::mixedWeights_holdingAWheelCostsWhatThePhysicsSays()
     QFETCH(double, botKg);
     QFETCH(double, grade);
     constexpr double kBotWattsPerKg = 3.0;
-    const double wheelMps = soloSpeedMps(kBotWattsPerKg * botKg, botKg + kBikeKg, grade);
-    const double neededW = RacePhysics::steadyPower(wheelMps, yourKg + kBikeKg, kCda, grade,
+    const double wheelMps = soloSpeedMps(kBotWattsPerKg * botKg, botKg, grade);
+    const double neededW = RacePhysics::steadyPower(wheelMps, yourKg + kBikeKg, cdaOf(yourKg), grade,
                                                     RacePhysics::draftReduction({1.5}));
     const QString context = QStringLiteral("needs %1 W").arg(neededW, 0, 'f', 0);
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 1.1 * neededW, botKg, kBotWattsPerKg) == 10, qPrintable(context));
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 0.9 * neededW, botKg, kBotWattsPerKg) == 0, qPrintable(context));
+}
+
+void TstRace::cda_followsWeight()
+{
+    using RacePhysics::cdaForWeight;
+    QCOMPARE(cdaForWeight(0.35, 75.0), 0.35);
+    QVERIFY(std::abs(cdaForWeight(0.35, 55.0) - 0.31) < 0.01);
+    QVERIFY(std::abs(cdaForWeight(0.35, 90.0) - 0.38) < 0.01);
+    for (double kg = 41.0; kg < 150.0; kg += 1.0)
+        QVERIFY(cdaForWeight(0.35, kg) > cdaForWeight(0.35, kg - 1.0));
+    QCOMPARE(cdaForWeight(0.35, 10.0), cdaForWeight(0.35, 40.0));   // nonsense weights are held to a range
+    QCOMPARE(cdaForWeight(0.35, 400.0), cdaForWeight(0.35, 150.0));
+}
+
+// The case a shared CdA got wrong: 55 kg at 3.0 W/kg (165 W) on the wheel of
+// 90 kg at 3.0 W/kg (270 W). The light rider pushes less air and holds on.
+void TstRace::lightRider_atTheSameWattsPerKg_holdsAHeavyWheelOnTheFlat()
+{
+    QCOMPARE(seedsHoldingTheWheel(0.0, 55, 3.0 * 55, 90, 3.0), 10);
 }
 
 void TstRace::mixedWeights_nobodyIsGivenMoreThanTheirWatts()

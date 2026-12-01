@@ -32,12 +32,14 @@ public:
         std::optional<double> finishTimeSec;
     };
 
-    RaceSimulation(RaceCourse course, QString yourName, double yourRiderKg, double yourBikeKg, double yourCda);
+    /// \a referenceCda is the CdA of a 75 kg rider in your position; every
+    /// rider's own, yours included, follows their weight (RacePhysics::cdaForWeight).
+    RaceSimulation(RaceCourse course, QString yourName, double yourRiderKg, double yourBikeKg, double referenceCda);
 
     static constexpr double kBotBikeMassKg = 8.0;
 
-    /// Bots ride your bike in your position (same bike mass and CdA), so equal
-    /// W/kg means equal speed.
+    /// Bots ride your bike in your position (same bike mass), their CdA set by
+    /// their own weight.
     void addBot(const RaceBot &bot);
     /// Your live power. Shown at once (warming up before the start too); it
     /// only moves you when the race steps.
@@ -66,6 +68,7 @@ private:
     RaceCourse m_course;
     QVector<Rider> m_riders;          // index 0 is you
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
+    double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     double m_elapsedSec = 0.0;
