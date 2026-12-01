@@ -14,6 +14,11 @@ class Clock : public QObject
 public:
     explicit Clock(QString objectName, QObject *parent = nullptr);
 
+    /// Workout seconds per real second; above 1 only for headless demos
+    /// (screenshot mode). Set before the clock starts.
+    static void setTimeScale(double scale) { s_timeScale = scale > 0 ? scale : 1.0; }
+    static double timeScale() { return s_timeScale; }
+
 
 
 signals:
@@ -54,13 +59,15 @@ private :
 private :
 
 
+    inline static double s_timeScale = 1.0;
+    int lastEmittedSecond = 0;
+
     QTimer *timerClock;
     const int timerClockMs = 25;
     QElapsedTimer d_clock;
     QElapsedTimer d_clock_speed;
 
     double totalTimeElapsed_msec;
-    int lastSecond;
 
     double resumeActivatedAt_time_msec;
     double pauseActivatedAt_time_msec;
