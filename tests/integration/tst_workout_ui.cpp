@@ -1211,9 +1211,10 @@ private slots:
                  qPrintable(QString("Speed %1 outside expected [20, 36] km/h range")
                                 .arg(session.lastSpeed())));
 
-        // Power: SimulatorHub drift range [170, 260] W; setLoad(160) clamps to 170
-        QVERIFY2(session.lastPower() >= 160 && session.lastPower() <= 265,
-                 qPrintable(QString("Power %1 outside expected [160, 265] W range")
+        // Power: with the ERG load of 160 W the simulator holds within 8 W of it
+        // (3 W steps); without a load it drifts in [170, 260] W.
+        QVERIFY2(session.lastPower() >= 150 && session.lastPower() <= 265,
+                 qPrintable(QString("Power %1 outside expected [150, 265] W range")
                                 .arg(session.lastPower())));
     }
 
