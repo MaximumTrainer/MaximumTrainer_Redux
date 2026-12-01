@@ -27,6 +27,17 @@ constexpr double kWheelDraftReduction = 0.38;
 constexpr double kDraftRangeM = 10.0;
 constexpr double kExtraRiderBonus = 0.07;       // each further rider ahead, at full strength
 
+/// A rider's CdA from their weight, given the CdA of a 75 kg rider in the
+/// same position. Frontal area grows with body size, about mass^0.425 at a
+/// given height (Bassett et al. 1999); without the rider's height, weight
+/// alone sets it. So a light rider pushes less air than a heavy one and can
+/// hold their wheel at the same W/kg, as on the road.
+constexpr double kReferenceRiderKg = 75.0;
+inline double cdaForWeight(double referenceCda, double riderKg)
+{
+    return referenceCda * std::pow(std::clamp(riderKg, 40.0, 150.0) / kReferenceRiderKg, 0.425);
+}
+
 inline double stepSpeed(double vMps, double powerW, double massKg, double cda,
                         double grade, double draftReduction, double dtSec)
 {

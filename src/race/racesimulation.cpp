@@ -26,15 +26,15 @@ constexpr double kMaxEaseOff = 0.6;       // m/s^2
 }
 
 RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourRiderKg, double yourBikeKg,
-                               double yourCda)
-    : m_course(std::move(course))
+                               double referenceCda)
+    : m_course(std::move(course)), m_referenceCda(referenceCda)
 {
     Rider you;
     you.name = std::move(yourName);
     you.isYou = true;
     you.riderKg = yourRiderKg;
     you.massKg = yourRiderKg + yourBikeKg;
-    you.cda = yourCda;
+    you.cda = RacePhysics::cdaForWeight(referenceCda, yourRiderKg);
     m_riders.append(you);
 }
 
@@ -52,7 +52,7 @@ void RaceSimulation::addBot(const RaceBot &bot)
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
     rider.massKg = bot.massKg() + you().massKg - you().riderKg;
-    rider.cda = you().cda;
+    rider.cda = RacePhysics::cdaForWeight(m_referenceCda, bot.massKg());
     rider.powerW = bot.wattsPerKg() * bot.massKg();   // on the start line, before the first step
     // Everyone starts together on the line.
     rider.distanceM = 0.0;
