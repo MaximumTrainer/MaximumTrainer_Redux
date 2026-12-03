@@ -1382,6 +1382,9 @@ void WorkoutDialog::endRideEarly() {
     ui->widget_topMenu->setButtonStartReady(false);
     ui->widget_workoutPlot->setSpinBoxDisabled();
     setWidgetsStopped(true);
+    ui->widget_workoutPlot->removeMainMessage();   // the ride is over: nothing to resume
+    if (m_raceView)
+        m_raceView->setMessage(QString());
     achievementManager->finishLiveRide();
 
     const int intervalPausedTime_msec = totalTimePausedWorkout_msec - lastIntervalTotalTimePausedWorkout_msec;

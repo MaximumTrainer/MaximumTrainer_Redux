@@ -191,6 +191,7 @@ private slots:
         QVERIFY(dialog->findChild<PostWorkoutPanel *>()->isVisible());
         QVERIFY(dialog->isVisible());
         QCOMPARE(finished.count(), 0);
+        QVERIFY(dialog->findChild<RaceView *>()->message().isEmpty());
 
         QTest::qWait(50);
         dialog->reject();
