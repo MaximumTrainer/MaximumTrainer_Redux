@@ -6,6 +6,7 @@
 #include "racesimulation.h"
 
 #include <QDateTime>
+#include <array>
 #include <QHash>
 #include <QImage>
 #include <QPixmap>
@@ -253,13 +254,14 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     stroke(frame, 0.035, {at(-kHubM, 0, kWheelR), at(-0.05, 0, 0.3), at(-0.2, 0, 0.85), at(0.42, 0, 0.92), at(kHubM, 0, kWheelR)});
     stroke(frame, 0.035, {at(-0.05, 0, 0.3), at(0.42, 0, 0.92)});
 
-    // Seated; climbing out of the saddle, upright with the hips over the
-    // pedals; sprinting, hips forward and shoulders low over the bars.
+    // Seated; climbing out of the saddle, standing on the pedals with the
+    // hips well above the saddle, so the head rises over the seated riders;
+    // sprinting, hips up and forward, shoulders lower over the bars.
     struct Stance {
         double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
     };
-    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.1, 1.0, 0.48, 1.08, 0.17, 0.1}
-        : look.pose == Pose::Climbing                  ? Stance{0.02, 1.02, 0.34, 1.27, 0.14, 0.16}
+    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.12, 1.1, 0.46, 1.28, 0.16, 0.13}
+        : look.pose == Pose::Climbing                  ? Stance{0.04, 1.12, 0.3, 1.42, 0.13, 0.16}
                                                        : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
     // In a sprint the body drops onto each stroke, twice a turn, and the
     // shoulders roll: the pulling side dips and comes forward.
@@ -397,8 +399,11 @@ public:
     {
         static const QVector<double> steps = [] {
             QVector<double> result;
-            for (double distance = kTerrainNearM; distance < kTerrainFarM; distance += std::max(2.5, distance * 0.025))
+            double distance = kTerrainNearM;
+            while (distance < kTerrainFarM) {
                 result.append(distance);
+                distance += std::max(2.5, distance * 0.025);
+            }
             return result;
         }();
         return steps;
@@ -427,7 +432,7 @@ public:
 
     /// Whether a point on screen, \a distanceM away, is behind nearer ground.
     /// Road and riders stand on that ground, so it only counts from a little nearer.
-    bool hides(const QPointF &screen, double distanceM) const
+    bool hides(const QPointF &screen, double distanceM, double marginRows = 1.5) const
     {
         const qsizetype step = stepBefore(distanceM);
         if (step < 0)
@@ -436,7 +441,7 @@ public:
         if (column < 0 || column >= m_columns)
             return false;
         const double row = (screen.y() - m_area.top()) / kTerrainPixel;
-        return row > m_rows.at(column * distances().size() + step) + 1.5;
+        return row > m_rows.at(column * distances().size() + step) + marginRows;
     }
 
     /// The part of the screen where something \a distanceM away can be seen.
@@ -1404,6 +1409,41 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             }
         stationGeometry.append(station);
     }
+    // Where the ground changes (woods to lawn), the verge fades over about
+    // 30 m rather than changing colour at a line across it.
+    if (land) {
+        constexpr double kVergeBlendM = 15.0;
+        QVector<std::array<QColor, 2>> blended(stationGeometry.size());
+        for (qsizetype index = 0; index < stationGeometry.size(); ++index)
+            for (const int side : {0, 1}) {
+                double red = 0.0;
+                double green = 0.0;
+                double blue = 0.0;
+                double total = 0.0;
+                for (qsizetype other = index; other >= 0 && stations.at(index) - stations.at(other) <= kVergeBlendM; --other) {
+                    const double weight = 1.0 - (stations.at(index) - stations.at(other)) / (kVergeBlendM + 1.0);
+                    const QColor &colour = stationGeometry.at(other).verge[side];
+                    red += colour.redF() * weight;
+                    green += colour.greenF() * weight;
+                    blue += colour.blueF() * weight;
+                    total += weight;
+                }
+                for (qsizetype other = index + 1;
+                     other < stationGeometry.size() && stations.at(other) - stations.at(index) <= kVergeBlendM; ++other) {
+                    const double weight = 1.0 - (stations.at(other) - stations.at(index)) / (kVergeBlendM + 1.0);
+                    const QColor &colour = stationGeometry.at(other).verge[side];
+                    red += colour.redF() * weight;
+                    green += colour.greenF() * weight;
+                    blue += colour.blueF() * weight;
+                    total += weight;
+                }
+                blended[index][side] = QColor::fromRgbF(static_cast<float>(red / total), static_cast<float>(green / total),
+                                                        static_cast<float>(blue / total));
+            }
+        for (qsizetype index = 0; index < stationGeometry.size(); ++index)
+            for (const int side : {0, 1})
+                stationGeometry[index].verge[side] = blended.at(index).at(side);
+    }
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const double near = stations.at(index - 1);
         const double far = stations.at(index);
@@ -1490,11 +1530,26 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         double depth;
         std::function<void()> draw;
         std::optional<QPointF> anchor = std::nullopt;   // where it stands, to hide it behind a hill
+        std::optional<QPointF> top = std::nullopt;      // its highest point: a tree sinks behind a hill
     };
     QVector<Sprite> sprites;
+    // A tree only partly behind a hill is cut off at the hill's line rather
+    // than hidden or shown whole: its foot sits right on that line on gentle
+    // ground, and a yes or no there made trees blink.
     auto drawSprite = [&](const Sprite &sprite) {
-        if (!sprite.anchor || !skyline.hides(*sprite.anchor, sprite.depth))
+        if (!sprite.anchor || !skyline.hides(*sprite.anchor, sprite.depth)) {
             sprite.draw();
+            return;
+        }
+        // Skipped only once its top is well under the line; until then the
+        // clip does the hiding, so nothing switches off from one frame to the next.
+        constexpr double kSunkRows = 6.0;
+        if (!sprite.top || skyline.hides(*sprite.top, sprite.depth, kSunkRows))
+            return;
+        painter.save();
+        painter.setClipPath(skyline.openAt(sprite.depth), Qt::IntersectClip);
+        sprite.draw();
+        painter.restore();
     };
     const QPointF mapFacing(std::cos(m_cameraYaw), std::sin(m_cameraYaw));
     auto inView = [&](const QPointF &mapMetres, double sizeM) {
@@ -1765,7 +1820,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             const double haze = hazeShare(std::hypot(offset.x(), offset.y()));
             sprites.append({foot->second, [&painter, base, pxPerM, heightM, picture, haze]() {
                 drawTreePicture(painter, base, heightM * pxPerM, picture, haze, kGroundHaze);
-            }, base});
+            }, base, base - QPointF(0.0, heightM * pxPerM)});
         }
     }
     const auto firstSlot = static_cast<qint64>(std::floor((yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
@@ -1822,7 +1877,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                                                             : (scatter(key, 5) > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB);
                         sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, picture, hazeColour]() {
                             drawTreePicture(painter, base, heightM * pxPerM, picture, haze, hazeColour);
-                        }, base});
+                        }, base, base - QPointF(0.0, heightM * pxPerM)});
                         continue;
                     }
                 sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, leaves, conifer, hazeColour]() {
@@ -1846,7 +1901,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                         painter.drawEllipse(QPointF(base.x(), base.y() - 0.66 * heightM * pxPerM),
                                             0.32 * heightM * pxPerM, 0.42 * heightM * pxPerM);
                     }
-                }, base});
+                }, base, base - QPointF(0.0, heightM * pxPerM)});
             }
         }
 
