@@ -2943,6 +2943,9 @@ void WorkoutDialog::checkFitFileCreated() {
         // Workouts imported before the ERG/MRC header fix kept this placeholder.
         if (fitFileDescription == QLatin1String("Imported description"))
             fitFileDescription.clear();
+        if (isCourseRide() && !m_courseSummary.isEmpty()
+            && !m_courseSummary.save(CourseRideSummary::pathFor(fitFilename)))
+            qWarning() << "Could not save the course splits for" << fitFilename;
         // The new ride is in the history now: count it towards the totals.
         achievementManager->evaluateHistory();
         showPostWorkoutPanel();
@@ -2967,8 +2970,11 @@ void WorkoutDialog::showPostWorkoutPanel()
     // Parent to the whole dialog, not the bottom widget pane.
     widgetPostWorkout = new PostWorkoutPanel(account, earnedAchievements,
                                              fitFilePath, fitFileName, fitFileDescription, this);
-    if (isCourseRide())
+    if (isCourseRide()) {
         widgetPostWorkout->setActivityKind(QStringLiteral("Course"));
+        if (!m_courseSummary.isEmpty())
+            widgetPostWorkout->setCourseSummary(m_courseSummary);
+    }
     widgetPostWorkout->setVirtualRide(m_race != nullptr);
     connect(widgetPostWorkout, &PostWorkoutPanel::ftpUpdated, this, &WorkoutDialog::ftp_lthr_changed);
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
@@ -3359,6 +3365,9 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
         m_race->addBot(bot);
     m_dataWorkout->setVirtualRoute(true);
     m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
+    m_courseSummary.courseId = course.id();
+    m_courseSummary.courseName = course.name();
+    m_courseSummary.laps = course.laps();
     if (const auto best = m_courseRecords->bestOn(course.lapDistanceM())) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());
         if (ride.isValid())
@@ -3446,6 +3455,7 @@ void WorkoutDialog::noteCourseRecords() {
                 m_race->setClimbGhost(climb.key, ghost);
         }
         m_raceView->showClimbResult(climb.name, effort.seconds, previous);
+        m_courseSummary.climbs.append({climb.name, climb.lap, effort.seconds, previous});
         qInfo() << "Course climb" << climb.name << "in" << effort.seconds << "s, best was" << previous.value_or(0.0);
     }
     if (const std::optional<double> finish = m_race->you().finishTimeSec; finish && !m_courseRecordsFinished) {
@@ -3456,9 +3466,35 @@ void WorkoutDialog::noteCourseRecords() {
             previous = best->seconds;
         changed |= m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack()});
         m_raceView->setFinishBest(previous);
+        m_courseSummary.finishSec = finish;
+        m_courseSummary.previousBestFinishSec = previous;
     }
     if (changed && !m_courseRecords->save())
         qWarning() << "Could not save the course records for" << m_race->course().id();
+}
+
+// Each lap line: its time for the summary, and a lap in the FIT file (so
+// History and Strava show the laps).
+void WorkoutDialog::noteCourseLaps() {
+    const RaceCourse &course = m_race->course();
+    const RaceSimulation::Rider &you = m_race->you();
+    const int lapsDone = std::min(course.laps(), static_cast<int>(std::max(0.0, you.distanceM) / course.lapDistanceM()));
+    while (m_courseSummary.lapSeconds.size() < lapsDone) {
+        const bool last = m_courseSummary.lapSeconds.size() + 1 == course.laps();
+        const double at = last && you.finishTimeSec ? *you.finishTimeSec : m_race->elapsedSec();
+        m_courseSummary.lapSeconds.append(at - m_courseLapStartSec);
+        m_courseLapStartSec = at;
+        writeCourseLap(last);
+    }
+}
+
+void WorkoutDialog::writeCourseLap(bool last) {
+    const int pausedMs = totalTimePausedWorkout_msec - lastIntervalTotalTimePausedWorkout_msec;
+    m_dataWorkout->changeInterval(lastIntervalEndTime_msec, timeElapsed_sec, pausedMs, last, false);
+    if (m_secondaryWorkout)
+        m_secondaryWorkout->changeInterval(lastIntervalEndTime_msec, timeElapsed_sec, pausedMs, last, false);
+    lastIntervalEndTime_msec = timeElapsed_sec;
+    lastIntervalTotalTimePausedWorkout_msec = totalTimePausedWorkout_msec;
 }
 
 void WorkoutDialog::stepRace() {
@@ -3482,6 +3518,7 @@ void WorkoutDialog::stepRace() {
         return;
     }
     noteCourseRecords();
+    noteCourseLaps();
     if (const std::optional<double> finish = m_race->you().finishTimeSec) {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->riders().size()
                 << "in" << *finish << "s";
