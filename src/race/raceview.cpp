@@ -99,10 +99,20 @@ QColor RaceView::gradeColor(double grade) const
 QPointF RaceView::project(double raceDistanceM) const
 {
     const RaceCourse &course = m_race->course();
-    const RaceCourse::Point point = course.pointAt(std::max(0.0, raceDistanceM));
     const RaceCourse::Point &origin = course.points().constFirst();
     const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
-    return {(point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat};
+    auto onMap = [&](const RaceCourse::Point &point) {
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat);
+    };
+    // Riders line up behind the start: on a loop that is the end of the lap,
+    // otherwise the road runs on straight back from the line.
+    if (raceDistanceM < 0.0 && !course.isLoop()) {
+        constexpr double kLeadDirectionM = 30.0;
+        const QPointF ahead = onMap(course.pointAt(kLeadDirectionM));
+        const double length = std::hypot(ahead.x(), ahead.y());
+        return length > 0.01 ? ahead * (raceDistanceM / length) : QPointF();
+    }
+    return onMap(course.pointAt(raceDistanceM));
 }
 
 QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin) const
@@ -589,6 +599,11 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(zone == now ? palette().color(QPalette::Text) : palette().color(QPalette::PlaceholderText));
         painter.drawText(QRectF(x - 4, bars.bottom() + 3, kBarWidth + 8, 14), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
     }
+}
+
+void RaceView::noteCadenceReading()
+{
+    m_cadenceReadMs = QDateTime::currentMSecsSinceEpoch();
 }
 
 void RaceView::setLiveMetrics(int cadenceRpm, int heartRateBpm)

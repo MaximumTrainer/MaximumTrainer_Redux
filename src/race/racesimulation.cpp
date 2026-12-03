@@ -20,6 +20,7 @@ constexpr double kEnoughToPass = 1.08;    // of the watts their speed takes with
 constexpr double kMinHoldWatts = 20.0;    // nearly coasting downhill: plain physics
 constexpr double kLettingGoMps = 0.15;    // a wheel this much slower than one further up is losing it
 constexpr double kLostWheelM = 3.0;        // ...and it has really opened a gap
+constexpr double kLetGoM = 6.0;           // a gap that wide is let go, however slowly it opened
 constexpr double kGapPull = 0.06;         // 1/s^2
 constexpr double kSpeedPull = 0.5;        // 1/s
 constexpr double kMaxEaseOff = 0.6;       // m/s^2
@@ -35,6 +36,7 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     you.riderKg = yourRiderKg;
     you.massKg = yourRiderKg + yourBikeKg;
     you.cda = RacePhysics::cdaForWeight(referenceCda, yourRiderKg);
+    you.distanceM = gridDistanceM(0);
     m_riders.append(you);
 }
 
@@ -54,10 +56,22 @@ void RaceSimulation::addBot(const RaceBot &bot)
     rider.massKg = bot.massKg() + you().massKg - you().riderKg;
     rider.cda = RacePhysics::cdaForWeight(m_referenceCda, bot.massKg());
     rider.powerW = bot.wattsPerKg() * bot.massKg();   // on the start line, before the first step
-    // Everyone starts together on the line.
-    rider.distanceM = 0.0;
+    const int slot = static_cast<int>(m_bots.size());
+    rider.distanceM = gridDistanceM(slot);
+    m_riders.first().distanceM = gridDistanceM((slot / kGridAcross + 1) * kGridAcross);
     m_riders.append(rider);
     m_bots.append(bot);
+}
+
+void RaceSimulation::lineUp(int yourSlot)
+{
+    const int riders = static_cast<int>(m_riders.size());
+    yourSlot = std::clamp(yourSlot, 0, riders - 1);
+    m_riders.first().distanceM = gridDistanceM(yourSlot);
+    for (int bot = 1; bot < riders; ++bot) {
+        const int slot = bot - 1;
+        m_riders[bot].distanceM = gridDistanceM(slot < yourSlot ? slot : slot + 1);
+    }
 }
 
 void RaceSimulation::updateDrafting()
@@ -115,11 +129,14 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     // The nearest wheel, unless it is letting a faster one go whose draft these
     // watts fully cover (a wheel you would lose again is not worth leaving this one for).
     int chosen = wheelsAhead.constFirst();
-    for (const int candidate : std::as_const(wheelsAhead))
-        if (m_riders.at(candidate).speedMps > m_riders.at(chosen).speedMps + kLettingGoMps
-            && m_riders.at(candidate).distanceM > m_riders.at(chosen).distanceM + kLostWheelM
-            && smoothedW >= wattsOnWheelOf(m_riders.at(candidate)))
+    for (const int candidate : std::as_const(wheelsAhead)) {
+        const double openedM = m_riders.at(candidate).distanceM - m_riders.at(chosen).distanceM;
+        const bool lettingGo = (m_riders.at(candidate).speedMps > m_riders.at(chosen).speedMps + kLettingGoMps
+                                && openedM > kLostWheelM)
+                               || openedM > kLetGoM;
+        if (lettingGo && smoothedW >= wattsOnWheelOf(m_riders.at(candidate)))
             chosen = candidate;
+    }
     const Rider &wheel = m_riders.at(chosen);
     if (wattsOnWheelOf(wheel) < kMinHoldWatts || smoothedW > kEnoughToPass * wattsAtSpeedOf(wheel, 0.0))
         return plain;

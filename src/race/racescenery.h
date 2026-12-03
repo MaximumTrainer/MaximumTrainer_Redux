@@ -1,12 +1,17 @@
 #ifndef RACESCENERY_H
 #define RACESCENERY_H
 
+#include <QHash>
+#include <QJsonObject>
+#include <QRectF>
 #include <QPointF>
+#include <QString>
 #include <QVector>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace RaceScenery {
 
@@ -28,6 +33,122 @@ inline double distanceToRoute(const QVector<QPointF> &route, const QPointF &poin
     }
     return best;
 }
+
+/// What covers the ground; the values match tools/courses/build_scenery.py.
+enum class Cover : quint8 {
+    Unknown = 0, Meadow, Forest, Conifer, Rock, Water, Town, Park, Snow, Farmland, Scrub, Vineyard, Limestone
+};
+
+/// The real surroundings of a course, from the "scenery" object
+/// build_scenery.py adds: the ground's height and cover out to the horizon,
+/// buildings and landmarks. Positions are the course's map metres (x east,
+/// y north of its first point).
+class Surroundings
+{
+public:
+    struct Building {
+        double heightM = 0.0;
+        double baseM = 0.0;            // what it stands on: the street beside a road, else the lowest ground
+        QVector<QPointF> footprint;    // convex, anticlockwise
+        QPointF centre;
+        quint32 wallRgb = 0xd8d0c0;
+        quint32 roofRgb = 0x606064;
+        bool pitched = false;          // a sloping roof rather than a flat one
+    };
+    struct Landmark {
+        QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle
+        QPointF position;
+        double heightM = 0.0;
+        double baseM = 0.0;
+        int number = 0;                // hairpin number
+        int elevationM = 0;            // shown on a hairpin sign
+        QString text;                  // a place sign's name
+    };
+    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence };
+    struct Lamp {
+        QPointF position;
+        double baseM = 0.0;
+    };
+    /// A tree mapped in OpenStreetMap (city street-tree surveys).
+    struct MappedTree {
+        QPointF position;
+        double heightM = 0.0;   // 0 when not mapped
+        bool conifer = false;
+        bool plane = false;
+        double baseM = 0.0;
+    };
+
+    static std::optional<Surroundings> fromJson(const QJsonObject &scenery);
+
+    /// Ground height (m), smoothly between grid points: the fine grid near
+    /// the road, the coarse one beyond; the nearest edge value outside both.
+    double heightAt(const QPointF &mapMetres) const;
+    /// The fine roadside cover where there is one, else the coarse grid.
+    Cover coverAt(const QPointF &mapMetres) const;
+    /// 0..1, how much sun the ground there catches (from the north-west).
+    double lightAt(const QPointF &mapMetres) const;
+    bool contains(const QPointF &mapMetres) const;
+
+    /// 0xRRGGBB of ground with this cover in full sun.
+    static quint32 coverRgb(Cover cover);
+    /// The ground's colour there, in its light: fine near the road, coarse beyond.
+    quint32 colourAt(const QPointF &mapMetres) const;
+    /// The same, blended smoothly between the fine cells near the road.
+    quint32 smoothColourAt(const QPointF &mapMetres) const;
+    /// What lines the road \a lapDistanceM along one lap, on the left
+    /// (\a right false) or the right.
+    Barrier barrierAt(double lapDistanceM, bool right) const;
+    const QVector<Lamp> &lamps() const { return m_lamps; }
+    const QVector<MappedTree> &mappedTrees() const { return m_mappedTrees; }
+    double highestM() const { return m_highestM; }
+
+    const QVector<Building> &buildings() const { return m_buildings; }
+    const QVector<Landmark> &landmarks() const { return m_landmarks; }
+    /// Whether a point is inside a building or within \a marginM of its walls.
+    bool nearBuilding(const QPointF &mapMetres, double marginM) const;
+    bool nearMappedTree(const QPointF &mapMetres, double radiusM) const;
+
+private:
+    struct Grid {
+        double x0 = 0.0;
+        double y0 = 0.0;
+        double step = 1.0;
+        int cols = 0;
+        int rows = 0;
+        bool contains(const QPointF &point) const
+        {
+            return point.x() >= x0 && point.y() >= y0 && point.x() < x0 + cols * step && point.y() < y0 + rows * step;
+        }
+    };
+    static std::optional<Grid> readGrid(const QJsonObject &object);
+    static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
+    static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
+    static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
+    void bakeColours();
+    static constexpr double kBuildingCellM = 20.0;
+    static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }
+    static qint64 cellKey(int x, int y) { return (static_cast<qint64>(x) << 32) ^ static_cast<quint32>(y); }
+
+    Grid m_terrain;
+    QVector<float> m_heights;
+    QVector<float> m_light;
+    QVector<quint8> m_cover;
+    Grid m_roadside;
+    QVector<quint8> m_roadsideCover;
+    QVector<float> m_roadsideHeights;
+    QVector<float> m_roadsideLight;
+    QVector<Building> m_buildings;
+    QVector<Landmark> m_landmarks;
+    QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
+    QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
+    QVector<quint8> m_barriers;   // left, right per road point
+    double m_roadStepM = 20.0;
+    QVector<Lamp> m_lamps;
+    QVector<MappedTree> m_mappedTrees;
+    QVector<quint32> m_coarseColours;
+    QVector<quint32> m_fineColours;
+    double m_highestM = 0.0;
+};
 
 } // namespace RaceScenery
 

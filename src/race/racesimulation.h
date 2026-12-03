@@ -15,6 +15,17 @@
 class RaceSimulation
 {
 public:
+    /// Everyone lines up behind the start line in rows, as at a real start;
+    /// as bots are added you sit in the row behind them, until lineUp().
+    static constexpr int kGridAcross = 5;
+    static constexpr double kGridFrontM = 3.0;
+    static constexpr double kGridRowM = 2.0;
+    static double gridDistanceM(int slot)
+    {
+        const int row = slot / kGridAcross;
+        return -(kGridFrontM + row * kGridRowM);
+    }
+
     struct Rider {
         QString name;
         bool isYou = false;
@@ -41,6 +52,9 @@ public:
     /// Bots ride your bike in your position (same bike mass), their CdA set by
     /// their own weight.
     void addBot(const RaceBot &bot);
+    /// Puts you on grid slot \a yourSlot (0 is the front row) and the bots,
+    /// in the order they were added, on the others. Call before the start.
+    void lineUp(int yourSlot);
     /// Your live power. Shown at once (warming up before the start too); it
     /// only moves you when the race steps.
     void setYourPower(double watts);

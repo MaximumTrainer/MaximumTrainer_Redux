@@ -151,7 +151,7 @@ mt_add_test(group_tests
 endif()
 
 mt_add_test(race_tests
-    SOURCES "${SRC}/race/racecourse.cpp" "${SRC}/race/racebot.cpp" "${SRC}/race/racesimulation.cpp"
+    SOURCES "${SRC}/race/racecourse.cpp" "${SRC}/race/racescenery.cpp" "${SRC}/race/racebot.cpp" "${SRC}/race/racesimulation.cpp"
         race/tst_race.cpp
     INCLUDES "${SRC}/race" "${SRC}/fitness" "${SRC}/btle/zwift"
     DEFINES MT_COURSES_DIR="${CMAKE_SOURCE_DIR}/resources/courses")

@@ -137,6 +137,14 @@
         <file alias="longchamp.json">resources/courses/longchamp.json</file>
         <file alias="alpe-dhuez.json">resources/courses/alpe-dhuez.json</file>
         <file alias="mont-ventoux.json">resources/courses/mont-ventoux.json</file>
+        <file alias="mont-royal.json">resources/courses/mont-royal.json</file>
+    </qresource>
+    <qresource prefix="/trees">
+        <file alias="broadleaf-a.png">resources/images/trees/broadleaf-a.png</file>
+        <file alias="broadleaf-b.png">resources/images/trees/broadleaf-b.png</file>
+        <file alias="plane.png">resources/images/trees/plane.png</file>
+        <file alias="conifer-a.png">resources/images/trees/conifer-a.png</file>
+        <file alias="conifer-b.png">resources/images/trees/conifer-b.png</file>
     </qresource>
     <qresource prefix="/fonts">
         <file>resources/fonts/Inter-Regular.ttf</file>

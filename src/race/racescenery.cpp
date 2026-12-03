@@ -1,0 +1,358 @@
+#include "racescenery.h"
+
+#include <QJsonArray>
+#include <QtEndian>
+
+namespace RaceScenery {
+
+namespace {
+
+QByteArray unpack(const QJsonValue &value)
+{
+    return qUncompress(QByteArray::fromBase64(value.toString().toLatin1()));
+}
+
+} // namespace
+
+std::optional<Surroundings::Grid> Surroundings::readGrid(const QJsonObject &object)
+{
+    Grid grid;
+    grid.x0 = object.value(QStringLiteral("x0")).toDouble();
+    grid.y0 = object.value(QStringLiteral("y0")).toDouble();
+    grid.step = object.value(QStringLiteral("step")).toDouble();
+    grid.cols = object.value(QStringLiteral("cols")).toInt();
+    grid.rows = object.value(QStringLiteral("rows")).toInt();
+    if (grid.step <= 0.0 || grid.cols < 2 || grid.rows < 2)
+        return std::nullopt;
+    return grid;
+}
+
+std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
+{
+    const QJsonObject terrain = scenery.value(QStringLiteral("terrain")).toObject();
+    const QJsonObject cover = scenery.value(QStringLiteral("cover")).toObject();
+    const QJsonObject roadside = scenery.value(QStringLiteral("roadside")).toObject();
+    const auto terrainGrid = readGrid(terrain);
+    const auto coverGrid = readGrid(cover);
+    const auto roadsideGrid = readGrid(roadside);
+    if (!terrainGrid || !coverGrid || !roadsideGrid || coverGrid->cols != terrainGrid->cols
+        || coverGrid->rows != terrainGrid->rows)
+        return std::nullopt;
+
+    Surroundings result;
+    result.m_terrain = *terrainGrid;
+    const qsizetype cells = static_cast<qsizetype>(terrainGrid->cols) * terrainGrid->rows;
+
+    result.m_heights = readHeights(terrain.value(QStringLiteral("heights")), *terrainGrid, 1.0);
+    if (result.m_heights.isEmpty())
+        return std::nullopt;
+    result.m_light = lightOf(result.m_heights, *terrainGrid);
+
+    const QByteArray coarse = unpack(cover.value(QStringLiteral("classes")));
+    if (coarse.size() != cells)
+        return std::nullopt;
+    result.m_cover = QVector<quint8>(coarse.cbegin(), coarse.cend());
+
+    result.m_roadside = *roadsideGrid;
+    const QByteArray fine = unpack(roadside.value(QStringLiteral("classes")));
+    if (fine.size() != static_cast<qsizetype>(roadsideGrid->cols) * roadsideGrid->rows)
+        return std::nullopt;
+    result.m_roadsideCover = QVector<quint8>(fine.cbegin(), fine.cend());
+    result.m_roadsideHeights = readHeights(roadside.value(QStringLiteral("heights")), *roadsideGrid, 0.5);
+    if (result.m_roadsideHeights.isEmpty())
+        return std::nullopt;
+    result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
+
+    result.m_highestM = *std::max_element(result.m_heights.cbegin(), result.m_heights.cend());
+    result.bakeColours();
+
+    for (const auto &value : scenery.value(QStringLiteral("buildings")).toArray()) {
+        // [height, wall rgb, roof rgb, pitched, base height, x, y, x, y, ...]
+        const QJsonArray row = value.toArray();
+        constexpr qsizetype kHeader = 5;
+        if (row.size() < kHeader + 6 || (row.size() - kHeader) % 2 != 0)
+            continue;
+        Building building;
+        building.heightM = row.at(0).toDouble();
+        building.wallRgb = static_cast<quint32>(row.at(1).toInteger());
+        building.roofRgb = static_cast<quint32>(row.at(2).toInteger());
+        building.pitched = row.at(3).toInt() != 0;
+        building.baseM = row.at(4).toDouble();
+        for (qsizetype index = kHeader; index + 1 < row.size(); index += 2) {
+            building.footprint.append(QPointF(row.at(index).toDouble(), row.at(index + 1).toDouble()));
+            building.centre += building.footprint.constLast();
+        }
+        building.centre /= static_cast<double>(building.footprint.size());
+        result.m_buildings.append(building);
+    }
+    for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
+        const QJsonObject object = value.toObject();
+        Landmark landmark;
+        landmark.kind = object.value(QStringLiteral("kind")).toString();
+        landmark.position = QPointF(object.value(QStringLiteral("x")).toDouble(), object.value(QStringLiteral("y")).toDouble());
+        landmark.heightM = object.value(QStringLiteral("height")).toDouble();
+        landmark.number = object.value(QStringLiteral("number")).toInt();
+        landmark.elevationM = object.value(QStringLiteral("elevation")).toInt();
+        landmark.text = object.value(QStringLiteral("text")).toString();
+        landmark.baseM = result.heightAt(landmark.position);
+        result.m_landmarks.append(landmark);
+    }
+    const QJsonObject road = scenery.value(QStringLiteral("road")).toObject();
+    result.m_roadStepM = std::max(1.0, road.value(QStringLiteral("step")).toDouble(20.0));
+    const QByteArray barriers = unpack(road.value(QStringLiteral("barriers")));
+    result.m_barriers = QVector<quint8>(barriers.cbegin(), barriers.cend());
+    for (const auto &value : road.value(QStringLiteral("lamps")).toArray()) {
+        const QJsonArray pair = value.toArray();
+        const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
+        result.m_lamps.append({position, result.heightAt(position)});
+    }
+    for (const auto &value : scenery.value(QStringLiteral("trees")).toArray()) {
+        // [x, y, height or 0, kind: 0 broadleaf, 1 conifer, 2 plane tree]
+        const QJsonArray row = value.toArray();
+        if (row.size() < 4)
+            continue;
+        MappedTree tree;
+        tree.position = QPointF(row.at(0).toDouble(), row.at(1).toDouble());
+        tree.heightM = row.at(2).toDouble();
+        tree.conifer = row.at(3).toInt() == 1;
+        tree.plane = row.at(3).toInt() == 2;
+        tree.baseM = result.heightAt(tree.position);
+        result.m_treeCells[cellKey(cellOf(tree.position.x()), cellOf(tree.position.y()))].append(
+            static_cast<int>(result.m_mappedTrees.size()));
+        result.m_mappedTrees.append(tree);
+    }
+    for (qsizetype index = 0; index < result.m_buildings.size(); ++index) {
+        QRectF box;
+        for (const QPointF &corner : result.m_buildings.at(index).footprint)
+            box = box.isNull() ? QRectF(corner, QSizeF(0.01, 0.01)) : box.united(QRectF(corner, QSizeF(0.01, 0.01)));
+        for (int x = cellOf(box.left()); x <= cellOf(box.right()); ++x)
+            for (int y = cellOf(box.top()); y <= cellOf(box.bottom()); ++y)
+                result.m_buildingCells[cellKey(x, y)].append(static_cast<int>(index));
+    }
+    return result;
+}
+
+bool Surroundings::nearMappedTree(const QPointF &mapMetres, double radiusM) const
+{
+    for (int x = cellOf(mapMetres.x() - radiusM); x <= cellOf(mapMetres.x() + radiusM); ++x)
+        for (int y = cellOf(mapMetres.y() - radiusM); y <= cellOf(mapMetres.y() + radiusM); ++y) {
+            const auto cell = m_treeCells.constFind(cellKey(x, y));
+            if (cell == m_treeCells.cend())
+                continue;
+            for (const int index : *cell) {
+                const QPointF offset = m_mappedTrees.at(index).position - mapMetres;
+                if (offset.x() * offset.x() + offset.y() * offset.y() <= radiusM * radiusM)
+                    return true;
+            }
+        }
+    return false;
+}
+
+bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
+{
+    for (int x = cellOf(mapMetres.x() - marginM); x <= cellOf(mapMetres.x() + marginM); ++x)
+        for (int y = cellOf(mapMetres.y() - marginM); y <= cellOf(mapMetres.y() + marginM); ++y) {
+            const auto cell = m_buildingCells.constFind(cellKey(x, y));
+            if (cell == m_buildingCells.cend())
+                continue;
+            for (const int index : *cell) {
+                // Inside the convex footprint, or within the margin of one of its walls.
+                const QVector<QPointF> &footprint = m_buildings.at(index).footprint;
+                bool inside = true;
+                for (qsizetype corner = 0; corner < footprint.size(); ++corner) {
+                    const QPointF a = footprint.at(corner);
+                    const QPointF ab = footprint.at((corner + 1) % footprint.size()) - a;
+                    const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+                    if (lengthSq <= 0.0)
+                        continue;
+                    const QPointF ap = mapMetres - a;
+                    inside = inside && ab.x() * ap.y() - ab.y() * ap.x() >= 0.0;
+                    const double t = std::clamp((ap.x() * ab.x() + ap.y() * ab.y()) / lengthSq, 0.0, 1.0);
+                    const QPointF nearest = a + ab * t;
+                    if (std::hypot(mapMetres.x() - nearest.x(), mapMetres.y() - nearest.y()) < marginM)
+                        return true;
+                }
+                if (inside)
+                    return true;
+            }
+        }
+    return false;
+}
+
+QVector<float> Surroundings::readHeights(const QJsonValue &packed, const Grid &grid, double unitM)
+{
+    // Each row holds differences from the cell to its west.
+    const qsizetype cells = static_cast<qsizetype>(grid.cols) * grid.rows;
+    const QByteArray deltas = unpack(packed);
+    if (deltas.size() != cells * 2)
+        return {};
+    QVector<float> heights(cells);
+    const auto *raw = reinterpret_cast<const uchar *>(deltas.constData());
+    for (int row = 0; row < grid.rows; ++row) {
+        int height = 0;
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype index = static_cast<qsizetype>(row) * grid.cols + col;
+            height += qFromLittleEndian<qint16>(raw + index * 2);
+            heights[index] = static_cast<float>(height * unitM);
+        }
+    }
+    return heights;
+}
+
+QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &grid)
+{
+    // Sunlight from the north-west, high in the sky, on the ground's slope.
+    QVector<float> light(heights.size());
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            auto at = [&](int c, int r) {
+                return heights.at(static_cast<qsizetype>(std::clamp(r, 0, grid.rows - 1)) * grid.cols
+                                  + std::clamp(c, 0, grid.cols - 1));
+            };
+            const double nx = -(at(col + 1, row) - at(col - 1, row)) / (2.0 * grid.step);
+            const double ny = -(at(col, row + 1) - at(col, row - 1)) / (2.0 * grid.step);
+            const double length = std::sqrt(nx * nx + ny * ny + 1.0);
+            constexpr double kSunX = -0.45;
+            constexpr double kSunY = 0.45;
+            constexpr double kSunUp = 0.77;
+            const double lit = (nx * kSunX + ny * kSunY + kSunUp) / length;
+            light[static_cast<qsizetype>(row) * grid.cols + col] = static_cast<float>(std::clamp(lit, 0.0, 1.0));
+        }
+    return light;
+}
+
+double Surroundings::sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres)
+{
+    const double fx = std::clamp((mapMetres.x() - grid.x0) / grid.step - 0.5, 0.0, grid.cols - 1.001);
+    const double fy = std::clamp((mapMetres.y() - grid.y0) / grid.step - 0.5, 0.0, grid.rows - 1.001);
+    const int col = static_cast<int>(fx);
+    const int row = static_cast<int>(fy);
+    const double tx = fx - col;
+    const double ty = fy - row;
+    const qsizetype index = static_cast<qsizetype>(row) * grid.cols + col;
+    const double south = values.at(index) * (1.0 - tx) + values.at(index + 1) * tx;
+    const double north = values.at(index + grid.cols) * (1.0 - tx) + values.at(index + grid.cols + 1) * tx;
+    return south * (1.0 - ty) + north * ty;
+}
+
+double Surroundings::heightAt(const QPointF &mapMetres) const
+{
+    return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideHeights, mapMetres)
+                                          : sampled(m_terrain, m_heights, mapMetres);
+}
+
+double Surroundings::lightAt(const QPointF &mapMetres) const
+{
+    return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideLight, mapMetres)
+                                          : sampled(m_terrain, m_light, mapMetres);
+}
+
+bool Surroundings::contains(const QPointF &mapMetres) const
+{
+    return m_terrain.contains(mapMetres);
+}
+
+quint32 Surroundings::coverRgb(Cover cover)
+{
+    switch (cover) {
+    case Cover::Forest: return 0x3f6c34;
+    case Cover::Conifer: return 0x2c5733;
+    case Cover::Rock: return 0x9c978c;
+    case Cover::Water: return 0x4b7da6;
+    case Cover::Town: return 0x9c9d8a;
+    case Cover::Park: return 0x6c9c4a;
+    case Cover::Snow: return 0xeef1f5;
+    case Cover::Farmland: return 0xb9ae6c;
+    case Cover::Scrub: return 0x7a864b;
+    case Cover::Vineyard: return 0x938c58;
+    case Cover::Limestone: return 0xece9e1;
+    case Cover::Meadow:
+    case Cover::Unknown: break;
+    }
+    return 0x80a750;
+}
+
+void Surroundings::bakeColours()
+{
+    // Shade with the light: a slope facing away from the sun is darker.
+    auto paint = [](Cover cover, double light) {
+        const quint32 rgb = coverRgb(cover);
+        const double factor = 0.5 + 0.65 * light;
+        auto channel = [&](int shift) {
+            return static_cast<quint32>(std::clamp(((rgb >> shift) & 0xff) * factor, 0.0, 255.0)) << shift;
+        };
+        return channel(16) | channel(8) | channel(0);
+    };
+    m_coarseColours.resize(m_cover.size());
+    for (int row = 0; row < m_terrain.rows; ++row)
+        for (int col = 0; col < m_terrain.cols; ++col) {
+            const qsizetype index = static_cast<qsizetype>(row) * m_terrain.cols + col;
+            m_coarseColours[index] = paint(static_cast<Cover>(m_cover.at(index)), m_light.at(index));
+        }
+    m_fineColours.resize(m_roadsideCover.size());
+    for (int row = 0; row < m_roadside.rows; ++row)
+        for (int col = 0; col < m_roadside.cols; ++col) {
+            const qsizetype index = static_cast<qsizetype>(row) * m_roadside.cols + col;
+            m_fineColours[index] = paint(static_cast<Cover>(m_roadsideCover.at(index)), m_roadsideLight.at(index));
+        }
+}
+
+quint32 Surroundings::colourAt(const QPointF &mapMetres) const
+{
+    if (m_roadside.contains(mapMetres)) {
+        const int col = static_cast<int>((mapMetres.x() - m_roadside.x0) / m_roadside.step);
+        const int row = static_cast<int>((mapMetres.y() - m_roadside.y0) / m_roadside.step);
+        return m_fineColours.at(static_cast<qsizetype>(row) * m_roadside.cols + col);
+    }
+    const int col = std::clamp(static_cast<int>((mapMetres.x() - m_terrain.x0) / m_terrain.step), 0, m_terrain.cols - 1);
+    const int row = std::clamp(static_cast<int>((mapMetres.y() - m_terrain.y0) / m_terrain.step), 0, m_terrain.rows - 1);
+    return m_coarseColours.at(static_cast<qsizetype>(row) * m_terrain.cols + col);
+}
+
+quint32 Surroundings::smoothColourAt(const QPointF &mapMetres) const
+{
+    const Grid &fine = m_roadside;
+    const double fx = (mapMetres.x() - fine.x0) / fine.step - 0.5;
+    const double fy = (mapMetres.y() - fine.y0) / fine.step - 0.5;
+    if (fx < 0.0 || fy < 0.0 || fx >= fine.cols - 1 || fy >= fine.rows - 1)
+        return colourAt(mapMetres);
+    const int col = static_cast<int>(fx);
+    const int row = static_cast<int>(fy);
+    const auto tx = static_cast<quint32>((fx - col) * 256.0);
+    const auto ty = static_cast<quint32>((fy - row) * 256.0);
+    const qsizetype index = static_cast<qsizetype>(row) * fine.cols + col;
+    const quint32 a = m_fineColours.at(index);
+    const quint32 b = m_fineColours.at(index + 1);
+    const quint32 c = m_fineColours.at(index + fine.cols);
+    const quint32 d = m_fineColours.at(index + fine.cols + 1);
+    quint32 result = 0;
+    for (const int shift : {16, 8, 0}) {
+        const quint32 south = ((a >> shift) & 0xff) * (256 - tx) + ((b >> shift) & 0xff) * tx;
+        const quint32 north = ((c >> shift) & 0xff) * (256 - tx) + ((d >> shift) & 0xff) * tx;
+        result |= (((south * (256 - ty) + north * ty) >> 16) & 0xff) << shift;
+    }
+    return result;
+}
+
+Surroundings::Barrier Surroundings::barrierAt(double lapDistanceM, bool right) const
+{
+    const auto index = static_cast<qsizetype>(std::lround(lapDistanceM / m_roadStepM)) * 2 + (right ? 1 : 0);
+    if (index < 0 || index >= m_barriers.size())
+        return Barrier::None;
+    return static_cast<Barrier>(m_barriers.at(index));
+}
+
+Cover Surroundings::coverAt(const QPointF &mapMetres) const
+{
+    const Grid &fine = m_roadside;
+    if (fine.contains(mapMetres)) {
+        const int col = static_cast<int>((mapMetres.x() - fine.x0) / fine.step);
+        const int row = static_cast<int>((mapMetres.y() - fine.y0) / fine.step);
+        return static_cast<Cover>(m_roadsideCover.at(static_cast<qsizetype>(row) * fine.cols + col));
+    }
+    const int col = std::clamp(static_cast<int>((mapMetres.x() - m_terrain.x0) / m_terrain.step), 0, m_terrain.cols - 1);
+    const int row = std::clamp(static_cast<int>((mapMetres.y() - m_terrain.y0) / m_terrain.step), 0, m_terrain.rows - 1);
+    return static_cast<Cover>(m_cover.at(static_cast<qsizetype>(row) * m_terrain.cols + col));
+}
+
+} // namespace RaceScenery

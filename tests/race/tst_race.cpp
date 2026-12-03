@@ -1,12 +1,15 @@
 #include <QtTest>
+#include <QMap>
 
 #include "racebot.h"
 #include "racecourse.h"
 #include "racephysics.h"
+#include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
 #include "virtual_gear.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -65,6 +68,25 @@ private slots:
     void muchStronger_rideAwayFromAWheel();
     void muchWeaker_areDropped();
     void scenery_staysOffEveryLegOfAHairpin();
+    void surroundings_bundledCoursesHaveTheirGround_data();
+    void surroundings_bundledCoursesHaveTheirGround();
+    void surroundings_roadSitsOnTheGround();
+    void surroundings_ventouxSummitIsBareLimestone();
+    void surroundings_alpeHairpinsCountDownUpTheClimb();
+    void surroundings_longchampSeesTheEiffelTower();
+    void montRoyal_followsTheOfficialProfile();
+    void surroundings_courseWithoutSceneryStillLoads();
+    void pose_youStandBelow65AndAlwaysSitAgain();
+    void pose_botsPedalAtARealCadence();
+    void start_ridersLineUpInRowsBehindTheLine();
+    void surroundings_treesKnowWhereTheHousesAre();
+    void surroundings_parisStreetTreesStandBesideTheRoad();
+    void surroundings_buildingPiecesAreSoundShapes_data();
+    void surroundings_buildingPiecesAreSoundShapes();
+    void surroundings_mountainRoadsHaveRailsSignsAndChurches();
+    void surroundings_buildingsTakeTheLocalLook();
+    void surroundings_buildingsStayOffTheRoad_data();
+    void surroundings_buildingsStayOffTheRoad();
     void wheel_holdsUpToTheDraftSavingOnTheFlat();
     void bunch_holdsWeakerRidersThanOneWheelDoes();
     void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
@@ -86,6 +108,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("longchamp") << "longchamp" << true << 4.0 << 7.0;
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << false << 13.0 << 16.0;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << false << 20.5 << 22.5;
+    QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -587,6 +610,338 @@ void TstRace::scenery_staysOffEveryLegOfAHairpin()
     QCOMPARE(distanceToRoute(hairpin, {6.6, 50}), 3.4);     // inside: on the other leg's verge
     QCOMPARE(distanceToRoute(hairpin, {5, 110}), 10.0);     // beyond the bend
     QCOMPARE(distanceToRoute({{3, 4}}, {0, 0}), std::numeric_limits<double>::max());   // no road at all
+}
+
+void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<int>("minBuildings");
+    QTest::newRow("central-park") << "central-park" << 500;
+    QTest::newRow("longchamp") << "longchamp" << 300;
+    QTest::newRow("alpe-dhuez") << "alpe-dhuez" << 300;
+    QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
+    QTest::newRow("mont-royal") << "mont-royal" << 500;
+}
+
+void TstRace::surroundings_bundledCoursesHaveTheirGround()
+{
+    QFETCH(QString, id);
+    QFETCH(int, minBuildings);
+    const RaceCourse course = loadCourse(id);
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    QVERIFY(land->buildings().size() >= minBuildings);
+    for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
+        QVERIFY(building.footprint.size() >= 3);
+        QVERIFY(building.heightM > 0.0 && building.heightM < 600.0);
+    }
+    // The ground reaches well past the road on every side.
+    for (const QPointF &away : {QPointF(3000, 0), QPointF(-3000, 0), QPointF(0, 3000), QPointF(0, -3000)})
+        QVERIFY(land->contains(away));
+}
+
+// Next to the road the ground is at the road's height, so the road lies on it.
+void TstRace::surroundings_roadSitsOnTheGround()
+{
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        QVector<double> offsetsM;
+        for (const RaceCourse::Point &point : course.points()) {
+            const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+            offsetsM.append(std::abs(course.surroundings()->heightAt(map) - point.elevationM));
+        }
+        std::sort(offsetsM.begin(), offsetsM.end());
+        // Between the two legs of a hairpin the ground is in between their heights.
+        const double typicalM = offsetsM.at(offsetsM.size() * 9 / 10);
+        QVERIFY2(typicalM < 2.0, qPrintable(QStringLiteral("%1: %2 m").arg(id).arg(typicalM)));
+        QVERIFY2(offsetsM.constLast() < 12.0, qPrintable(QStringLiteral("%1: %2 m").arg(id).arg(offsetsM.constLast())));
+    }
+}
+
+void TstRace::surroundings_ventouxSummitIsBareLimestone()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapOf = [&](double lat, double lon) {
+        return QPointF((lon - origin.longitude) * lonScale, (lat - origin.latitude) * 110540.0);
+    };
+    // Just below the summit, and the forest lower down by Les Bruns.
+    const RaceScenery::Cover summit = land->coverAt(mapOf(44.1710, 5.2735));
+    QVERIFY(summit == RaceScenery::Cover::Limestone || summit == RaceScenery::Cover::Rock);
+    const RaceScenery::Cover forest = land->coverAt(mapOf(44.1500, 5.2300));
+    QVERIFY(forest == RaceScenery::Cover::Forest || forest == RaceScenery::Cover::Conifer);
+    const auto mast = std::find_if(land->landmarks().cbegin(), land->landmarks().cend(),
+                                   [](const auto &landmark) { return landmark.kind == QLatin1String("mast"); });
+    QVERIFY(mast != land->landmarks().cend());
+    QVERIFY(mast->baseM > 1850.0);
+}
+
+void TstRace::surroundings_alpeHairpinsCountDownUpTheClimb()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    QVector<RaceScenery::Surroundings::Landmark> hairpins;
+    for (const auto &landmark : course.surroundings()->landmarks())
+        if (landmark.kind == QLatin1String("hairpin"))
+            hairpins.append(landmark);
+    QCOMPARE(hairpins.size(), 21);
+    for (qsizetype index = 0; index < hairpins.size(); ++index) {
+        QCOMPARE(hairpins.at(index).number, 21 - static_cast<int>(index));
+        if (index > 0)
+            QVERIFY(hairpins.at(index).elevationM > hairpins.at(index - 1).elevationM);
+    }
+}
+
+// The Grand Prix de Montréal / 2026 Worlds circuit as published: the line on
+// Avenue du Parc at 79 m, Camillien-Houde topping out at 212 m around km 2,
+// Polytechnique at 158 m, Pagnuelo at 126 m, then the drag up Parc.
+void TstRace::montRoyal_followsTheOfficialProfile()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-royal"));
+    QCOMPARE(course.laps(), 3);
+    const auto highestBetween = [&course](double fromM, double toM) {
+        RaceCourse::Point highest;
+        highest.elevationM = -1.0;
+        for (const RaceCourse::Point &point : course.points())
+            if (point.distanceM >= fromM && point.distanceM < toM && point.elevationM > highest.elevationM)
+                highest = point;
+        return highest;
+    };
+    QVERIFY(std::abs(course.points().constFirst().elevationM - 79.0) < 8.0);
+    const RaceCourse::Point camillienHoude = highestBetween(0.0, 4000.0);
+    QVERIFY2(std::abs(camillienHoude.elevationM - 212.0) < 10.0, qPrintable(QString::number(camillienHoude.elevationM)));
+    QVERIFY(camillienHoude.distanceM > 1500.0 && camillienHoude.distanceM < 3000.0);
+    QVERIFY(std::abs(highestBetween(4000.0, 8000.0).elevationM - 158.0) < 10.0);
+    QVERIFY(std::abs(highestBetween(8000.0, 11000.0).elevationM - 126.0) < 10.0);
+    // A finish uphill: the last 600 m climb to the line.
+    const double lapM = course.lapDistanceM();
+    const double finishRiseM = course.points().constLast().elevationM - course.elevationAt(lapM - 600.0);
+    QVERIFY2(finishRiseM > 12.0, qPrintable(QString::number(finishRiseM)));
+}
+
+void TstRace::surroundings_longchampSeesTheEiffelTower()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const auto &landmarks = course.surroundings()->landmarks();
+    const auto tower = std::find_if(landmarks.cbegin(), landmarks.cend(),
+                                    [](const auto &landmark) { return landmark.kind == QLatin1String("eiffel"); });
+    QVERIFY(tower != landmarks.cend());
+    QCOMPARE(tower->heightM, 330.0);
+    // About 4 km east of the start.
+    QVERIFY(tower->position.x() > 3500.0 && tower->position.x() < 4500.0);
+}
+
+void TstRace::surroundings_mountainRoadsHaveRailsSignsAndChurches()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    int railed = 0;
+    for (double distance = 0.0; distance < course.lapDistanceM(); distance += 20.0)
+        for (const bool right : {false, true})
+            railed += land->barrierAt(distance, right) != RaceScenery::Surroundings::Barrier::None ? 1 : 0;
+    QVERIFY(railed > 20);
+    QCOMPARE(land->barrierAt(-500.0, true), RaceScenery::Surroundings::Barrier::None);
+    QCOMPARE(land->barrierAt(1e7, true), RaceScenery::Surroundings::Barrier::None);
+    QStringList signs;
+    int churches = 0;
+    for (const auto &landmark : land->landmarks()) {
+        if (landmark.kind == QLatin1String("placesign"))
+            signs.append(landmark.text);
+        churches += landmark.kind == QLatin1String("steeple") ? 1 : 0;
+    }
+    QVERIFY2(signs.contains(QStringLiteral("Huez")), qPrintable(signs.join(QLatin1String(", "))));
+    QVERIFY(churches >= 1);
+}
+
+void TstRace::surroundings_buildingsTakeTheLocalLook()
+{
+    // Provence: terracotta roofs, and most small houses have a pitched one.
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    int small = 0;
+    int pitched = 0;
+    int terracotta = 0;
+    for (const auto &building : course.surroundings()->buildings()) {
+        if (building.heightM > 12.0)
+            continue;
+        ++small;
+        pitched += building.pitched ? 1 : 0;
+        const int red = static_cast<int>((building.roofRgb >> 16) & 0xff);
+        const int blue = static_cast<int>(building.roofRgb & 0xff);
+        terracotta += red > blue + 60 ? 1 : 0;
+    }
+    QVERIFY(small > 100);
+    QVERIFY(pitched > small * 3 / 4);
+    QVERIFY(terracotta > small / 2);
+}
+
+void TstRace::surroundings_buildingsStayOffTheRoad_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+// No wall stands on the road or its verge, even where the routed road and
+// the mapped buildings disagree by a few metres (village streets).
+void TstRace::surroundings_buildingsStayOffTheRoad()
+{
+    QFETCH(QString, id);
+    const RaceCourse course = loadCourse(id);
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    QVector<QPointF> route;
+    for (const RaceCourse::Point &point : course.points())
+        route.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0));
+    for (const auto &building : course.surroundings()->buildings()) {
+        for (qsizetype index = 0; index < building.footprint.size(); ++index) {
+            const QPointF a = building.footprint.at(index);
+            const QPointF b = building.footprint.at((index + 1) % building.footprint.size());
+            for (int step = 0; step <= 4; ++step) {
+                const QPointF wall = a + (b - a) * (step / 4.0);
+                const double clearM = RaceScenery::distanceToRoute(route, wall);
+                QVERIFY2(clearM > 5.5, qPrintable(QStringLiteral("wall %1 m from the road").arg(clearM)));
+            }
+        }
+    }
+}
+
+// Out of the saddle below 65 rpm, back down above 70, and never stuck up
+// there: no cadence, a sensor gone quiet, stopping or finishing all sit you down.
+void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
+{
+    using RacePose::youStanding;
+    bool standing = false;
+    standing = youStanding(standing, 90, 0.5, true, false);
+    QVERIFY(!standing);
+    standing = youStanding(standing, 60, 0.5, true, false);
+    QVERIFY(standing);
+    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays up
+    QVERIFY(standing);
+    standing = youStanding(standing, 72, 0.5, true, false);
+    QVERIFY(!standing);
+    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays down
+    QVERIFY(!standing);
+
+    QVERIFY(!youStanding(true, 0, 0.5, true, false));      // no cadence
+    QVERIFY(!youStanding(true, 60, 6.0, true, false));     // the sensor stopped sending
+    QVERIFY(!youStanding(true, 60, 0.5, false, false));    // stopped pedalling
+    QVERIFY(!youStanding(true, 60, 0.5, true, true));      // finished
+}
+
+// Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.
+void TstRace::pose_botsPedalAtARealCadence()
+{
+    using RacePose::Effort;
+    for (int index = 0; index < 60; ++index) {
+        const int rpm = RacePose::botCadenceRpm(index, true, Effort::Seated);
+        QVERIFY2(rpm >= 80 && rpm <= 95, qPrintable(QString::number(rpm)));
+    }
+    QCOMPARE(RacePose::botCadenceRpm(3, false, Effort::Sprinting), 0);
+    QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Climbing) < 75);
+    QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Sprinting) > 100);
+}
+
+// Like a real start: rows of five behind the line, you at the back of the grid.
+void TstRace::start_ridersLineUpInRowsBehindTheLine()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("mont-ventoux")), QStringLiteral("You"), 74, 9, 0.35);
+    for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 2026, 74))
+        race.addBot(bot);
+    QMap<double, int> perRow;
+    for (const RaceSimulation::Rider &rider : race.riders()) {
+        QVERIFY(rider.distanceM < 0.0);
+        ++perRow[rider.distanceM];
+    }
+    QCOMPARE(perRow.size(), 5);
+    for (auto row = perRow.cbegin(); row != perRow.cend(); ++row)
+        QVERIFY(row.value() <= RaceSimulation::kGridAcross);
+    QCOMPARE(race.you().distanceM, perRow.firstKey());   // the back row
+    QCOMPARE(perRow.first(), 1);
+
+    // Any slot can be yours; the bots fill the rest, one rider per slot.
+    for (const int slot : {0, 7, 20}) {
+        race.lineUp(slot);
+        QCOMPARE(race.you().distanceM, RaceSimulation::gridDistanceM(slot));
+        QMap<double, int> rows;
+        for (const RaceSimulation::Rider &rider : race.riders())
+            ++rows[rider.distanceM];
+        int total = 0;
+        for (auto row = rows.cbegin(); row != rows.cend(); ++row) {
+            QVERIFY(row.value() <= RaceSimulation::kGridAcross);
+            total += row.value();
+        }
+        QCOMPARE(total, 21);
+        QCOMPARE(rows.size(), 5);
+    }
+}
+
+// Trees come from the land cover; houses tell them where not to grow.
+void TstRace::surroundings_treesKnowWhereTheHousesAre()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land && !land->buildings().isEmpty());
+    for (const auto &building : land->buildings().mid(0, 50))
+        QVERIFY(land->nearBuilding(building.centre, 0.5));
+    QVERIFY(!land->nearBuilding(QPointF(0.0, 0.0), 3.5));   // the start line, on the road
+}
+
+// Paris maps its street trees with species and height; they stand off the
+// road, never on it.
+void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    const auto &trees = land->mappedTrees();
+    QVERIFY(trees.size() > 300);
+    QVERIFY(std::any_of(trees.cbegin(), trees.cend(), [](const auto &tree) { return tree.plane; }));
+    QVERIFY(std::any_of(trees.cbegin(), trees.cend(), [](const auto &tree) { return tree.heightM > 5.0; }));
+    QVERIFY(land->nearMappedTree(trees.first().position, 0.5));
+    QVERIFY(!land->nearMappedTree(QPointF(0.0, 0.0), 4.0));   // the start line, on the road
+}
+
+void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+// The renderer draws convex anticlockwise pieces; a broken cut once left a
+// corner 10^16 m away.
+void TstRace::surroundings_buildingPiecesAreSoundShapes()
+{
+    QFETCH(QString, id);
+    const RaceCourse course = loadCourse(id);
+    for (const auto &building : course.surroundings()->buildings()) {
+        const QVector<QPointF> &corners = building.footprint;
+        for (qsizetype index = 0; index < corners.size(); ++index) {
+            const QPointF a = corners.at(index);
+            const QPointF b = corners.at((index + 1) % corners.size());
+            const QPointF c = corners.at((index + 2) % corners.size());
+            QVERIFY(std::hypot(b.x() - a.x(), b.y() - a.y()) < 400.0);
+            // Corners are stored to 0.1 m, so allow a degree or so of right turn.
+            const double lengths = std::hypot(b.x() - a.x(), b.y() - a.y()) * std::hypot(c.x() - b.x(), c.y() - b.y());
+            const double turn = (b.x() - a.x()) * (c.y() - b.y()) - (b.y() - a.y()) * (c.x() - b.x());
+            QVERIFY2(lengths < 1.0 || turn / lengths > -0.02,
+                     qPrintable(QStringLiteral("%1: turns right, sine %2").arg(id).arg(turn / lengths)));
+        }
+    }
+}
+
+void TstRace::surroundings_courseWithoutSceneryStillLoads()
+{
+    const auto course = RaceCourse::fromJson(R"({"id":"t","laps":1,"points":[[0,45,6,100],[20,45.0002,6,101]]})");
+    QVERIFY(course);
+    QVERIFY(!course->surroundings());
+    const auto broken = RaceCourse::fromJson(
+        R"({"id":"t","laps":1,"points":[[0,45,6,100],[20,45.0002,6,101]],"scenery":{"terrain":{"cols":3}}})");
+    QVERIFY(broken);
+    QVERIFY(!broken->surroundings());
 }
 
 namespace {

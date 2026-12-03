@@ -4,7 +4,12 @@
 #include <QString>
 #include <QVector>
 
+#include <memory>
 #include <optional>
+
+namespace RaceScenery {
+class Surroundings;
+}
 
 /// A race course built by tools/courses/build_course.py: a road sampled every
 /// ~20 m with position and smoothed elevation. Distances are measured along
@@ -37,6 +42,9 @@ public:
     double lapDistanceM() const { return m_lapDistanceM; }
     double totalDistanceM() const { return m_lapDistanceM * m_laps; }
     const QVector<Point> &points() const { return m_points; }
+    /// The real ground, buildings and landmarks around the road; null when
+    /// the course file has none.
+    const RaceScenery::Surroundings *surroundings() const { return m_surroundings.get(); }
 
     /// Position on the road at a race distance (laps wrap on a loop course;
     /// clamped to the finish otherwise).
@@ -61,6 +69,7 @@ private:
     bool m_loop = false;
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
+    std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;
 };
 
 #endif // RACECOURSE_H

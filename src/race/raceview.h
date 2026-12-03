@@ -2,6 +2,7 @@
 #define RACEVIEW_H
 
 #include <QHash>
+#include <QImage>
 #include <QPointF>
 #include <QVector>
 #include <QWidget>
@@ -39,6 +40,8 @@ public:
     QString message() const { return m_message; }
     /// Cadence and heart rate for the card (power comes from the race). 0 = none.
     void setLiveMetrics(int cadenceRpm, int heartRateBpm);
+    /// A reading came in from the cadence sensor (even an unchanged one).
+    void noteCadenceReading();
     /// Your FTP and power-zone upper bounds (% of FTP, see PowerZones).
     void setZones(int ftpWatts, const QVector<int> &zoneBoundsPct);
     /// Count \a seconds of riding in the zone your power is in now.
@@ -100,6 +103,8 @@ private:
     mutable QVector<double> m_laneOffsets;
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
+    mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
+    mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     struct Climb {
         double startM;
         double lengthM;
@@ -108,6 +113,7 @@ private:
     mutable std::optional<QVector<Climb>> m_climbs;   // the course's climbs, found once
     mutable double m_reliefM = -1.0;                  // highest minus lowest point
     mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
+    mutable QImage m_terrainImage;                    // the ground out to the horizon, drawn at half size
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;
@@ -116,6 +122,7 @@ private:
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
     int m_cadenceRpm = 0;
+    qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
     QVector<double> m_zoneSeconds;
