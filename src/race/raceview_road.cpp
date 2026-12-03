@@ -116,6 +116,8 @@ public:
                                       m_area.center().y() - seen.y() * m_focalPx / depth),
                               depth);
     }
+    /// Metres in front of the camera, negative behind it.
+    double depthOf(const QVector3D &world) const { return -m_view.map(world).z(); }
     double pixels(double metres, double depth) const { return metres * m_focalPx / depth; }
     double focalPx() const { return m_focalPx; }
     const QMatrix4x4 &view() const { return m_view; }
@@ -453,7 +455,55 @@ public:
         return open;
     }
 
+    /// Where nearer ground covers part of \a box (on screen), something
+    /// whose nearest point is \a distanceM away: nothing when it is all in
+    /// the open, an empty path when it is all hidden, else the open part.
+    std::optional<QPainterPath> coverOver(const QRectF &box, double distanceM) const
+    {
+        const qsizetype step = stepAt(distanceM - 4.0);
+        if (step < 0)
+            return std::nullopt;
+        const qsizetype steps = distances().size();
+        const int first = std::max(0, static_cast<int>((box.left() - m_area.left()) / kTerrainPixel));
+        const int last = std::min(m_columns - 1, static_cast<int>((box.right() - m_area.left()) / kTerrainPixel));
+        if (first > last)
+            return std::nullopt;
+        const double boxTop = (box.top() - m_area.top()) / kTerrainPixel;
+        const double boxBottom = (box.bottom() - m_area.top()) / kTerrainPixel;
+        bool covered = false;
+        bool open = false;
+        for (int column = first; column <= last; ++column) {
+            const int row = m_rows.at(column * steps + step);
+            covered = covered || row + 1 < boxBottom;
+            open = open || row + 1 > boxTop;
+        }
+        if (!covered)
+            return std::nullopt;
+        QPainterPath path;
+        if (!open)
+            return path;
+        QPolygonF outline;
+        outline.append(QPointF(m_area.left() + first * kTerrainPixel, box.top() - 1.0));
+        for (int column = first; column <= last; ++column) {
+            const double y = m_area.top() + (m_rows.at(column * steps + step) + 1.0) * kTerrainPixel;
+            outline.append(QPointF(m_area.left() + column * kTerrainPixel, y));
+            outline.append(QPointF(m_area.left() + (column + 1) * kTerrainPixel, y));
+        }
+        outline.append(QPointF(m_area.left() + (last + 1) * kTerrainPixel, box.top() - 1.0));
+        path.addPolygon(outline);
+        path.closeSubpath();
+        return path;
+    }
+
 private:
+    qsizetype stepAt(double distanceM) const
+    {
+        if (m_columns == 0)
+            return -1;
+        const QVector<double> &steps = distances();
+        const auto after = std::upper_bound(steps.cbegin(), steps.cend(), distanceM);
+        return (after - steps.cbegin()) - 1;
+    }
     qsizetype stepBefore(double distanceM) const
     {
         if (m_columns == 0)
@@ -574,6 +624,17 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
     painter.restore();
 }
 
+/// Which part of a building to draw: near buildings are painted wall piece
+/// by wall piece, each sorted by its own depth, so a long block and the
+/// houses around it overlap the right way.
+struct BuildingPart {
+    int wall = -1;          // the wall (footprint edge) to draw; -1 for all of them
+    double fromU = 0.0;     // the stretch of that wall, 0..1 along it
+    double toU = 1.0;
+    bool walls = true;
+    bool roof = true;
+};
+
 struct BuildingLook {
     QColor wall;
     QColor roof;
@@ -585,7 +646,8 @@ struct BuildingLook {
 // A building's walls facing you and its roof: a flat one from above, the
 // slopes of a pitched one that face you.
 void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> &bottom, const QVector<QVector3D> &top,
-                  const QVector<QPointF> &footprint, const QPointF &eyeMap, const QVector3D &eye, const BuildingLook &look)
+                  const QVector<QPointF> &footprint, const QPointF &eyeMap, const QVector3D &eye, const BuildingLook &look,
+                  const BuildingPart &part = {})
 {
     const QColor &wall = look.wall;
     const double heightM = look.heightM;
@@ -597,6 +659,8 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
     const auto restore = qScopeGuard([&painter]() { painter.restore(); });
     painter.setPen(Qt::NoPen);
     for (qsizetype index = 0; index < count; ++index) {
+        if (!part.walls || (part.wall >= 0 && index != part.wall))
+            continue;
         const qsizetype next = (index + 1) % count;
         const QPointF edge = footprint.at(next) - footprint.at(index);
         const QPointF outward(edge.y(), -edge.x());   // anticlockwise outline
@@ -607,52 +671,91 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         if (length < 0.01)
             continue;
         const double sun = (outward.x() * -0.6 + outward.y() * 0.8) / length;
-        const auto a = lens.project(bottom.at(index));
-        const auto b = lens.project(bottom.at(next));
-        const auto c = lens.project(top.at(next));
-        const auto d = lens.project(top.at(index));
+        // The wall in 3D, cut where it passes behind the camera; windows are
+        // placed on it in 3D too, so they stay upright and evenly spaced
+        // however close and steeply seen.
+        const QVector3D origin = bottom.at(index);
+        const QVector3D along = bottom.at(next) - origin;
+        const QVector3D rise = top.at(index) - origin;
+        const double depthOrigin = lens.depthOf(origin);
+        const double depthAlong = lens.depthOf(origin + along) - depthOrigin;
+        const double depthRise = lens.depthOf(origin + rise) - depthOrigin;
+        constexpr double kClearM = kNearM + 0.05;
+        double fromU = 0.0;
+        double toU = 1.0;
+        for (const double atRise : {0.0, depthRise}) {
+            // depthOrigin + atRise + u * depthAlong >= kClearM
+            const double start = depthOrigin + atRise;
+            if (std::abs(depthAlong) < 1e-9) {
+                if (start < kClearM)
+                    toU = -1.0;
+            } else if (depthAlong > 0.0) {
+                fromU = std::max(fromU, (kClearM - start) / depthAlong);
+            } else {
+                toU = std::min(toU, (kClearM - start) / depthAlong);
+            }
+        }
+        const double seenFromU = fromU;
+        const double seenToU = toU;
+        fromU = std::max(fromU, part.fromU);
+        toU = std::min(toU, part.toU);
+        if (fromU >= toU)
+            continue;
+        auto onWall = [&](double u, double v) { return lens.project(origin + along * static_cast<float>(u) + rise * static_cast<float>(v)); };
+        const auto a = onWall(fromU, 0.0);
+        const auto b = onWall(toU, 0.0);
+        const auto c = onWall(toU, 1.0);
+        const auto d = onWall(fromU, 1.0);
         if (!a || !b || !c || !d)
             continue;
         const QColor shaded = wall.lighter(static_cast<int>(100 + 22 * sun));
         painter.setBrush(fade(shaded, kGroundHaze, haze));
         painter.drawPolygon(QPolygonF({a->first, b->first, c->first, d->first}));
-        // A band of windows along each floor, once the floors are big enough to see.
         constexpr double kFloorM = 3.4;
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const double wallPx = std::max(QLineF(a->first, d->first).length(), QLineF(b->first, c->first).length());
         if (floors < 1 || wallPx / std::max(1, floors) < 5.0)
             continue;
-        auto lerp = [](const QPointF &from, const QPointF &to, double t) { return from + (to - from) * t; };
         painter.setBrush(fade(QColor(0x4f, 0x5d, 0x6b).lighter(static_cast<int>(100 + 18 * sun)), kGroundHaze, haze));
         // Towers get a band of glass along each floor; houses separate windows.
         constexpr double kHouseBelowM = 13.0;
         const double wallM = length;
+        const double totalM = heightM + 1.0;   // the wall starts a metre below its base
         const int windows = heightM < kHouseBelowM ? static_cast<int>(wallM / 3.2) : 0;
         if (heightM < kHouseBelowM && (windows < 1 || wallPx / floors < 8.0))
             continue;
-        // Seen nearly edge on, windows only make stripes.
-        const double acrossPx = std::max(QLineF(a->first, b->first).length(), QLineF(d->first, c->first).length());
-        if (windows > 0 && acrossPx / windows < 7.0)
+        // Seen nearly edge on, windows only make thin bars: leave them out.
+        const double acrossPx = std::max(QLineF(a->first, b->first).length(), QLineF(d->first, c->first).length())
+            / std::max(0.05, toU - fromU);
+        if (windows > 0 && acrossPx / windows < 10.0)
             continue;
+        // A window too narrow on screen (far along a wall seen edge on) is left out.
+        auto pane = [&](double u0, double u1, double v0, double v1, double minWidthPx) {
+            const auto p0 = onWall(u0, v0);
+            const auto p1 = onWall(u1, v0);
+            const auto p2 = onWall(u1, v1);
+            const auto p3 = onWall(u0, v1);
+            if (p0 && p1 && p2 && p3 && QLineF(p0->first, p1->first).length() >= minWidthPx)
+                painter.drawPolygon(QPolygonF({p0->first, p1->first, p2->first, p3->first}));
+        };
         for (int floor = 0; floor < floors; ++floor) {
-            const double low = (floor * kFloorM + 1.0) / heightM;
-            const double high = (floor * kFloorM + 2.4) / heightM;
+            const double low = (floor * kFloorM + 2.0) / totalM;
+            const double high = (floor * kFloorM + 3.4) / totalM;
             if (windows == 0) {
-                painter.drawPolygon(QPolygonF({lerp(a->first, d->first, low), lerp(b->first, c->first, low),
-                                               lerp(b->first, c->first, high), lerp(a->first, d->first, high)}));
+                pane(fromU, toU, low, high, 0.0);
                 continue;
             }
             for (int window = 0; window < windows; ++window) {
-                const double from = (window + 0.5) / windows - 0.5 / wallM;
-                const double to = (window + 0.5) / windows + 0.5 / wallM;
-                const QPointF lowFrom = lerp(lerp(a->first, b->first, from), lerp(d->first, c->first, from), low);
-                const QPointF lowTo = lerp(lerp(a->first, b->first, to), lerp(d->first, c->first, to), low);
-                const QPointF highTo = lerp(lerp(a->first, b->first, to), lerp(d->first, c->first, to), high);
-                const QPointF highFrom = lerp(lerp(a->first, b->first, from), lerp(d->first, c->first, from), high);
-                painter.drawPolygon(QPolygonF({lowFrom, lowTo, highTo, highFrom}));
+                const double middle = (window + 0.5) / windows;
+                const double from = middle - 0.6 / wallM;
+                const double to = middle + 0.6 / wallM;
+                if (middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU)
+                    pane(from, to, low, high, 4.0);
             }
         }
     }
+    if (!part.roof)
+        return;
     if (look.apex) {
         const QVector3D &apex = *look.apex;
         const QVector3D sunDirection = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
@@ -1307,9 +1410,69 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 look.apex = toWorld(building.centre, baseRise + building.heightM + roofM);
             }
             const QVector<QPointF> &footprint = building.footprint;
-            sprites.append({centre->second, [&painter, &lens, bottom, top, &footprint, eyeMap, eye, look]() {
-                drawBuilding(painter, lens, bottom, top, footprint, eyeMap, eye, look);
-            }, roofCentre->first});
+            // The ground in front can hide the lower floors (a street dipping
+            // ahead, a crest): clip to what can be seen past it.
+            QRectF box;
+            double nearestM = distance;
+            bool everyCornerSeen = true;
+            for (qsizetype index = 0; index < footprint.size(); ++index) {
+                const QPointF cornerOffset = footprint.at(index) - eyeMap;
+                nearestM = std::min(nearestM, std::hypot(cornerOffset.x(), cornerOffset.y()));
+                for (const QVector3D &corner : {bottom.at(index), top.at(index)}) {
+                    const auto onScreen = lens.project(corner);
+                    everyCornerSeen = everyCornerSeen && onScreen.has_value();
+                    if (onScreen)
+                        box = box.isNull() ? QRectF(onScreen->first, QSizeF(0.01, 0.01))
+                                           : box.united(QRectF(onScreen->first, QSizeF(0.01, 0.01)));
+                }
+            }
+            std::optional<QPainterPath> openPart;
+            if (everyCornerSeen) {
+                openPart = skyline.coverOver(box, nearestM);
+                if (openPart && openPart->isEmpty())
+                    continue;
+            }
+            auto paint = [&painter, &lens, bottom, top, &footprint, eyeMap, eye, look, openPart](const BuildingPart &part) {
+                if (openPart) {
+                    painter.save();
+                    painter.setClipPath(*openPart, Qt::IntersectClip);
+                }
+                drawBuilding(painter, lens, bottom, top, footprint, eyeMap, eye, look, part);
+                if (openPart)
+                    painter.restore();
+            };
+            constexpr double kPieceByPieceM = 350.0;
+            if (nearestM > kPieceByPieceM) {
+                sprites.append({centre->second, [paint]() { paint({}); }});
+                continue;
+            }
+            // Near: each facing wall in stretches of about 10 m, sorted by
+            // their own middles. The roof sits above the walls on screen, so
+            // it goes by the middle of the building, after its walls behind that.
+            constexpr double kStretchM = 10.0;
+            double nearestPiece = std::numeric_limits<double>::max();
+            for (qsizetype index = 0; index < footprint.size(); ++index) {
+                const qsizetype next = (index + 1) % footprint.size();
+                const QPointF edge = footprint.at(next) - footprint.at(index);
+                const QPointF middle = (footprint.at(index) + footprint.at(next)) / 2.0;
+                if (QPointF::dotProduct(QPointF(edge.y(), -edge.x()), eyeMap - middle) <= 0.0)
+                    continue;
+                const int stretches = std::max(1, static_cast<int>(std::ceil(std::hypot(edge.x(), edge.y()) / kStretchM)));
+                for (int stretch = 0; stretch < stretches; ++stretch) {
+                    BuildingPart piece;
+                    piece.wall = static_cast<int>(index);
+                    piece.fromU = static_cast<double>(stretch) / stretches;
+                    piece.toU = static_cast<double>(stretch + 1) / stretches;
+                    piece.roof = false;
+                    const QPointF at = footprint.at(index) + edge * ((stretch + 0.5) / stretches);
+                    const double depth = std::max(kNearM, lens.depthOf(toWorld(at, baseRise + building.heightM / 2.0)));
+                    nearestPiece = std::min(nearestPiece, depth);
+                    sprites.append({depth, [paint, piece]() { paint(piece); }});
+                }
+            }
+            BuildingPart roof;
+            roof.walls = false;
+            sprites.append({std::max(centre->second, nearestPiece) - 0.01, [paint, roof]() { paint(roof); }});
         }
         for (const RaceScenery::Surroundings::Landmark &landmark : land->landmarks()) {
             const QPointF offset = landmark.position - eyeMap;
@@ -1630,7 +1793,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     m_pedalRaceSec = raceSec;
     if (m_cadenceRpm > 0)
         m_yourPedalPhase = std::fmod(m_yourPedalPhase - m_cadenceRpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
-    auto distancePedalPhase = [](double distanceM) { return -distanceM / 2.7 * 2.0 * M_PI; };
+    if (m_pedalPhases.size() != riders.size())
+        m_pedalPhases = QVector<double>(riders.size(), 0.0);
 
     // Riders follow the road's line averaged over 16 m: the course is straight
     // pieces every ~20 m, and a sharper sample would swing them at each joint.
@@ -1679,8 +1843,18 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         RiderLook look;
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
-        look.pedalPhase = rider.isYou && m_cadenceRpm > 0 ? m_yourPedalPhase : distancePedalPhase(rider.distanceM);
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
+        if (rider.isYou && m_cadenceRpm > 0) {
+            look.pedalPhase = m_yourPedalPhase;
+        } else {
+            const RacePose::Effort effort = look.pose == Pose::Sprinting ? RacePose::Effort::Sprinting
+                : look.pose == Pose::Climbing                          ? RacePose::Effort::Climbing
+                                                                       : RacePose::Effort::Seated;
+            const int rpm = RacePose::botCadenceRpm(index, rider.powerW > 0.0 && !rider.finishTimeSec, effort);
+            double &phase = m_pedalPhases[index];
+            phase = std::fmod(phase - rpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
+            look.pedalPhase = phase + index * 1.7;
+        }
         look.sprintFlash = look.pose == Pose::Sprinting && flashOn;
         look.drafting = rider.isYou && drafting;
         // Lean into the bend as a real rider does (tan lean = v^2 / g r); a

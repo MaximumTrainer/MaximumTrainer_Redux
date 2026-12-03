@@ -437,6 +437,116 @@ def simplify_hull(hull, max_points=10):
     return hull
 
 
+def simplify_outline(points, tolerance=1.5):
+    """Douglas-Peucker on a closed outline (no repeated end point)."""
+    def reduce(chain):
+        if len(chain) < 3:
+            return chain
+        a, b = chain[0], chain[-1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy) or 1e-9
+        worst, worst_d = 0, -1.0
+        for k in range(1, len(chain) - 1):
+            d = abs(dy * (chain[k][0] - a[0]) - dx * (chain[k][1] - a[1])) / length
+            if d > worst_d:
+                worst, worst_d = k, d
+        if worst_d <= tolerance:
+            return [a, b]
+        return reduce(chain[:worst + 1])[:-1] + reduce(chain[worst:])
+    if len(points) < 4:
+        return list(points)
+    far = max(range(len(points)), key=lambda k: math.hypot(points[k][0] - points[0][0], points[k][1] - points[0][1]))
+    first = reduce(points[:far + 1])
+    second = reduce(points[far:] + [points[0]])
+    return first[:-1] + second[:-1]
+
+
+def signed_area(points):
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
+
+
+def is_convex(polygon):
+    n = len(polygon)
+    for k in range(n):
+        a, b, c = polygon[k - 1], polygon[k], polygon[(k + 1) % n]
+        if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-6:
+            return False
+    return True
+
+
+def convex_pieces(outline):
+    """Splits an anticlockwise outline into convex pieces: ear clipping, then
+    merging triangles back while they stay convex (Hertel-Mehlhorn). A bent
+    terrace stays a bent terrace instead of a wedge of its hull."""
+    if is_convex(outline):
+        return [outline]
+    remaining = list(outline)
+    triangles = []
+
+    def inside(p, a, b, c):
+        def side(u, v, w):
+            return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+        return side(a, b, p) >= 0 and side(b, c, p) >= 0 and side(c, a, p) >= 0
+    guard = 0
+    while len(remaining) > 3 and guard < 1000:
+        guard += 1
+        n = len(remaining)
+        for k in range(n):
+            a, b, c = remaining[k - 1], remaining[k], remaining[(k + 1) % n]
+            if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) <= 1e-9:
+                continue
+            if any(inside(p, a, b, c) for p in remaining if p not in (a, b, c)):
+                continue
+            triangles.append([a, b, c])
+            remaining.pop(k)
+            break
+        else:
+            return None   # not a simple outline: fall back to the hull
+    triangles.append(remaining)
+    pieces = triangles
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(pieces)):
+            for j in range(i + 1, len(pieces)):
+                p, q = pieces[i], pieces[j]
+                for k in range(len(p)):
+                    u, v = p[k], p[(k + 1) % len(p)]
+                    if v in q and u in q and q[(q.index(v) + 1) % len(q)] == u:
+                        around = q[q.index(u) + 1:] + q[:q.index(u) + 1]   # from after u, round to u
+                        joined = p[:k + 1] + around[:around.index(v)] + p[k + 1:]
+                        if is_convex(joined):
+                            pieces[i] = joined
+                            pieces.pop(j)
+                            merged = True
+                        break
+                if merged:
+                    break
+            if merged:
+                break
+    return pieces
+
+
+def footprint_pieces(points):
+    """Convex pieces of a building outline: its hull when that is close to the
+    real shape, else the real (simplified) outline cut into convex parts."""
+    hull = convex_hull(points)
+    if len(hull) < 3:
+        return []
+    outline = [p for k, p in enumerate(points) if k == 0 or p != points[k - 1]]
+    if len(outline) > 1 and outline[0] == outline[-1]:
+        outline.pop()
+    outline = simplify_outline(outline)
+    if len(outline) < 3 or polygon_area(outline) > 0.8 * polygon_area(hull):
+        return [simplify_hull(hull)]
+    if signed_area(outline) < 0:
+        outline.reverse()
+    pieces = convex_pieces(outline)
+    if not pieces:
+        return [simplify_hull(hull)]
+    return [simplify_hull(piece) for piece in pieces]
+
+
 # Walls and roofs (0xRRGGBB) by the look of the place; small buildings get a
 # pitched roof where that is the local way.
 STYLES = {
@@ -594,16 +704,23 @@ out geom;"""
         geometry = element.get("geometry", [])
         if len(geometry) < 3:
             continue
-        hull = simplify_hull(convex_hull([proj.to_map(p["lat"], p["lon"]) for p in geometry]))
-        hull = clear_of_road(clear_of_road(hull, route_xy), route_xy)
-        if len(hull) < 3 or polygon_area(hull) < 12.0 or too_close(hull, route_xy):
-            continue
+        points = [proj.to_map(p["lat"], p["lon"]) for p in geometry]
         height = min(building_height(element.get("tags", {})), 550.0)
         wall, roof, pitched = building_look(element, height, STYLES[spec["style"]])
-        flat = [round(height, 1), wall, roof, pitched, round(base_of(hull), 1)]
-        for x, y in hull:
-            flat += [round(x, 1), round(y, 1)]
-        result.append(flat)
+        pieces = footprint_pieces(points)
+        if len(pieces) > 3:
+            pitched = 0   # a roof per piece would look like a row of tents; wings of an L keep theirs
+        base = None
+        for piece in pieces:
+            piece = clear_of_road(clear_of_road(piece, route_xy), route_xy)
+            if len(piece) < 3 or polygon_area(piece) < (12.0 if len(pieces) == 1 else 4.0) or too_close(piece, route_xy):
+                continue
+            if base is None:
+                base = base_of(convex_hull(points))
+            flat = [round(height, 1), wall, roof, pitched, round(base, 1)]
+            for x, y in piece:
+                flat += [round(x, 1), round(y, 1)]
+            result.append(flat)
     return result
 
 

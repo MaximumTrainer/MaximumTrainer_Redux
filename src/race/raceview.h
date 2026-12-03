@@ -103,6 +103,7 @@ private:
     mutable QVector<double> m_laneOffsets;
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
+    mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     struct Climb {
         double startM;

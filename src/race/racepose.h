@@ -22,6 +22,26 @@ inline bool youStanding(bool standingNow, int cadenceRpm, double cadenceAgeSec, 
     return standingNow;
 }
 
+enum class Effort { Seated, Climbing, Sprinting };
+
+/// The cadence a rider without a sensor is drawn turning: each bot its own
+/// steady 82-92 rpm, slower out of the saddle on a climb, faster in a
+/// sprint, and still while freewheeling.
+inline int botCadenceRpm(int riderIndex, bool pedalling, Effort effort)
+{
+    if (!pedalling)
+        return 0;
+    switch (effort) {
+    case Effort::Sprinting:
+        return 105;
+    case Effort::Climbing:
+        return 68;
+    case Effort::Seated:
+        break;
+    }
+    return 82 + (riderIndex * 7) % 11;
+}
+
 } // namespace RacePose
 
 #endif // RACEPOSE_H

@@ -74,6 +74,7 @@ private slots:
     void surroundings_longchampSeesTheEiffelTower();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
+    void pose_botsPedalAtARealCadence();
     void surroundings_mountainRoadsHaveRailsSignsAndChurches();
     void surroundings_buildingsTakeTheLocalLook();
     void surroundings_buildingsStayOffTheRoad_data();
@@ -791,6 +792,19 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     QVERIFY(!youStanding(true, 60, 6.0, true, false));     // the sensor stopped sending
     QVERIFY(!youStanding(true, 60, 0.5, false, false));    // stopped pedalling
     QVERIFY(!youStanding(true, 60, 0.5, true, true));      // finished
+}
+
+// Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.
+void TstRace::pose_botsPedalAtARealCadence()
+{
+    using RacePose::Effort;
+    for (int index = 0; index < 60; ++index) {
+        const int rpm = RacePose::botCadenceRpm(index, true, Effort::Seated);
+        QVERIFY2(rpm >= 80 && rpm <= 95, qPrintable(QString::number(rpm)));
+    }
+    QCOMPARE(RacePose::botCadenceRpm(3, false, Effort::Sprinting), 0);
+    QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Climbing) < 75);
+    QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Sprinting) > 100);
 }
 
 void TstRace::surroundings_courseWithoutSceneryStillLoads()
