@@ -486,7 +486,85 @@ def building_look(element, height, style):
     return wall, roof, pitched
 
 
-def buildings(spec, route_geo, proj, bbox):
+ROAD_CLEARANCE_M = 6.5   # road half width, verge posts and a pavement
+
+
+def polygon_area(points):
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+def clear_of_road(hull, route_xy):
+    """Cuts a convex footprint back from every stretch of road it comes
+    within ROAD_CLEARANCE_M of; the road line comes from routing and the
+    buildings from OSM, so they do not always agree by a few metres."""
+    if not hull:
+        return hull
+    cx = sum(p[0] for p in hull) / len(hull)
+    cy = sum(p[1] for p in hull) / len(hull)
+    reach = max(math.hypot(p[0] - cx, p[1] - cy) for p in hull) + ROAD_CLEARANCE_M
+    for a, b in zip(route_xy, route_xy[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length < 0.01:
+            continue
+        t = max(0.0, min(1.0, ((cx - a[0]) * dx + (cy - a[1]) * dy) / (length * length)))
+        if math.hypot(cx - (a[0] + t * dx), cy - (a[1] + t * dy)) > reach:
+            continue
+        # Keep what lies beyond the clearance line on the building's side,
+        # and past the ends of the stretch keep what is clear of its end.
+        nx, ny = -dy / length, dx / length
+        side = 1.0 if (cx - a[0]) * nx + (cy - a[1]) * ny >= 0 else -1.0
+        def inside(p):
+            along = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length
+            if along < -ROAD_CLEARANCE_M or along > length + ROAD_CLEARANCE_M:
+                return True
+            return side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) >= ROAD_CLEARANCE_M
+        def cross(p, q):
+            # Where p-q meets the clearance line.
+            dp = side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) - ROAD_CLEARANCE_M
+            dq = side * ((q[0] - a[0]) * nx + (q[1] - a[1]) * ny) - ROAD_CLEARANCE_M
+            u = dp / (dp - dq) if dp != dq else 0.0
+            return (p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u)
+        clipped = []
+        for k, p in enumerate(hull):
+            q = hull[(k + 1) % len(hull)]
+            if inside(p):
+                clipped.append(p)
+                if not inside(q):
+                    clipped.append(cross(p, q))
+            elif inside(q):
+                clipped.append(cross(p, q))
+        hull = clipped
+        if len(hull) < 3:
+            return []
+    return hull
+
+
+def too_close(hull, route_xy):
+    """Whether any wall still comes onto the road; such a building is left out."""
+    def distance(p):
+        best = math.inf
+        for a, b in zip(route_xy, route_xy[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length_sq = dx * dx + dy * dy
+            t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length_sq)) if length_sq else 0.0
+            best = min(best, math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy))
+        return best
+    cx = sum(p[0] for p in hull) / len(hull)
+    cy = sum(p[1] for p in hull) / len(hull)
+    radius = max(math.hypot(p[0] - cx, p[1] - cy) for p in hull)
+    if distance((cx, cy)) > radius + ROAD_CLEARANCE_M:
+        return False
+    for k, p in enumerate(hull):
+        q = hull[(k + 1) % len(hull)]
+        for step in range(5):
+            wall = (p[0] + (q[0] - p[0]) * step / 4, p[1] + (q[1] - p[1]) * step / 4)
+            if distance(wall) < ROAD_CLEARANCE_M - 0.5:
+                return True
+    return False
+
+
+def buildings(spec, route_geo, proj, bbox, route_xy):
     found = {}
     if spec["near_buildings_m"] > 0:
         line = route_geo[::10] + [route_geo[-1]]
@@ -517,7 +595,8 @@ out geom;"""
         if len(geometry) < 3:
             continue
         hull = simplify_hull(convex_hull([proj.to_map(p["lat"], p["lon"]) for p in geometry]))
-        if len(hull) < 3:
+        hull = clear_of_road(clear_of_road(hull, route_xy), route_xy)
+        if len(hull) < 3 or polygon_area(hull) < 12.0 or too_close(hull, route_xy):
             continue
         height = min(building_height(element.get("tags", {})), 550.0)
         wall, roof, pitched = building_look(element, height, STYLES[spec["style"]])
@@ -628,7 +707,7 @@ out;"""
     return signs
 
 
-def churches(route_geo, proj):
+def churches(route_geo, proj, route_xy):
     query = f"""[out:json][timeout:240];
 (
   way["building"~"^(church|chapel|cathedral)$"](around:1500,{route_line(route_geo, 10)});
@@ -641,6 +720,8 @@ out center tags;"""
         if not centre:
             continue
         x, y = proj.to_map(centre["lat"], centre["lon"])
+        if min(math.hypot(x - rx, y - ry) for rx, ry in route_xy) < ROAD_CLEARANCE_M + 4.0:
+            continue
         found.append({"kind": "steeple", "x": round(x, 1), "y": round(y, 1), "height": 28})
     print(f"   {len(found)} churches")
     return found
@@ -752,7 +833,13 @@ def build(course_id, spec):
 
     lat_box = (lat_s, lon_w, lat_n, lon_e)
     print(f"[{course_id}] buildings")
-    footprints = buildings(spec, route_geo, proj, lat_box)
+    # The camera starts behind the line, and the road runs on past the
+    # finish: keep those stretches clear too.
+    def extended(a, b, metres):
+        length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        return (a[0] + (a[0] - b[0]) / length * metres, a[1] + (a[1] - b[1]) / length * metres)
+    clear_route = [extended(route_xy[0], route_xy[2], 60.0)] + route_xy + [extended(route_xy[-1], route_xy[-3], 40.0)]
+    footprints = buildings(spec, route_geo, proj, lat_box, clear_route)
     print(f"   {len(footprints)} buildings")
 
     landmarks = []
@@ -764,7 +851,7 @@ def build(course_id, spec):
         landmarks += hairpins(points, proj, spec["hairpins_from"])
     if spec["place_signs"]:
         landmarks += place_signs(points, route_geo, proj)
-    landmarks += churches(route_geo, proj)
+    landmarks += churches(route_geo, proj, route_xy)
     print(f"[{course_id}] road furniture")
     sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
 

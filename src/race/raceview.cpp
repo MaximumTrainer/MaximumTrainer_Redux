@@ -593,6 +593,8 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
 
 void RaceView::setLiveMetrics(int cadenceRpm, int heartRateBpm)
 {
+    if (cadenceRpm != m_cadenceRpm)
+        m_cadenceChangedMs = QDateTime::currentMSecsSinceEpoch();
     m_cadenceRpm = cadenceRpm;
     m_heartRateBpm = heartRateBpm;
 }

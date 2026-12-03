@@ -1,6 +1,7 @@
 #include "raceview.h"
 
 #include "racecolours.h"
+#include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
 
@@ -133,19 +134,27 @@ private:
     double m_focalPx = 1.0;
 };
 
+enum class Pose {
+    Seated,
+    Climbing,    // out of the saddle at a low cadence, the bike swaying gently
+    Sprinting,   // out of the saddle, low over the bars, throwing the bike side to side
+};
+
 struct RiderLook {
     QColor jersey;
     int number = 0;
     double pedalPhase = 0.0;   // radians
     bool sprintFlash = false;
-    bool standing = false;     // out of the saddle, sprinting
+    Pose pose = Pose::Seated;
     bool drafting = false;
 };
 
 // A rider on a bike, built in 3D around \a ground so it turns, climbs and
 // leans with the road: \a forward along the bike, \a right across it, \a up
-// through the frame (tilted when leaning). Returns the screen y of the top of
-// the helmet (for the name tag), or nothing when off screen.
+// through the frame (tilted when leaning). Out of the saddle the bike rocks
+// from side to side with each stroke while the rider stays over it. Returns
+// the screen y of the top of the helmet (for the name tag), or nothing when
+// off screen.
 std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVector3D &ground, const QVector3D &forward,
                                 const QVector3D &right, const QVector3D &up, const QVector3D &cameraForward,
                                 const RiderLook &look)
@@ -154,15 +163,26 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     if (!groundOnScreen)
         return std::nullopt;
     const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
+    // The bike swings towards the pedal going down; the body leans a little the other way.
+    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
+    const double rock = rockAmplitude * std::sin(look.pedalPhase);
+    auto tilted = [&](double angle) {
+        return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
+    };
+    const QVector3D bikeUp = tilted(rock);
+    const QVector3D bodyUp = tilted(-0.25 * rock);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
-        return ground + forward * static_cast<float>(alongM) + right * static_cast<float>(acrossM)
+        const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
+        return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
             + upAxis * static_cast<float>(upM);
     };
     const QVector3D level(0, 1, 0);
-    auto at = [&](double alongM, double acrossM, double upM) -> std::optional<QPointF> {
-        const auto projected = lens.project(point(alongM, acrossM, upM, up));
+    auto projectOn = [&](const QVector3D &axis, double alongM, double acrossM, double upM) -> std::optional<QPointF> {
+        const auto projected = lens.project(point(alongM, acrossM, upM, axis));
         return projected ? std::optional<QPointF>(projected->first) : std::nullopt;
     };
+    auto at = [&](double alongM, double acrossM, double upM) { return projectOn(bikeUp, alongM, acrossM, upM); };
+    auto body = [&](double alongM, double acrossM, double upM) { return projectOn(bodyUp, alongM, acrossM, upM); };
     auto ring = [&](double alongR, double acrossR) {
         QPolygonF outline;
         for (int step = 0; step < 16; ++step) {
@@ -221,13 +241,21 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     stroke(frame, 0.035, {at(-kHubM, 0, kWheelR), at(-0.05, 0, 0.3), at(-0.2, 0, 0.85), at(0.42, 0, 0.92), at(kHubM, 0, kWheelR)});
     stroke(frame, 0.035, {at(-0.05, 0, 0.3), at(0.42, 0, 0.92)});
 
-    // Seated, or out of the saddle with the hips over the pedals.
-    const double hipAlong = look.standing ? 0.02 : -0.2;
-    const double hipUp = look.standing ? 1.0 : 0.88;
-    const double shoulderAlong = look.standing ? 0.38 : 0.2;
-    const double shoulderUp = look.standing ? 1.24 : 1.18;
+    // Seated; climbing out of the saddle, upright with the hips over the
+    // pedals; sprinting, hips forward and shoulders low over the bars.
+    struct Stance {
+        double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
+    };
+    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.1, 1.0, 0.48, 1.08, 0.17, 0.1}
+        : look.pose == Pose::Climbing                  ? Stance{0.02, 1.02, 0.34, 1.27, 0.14, 0.16}
+                                                       : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
+    const double hipAlong = stance.hipAlong;
+    const double hipUp = stance.hipUp;
+    const double shoulderAlong = stance.shoulderAlong;
+    const double shoulderUp = stance.shoulderUp;
 
-    // Legs round the cranks, half a turn apart; the far leg first.
+    // Legs round the cranks, half a turn apart; the far leg first. The feet
+    // ride the bike's pedals, the hips and knees go with the body.
     constexpr double kCrankM = 0.17;
     const auto rightHip = lens.project(point(0, 0.2, 0.6, up));
     const auto leftHip = lens.project(point(0, -0.2, 0.6, up));
@@ -236,20 +264,26 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
         const double footAlong = -0.05 + kCrankM * std::cos(angle);
         const double footUp = 0.3 + kCrankM * std::sin(angle);
-        const double kneeAlong = (hipAlong + footAlong) / 2.0 + 0.2;
+        const double kneeAlong = (hipAlong + footAlong) / 2.0 + (look.pose == Pose::Seated ? 0.2 : 0.14);
         const double kneeUp = (hipUp + footUp) / 2.0 + 0.1;
-        stroke(kShorts, 0.12, {at(hipAlong, side * 0.1, hipUp), at(kneeAlong, side * 0.12, kneeUp)});
-        stroke(kShorts.lighter(130), 0.09, {at(kneeAlong, side * 0.12, kneeUp), at(footAlong, side * 0.12, footUp)});
+        stroke(kShorts, 0.12, {body(hipAlong, side * 0.1, hipUp), body(kneeAlong, side * 0.12, kneeUp)});
+        stroke(kShorts.lighter(130), 0.09, {body(kneeAlong, side * 0.12, kneeUp), at(footAlong, side * 0.12, footUp)});
         stroke(Qt::white, 0.08, {at(footAlong - 0.04, side * 0.12, footUp), at(footAlong + 0.06, side * 0.12, footUp)});
     }
 
-    // Back, arms to the bars, helmet.
+    // Back, arms to the bars (bent low in a sprint), helmet.
     if (look.sprintFlash)
-        stroke(kSprint, 0.44, {at(hipAlong + 0.02, 0, hipUp + 0.04), at(shoulderAlong, 0, shoulderUp)});
-    stroke(look.jersey, 0.36, {at(hipAlong + 0.02, 0, hipUp + 0.04), at(shoulderAlong, 0, shoulderUp)});
-    for (const int side : {-1, 1})
-        stroke(look.jersey.darker(115), 0.08, {at(shoulderAlong, side * 0.17, shoulderUp - 0.01), at(0.44, side * 0.2, 0.95)});
-    const auto head = lens.project(point(shoulderAlong + 0.14, 0, shoulderUp + 0.16, up));
+        stroke(kSprint, 0.44, {body(hipAlong + 0.02, 0, hipUp + 0.04), body(shoulderAlong, 0, shoulderUp)});
+    stroke(look.jersey, 0.36, {body(hipAlong + 0.02, 0, hipUp + 0.04), body(shoulderAlong, 0, shoulderUp)});
+    for (const int side : {-1, 1}) {
+        const auto shoulder = body(shoulderAlong, side * 0.17, shoulderUp - 0.01);
+        const auto hand = at(0.44, side * 0.2, look.pose == Pose::Sprinting ? 0.88 : 0.95);
+        if (look.pose == Pose::Sprinting)
+            stroke(look.jersey.darker(115), 0.08, {shoulder, body(0.4, side * 0.3, 0.98), hand});
+        else
+            stroke(look.jersey.darker(115), 0.08, {shoulder, hand});
+    }
+    const auto head = lens.project(point(shoulderAlong + stance.headAlong, 0, shoulderUp + stance.headUp, bodyUp));
     if (!head)
         return std::nullopt;
     const double headR = lens.pixels(0.12, head->second);
@@ -259,7 +293,7 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
 
     // The race number on the back, while you see the rider's back.
     const double fromBehind = QVector3D::dotProduct(forward, cameraForward);
-    const auto bibCentre = at((hipAlong + shoulderAlong) / 2.0, 0, (hipUp + shoulderUp) / 2.0 + 0.02);
+    const auto bibCentre = body((hipAlong + shoulderAlong) / 2.0, 0, (hipUp + shoulderUp) / 2.0 + 0.02);
     const double bibHeight = 0.16 * pxPerM;
     if (fromBehind > 0.5 && bibCentre && bibHeight >= 9.0) {
         const QRectF bib(bibCentre->x() - bibHeight * 0.7, bibCentre->y() - bibHeight / 2, bibHeight * 1.4, bibHeight);
@@ -565,17 +599,35 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         painter.drawPolygon(QPolygonF({a->first, b->first, c->first, d->first}));
         // A band of windows along each floor, once the floors are big enough to see.
         constexpr double kFloorM = 3.4;
-        const int floors = std::min(120, static_cast<int>(heightM / kFloorM));
+        const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const double wallPx = std::max(QLineF(a->first, d->first).length(), QLineF(b->first, c->first).length());
-        if (floors < 2 || wallPx / floors < 5.0)
+        if (floors < 1 || wallPx / std::max(1, floors) < 5.0)
             continue;
         auto lerp = [](const QPointF &from, const QPointF &to, double t) { return from + (to - from) * t; };
         painter.setBrush(fade(QColor(0x4f, 0x5d, 0x6b).lighter(static_cast<int>(100 + 18 * sun)), kGroundHaze, haze));
+        // Towers get a band of glass along each floor; houses separate windows.
+        constexpr double kHouseBelowM = 13.0;
+        const double wallM = length;
+        const int windows = heightM < kHouseBelowM ? static_cast<int>(wallM / 3.2) : 0;
+        if (heightM < kHouseBelowM && (windows < 1 || wallPx / floors < 8.0))
+            continue;
         for (int floor = 0; floor < floors; ++floor) {
             const double low = (floor * kFloorM + 1.0) / heightM;
             const double high = (floor * kFloorM + 2.4) / heightM;
-            painter.drawPolygon(QPolygonF({lerp(a->first, d->first, low), lerp(b->first, c->first, low),
-                                           lerp(b->first, c->first, high), lerp(a->first, d->first, high)}));
+            if (windows == 0) {
+                painter.drawPolygon(QPolygonF({lerp(a->first, d->first, low), lerp(b->first, c->first, low),
+                                               lerp(b->first, c->first, high), lerp(a->first, d->first, high)}));
+                continue;
+            }
+            for (int window = 0; window < windows; ++window) {
+                const double from = (window + 0.5) / windows - 0.5 / wallM;
+                const double to = (window + 0.5) / windows + 0.5 / wallM;
+                const QPointF lowFrom = lerp(lerp(a->first, b->first, from), lerp(d->first, c->first, from), low);
+                const QPointF lowTo = lerp(lerp(a->first, b->first, to), lerp(d->first, c->first, to), low);
+                const QPointF highTo = lerp(lerp(a->first, b->first, to), lerp(d->first, c->first, to), high);
+                const QPointF highFrom = lerp(lerp(a->first, b->first, from), lerp(d->first, c->first, from), high);
+                painter.drawPolygon(QPolygonF({lowFrom, lowTo, highTo, highFrom}));
+            }
         }
     }
     if (look.apex) {
@@ -1565,6 +1617,24 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         return length > 0.01 ? direction / length : heading(distance);
     };
     const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
+    // You stand up to climb below 65 rpm (and sit again above 70); bots stand
+    // now and then on the steep bits, a few seconds at a time.
+    const double cadenceUnchangedSec = m_cadenceChangedMs > 0
+        ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceChangedMs) / 1000.0
+        : 0.0;
+    m_youStanding = RacePose::youStanding(m_youStanding, m_cadenceRpm, cadenceUnchangedSec, you.powerW > 0.0,
+                                          you.finishTimeSec.has_value());
+    auto climbingOutOfTheSaddle = [&](int index) {
+        if (riders.at(index).isYou)
+            return m_youStanding;
+        if (riders.at(index).finishTimeSec)
+            return false;
+        const double grade = course.gradeAt(riders.at(index).distanceM);
+        if (grade < 0.07)
+            return false;
+        const auto spell = static_cast<qint64>(std::floor(raceSec / 8.0));
+        return scatter(static_cast<qint64>(index) * 7919 + spell, 41) < (grade >= 0.1 ? 0.45 : 0.25);
+    };
     const bool drafting = draftState() == DraftState::Drafting;
     QVector<QRectF> tags;
     std::optional<QPointF> yourFeet;
@@ -1588,8 +1658,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
         look.pedalPhase = rider.isYou && m_cadenceRpm > 0 ? m_yourPedalPhase : distancePedalPhase(rider.distanceM);
-        look.standing = sprinting(index);
-        look.sprintFlash = look.standing && flashOn;
+        look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
+        look.sprintFlash = look.pose == Pose::Sprinting && flashOn;
         look.drafting = rider.isYou && drafting;
         // Lean into the bend as a real rider does (tan lean = v^2 / g r); a
         // sprinter also rocks the bike from side to side with each stroke.
@@ -1599,8 +1669,6 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                                            before.x() * after.x() + before.y() * after.y());
         const double curvature = turnLeft / 12.0;   // 1/m, positive turning left
         double leanRight = -std::clamp(std::atan(rider.speedMps * rider.speedMps * curvature / 9.81), -0.6, 0.6);
-        if (look.standing)
-            leanRight += 0.16 * std::sin(look.pedalPhase);
         const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(leanRight))
                               + right * static_cast<float>(std::sin(leanRight))).normalized();
         const double pxPerM = lens.pixels(1.0, groundOnScreen->second);

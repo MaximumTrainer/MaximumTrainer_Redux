@@ -3,6 +3,7 @@
 #include "racebot.h"
 #include "racecourse.h"
 #include "racephysics.h"
+#include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
 #include "virtual_gear.h"
@@ -72,8 +73,11 @@ private slots:
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
     void surroundings_courseWithoutSceneryStillLoads();
+    void pose_youStandBelow65AndAlwaysSitAgain();
     void surroundings_mountainRoadsHaveRailsSignsAndChurches();
     void surroundings_buildingsTakeTheLocalLook();
+    void surroundings_buildingsStayOffTheRoad_data();
+    void surroundings_buildingsStayOffTheRoad();
     void wheel_holdsUpToTheDraftSavingOnTheFlat();
     void bunch_holdsWeakerRidersThanOneWheelDoes();
     void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
@@ -733,6 +737,60 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
     QVERIFY(small > 100);
     QVERIFY(pitched > small * 3 / 4);
     QVERIFY(terracotta > small / 2);
+}
+
+void TstRace::surroundings_buildingsStayOffTheRoad_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+// No wall stands on the road or its verge, even where the routed road and
+// the mapped buildings disagree by a few metres (village streets).
+void TstRace::surroundings_buildingsStayOffTheRoad()
+{
+    QFETCH(QString, id);
+    const RaceCourse course = loadCourse(id);
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    QVector<QPointF> route;
+    for (const RaceCourse::Point &point : course.points())
+        route.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0));
+    for (const auto &building : course.surroundings()->buildings()) {
+        for (qsizetype index = 0; index < building.footprint.size(); ++index) {
+            const QPointF a = building.footprint.at(index);
+            const QPointF b = building.footprint.at((index + 1) % building.footprint.size());
+            for (int step = 0; step <= 4; ++step) {
+                const QPointF wall = a + (b - a) * (step / 4.0);
+                const double clearM = RaceScenery::distanceToRoute(route, wall);
+                QVERIFY2(clearM > 5.5, qPrintable(QStringLiteral("wall %1 m from the road").arg(clearM)));
+            }
+        }
+    }
+}
+
+// Out of the saddle below 65 rpm, back down above 70, and never stuck up
+// there: no cadence, a sensor gone quiet, stopping or finishing all sit you down.
+void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
+{
+    using RacePose::youStanding;
+    bool standing = false;
+    standing = youStanding(standing, 90, 0.5, true, false);
+    QVERIFY(!standing);
+    standing = youStanding(standing, 60, 0.5, true, false);
+    QVERIFY(standing);
+    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays up
+    QVERIFY(standing);
+    standing = youStanding(standing, 72, 0.5, true, false);
+    QVERIFY(!standing);
+    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays down
+    QVERIFY(!standing);
+
+    QVERIFY(!youStanding(true, 0, 0.5, true, false));      // no cadence
+    QVERIFY(!youStanding(true, 60, 6.0, true, false));     // the sensor stopped sending
+    QVERIFY(!youStanding(true, 60, 0.5, false, false));    // stopped pedalling
+    QVERIFY(!youStanding(true, 60, 0.5, true, true));      // finished
 }
 
 void TstRace::surroundings_courseWithoutSceneryStillLoads()

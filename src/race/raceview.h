@@ -101,6 +101,7 @@ private:
     mutable QVector<double> m_laneOffsets;
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
+    mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     struct Climb {
         double startM;
         double lengthM;
@@ -118,6 +119,7 @@ private:
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
     int m_cadenceRpm = 0;
+    qint64 m_cadenceChangedMs = 0;   // when the cadence last moved, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
     QVector<double> m_zoneSeconds;
