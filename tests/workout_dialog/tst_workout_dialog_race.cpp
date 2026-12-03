@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
 #include <QSignalSpy>
@@ -25,6 +26,7 @@
 #include "fitactivitycreator.h"
 #include "interval.h"
 #include "managerachievement.h"
+#include "postworkoutpanel.h"
 #include "racecourse.h"
 #include "racesimulation.h"
 #include "raceghost.h"
@@ -163,6 +165,39 @@ private slots:
         QVERIFY(reader.session.has_value());
         QCOMPARE(int(reader.session->GetSubSport()), int(FIT_SUB_SPORT_VIRTUAL_ACTIVITY));
         QVERIFY(qAbs(reader.session->GetTotalDistance() - kSeconds * kSpeedMps) < 0.5);
+    }
+
+    // Closing a ride before the end and saving it ends the ride: the summary
+    // opens with its upload buttons, and closing again asks nothing.
+    void savingARideCutShort_opensTheSummary()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        dialog->show();
+        dialog->start_or_pause_workout();
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QSignalSpy finished(dialog, &QDialog::finished);
+
+        dialog->reject();
+        auto *question = dialog->findChild<QMessageBox *>();
+        QVERIFY(question);
+        question->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(dialog->findChild<PostWorkoutPanel *>() != nullptr);
+        QVERIFY(dialog->findChild<PostWorkoutPanel *>()->isVisible());
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(finished.count(), 0);
+
+        QTest::qWait(50);
+        dialog->reject();
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(dialog->findChildren<QMessageBox *>().isEmpty()
+                || !dialog->findChild<QMessageBox *>()->isVisible());
+        delete dialog;
     }
 
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.
