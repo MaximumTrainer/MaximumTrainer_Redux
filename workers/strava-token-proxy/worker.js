@@ -15,6 +15,11 @@
  *   POST /strava/oauth/token   (application/x-www-form-urlencoded body)
  *     authorization_code:  grant_type=authorization_code, code, redirect_uri
  *     refresh_token:       grant_type=refresh_token, refresh_token
+ *   POST /strava/oauth/revoke  (application/x-www-form-urlencoded body)
+ *     token, optional token_type_hint (access_token | refresh_token)
+ *     Forwarded to https://www.strava.com/oauth/revoke with HTTP Basic
+ *     client_id:client_secret; replaces /oauth/deauthorize, which Strava
+ *     retires on 1 June 2027. Strava answers 200 whether or not it knew the token.
  *
  * Config (set via wrangler — never commit the secret):
  *   STRAVA_CLIENT_ID      plain var in wrangler.toml (7252; public, not secret)
@@ -29,7 +34,10 @@
  */
 
 const STRAVA_TOKEN_URL = 'https://www.strava.com/oauth/token';
+const STRAVA_REVOKE_URL = 'https://www.strava.com/oauth/revoke';
 const TOKEN_PATH = '/strava/oauth/token';
+const REVOKE_PATH = '/strava/oauth/revoke';
+const TOKEN_TYPE_HINTS = ['access_token', 'refresh_token'];
 
 // Browser origins (WASM build / local dev) allowed to read responses via CORS.
 const ALLOWED_ORIGINS = [
@@ -64,6 +72,31 @@ function jsonError(code, status, headers) {
   });
 }
 
+async function revoke(request, env, cors) {
+  const inForm = new URLSearchParams(await request.text());
+  const token = inForm.get('token');
+  if (!token) {
+    return jsonError('missing_token', 400, cors);
+  }
+  const body = new URLSearchParams();
+  body.set('token', token);
+  const hint = inForm.get('token_type_hint');
+  if (hint && TOKEN_TYPE_HINTS.includes(hint)) body.set('token_type_hint', hint);
+
+  const upstream = await fetch(STRAVA_REVOKE_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Basic ' + btoa(`${env.STRAVA_CLIENT_ID}:${env.STRAVA_CLIENT_SECRET}`),
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: body.toString(),
+  });
+
+  const headers = new Headers(cors);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(null, { status: upstream.status, statusText: upstream.statusText, headers });
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -83,12 +116,16 @@ export default {
     }
 
     const url = new URL(request.url);
-    if (request.method !== 'POST' || url.pathname !== TOKEN_PATH) {
+    if (request.method !== 'POST' || (url.pathname !== TOKEN_PATH && url.pathname !== REVOKE_PATH)) {
       return new Response('Not Found', { status: 404, headers: cors });
     }
 
     if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET) {
       return jsonError('worker_misconfigured', 500, cors);
+    }
+
+    if (url.pathname === REVOKE_PATH) {
+      return revoke(request, env, cors);
     }
 
     // Read the app's params and forward ONLY the expected fields, with the

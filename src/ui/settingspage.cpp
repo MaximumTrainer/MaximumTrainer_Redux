@@ -24,6 +24,7 @@
 #include "environnement.h"
 #include "extrequest.h"
 #include "strava_oauth_flow.h"
+#include "strava_service.h"
 #include "xmlutil.h"
 #include "logger.h"
 #include "apptheme.h"
@@ -272,25 +273,29 @@ void SettingsPage::stravaLabelClicked() {
 
 void SettingsPage::unlinkStravaClicked() {
 
-
-    replyStravaDeauthorization = ExtRequest::stravaDeauthorization(account->strava_access_token);
-    connect(replyStravaDeauthorization, &QNetworkReply::finished, this, &SettingsPage::stravaUnlinkFinished);
+    const bool hasRefreshToken = !account->strava_refresh_token.isEmpty();
+    replyStravaRevoke = StravaService::revoke(
+        hasRefreshToken ? account->strava_refresh_token : account->strava_access_token, hasRefreshToken);
+    if (!replyStravaRevoke) {
+        stravaUnlinkFinished();
+        return;
+    }
+    connect(replyStravaRevoke, &QNetworkReply::finished, this, &SettingsPage::stravaUnlinkFinished);
 }
 
 
 void SettingsPage::stravaUnlinkFinished() {
 
-
-    // Unlink locally whether or not Strava acknowledged the deauthorization,
-    // and persist now.
+    // Unlink locally whether or not Strava acknowledged the revoke.
     account->strava_access_token.clear();
     account->strava_refresh_token.clear();
     account->strava_token_expires_at = 0;
     account->saveStravaCredentials();
     stravaLinked(false);
-    replyStravaDeauthorization->deleteLater();
-
-
+    if (replyStravaRevoke) {
+        replyStravaRevoke->deleteLater();
+        replyStravaRevoke = nullptr;
+    }
 }
 
 

@@ -19,8 +19,6 @@ public:
     static QNetworkReply* checkGoogleConnection();
     static QNetworkReply* checkIpAddress();
 
-    //-- Strava (token deauthorize only; upload/status now live in StravaService)
-    static QNetworkReply* stravaDeauthorization(QString access_token);
 
 
     //-- Intervals.icu OAuth2
