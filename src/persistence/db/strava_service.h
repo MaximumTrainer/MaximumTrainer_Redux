@@ -48,9 +48,6 @@ public:
     /// GET https://www.strava.com/api/v3/uploads/{uploadId}
     QNetworkReply* checkUploadStatus(qint64 uploadId);
 
-    /// Revoke the current access token.
-    /// POST https://www.strava.com/oauth/deauthorize
-    QNetworkReply* deauthorize();
 
     /// Exchange an OAuth2 authorization code for an access + refresh token pair.
     /// POSTs to the Strava token Worker (URL_TOKEN_STRAVA), which injects the
@@ -66,6 +63,12 @@ public:
     /// @param refreshToken  Refresh token stored from the previous OAuth exchange.
     static QNetworkReply* refreshToken(const QString &refreshToken);
 
+    /// Unlink the athlete: revoke a token through the Strava Worker
+    /// (POST /oauth/revoke needs the client_secret). Revoking the refresh
+    /// token also revokes its access tokens; pass the access token only when
+    /// no refresh token is stored.
+    static QNetworkReply* revoke(const QString &token, bool isRefreshToken);
+
 private:
     QString m_accessToken;
 
@@ -74,7 +77,7 @@ private:
 
     /// Build the POST request to the Strava token Worker, tagging desktop
     /// clients with X-MT-Client so the worker's allow-list accepts them.
-    static QNetworkRequest buildTokenWorkerRequest();
+    static QNetworkRequest buildTokenWorkerRequest(const QString &url);
 };
 
 #endif // STRAVA_SERVICE_H

@@ -114,7 +114,7 @@ private:
     Settings *settings;
     Account *account;
 
-    QNetworkReply *replyStravaDeauthorization;
+    QNetworkReply *replyStravaRevoke = nullptr;
 
 
 

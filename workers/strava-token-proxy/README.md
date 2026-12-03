@@ -16,7 +16,7 @@ This mirrors `workers/intervals-cors-proxy`, with one difference: the Intervals
 worker is a transparent CORS proxy, while this one **injects the credentials**
 (the secret is never sent by the app).
 
-## Endpoint
+## Endpoints
 
 ```
 POST /strava/oauth/token        (application/x-www-form-urlencoded)
@@ -26,6 +26,16 @@ POST /strava/oauth/token        (application/x-www-form-urlencoded)
 
 The worker adds `client_id` + `client_secret` and returns Strava's token JSON
 (`access_token`, `refresh_token`, `expires_at`, …).
+
+```
+POST /strava/oauth/revoke       (application/x-www-form-urlencoded)
+  token, optional token_type_hint=access_token|refresh_token
+```
+
+Unlinks the athlete through Strava's `/oauth/revoke` (HTTP Basic with the
+client credentials). It replaces `/oauth/deauthorize`, which Strava retires on
+1 June 2027. Strava answers 200 whether or not it knew the token; the worker
+passes the status through with an empty body.
 
 Access is limited to the allow-listed browser origins (the github.io WASM app /
 localhost) and native desktop clients that send `X-MT-Client: desktop`, so it

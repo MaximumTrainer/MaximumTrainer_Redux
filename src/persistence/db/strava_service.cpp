@@ -10,7 +10,6 @@
 #include <QUrlQuery>
 
 static const QString STRAVA_UPLOAD_URL    = QStringLiteral("https://www.strava.com/api/v3/uploads");
-static const QString STRAVA_DEAUTH_URL    = QStringLiteral("https://www.strava.com/oauth/deauthorize");
 
 // ─────────────────────────────────────────────────────────────────────────────
 void StravaService::setAccessToken(const QString &token)
@@ -117,30 +116,13 @@ QNetworkReply* StravaService::checkUploadStatus(qint64 uploadId)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-QNetworkReply* StravaService::deauthorize()
-{
-    auto *mgr = networkManager();
-    if (!mgr) return nullptr;
-
-    QUrlQuery body;
-    body.addQueryItem(QStringLiteral("access_token"), m_accessToken);
-
-    QNetworkRequest req;
-    req.setUrl(QUrl(STRAVA_DEAUTH_URL));
-    req.setHeader(QNetworkRequest::ContentTypeHeader,
-                  QStringLiteral("application/x-www-form-urlencoded"));
-
-    return mgr->post(req, body.toString(QUrl::FullyEncoded).toUtf8());
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Token exchange / refresh go through the Strava token Worker (URL_TOKEN_STRAVA)
 // so the client_secret never lives in the app. The worker injects client_id +
 // client_secret; the app sends only the grant-specific fields.
-QNetworkRequest StravaService::buildTokenWorkerRequest()
+QNetworkRequest StravaService::buildTokenWorkerRequest(const QString &url)
 {
     QNetworkRequest req;
-    req.setUrl(QUrl(URL_TOKEN_STRAVA));
+    req.setUrl(QUrl(url));
     req.setHeader(QNetworkRequest::ContentTypeHeader,
                   QStringLiteral("application/x-www-form-urlencoded"));
 #ifndef Q_OS_WASM
@@ -167,7 +149,7 @@ QNetworkReply* StravaService::exchangeAuthCode(const QString &code,
     body.addQueryItem(QStringLiteral("code"),         code);
     body.addQueryItem(QStringLiteral("redirect_uri"), redirectUri);
 
-    return mgr->post(buildTokenWorkerRequest(), body.toString(QUrl::FullyEncoded).toUtf8());
+    return mgr->post(buildTokenWorkerRequest(URL_TOKEN_STRAVA), body.toString(QUrl::FullyEncoded).toUtf8());
 }
 
 QNetworkReply* StravaService::refreshToken(const QString &refreshToken)
@@ -182,5 +164,18 @@ QNetworkReply* StravaService::refreshToken(const QString &refreshToken)
     body.addQueryItem(QStringLiteral("grant_type"),    QStringLiteral("refresh_token"));
     body.addQueryItem(QStringLiteral("refresh_token"), refreshToken);
 
-    return mgr->post(buildTokenWorkerRequest(), body.toString(QUrl::FullyEncoded).toUtf8());
+    return mgr->post(buildTokenWorkerRequest(URL_TOKEN_STRAVA), body.toString(QUrl::FullyEncoded).toUtf8());
+}
+
+QNetworkReply* StravaService::revoke(const QString &token, bool isRefreshToken)
+{
+    auto *mgr = networkManager();
+    if (!mgr) return nullptr;
+
+    QUrlQuery body;
+    body.addQueryItem(QStringLiteral("token"), token);
+    body.addQueryItem(QStringLiteral("token_type_hint"),
+                      isRefreshToken ? QStringLiteral("refresh_token") : QStringLiteral("access_token"));
+
+    return mgr->post(buildTokenWorkerRequest(URL_REVOKE_STRAVA), body.toString(QUrl::FullyEncoded).toUtf8());
 }

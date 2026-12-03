@@ -40,28 +40,6 @@ QNetworkReply* ExtRequest::checkIpAddress() {
     return replyMyIp;
 }
 
-QNetworkReply* ExtRequest::stravaDeauthorization(QString access_token) {
-
-    QNetworkAccessManager *managerWS = qApp->property("NetworkManagerWS").value<QNetworkAccessManager*>();
-    if (!managerWS) {
-        LOG_WARN("ExtRequest", QStringLiteral("stravaDeauthorization: NetworkManagerWS not available"));
-        return nullptr;
-    }
-
-    const QString url =  "https://www.strava.com/oauth/deauthorize";
-    QUrlQuery postData;
-    postData.addQueryItem("access_token", access_token);
-
-    QNetworkRequest request;
-    request.setUrl(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded");
-
-    QNetworkReply *replyPutUser = managerWS->post(request, postData.toString(QUrl::FullyEncoded).toUtf8() );
-
-    return replyPutUser;
-}
-
-
 /// POST URL_TOKEN_ICV  (grant_type=authorization_code)
 /// Exchanges an authorization code for an OAuth2 access + refresh token pair.
 /// All platforms go through the Cloudflare Worker, which looks up the

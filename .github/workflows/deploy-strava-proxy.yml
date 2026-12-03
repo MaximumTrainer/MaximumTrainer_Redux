@@ -74,3 +74,18 @@ jobs:
             echo "FAIL — expected HTTP 400 from Strava (credentials accepted, bogus code rejected)"
             exit 1
           fi
+
+      # Strava answers 200 to a revoke of an unknown token once the Basic
+      # client credentials are accepted; 401 means they were refused.
+      - name: Verify deployed worker revokes through Strava
+        run: |
+          WORKER_URL="${{ steps.deploy.outputs.worker_url }}"
+          STATUS=$(curl -s --compressed -o /tmp/body -w '%{http_code}' -X POST "$WORKER_URL/strava/oauth/revoke" \
+            -H 'X-MT-Client: desktop' \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'token=ci-verify-unknown-token&token_type_hint=refresh_token')
+          echo "HTTP $STATUS - $(cat /tmp/body)"
+          if [ "$STATUS" != "200" ]; then
+            echo "FAIL - expected HTTP 200 from Strava's revoke (credentials accepted)"
+            exit 1
+          fi
