@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QImage>
 #include <QPixmap>
+#include <QScopeGuard>
 #include <QLinearGradient>
 #include <QMatrix4x4>
 #include <QPainter>
@@ -1087,7 +1088,6 @@ void paintClouds(QPainter &painter, const Lens &lens, const QVector3D &eye, cons
     }
 }
 
-// A street lamp: a dark pole and its lantern.
 // Trees as painted pictures (tools/courses/make_tree_sprites.py) rather than
 // shapes; only while comparing the two looks.
 bool treePictures()
@@ -1099,38 +1099,73 @@ bool treePictures()
 enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB };
 
 // A tree picture \a heightPx tall standing on \a foot, hazed with distance.
-// Each size and haze is scaled once and kept, so drawing is a plain copy.
+// Pictures are prescaled to a few halving sizes (never above the source, so a
+// tree brushing the camera cannot allocate a screen-sized image) and drawn at
+// the exact size, so trees grow smoothly. Haze is the tree's silhouette in the
+// haze colour laid over it at the haze opacity, so it fades without steps.
 void drawTreePicture(QPainter &painter, const QPointF &foot, double heightPx, TreePicture picture, double haze,
                      const QColor &hazeColour)
 {
-    static const QImage sources[] = {
-        QImage(QStringLiteral(":/trees/broadleaf-a.png")), QImage(QStringLiteral(":/trees/broadleaf-b.png")),
-        QImage(QStringLiteral(":/trees/plane.png")), QImage(QStringLiteral(":/trees/conifer-a.png")),
-        QImage(QStringLiteral(":/trees/conifer-b.png"))};
-    static QHash<qint64, QPixmap> scaled;
-    if (heightPx < 3.0)
-        return;
-    const int height = heightPx < 60.0 ? qRound(heightPx) : qRound(heightPx / 4.0) * 4;
-    const int hazeStep = static_cast<int>(std::lround(std::clamp(haze, 0.0, 1.0) * 10.0));
-    const qint64 key = (static_cast<qint64>(picture) << 32) | (static_cast<qint64>(hazeStep) << 24) | height;
-    auto found = scaled.constFind(key);
-    if (found == scaled.cend()) {
-        if (scaled.size() > 3000)
-            scaled.clear();
-        const QImage &source = sources[static_cast<int>(picture)];
-        QImage image = source.scaledToHeight(height, Qt::SmoothTransformation);
-        if (hazeStep > 0) {
-            QPainter tint(&image);
-            tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-            QColor veil = hazeColour;
-            veil.setAlphaF(std::min(0.9, hazeStep / 10.0 * 0.85));
-            tint.fillRect(image.rect(), veil);
+    struct Level {
+        QPixmap tree;
+        QHash<QRgb, QPixmap> silhouettes;
+    };
+    constexpr int kPictures = 5;
+    constexpr int kLevels = 5;
+    static Level levels[kPictures][kLevels];
+    static bool loaded = false;
+    if (!loaded) {
+        static const char *const paths[kPictures] = {":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png",
+                                                     ":/trees/plane.png", ":/trees/conifer-a.png",
+                                                     ":/trees/conifer-b.png"};
+        for (int pictureIndex = 0; pictureIndex < kPictures; ++pictureIndex) {
+            const QImage source = QImage(QString::fromLatin1(paths[pictureIndex]))
+                                      .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            for (int level = 0; level < kLevels; ++level) {
+                const int levelHeight = std::max(1, source.height() >> level);
+                levels[pictureIndex][level].tree = QPixmap::fromImage(
+                    level == 0 ? source : source.scaledToHeight(levelHeight, Qt::SmoothTransformation));
+            }
         }
-        found = scaled.insert(key, QPixmap::fromImage(std::move(image)));
+        loaded = true;
     }
-    painter.drawPixmap(QPointF(foot.x() - found->width() / 2.0, foot.y() - found->height()), *found);
+    if (heightPx < 3.0 || heightPx > 20000.0)
+        return;
+    Level *chosen = &levels[static_cast<int>(picture)][0];
+    for (int level = kLevels - 1; level >= 0; --level) {
+        chosen = &levels[static_cast<int>(picture)][level];
+        if (chosen->tree.height() >= heightPx)
+            break;
+    }
+    if (chosen->tree.isNull())
+        return;
+    const double widthPx = heightPx * chosen->tree.width() / chosen->tree.height();
+    const QRectF target(foot.x() - widthPx / 2.0, foot.y() - heightPx, widthPx, heightPx);
+    const bool wasSmooth = painter.testRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    const auto restoreHint = qScopeGuard([&painter, wasSmooth] {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, wasSmooth);
+    });
+    painter.drawPixmap(target, chosen->tree, chosen->tree.rect());
+    const double veilAlpha = std::min(0.9, std::clamp(haze, 0.0, 1.0) * 0.85);
+    if (veilAlpha <= 0.01)
+        return;
+    auto silhouette = chosen->silhouettes.constFind(hazeColour.rgb());
+    if (silhouette == chosen->silhouettes.cend()) {
+        QImage image = chosen->tree.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QPainter tint(&image);
+        tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        tint.fillRect(image.rect(), QColor(hazeColour.rgb()));
+        tint.end();
+        silhouette = chosen->silhouettes.insert(hazeColour.rgb(), QPixmap::fromImage(std::move(image)));
+    }
+    const double previousOpacity = painter.opacity();
+    painter.setOpacity(previousOpacity * veilAlpha);
+    painter.drawPixmap(target, *silhouette, silhouette->rect());
+    painter.setOpacity(previousOpacity);
 }
 
+// A street lamp: a dark pole and its lantern.
 void drawLamp(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
 {
     const QColor iron = fade(QColor(0x2e, 0x31, 0x36), kGroundHaze, haze);
