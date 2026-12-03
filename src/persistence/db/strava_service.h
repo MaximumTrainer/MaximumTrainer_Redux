@@ -32,8 +32,9 @@ public:
     /// @param filePath      Absolute path to the .fit file.
     /// @param name          Activity name shown in Strava.
     /// @param description   Activity description (a MaximumTrainer reference is appended).
-    /// @param onTrainer     true → marks the activity as an indoor trainer ride.
-    /// @param activityType  Strava sport type string (default "ride").
+    /// @param onTrainer     true → marks the activity as an indoor trainer ride
+    ///                      (Strava also does so for a file without positions).
+    /// @param sportType     Strava sport_type ("Ride"; "VirtualRide" for a course on a real road).
     /// Note: Strava's API offers no way to set per-activity privacy (the old
     /// `private` upload field was deprecated ~2018); visibility follows the
     /// athlete's account default.
@@ -41,7 +42,7 @@ public:
                                   const QString &name,
                                   const QString &description,
                                   bool onTrainer    = true,
-                                  const QString &activityType = QStringLiteral("ride"),
+                                  const QString &sportType = QStringLiteral("Ride"),
                                   const QString &kind = QStringLiteral("Workout"));
 
     /// Poll the status of a pending Strava upload.

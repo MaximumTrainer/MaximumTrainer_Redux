@@ -1,5 +1,7 @@
 #include "fitactivitycreator.h"
 
+#include <cmath>
+
 #include <QTimeZone>
 
 
@@ -157,14 +159,17 @@ void FitActivityCreator::writeEndFile(double timeNow,
     sessionMesg.SetTotalElapsedTime(timeNow + totalTimePaused); //Total number of msec since timer started (includes pauses)
     sessionMesg.SetTotalTimerTime(timeNow); //Timer Time (excludes pauses)
     sessionMesg.SetSport(m_rowing ? FIT_SPORT_ROWING : FIT_SPORT_CYCLING);
-    sessionMesg.SetSubSport(FIT_SUB_SPORT_INDOOR_CYCLING);
+    sessionMesg.SetSubSport(m_virtualRoute ? FIT_SUB_SPORT_VIRTUAL_ACTIVITY : FIT_SUB_SPORT_INDOOR_CYCLING);
     sessionMesg.SetMessageIndex(0);
     sessionMesg.SetFirstLapIndex(0);
     sessionMesg.SetNumLaps(nbLaps);
     sessionMesg.SetTrigger(FIT_SESSION_TRIGGER_ACTIVITY_END);
 
 
-    if (avgSpeedKph > 0) {
+    if (m_virtualRoute && timeNow > 0) {
+        sessionMesg.SetTotalDistance(m_routeDistanceM);
+        sessionMesg.SetAvgSpeed(m_routeDistanceM / timeNow);
+    } else if (avgSpeedKph > 0) {
         double timeHrs = timeNow/3600.0;
         double distanceM = avgSpeedKph * timeHrs *1000;
         sessionMesg.SetTotalDistance(distanceM);
@@ -234,7 +239,12 @@ void FitActivityCreator::writeLapMesg(double timeStarted, double timeNow, int ti
     lapMesg.SetTotalTimerTime(durationInterval);  //excludes pauses
 
 
-    if (avgSpeedKph > 0) {
+    if (m_virtualRoute && durationInterval > 0) {
+        const double lapDistanceM = m_routeDistanceM - m_routeDistanceAtLapStartM;
+        lapMesg.SetTotalDistance(lapDistanceM);
+        lapMesg.SetAvgSpeed(lapDistanceM / durationInterval);
+        m_routeDistanceAtLapStartM = m_routeDistanceM;
+    } else if (avgSpeedKph > 0) {
         double timeHrs = durationInterval/3600.0;
         double distanceM = avgSpeedKph * timeHrs *1000;
         lapMesg.SetTotalDistance(distanceM);
@@ -317,6 +327,17 @@ void FitActivityCreator::writeRecord(int timeNow,
         timeSecLastWriteRecord = timeNow;
     }
 
+
+    if (m_routePoint) {
+        constexpr double kSemicirclesPerDegree = 2147483648.0 / 180.0;
+        recordMesg.SetPositionLat(static_cast<FIT_SINT32>(std::lround(m_routePoint->latitude * kSemicirclesPerDegree)));
+        recordMesg.SetPositionLong(static_cast<FIT_SINT32>(std::lround(m_routePoint->longitude * kSemicirclesPerDegree)));
+        recordMesg.SetEnhancedAltitude(static_cast<FIT_FLOAT32>(m_routePoint->altitudeM));
+        recordMesg.SetDistance(static_cast<FIT_FLOAT32>(m_routePoint->distanceM));
+        recordMesg.SetSpeed(static_cast<FIT_FLOAT32>(m_routePoint->speedMps));
+        m_routeDistanceM = m_routePoint->distanceM;
+        m_routePoint.reset();
+    }
 
     if (averagePower1sec != -1) {
         recordMesg.SetPower(qRound(averagePower1sec));

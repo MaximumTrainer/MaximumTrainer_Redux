@@ -1603,6 +1603,12 @@ void WorkoutDialog::SecondaryPowerDataReceived(int userID, int watts)
 
 void WorkoutDialog::sendLastSecondData(int seconds) {
 
+    if (m_race) {
+        const RaceSimulation::Rider &you = m_race->you();
+        const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
+        const RaceCourse::Point point = m_race->course().pointAt(distanceM);
+        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, you.speedMps});
+    }
     recordRiderSecond(0, seconds);
     const RiderSecond &second = m_secondSamples.rider(0);
     achievementManager->checkLiveSecond(second.power, second.cadence, account->FTP);
@@ -3308,6 +3314,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, account->userCda);
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    m_dataWorkout->setVirtualRoute(true);
     m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
     if (const auto best = m_courseRecords->bestOn(course.lapDistanceM())) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());

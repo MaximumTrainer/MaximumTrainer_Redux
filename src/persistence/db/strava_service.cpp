@@ -40,7 +40,7 @@ QNetworkReply* StravaService::uploadActivity(const QString &filePath,
                                               const QString &name,
                                               const QString &description,
                                               bool onTrainer,
-                                              const QString &activityType,
+                                              const QString &sportType,
                                              const QString &kind)
 {
     auto *mgr = networkManager();
@@ -76,7 +76,7 @@ QNetworkReply* StravaService::uploadActivity(const QString &filePath,
     addField(QStringLiteral("name"),         name.toUtf8());
     addField(QStringLiteral("description"),  fullDescription.toUtf8());
     addField(QStringLiteral("trainer"),      onTrainer  ? "1" : "0");
-    addField(QStringLiteral("activity_type"), activityType.toUtf8());
+    addField(QStringLiteral("sport_type"),   sportType.toUtf8());
     addField(QStringLiteral("data_type"),    "fit");
 
     QHttpPart filePart;
