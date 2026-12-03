@@ -1,5 +1,6 @@
 #include "coursespage.h"
 
+#include "coursepreview.h"
 #include "courserecords.h"
 #include "racesimulation.h"
 #include "raceview.h"
@@ -237,8 +238,11 @@ CoursesPage::CoursesPage(QWidget *parent)
     showBests();
     m_courseList->setSortingEnabled(true);
     m_courseList->sortByColumn(ClimbColumn, Qt::AscendingOrder);
-    m_courseList->setCurrentItem(m_courseList->topLevelItem(0));
     layout->addWidget(m_courseList, 1);
+    m_preview = new CoursePreview(this);
+    layout->addWidget(m_preview);
+    connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this]() { showPreview(); });
+    m_courseList->setCurrentItem(m_courseList->topLevelItem(0));
 
     auto *settingsForm = new QFormLayout();
     m_weight = new QLabel(this);
@@ -409,4 +413,22 @@ void CoursesPage::showWorkoutChoice()
     const bool workout = selectedWorkout() >= 0;
     m_clearWorkout->setVisible(workout);
     m_workoutNote->setText(workout ? tr("ERG follows the workout. Double-click a course to start.") : QString());
+}
+
+
+void CoursesPage::showPreview()
+{
+    const QTreeWidgetItem *item = m_courseList->currentItem();
+    if (!item)
+        return;
+    const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
+    if (row < 0 || row >= m_courses.size())
+        return;
+    const RaceCourse &course = m_courses.at(row);
+    const CourseRecords records = CourseRecords::load(course.id());
+    QHash<QString, double> bests;
+    for (const RaceCourse::NamedClimb &climb : course.climbs())
+        if (const auto best = records.climbOn(climb.key, climb.lengthM))
+            bests.insert(climb.key, best->seconds);
+    m_preview->setCourse(course, bests);
 }

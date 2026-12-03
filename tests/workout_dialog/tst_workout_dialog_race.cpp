@@ -19,6 +19,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 #include <optional>
 #include <fstream>
 #include <QScopeGuard>
@@ -351,6 +352,35 @@ private slots:
         QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).contains(QStringLiteral("0:13")));
         QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).endsWith(QStringLiteral("on your best")));
         QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).contains(QStringLiteral("+0:07")));
+    }
+
+    // Picking a course shows its preview: the route and the lap's profile,
+    // each named climb with your best up it.
+    void coursesPage_previewsThePickedCourse()
+    {
+        QTemporaryDir records;
+        CourseRecords::setDirectoryForTesting(records.path());
+        auto restore = qScopeGuard([] { CourseRecords::setDirectoryForTesting(QString()); });
+        CourseRecords mine = CourseRecords::load(QStringLiteral("mont-royal"));
+        const auto montRoyal = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(montRoyal.has_value());
+        const RaceCourse::NamedClimb &first = montRoyal->climbs().constFirst();
+        QVERIFY(mine.offerClimb(first.key, {553.0, QDateTime::currentDateTime(), first.lengthM, {}}));
+        QVERIFY(mine.save());
+
+        CoursesPage page;
+        page.resize(1100, 760);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto *list = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"));
+        auto *preview = page.findChild<QWidget *>(QStringLiteral("coursePreview"));
+        QVERIFY(list && preview && preview->isVisible());
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            if (list->topLevelItem(row)->text(1).startsWith(QStringLiteral("Mont-Royal")))
+                list->setCurrentItem(list->topLevelItem(row));
+        QVERIFY(list->currentItem()->text(1).startsWith(QStringLiteral("Mont-Royal")));
+        if (const QByteArray shot = qgetenv("MT_COURSES_PAGE_SHOT"); !shot.isEmpty())
+            page.grab().save(QString::fromLocal8Bit(shot));
     }
 
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.
