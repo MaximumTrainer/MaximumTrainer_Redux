@@ -1,12 +1,15 @@
 #ifndef RACESCENERY_H
 #define RACESCENERY_H
 
+#include <QJsonObject>
 #include <QPointF>
+#include <QString>
 #include <QVector>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace RaceScenery {
 
@@ -28,6 +31,86 @@ inline double distanceToRoute(const QVector<QPointF> &route, const QPointF &poin
     }
     return best;
 }
+
+/// What covers the ground; the values match tools/courses/build_scenery.py.
+enum class Cover : quint8 {
+    Unknown = 0, Meadow, Forest, Conifer, Rock, Water, Town, Park, Snow, Farmland, Scrub, Vineyard, Limestone
+};
+
+/// The real surroundings of a course, from the "scenery" object
+/// build_scenery.py adds: the ground's height and cover out to the horizon,
+/// buildings and landmarks. Positions are the course's map metres (x east,
+/// y north of its first point).
+class Surroundings
+{
+public:
+    struct Building {
+        double heightM = 0.0;
+        double baseM = 0.0;            // ground height under it
+        QVector<QPointF> footprint;    // convex, anticlockwise
+        QPointF centre;
+    };
+    struct Landmark {
+        QString kind;                  // "eiffel", "mast" or "hairpin"
+        QPointF position;
+        double heightM = 0.0;
+        double baseM = 0.0;
+        int number = 0;                // hairpin number
+        int elevationM = 0;            // shown on a hairpin sign
+    };
+
+    static std::optional<Surroundings> fromJson(const QJsonObject &scenery);
+
+    /// Ground height (m), smoothly between grid points: the fine grid near
+    /// the road, the coarse one beyond; the nearest edge value outside both.
+    double heightAt(const QPointF &mapMetres) const;
+    /// The fine roadside cover where there is one, else the coarse grid.
+    Cover coverAt(const QPointF &mapMetres) const;
+    /// 0..1, how much sun the ground there catches (from the north-west).
+    double lightAt(const QPointF &mapMetres) const;
+    bool contains(const QPointF &mapMetres) const;
+
+    /// 0xRRGGBB of ground with this cover in full sun.
+    static quint32 coverRgb(Cover cover);
+    /// The ground's colour there, in its light: fine near the road, coarse beyond.
+    quint32 colourAt(const QPointF &mapMetres) const;
+    double highestM() const { return m_highestM; }
+
+    const QVector<Building> &buildings() const { return m_buildings; }
+    const QVector<Landmark> &landmarks() const { return m_landmarks; }
+
+private:
+    struct Grid {
+        double x0 = 0.0;
+        double y0 = 0.0;
+        double step = 1.0;
+        int cols = 0;
+        int rows = 0;
+        bool contains(const QPointF &point) const
+        {
+            return point.x() >= x0 && point.y() >= y0 && point.x() < x0 + cols * step && point.y() < y0 + rows * step;
+        }
+    };
+    static std::optional<Grid> readGrid(const QJsonObject &object);
+    static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
+    static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
+    static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
+    void bakeColours();
+
+    Grid m_terrain;
+    QVector<float> m_heights;
+    QVector<float> m_light;
+    QVector<quint8> m_cover;
+    Grid m_roadside;
+    QVector<quint8> m_roadsideCover;
+    QVector<float> m_roadsideHeights;
+    QVector<float> m_roadsideLight;
+    QVector<Building> m_buildings;
+    QVector<Landmark> m_landmarks;
+    QVector<quint32> m_coarseColours;
+    QVector<quint32> m_fineColours;
+    double m_highestM = 0.0;
+};
 
 } // namespace RaceScenery
 

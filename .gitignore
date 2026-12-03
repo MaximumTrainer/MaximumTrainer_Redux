@@ -51,3 +51,4 @@ tests/integration/ui_repeatwidget.h
 aqtinstall.log
 /app_version.h
 emsdk-cache/
+tools/courses/.cache/

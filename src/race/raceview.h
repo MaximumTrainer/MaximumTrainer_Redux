@@ -2,6 +2,7 @@
 #define RACEVIEW_H
 
 #include <QHash>
+#include <QImage>
 #include <QPointF>
 #include <QVector>
 #include <QWidget>
@@ -108,6 +109,7 @@ private:
     mutable std::optional<QVector<Climb>> m_climbs;   // the course's climbs, found once
     mutable double m_reliefM = -1.0;                  // highest minus lowest point
     mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
+    mutable QImage m_terrainImage;                    // the ground out to the horizon, drawn at half size
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;

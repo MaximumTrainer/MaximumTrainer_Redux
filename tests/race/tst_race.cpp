@@ -65,6 +65,13 @@ private slots:
     void muchStronger_rideAwayFromAWheel();
     void muchWeaker_areDropped();
     void scenery_staysOffEveryLegOfAHairpin();
+    void surroundings_bundledCoursesHaveTheirGround_data();
+    void surroundings_bundledCoursesHaveTheirGround();
+    void surroundings_roadSitsOnTheGround();
+    void surroundings_ventouxSummitIsBareLimestone();
+    void surroundings_alpeHairpinsCountDownUpTheClimb();
+    void surroundings_longchampSeesTheEiffelTower();
+    void surroundings_courseWithoutSceneryStillLoads();
     void wheel_holdsUpToTheDraftSavingOnTheFlat();
     void bunch_holdsWeakerRidersThanOneWheelDoes();
     void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
@@ -587,6 +594,111 @@ void TstRace::scenery_staysOffEveryLegOfAHairpin()
     QCOMPARE(distanceToRoute(hairpin, {6.6, 50}), 3.4);     // inside: on the other leg's verge
     QCOMPARE(distanceToRoute(hairpin, {5, 110}), 10.0);     // beyond the bend
     QCOMPARE(distanceToRoute({{3, 4}}, {0, 0}), std::numeric_limits<double>::max());   // no road at all
+}
+
+void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<int>("minBuildings");
+    QTest::newRow("central-park") << "central-park" << 500;
+    QTest::newRow("longchamp") << "longchamp" << 300;
+    QTest::newRow("alpe-dhuez") << "alpe-dhuez" << 300;
+    QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
+}
+
+void TstRace::surroundings_bundledCoursesHaveTheirGround()
+{
+    QFETCH(QString, id);
+    QFETCH(int, minBuildings);
+    const RaceCourse course = loadCourse(id);
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    QVERIFY(land->buildings().size() >= minBuildings);
+    for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
+        QVERIFY(building.footprint.size() >= 3);
+        QVERIFY(building.heightM > 0.0 && building.heightM < 600.0);
+    }
+    // The ground reaches well past the road on every side.
+    for (const QPointF &away : {QPointF(3000, 0), QPointF(-3000, 0), QPointF(0, 3000), QPointF(0, -3000)})
+        QVERIFY(land->contains(away));
+}
+
+// Next to the road the ground is at the road's height, so the road lies on it.
+void TstRace::surroundings_roadSitsOnTheGround()
+{
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        QVector<double> offsetsM;
+        for (const RaceCourse::Point &point : course.points()) {
+            const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+            offsetsM.append(std::abs(course.surroundings()->heightAt(map) - point.elevationM));
+        }
+        std::sort(offsetsM.begin(), offsetsM.end());
+        // Between the two legs of a hairpin the ground is in between their heights.
+        const double typicalM = offsetsM.at(offsetsM.size() * 9 / 10);
+        QVERIFY2(typicalM < 2.0, qPrintable(QStringLiteral("%1: %2 m").arg(id).arg(typicalM)));
+        QVERIFY2(offsetsM.constLast() < 12.0, qPrintable(QStringLiteral("%1: %2 m").arg(id).arg(offsetsM.constLast())));
+    }
+}
+
+void TstRace::surroundings_ventouxSummitIsBareLimestone()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapOf = [&](double lat, double lon) {
+        return QPointF((lon - origin.longitude) * lonScale, (lat - origin.latitude) * 110540.0);
+    };
+    // Just below the summit, and the forest lower down by Les Bruns.
+    const RaceScenery::Cover summit = land->coverAt(mapOf(44.1710, 5.2735));
+    QVERIFY(summit == RaceScenery::Cover::Limestone || summit == RaceScenery::Cover::Rock);
+    const RaceScenery::Cover forest = land->coverAt(mapOf(44.1500, 5.2300));
+    QVERIFY(forest == RaceScenery::Cover::Forest || forest == RaceScenery::Cover::Conifer);
+    const auto mast = std::find_if(land->landmarks().cbegin(), land->landmarks().cend(),
+                                   [](const auto &landmark) { return landmark.kind == QLatin1String("mast"); });
+    QVERIFY(mast != land->landmarks().cend());
+    QVERIFY(mast->baseM > 1850.0);
+}
+
+void TstRace::surroundings_alpeHairpinsCountDownUpTheClimb()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    QVector<RaceScenery::Surroundings::Landmark> hairpins;
+    for (const auto &landmark : course.surroundings()->landmarks())
+        if (landmark.kind == QLatin1String("hairpin"))
+            hairpins.append(landmark);
+    QCOMPARE(hairpins.size(), 21);
+    for (qsizetype index = 0; index < hairpins.size(); ++index) {
+        QCOMPARE(hairpins.at(index).number, 21 - static_cast<int>(index));
+        if (index > 0)
+            QVERIFY(hairpins.at(index).elevationM > hairpins.at(index - 1).elevationM);
+    }
+}
+
+void TstRace::surroundings_longchampSeesTheEiffelTower()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const auto &landmarks = course.surroundings()->landmarks();
+    const auto tower = std::find_if(landmarks.cbegin(), landmarks.cend(),
+                                    [](const auto &landmark) { return landmark.kind == QLatin1String("eiffel"); });
+    QVERIFY(tower != landmarks.cend());
+    QCOMPARE(tower->heightM, 330.0);
+    // About 4 km east of the start.
+    QVERIFY(tower->position.x() > 3500.0 && tower->position.x() < 4500.0);
+}
+
+void TstRace::surroundings_courseWithoutSceneryStillLoads()
+{
+    const auto course = RaceCourse::fromJson(R"({"id":"t","laps":1,"points":[[0,45,6,100],[20,45.0002,6,101]]})");
+    QVERIFY(course);
+    QVERIFY(!course->surroundings());
+    const auto broken = RaceCourse::fromJson(
+        R"({"id":"t","laps":1,"points":[[0,45,6,100],[20,45.0002,6,101]],"scenery":{"terrain":{"cols":3}}})");
+    QVERIFY(broken);
+    QVERIFY(!broken->surroundings());
 }
 
 namespace {

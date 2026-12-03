@@ -1,0 +1,604 @@
+#!/usr/bin/env python3
+"""Add the real surroundings to a race course file built by build_course.py.
+
+Reads resources/courses/<id>.json, leaves its road untouched and writes a
+"scenery" object next to it:
+
+  terrain    heights (m, int16) on a grid in the course's map metres (x east,
+             y north of the first point), out to the horizon. AWS Terrain
+             Tiles (Terrarium). Cells next to the road are pulled to the
+             course's own smoothed height so the road sits on the ground.
+  cover      what covers the ground on the same grid (forest, rock, water,
+             town ...): OpenStreetMap land use near the road, a per-course
+             rule by height and slope further out.
+  roadside   cover and height (half metres) at 20 m resolution around the
+             road, for the near ground, the verges and the trees beside it.
+  buildings  OSM building footprints (convex hull) with their height: every
+             building near the road, and tall ones out to the skyline.
+  landmarks  hand-placed: a tower, a mast, numbered hairpin signs.
+
+Grids are zlib-compressed and base64-encoded in the format Qt's qUncompress
+reads (a 4-byte big-endian length, then the zlib stream).
+
+Usage:
+    python3 tools/courses/build_scenery.py              # every course
+    python3 tools/courses/build_scenery.py mont-ventoux # one
+
+Downloads are cached in tools/courses/.cache (not in git).
+Map data (c) OpenStreetMap contributors, ODbL. Terrain: AWS Terrain Tiles
+(SRTM, EU-DEM, USGS 3DEP and others; see the attribution in each course).
+"""
+import base64
+import hashlib
+import io
+import json
+import math
+import struct
+import sys
+import time
+import urllib.parse
+import urllib.request
+import zlib
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[2]
+COURSE_DIR = ROOT / "resources" / "courses"
+CACHE_DIR = Path(__file__).resolve().parent / ".cache"
+USER_AGENT = "MaximumTrainer-course-builder"
+OVERPASS_SERVERS = ["https://overpass-api.de/api/interpreter",
+                    "https://overpass.private.coffee/api/interpreter",
+                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+TERRAIN_ZOOM = 12
+ROADSIDE_ZOOM = 13   # ~13 m pixels for the fine ground beside the road
+
+M_PER_DEG_LAT = 110540.0
+M_PER_DEG_LON_EQ = 111320.0
+
+# Ground cover classes, shared with src/race/racescenery.h.
+MEADOW, FOREST, CONIFER, ROCK, WATER, TOWN, PARK, SNOW, FARMLAND, SCRUB, VINEYARD, LIMESTONE = range(1, 13)
+
+CARVE_FLAT_M = 40.0      # the ground this close to the road is at its height
+CARVE_RADIUS_M = 160.0   # and blends back into the real ground by here
+FINE_CARVE_FLAT_M = 14.0     # the same on the fine roadside grid
+FINE_CARVE_RADIUS_M = 90.0
+ROADSIDE_STEP_M = 20.0
+
+
+def alpine_rule(elevation, slope):
+    if elevation > 3050:
+        return SNOW
+    if slope > 0.9 or elevation > 2550:
+        return ROCK
+    if elevation > 2050:
+        return MEADOW
+    if slope < 0.06 and elevation < 1100:
+        return FARMLAND
+    return CONIFER if elevation > 1300 else FOREST
+
+
+def ventoux_rule(elevation, slope):
+    # The summit is bare white limestone from about 1500 m; the lower slopes
+    # are forest, the plain below vineyards and fields.
+    if elevation > 1550:
+        return LIMESTONE
+    if slope > 1.0:
+        return ROCK
+    if elevation > 1100:
+        return CONIFER
+    if slope < 0.05 and elevation < 400:
+        return VINEYARD if elevation < 300 else FARMLAND
+    return FOREST if slope > 0.08 else SCRUB
+
+
+def city_rule(elevation, slope):
+    return TOWN
+
+
+COURSES = {
+    "central-park": {
+        "rule": city_rule,
+        "margin_m": 4000, "terrain_step_m": 100, "cover_margin_m": 1200,
+        "near_buildings_m": 300, "near_min_m": 20, "tall_buildings_m": 4500, "tall_min_m": 90,
+        "landmarks": [],
+    },
+    "longchamp": {
+        "rule": city_rule,
+        "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 400, "tall_buildings_m": 7500, "tall_min_m": 60,
+        "landmarks": [
+            {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
+        ],
+    },
+    "alpe-dhuez": {
+        "rule": alpine_rule,
+        "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
+        # The 21 numbered hairpins, counted down from the bottom.
+        "hairpins_from": 21,
+        "landmarks": [],
+    },
+    "mont-ventoux": {
+        "rule": ventoux_rule,
+        "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
+        "landmarks": [
+            # The red and white TDF mast on the summit station.
+            {"kind": "mast", "lat": 44.17376, "lon": 5.27778, "height": 78},
+        ],
+    },
+}
+
+TERRAIN_ATTRIBUTION = ("Terrain: AWS Terrain Tiles (SRTM by NASA, EU-DEM by Copernicus, USGS 3DEP, "
+                       "and others).")
+
+
+def cached(key, fetch):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = CACHE_DIR / hashlib.sha1(key.encode()).hexdigest()
+    if path.exists():
+        return path.read_bytes()
+    data = fetch()
+    path.write_bytes(data)
+    return data
+
+
+def fetch_url(url, data=None, attempts=4):
+    for attempt in range(attempts):
+        try:
+            request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(request, timeout=300) as response:
+                return response.read()
+        except Exception as error:   # Overpass sheds load with 429/502/504
+            print(f"   retry {attempt + 1}: {error}")
+            time.sleep(15 * (attempt + 1))
+    raise RuntimeError(f"download failed: {url}")
+
+
+def http_get(url):
+    return cached(url, lambda: fetch_url(url))
+
+
+def overpass(query):
+    body = urllib.parse.urlencode({"data": query}).encode()
+    key = "overpass" + query
+    for server in OVERPASS_SERVERS:
+        try:
+            return json.loads(cached(key, lambda: fetch_url(server, body, attempts=2)))["elements"]
+        except RuntimeError as error:
+            print(f"   {error}; trying the next server")
+    raise RuntimeError("every Overpass server failed")
+
+
+class Projection:
+    """The course's map metres: x east, y north of its first point."""
+
+    def __init__(self, lat0, lon0):
+        self.lat0, self.lon0 = lat0, lon0
+        self.lon_scale = M_PER_DEG_LON_EQ * math.cos(math.radians(lat0))
+
+    def to_map(self, lat, lon):
+        return (lon - self.lon0) * self.lon_scale, (lat - self.lat0) * M_PER_DEG_LAT
+
+    def to_geo(self, x, y):
+        return self.lat0 + y / M_PER_DEG_LAT, self.lon0 + x / self.lon_scale
+
+
+def qt_compress(raw):
+    return base64.b64encode(struct.pack(">I", len(raw)) + zlib.compress(raw, 9)).decode()
+
+
+def row_deltas(grid):
+    """int16 differences from the cell to the west (the first of each row is
+    absolute): smooth ground compresses several times better."""
+    deltas = np.diff(grid, axis=1, prepend=0)
+    return deltas.astype("<i2").tobytes()
+
+
+# ---- terrain -------------------------------------------------------------
+
+def tile_xy(lat, lon, zoom):
+    n = 2 ** zoom
+    x = (lon + 180.0) / 360.0 * n
+    y = (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n
+    return x, y
+
+
+def terrain_heights(proj, x0, y0, step, cols, rows, zoom=TERRAIN_ZOOM):
+    lat_a, lon_a = proj.to_geo(x0, y0)
+    lat_b, lon_b = proj.to_geo(x0 + step * cols, y0 + step * rows)
+    tx_a, ty_b = tile_xy(min(lat_a, lat_b), min(lon_a, lon_b), zoom)
+    tx_b, ty_a = tile_xy(max(lat_a, lat_b), max(lon_a, lon_b), zoom)
+    tiles_x = range(int(tx_a), int(tx_b) + 1)
+    tiles_y = range(int(ty_a), int(ty_b) + 1)
+    mosaic = np.zeros((len(tiles_y) * 256, len(tiles_x) * 256), dtype=np.float64)
+    print(f"   {len(tiles_x) * len(tiles_y)} terrain tiles")
+    for j, ty in enumerate(tiles_y):
+        for i, tx in enumerate(tiles_x):
+            png = http_get(TERRARIUM.format(z=zoom, x=tx, y=ty))
+            rgb = np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(np.float64)
+            mosaic[j * 256:(j + 1) * 256, i * 256:(i + 1) * 256] = (
+                rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768)
+    ys = y0 + step * (np.arange(rows) + 0.5)
+    xs = x0 + step * (np.arange(cols) + 0.5)
+    gx, gy = np.meshgrid(xs, ys)
+    lat = proj.lat0 + gy / M_PER_DEG_LAT
+    lon = proj.lon0 + gx / proj.lon_scale
+    n = 2 ** zoom
+    px = ((lon + 180.0) / 360.0 * n - tiles_x.start) * 256 - 0.5
+    py = ((1.0 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2.0 * n - tiles_y.start) * 256 - 0.5
+    ix = np.clip(np.floor(px).astype(int), 0, mosaic.shape[1] - 2)
+    iy = np.clip(np.floor(py).astype(int), 0, mosaic.shape[0] - 2)
+    fx = np.clip(px - ix, 0, 1)
+    fy = np.clip(py - iy, 0, 1)
+    top = mosaic[iy, ix] * (1 - fx) + mosaic[iy, ix + 1] * fx
+    bottom = mosaic[iy + 1, ix] * (1 - fx) + mosaic[iy + 1, ix + 1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def distance_to_route(gx, gy, route_xy):
+    """Distance from each grid point to the road, and the road index nearest."""
+    best = np.full(gx.shape, np.inf)
+    nearest = np.zeros(gx.shape, dtype=np.int64)
+    for index in range(1, len(route_xy)):
+        ax, ay = route_xy[index - 1]
+        bx, by = route_xy[index]
+        dx, dy = bx - ax, by - ay
+        length_sq = dx * dx + dy * dy
+        t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / length_sq, 0, 1) if length_sq > 0 else 0
+        d = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
+        closer = d < best
+        best = np.where(closer, d, best)
+        nearest = np.where(closer, index, nearest)
+    return best, nearest
+
+
+# ---- land cover from OSM -------------------------------------------------
+
+def cover_class(tags):
+    landuse, natural, leisure = tags.get("landuse"), tags.get("natural"), tags.get("leisure")
+    if natural == "water" or landuse in ("reservoir", "basin") or tags.get("waterway") == "riverbank":
+        return WATER
+    if natural == "glacier":
+        return SNOW
+    if landuse == "forest" or natural == "wood":
+        return CONIFER if tags.get("leaf_type") == "needleleaved" else FOREST
+    if natural in ("bare_rock", "scree", "shingle", "sand", "rock"):
+        return ROCK
+    if natural in ("scrub", "heath"):
+        return SCRUB
+    if natural in ("grassland", "fell") or landuse in ("meadow", "grass", "recreation_ground", "village_green"):
+        return MEADOW
+    if landuse == "vineyard":
+        return VINEYARD
+    if landuse in ("farmland", "orchard", "allotments", "farmyard", "greenhouse_horticulture"):
+        return FARMLAND
+    if leisure in ("park", "garden", "golf_course", "nature_reserve"):
+        return PARK
+    if leisure in ("pitch", "track"):
+        return MEADOW
+    if landuse in ("residential", "commercial", "industrial", "retail", "construction", "railway"):
+        return TOWN
+    return None
+
+
+def join_rings(ways):
+    """Joins member ways (lists of (lat, lon)) end to end into closed rings."""
+    rings, open_ways = [], [list(w) for w in ways if len(w) >= 2]
+    while open_ways:
+        ring = open_ways.pop()
+        changed = True
+        while ring[0] != ring[-1] and changed:
+            changed = False
+            for k, other in enumerate(open_ways):
+                if other[0] == ring[-1]:
+                    ring += other[1:]
+                elif other[-1] == ring[-1]:
+                    ring += other[::-1][1:]
+                elif other[-1] == ring[0]:
+                    ring = other[:-1] + ring
+                elif other[0] == ring[0]:
+                    ring = other[::-1][:-1] + ring
+                else:
+                    continue
+                open_ways.pop(k)
+                changed = True
+                break
+        if len(ring) >= 4:
+            rings.append(ring)
+    return rings
+
+
+def cover_polygons(south, west, north, east):
+    query = f"""[out:json][timeout:240];
+(
+  way["landuse"]({south},{west},{north},{east});
+  way["natural"]({south},{west},{north},{east});
+  way["leisure"~"park|garden|golf_course|pitch|track|nature_reserve"]({south},{west},{north},{east});
+  way["waterway"="riverbank"]({south},{west},{north},{east});
+  relation["type"="multipolygon"]["landuse"]({south},{west},{north},{east});
+  relation["type"="multipolygon"]["natural"]({south},{west},{north},{east});
+  relation["type"="multipolygon"]["leisure"~"park|garden|golf_course|nature_reserve"]({south},{west},{north},{east});
+);
+out geom;"""
+    polygons = []   # (class, outer rings, inner rings)
+    for element in overpass(query):
+        kind = cover_class(element.get("tags", {}))
+        if kind is None:
+            continue
+        if element["type"] == "way":
+            geometry = [(p["lat"], p["lon"]) for p in element.get("geometry", [])]
+            if len(geometry) >= 4 and geometry[0] == geometry[-1]:
+                polygons.append((kind, [geometry], []))
+        else:
+            outer = [[(p["lat"], p["lon"]) for p in m.get("geometry", [])]
+                     for m in element.get("members", []) if m.get("role") == "outer" and m.get("geometry")]
+            inner = [[(p["lat"], p["lon"]) for p in m.get("geometry", [])]
+                     for m in element.get("members", []) if m.get("role") == "inner" and m.get("geometry")]
+            polygons.append((kind, join_rings(outer), join_rings(inner)))
+    return polygons
+
+
+def rasterise_cover(polygons, proj, x0, y0, step, cols, rows):
+    image = Image.new("L", (cols, rows), 0)
+    draw = ImageDraw.Draw(image)
+
+    def pixels(ring):
+        out = []
+        for lat, lon in ring:
+            x, y = proj.to_map(lat, lon)
+            out.append(((x - x0) / step, (y0 + rows * step - y) / step))   # row 0 = north
+        return out
+
+    def area(ring):
+        pts = pixels(ring)
+        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))) / 2
+
+    # Big areas first, so a park inside a town or a lake in a forest wins.
+    ordered = sorted(polygons, key=lambda p: -sum(area(r) for r in p[1]))
+    for kind, outers, inners in ordered:
+        for ring in outers:
+            draw.polygon(pixels(ring), fill=kind)
+        for ring in inners:
+            draw.polygon(pixels(ring), fill=0)
+    # Row 0 of the stored grid is the south edge.
+    return np.flipud(np.asarray(image)).copy()
+
+
+# ---- buildings -----------------------------------------------------------
+
+def building_height(tags):
+    def number(text):
+        try:
+            return float(str(text).replace("m", "").strip().split(";")[0])
+        except ValueError:
+            return None
+    height = number(tags.get("height", ""))
+    if height:
+        return height
+    levels = number(tags.get("building:levels", ""))
+    if levels:
+        return levels * 3.2 + 1.5
+    if tags.get("building") in ("church", "cathedral"):
+        return 18.0
+    if tags.get("building") in ("shed", "garage", "garages", "hut", "roof", "carport"):
+        return 3.0
+    return 8.0
+
+
+def convex_hull(points):
+    points = sorted(set(points))
+    if len(points) < 3:
+        return points
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for p in points:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(points):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def simplify_hull(hull, max_points=10):
+    """Drops the corners that change the outline least until \a max_points remain."""
+    hull = list(hull)
+    while len(hull) > max_points:
+        def loss(k):
+            a, b, c = hull[k - 1], hull[k], hull[(k + 1) % len(hull)]
+            return abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]))
+        hull.pop(min(range(len(hull)), key=loss))
+    return hull
+
+
+def buildings(spec, route_geo, proj, bbox):
+    found = {}
+    if spec["near_buildings_m"] > 0:
+        line = route_geo[::10] + [route_geo[-1]]
+        coords = ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in line)
+        query = f"""[out:json][timeout:240];
+way["building"](around:{spec['near_buildings_m']},{coords});
+out geom;"""
+        for element in overpass(query):
+            if building_height(element.get("tags", {})) >= spec.get("near_min_m", 0):
+                found[element["id"]] = element
+    if spec["tall_buildings_m"] > 0:
+        south, west, north, east = bbox
+        pad_lat = spec["tall_buildings_m"] / M_PER_DEG_LAT
+        pad_lon = spec["tall_buildings_m"] / proj.lon_scale
+        box = f"{south - pad_lat},{west - pad_lon},{north + pad_lat},{east + pad_lon}"
+        query = f"""[out:json][timeout:240];
+(
+  way["building"]["height"~"^([4-9][0-9]|[1-9][0-9][0-9])"]({box});
+  way["building"]["building:levels"~"^([1-9][0-9])"]({box});
+);
+out geom;"""
+        for element in overpass(query):
+            if building_height(element.get("tags", {})) >= spec["tall_min_m"]:
+                found[element["id"]] = element
+    result = []
+    for element in found.values():
+        geometry = element.get("geometry", [])
+        if len(geometry) < 3:
+            continue
+        hull = simplify_hull(convex_hull([proj.to_map(p["lat"], p["lon"]) for p in geometry]))
+        if len(hull) < 3:
+            continue
+        height = min(building_height(element.get("tags", {})), 550.0)
+        flat = [round(height, 1)]
+        for x, y in hull:
+            flat += [round(x, 1), round(y, 1)]
+        result.append(flat)
+    return result
+
+
+# ---- hairpins ------------------------------------------------------------
+
+def hairpins(points, proj, numbered_from):
+    """Numbered signs on the outside of each hairpin, counted down from the bottom."""
+    xy = [proj.to_map(p[1], p[2]) for p in points]
+    segment = [math.atan2(xy[k + 1][1] - xy[k][1], xy[k + 1][0] - xy[k][0]) for k in range(len(xy) - 1)]
+    turn = [0.0] + [math.remainder(segment[k] - segment[k - 1], 2 * math.pi) for k in range(1, len(segment))] + [0.0]
+    half = 4   # how much the road turns over 180 m
+    window = [sum(turn[max(0, k - half):k + half + 1]) for k in range(len(turn))]
+    ends = int(300 / ROADSIDE_STEP_M)   # a turn into the start or finish town is no hairpin
+    chosen = []
+    for k in sorted(range(ends, len(window) - ends), key=lambda k: -abs(window[k])):
+        if abs(window[k]) < math.radians(130):
+            break
+        if all(abs(k - other) > 2 * half for other in chosen):
+            chosen.append(k)
+    chosen.sort()
+    print(f"   {len(chosen)} hairpins found")
+    if len(chosen) != numbered_from:
+        raise RuntimeError(f"expected {numbered_from} hairpins, found {len(chosen)}")
+    signs = []
+    for number, k in zip(range(numbered_from, 0, -1), chosen):
+        h = segment[min(k, len(segment) - 1)]
+        side = -1.0 if window[k] > 0 else 1.0   # turning left: the outside is on the right
+        x = xy[k][0] + math.sin(h) * side * 9.0
+        y = xy[k][1] - math.cos(h) * side * 9.0
+        signs.append({"kind": "hairpin", "x": round(x, 1), "y": round(y, 1), "number": number,
+                      "elevation": round(points[k][3])})
+    return signs
+
+
+# ---- the course ----------------------------------------------------------
+
+def build(course_id, spec):
+    path = COURSE_DIR / f"{course_id}.json"
+    course = json.loads(path.read_text(encoding="utf-8"))
+    points = course["points"]
+    proj = Projection(points[0][1], points[0][2])
+    route_xy = [proj.to_map(p[1], p[2]) for p in points]
+    route_geo = [(p[1], p[2]) for p in points]
+    xs = [p[0] for p in route_xy]
+    ys = [p[1] for p in route_xy]
+
+    step = spec["terrain_step_m"]
+    margin = spec["margin_m"]
+    x0 = math.floor((min(xs) - margin) / step) * step
+    y0 = math.floor((min(ys) - margin) / step) * step
+    cols = int(math.ceil((max(xs) + margin - x0) / step))
+    rows = int(math.ceil((max(ys) + margin - y0) / step))
+    print(f"[{course_id}] terrain {cols}x{rows} at {step} m")
+    heights = terrain_heights(proj, x0, y0, step, cols, rows)
+    gx, gy = np.meshgrid(x0 + step * (np.arange(cols) + 0.5), y0 + step * (np.arange(rows) + 0.5))
+    road_distance, road_index = distance_to_route(gx, gy, route_xy)
+    road_height = np.asarray([p[3] for p in points])[road_index]
+    share = np.clip((CARVE_RADIUS_M - road_distance) / (CARVE_RADIUS_M - CARVE_FLAT_M), 0, 1)
+    pull = share * share * (3 - 2 * share)
+    heights = heights * (1 - pull) + road_height * pull
+    # No course is below sea level.
+    heights = np.maximum(heights, 0.0)
+
+    # Fine land cover around the road, from OSM.
+    lat_s, lat_n = min(p[1] for p in points), max(p[1] for p in points)
+    lon_w, lon_e = min(p[2] for p in points), max(p[2] for p in points)
+    cover_margin = spec["cover_margin_m"]
+    fine_step = 20.0
+    fx0 = math.floor((min(xs) - cover_margin) / fine_step) * fine_step
+    fy0 = math.floor((min(ys) - cover_margin) / fine_step) * fine_step
+    fcols = int(math.ceil((max(xs) + cover_margin - fx0) / fine_step))
+    frows = int(math.ceil((max(ys) + cover_margin - fy0) / fine_step))
+    south, west = proj.to_geo(fx0, fy0)
+    north, east = proj.to_geo(fx0 + fcols * fine_step, fy0 + frows * fine_step)
+    print(f"[{course_id}] land cover {fcols}x{frows} at {fine_step:.0f} m")
+    polygons = cover_polygons(south, west, north, east)
+    print(f"   {len(polygons)} areas")
+    fine = rasterise_cover(polygons, proj, fx0, fy0, fine_step, fcols, frows)
+
+    # Coarse cover everywhere: the rule by height and slope, then OSM where known.
+    dzdx = np.gradient(heights, step, axis=1)
+    dzdy = np.gradient(heights, step, axis=0)
+    slope = np.hypot(dzdx, dzdy)
+    rule = np.vectorize(spec["rule"], otypes=[np.uint8])
+    coarse = rule(heights, slope)
+    # Each coarse cell inside the fine grid takes the fine cell under its centre.
+    fi = ((gx - fx0) / fine_step).astype(int)
+    fj = ((gy - fy0) / fine_step).astype(int)
+    inside = (fi >= 0) & (fi < fcols) & (fj >= 0) & (fj < frows)
+    known = np.zeros_like(coarse)
+    known[inside] = fine[fj[inside], fi[inside]]
+    coarse = np.where(known > 0, known, coarse).astype(np.uint8)
+    # Fine cells OSM says nothing about take the rule too.
+    fgx, fgy = np.meshgrid(fx0 + fine_step * (np.arange(fcols) + 0.5), fy0 + fine_step * (np.arange(frows) + 0.5))
+    ci = np.clip(((fgx - x0) / step).astype(int), 0, cols - 1)
+    cj = np.clip(((fgy - y0) / step).astype(int), 0, rows - 1)
+    rule_fine = rule(heights[cj, ci], slope[cj, ci])
+    fine = np.where(fine > 0, fine, rule_fine).astype(np.uint8)
+
+    print(f"[{course_id}] roadside ground")
+    fine_heights = np.maximum(terrain_heights(proj, fx0, fy0, fine_step, fcols, frows, ROADSIDE_ZOOM), 0.0)
+    fine_distance, fine_index = distance_to_route(fgx, fgy, route_xy)
+    fine_road = np.asarray([p[3] for p in points])[fine_index]
+    share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
+    fine_pull = share * share * (3 - 2 * share)
+    fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
+
+    lat_box = (lat_s, lon_w, lat_n, lon_e)
+    print(f"[{course_id}] buildings")
+    footprints = buildings(spec, route_geo, proj, lat_box)
+    print(f"   {len(footprints)} buildings")
+
+    landmarks = []
+    for landmark in spec["landmarks"]:
+        x, y = proj.to_map(landmark["lat"], landmark["lon"])
+        landmarks.append({"kind": landmark["kind"], "x": round(x, 1), "y": round(y, 1),
+                          "height": landmark["height"]})
+    if spec.get("hairpins_from"):
+        landmarks += hairpins(points, proj, spec["hairpins_from"])
+
+    course["scenery"] = {
+        "terrain": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
+                    "heights": qt_compress(row_deltas(np.round(heights).astype(np.int64)))},
+        "cover": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
+                  "classes": qt_compress(coarse.tobytes())},
+        "roadside": {"x0": fx0, "y0": fy0, "step": fine_step, "cols": fcols, "rows": frows,
+                     "classes": qt_compress(fine.tobytes()),
+                     "heights": qt_compress(row_deltas(np.round(fine_heights * 2).astype(np.int64)))},
+        "buildings": footprints,
+        "landmarks": landmarks,
+    }
+    base = course["attribution"].split(" Terrain:")[0]
+    course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"
+    path.write_text(json.dumps(course, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    sizes = {k: len(json.dumps(v)) // 1024 for k, v in course["scenery"].items()}
+    print(f"[{course_id}] wrote {path.name}: {path.stat().st_size // 1024} KiB {sizes}")
+
+
+def main(argv):
+    for course_id in argv[1:] or list(COURSES):
+        build(course_id, COURSES[course_id])
+
+
+if __name__ == "__main__":
+    main(sys.argv)

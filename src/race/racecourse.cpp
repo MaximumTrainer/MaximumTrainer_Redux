@@ -1,5 +1,7 @@
 #include "racecourse.h"
 
+#include "racescenery.h"
+
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -41,6 +43,8 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     course.m_lapDistanceM = course.m_points.constLast().distanceM;
     if (!course.m_loop)
         course.m_laps = 1;
+    if (const auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject()))
+        course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     return course;
 }
 
