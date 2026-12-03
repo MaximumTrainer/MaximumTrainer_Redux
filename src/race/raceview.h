@@ -40,6 +40,8 @@ public:
     QString message() const { return m_message; }
     /// Cadence and heart rate for the card (power comes from the race). 0 = none.
     void setLiveMetrics(int cadenceRpm, int heartRateBpm);
+    /// A reading came in from the cadence sensor (even an unchanged one).
+    void noteCadenceReading();
     /// Your FTP and power-zone upper bounds (% of FTP, see PowerZones).
     void setZones(int ftpWatts, const QVector<int> &zoneBoundsPct);
     /// Count \a seconds of riding in the zone your power is in now.
@@ -119,7 +121,7 @@ private:
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
     int m_cadenceRpm = 0;
-    qint64 m_cadenceChangedMs = 0;   // when the cadence last moved, to spot a sensor that went quiet
+    qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
     QVector<double> m_zoneSeconds;

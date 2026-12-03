@@ -46,7 +46,7 @@ class Surroundings
 public:
     struct Building {
         double heightM = 0.0;
-        double baseM = 0.0;            // ground height under it
+        double baseM = 0.0;            // what it stands on: the street beside a road, else the lowest ground
         QVector<QPointF> footprint;    // convex, anticlockwise
         QPointF centre;
         quint32 wallRgb = 0xd8d0c0;

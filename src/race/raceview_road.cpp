@@ -611,6 +611,10 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         const int windows = heightM < kHouseBelowM ? static_cast<int>(wallM / 3.2) : 0;
         if (heightM < kHouseBelowM && (windows < 1 || wallPx / floors < 8.0))
             continue;
+        // Seen nearly edge on, windows only make stripes.
+        const double acrossPx = std::max(QLineF(a->first, b->first).length(), QLineF(d->first, c->first).length());
+        if (windows > 0 && acrossPx / windows < 7.0)
+            continue;
         for (int floor = 0; floor < floors; ++floor) {
             const double low = (floor * kFloorM + 1.0) / heightM;
             const double high = (floor * kFloorM + 2.4) / heightM;
@@ -1619,10 +1623,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
     // You stand up to climb below 65 rpm (and sit again above 70); bots stand
     // now and then on the steep bits, a few seconds at a time.
-    const double cadenceUnchangedSec = m_cadenceChangedMs > 0
-        ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceChangedMs) / 1000.0
-        : 0.0;
-    m_youStanding = RacePose::youStanding(m_youStanding, m_cadenceRpm, cadenceUnchangedSec, you.powerW > 0.0,
+    const double cadenceAgeSec = m_cadenceReadMs > 0 ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceReadMs) / 1000.0
+                                                     : 0.0;
+    m_youStanding = RacePose::youStanding(m_youStanding, m_cadenceRpm, cadenceAgeSec, you.powerW > 0.0,
                                           you.finishTimeSec.has_value());
     auto climbingOutOfTheSaddle = [&](int index) {
         if (riders.at(index).isYou)

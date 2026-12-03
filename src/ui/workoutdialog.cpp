@@ -1676,6 +1676,7 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
     if (m_raceView && userID == 1 && value <= 250) {
         m_raceCadence = value > 0 ? value : 0;
         m_raceView->setLiveMetrics(m_raceCadence, m_raceHeartRate);
+        m_raceView->noteCadenceReading();
     }
 
     if (value > 250)

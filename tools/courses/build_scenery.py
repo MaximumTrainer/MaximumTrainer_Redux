@@ -564,7 +564,7 @@ def too_close(hull, route_xy):
     return False
 
 
-def buildings(spec, route_geo, proj, bbox, route_xy):
+def buildings(spec, route_geo, proj, bbox, route_xy, base_of):
     found = {}
     if spec["near_buildings_m"] > 0:
         line = route_geo[::10] + [route_geo[-1]]
@@ -600,7 +600,7 @@ out geom;"""
             continue
         height = min(building_height(element.get("tags", {})), 550.0)
         wall, roof, pitched = building_look(element, height, STYLES[spec["style"]])
-        flat = [round(height, 1), wall, roof, pitched]
+        flat = [round(height, 1), wall, roof, pitched, round(base_of(hull), 1)]
         for x, y in hull:
             flat += [round(x, 1), round(y, 1)]
         result.append(flat)
@@ -839,7 +839,44 @@ def build(course_id, spec):
         length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
         return (a[0] + (a[0] - b[0]) / length * metres, a[1] + (a[1] - b[1]) / length * metres)
     clear_route = [extended(route_xy[0], route_xy[2], 60.0)] + route_xy + [extended(route_xy[-1], route_xy[-3], 40.0)]
-    footprints = buildings(spec, route_geo, proj, lat_box, clear_route)
+    route_elevations = np.asarray([p[3] for p in points])
+    route_array = np.asarray(route_xy)
+    seg_ax, seg_ay = route_array[:-1, 0], route_array[:-1, 1]
+    seg_dx, seg_dy = np.diff(route_array[:, 0]), np.diff(route_array[:, 1])
+    seg_len_sq = np.maximum(seg_dx * seg_dx + seg_dy * seg_dy, 1e-9)
+
+    def sample(grid, gx0, gy0, gstep, x, y):
+        fx = min(max((x - gx0) / gstep - 0.5, 0.0), grid.shape[1] - 1.001)
+        fy = min(max((y - gy0) / gstep - 0.5, 0.0), grid.shape[0] - 1.001)
+        i, j = int(fx), int(fy)
+        tx, ty = fx - i, fy - j
+        south = grid[j, i] * (1 - tx) + grid[j, i + 1] * tx
+        north = grid[j + 1, i] * (1 - tx) + grid[j + 1, i + 1] * tx
+        return south * (1 - ty) + north * ty
+
+    def ground(x, y):
+        if fx0 <= x < fx0 + fcols * fine_step and fy0 <= y < fy0 + frows * fine_step:
+            return sample(fine_heights, fx0, fy0, fine_step, x, y)
+        return sample(heights, x0, y0, step, x, y)
+
+    def base_of(hull):
+        """A house on a street stands at the street's level; one further off
+        on the lowest ground under it, so it never floats."""
+        best, street = math.inf, 0.0
+        for x, y in hull:
+            t = np.clip(((x - seg_ax) * seg_dx + (y - seg_ay) * seg_dy) / seg_len_sq, 0.0, 1.0)
+            d = np.hypot(x - seg_ax - t * seg_dx, y - seg_ay - t * seg_dy)
+            k = int(np.argmin(d))
+            if d[k] < best:
+                best = float(d[k])
+                street = float(route_elevations[k] + (route_elevations[k + 1] - route_elevations[k]) * t[k])
+        lowest = min(ground(x, y) for x, y in hull)
+        if best < 30.0:
+            share = max(0.0, (best - 15.0) / 15.0)   # street level, easing to the ground by 30 m
+            return street * (1 - share) + lowest * share
+        return lowest
+
+    footprints = buildings(spec, route_geo, proj, lat_box, clear_route, base_of)
     print(f"   {len(footprints)} buildings")
 
     landmarks = []

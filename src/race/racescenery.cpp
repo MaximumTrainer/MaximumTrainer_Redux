@@ -67,9 +67,9 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.bakeColours();
 
     for (const auto &value : scenery.value(QStringLiteral("buildings")).toArray()) {
-        // [height, wall rgb, roof rgb, pitched, x, y, x, y, ...]
+        // [height, wall rgb, roof rgb, pitched, base height, x, y, x, y, ...]
         const QJsonArray row = value.toArray();
-        constexpr qsizetype kHeader = 4;
+        constexpr qsizetype kHeader = 5;
         if (row.size() < kHeader + 6 || (row.size() - kHeader) % 2 != 0)
             continue;
         Building building;
@@ -77,12 +77,12 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         building.wallRgb = static_cast<quint32>(row.at(1).toInteger());
         building.roofRgb = static_cast<quint32>(row.at(2).toInteger());
         building.pitched = row.at(3).toInt() != 0;
+        building.baseM = row.at(4).toDouble();
         for (qsizetype index = kHeader; index + 1 < row.size(); index += 2) {
             building.footprint.append(QPointF(row.at(index).toDouble(), row.at(index + 1).toDouble()));
             building.centre += building.footprint.constLast();
         }
         building.centre /= static_cast<double>(building.footprint.size());
-        building.baseM = result.heightAt(building.centre);
         result.m_buildings.append(building);
     }
     for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
