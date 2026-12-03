@@ -165,12 +165,16 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
     // The bike swings towards the pedal going down; the body leans a little the other way.
     const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
-    const double rock = rockAmplitude * std::sin(look.pedalPhase);
+    const bool sprint = look.pose == Pose::Sprinting;
+    // > 0 while the right leg drives down (and the right arm pulls), < 0 for the left.
+    const double drive = -std::cos(look.pedalPhase);
+    // A sprinter throws the bike away from the leg that drives down, furthest mid stroke.
+    const double rock = sprint ? -rockAmplitude * drive : rockAmplitude * std::sin(look.pedalPhase);
     auto tilted = [&](double angle) {
         return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
     };
     const QVector3D bikeUp = tilted(rock);
-    const QVector3D bodyUp = tilted(-0.25 * rock);
+    const QVector3D bodyUp = tilted((sprint ? -0.15 : -0.25) * rock);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
         const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
         return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
@@ -249,10 +253,14 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     const Stance stance = look.pose == Pose::Sprinting ? Stance{0.1, 1.0, 0.48, 1.08, 0.17, 0.1}
         : look.pose == Pose::Climbing                  ? Stance{0.02, 1.02, 0.34, 1.27, 0.14, 0.16}
                                                        : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
+    // In a sprint the body drops onto each stroke, twice a turn, and the
+    // shoulders roll: the pulling side dips and comes forward.
+    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : 0.0;
+    const double roll = sprint ? drive : 0.0;
     const double hipAlong = stance.hipAlong;
-    const double hipUp = stance.hipUp;
+    const double hipUp = stance.hipUp - bob;
     const double shoulderAlong = stance.shoulderAlong;
-    const double shoulderUp = stance.shoulderUp;
+    const double shoulderUp = stance.shoulderUp - bob * 0.8;
 
     // Legs round the cranks, half a turn apart; the far leg first. The feet
     // ride the bike's pedals, the hips and knees go with the body.
@@ -275,15 +283,26 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     if (look.sprintFlash)
         stroke(kSprint, 0.44, {body(hipAlong + 0.02, 0, hipUp + 0.04), body(shoulderAlong, 0, shoulderUp)});
     stroke(look.jersey, 0.36, {body(hipAlong + 0.02, 0, hipUp + 0.04), body(shoulderAlong, 0, shoulderUp)});
+    auto shoulderOn = [&](int side) {
+        const double pull = side * roll;   // > 0 on the side pulling on the bar
+        return body(shoulderAlong + 0.05 * pull, side * 0.17, shoulderUp - 0.01 - 0.06 * pull);
+    };
+    if (sprint)
+        stroke(look.jersey, 0.16, {shoulderOn(-1), shoulderOn(1)});
     for (const int side : {-1, 1}) {
-        const auto shoulder = body(shoulderAlong, side * 0.17, shoulderUp - 0.01);
-        const auto hand = at(0.44, side * 0.2, look.pose == Pose::Sprinting ? 0.88 : 0.95);
-        if (look.pose == Pose::Sprinting)
-            stroke(look.jersey.darker(115), 0.08, {shoulder, body(0.4, side * 0.3, 0.98), hand});
-        else
+        const auto shoulder = shoulderOn(side);
+        const auto hand = at(0.44, side * 0.2, sprint ? 0.88 : 0.95);
+        if (sprint) {
+            const double pull = side * roll;
+            stroke(look.jersey.darker(115), 0.08,
+                   {shoulder, body(0.38 - 0.04 * pull, side * (0.3 + 0.07 * pull), 0.98 - 0.05 * pull), hand});
+        } else {
             stroke(look.jersey.darker(115), 0.08, {shoulder, hand});
+        }
     }
-    const auto head = lens.project(point(shoulderAlong + stance.headAlong, 0, shoulderUp + stance.headUp, bodyUp));
+    // The head stays low and steady between the rolling shoulders.
+    const auto head = lens.project(point(shoulderAlong + stance.headAlong, sprint ? 0.02 * roll : 0.0,
+                                         shoulderUp + stance.headUp + bob * 0.5, bodyUp));
     if (!head)
         return std::nullopt;
     const double headR = lens.pixels(0.12, head->second);
