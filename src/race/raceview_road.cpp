@@ -1899,15 +1899,28 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.setBrush(fade(banner.colour, kHaze, haze * 0.7));
             painter.drawPolygon(cloth);
             const QRectF box = cloth.boundingRect();
-            const int pixelSize = static_cast<int>(box.height() * 0.62);
-            if (pixelSize < 7)
+            if (box.height() * 0.62 < 7.0)
                 return;
-            QFont bannerFont = font();
-            bannerFont.setBold(true);
-            bannerFont.setPixelSize(std::min(pixelSize, 64));
-            painter.setFont(bannerFont);
-            painter.setPen(fade(Qt::white, kHaze, haze));
-            painter.drawText(box, Qt::AlignCenter, banner.text);
+            // The words as an outline laid out once, scaled to the cloth: font
+            // sizes come in whole pixels, which made the text grow in steps.
+            static QHash<QString, QPainterPath> outlines;
+            auto outline = outlines.constFind(banner.text);
+            if (outline == outlines.cend()) {
+                QFont bannerFont = font();
+                bannerFont.setBold(true);
+                bannerFont.setPixelSize(100);
+                QPainterPath path;
+                path.addText(0.0, 0.0, bannerFont, banner.text);
+                outline = outlines.insert(banner.text, path);
+            }
+            const QRectF words = outline->boundingRect();
+            const double scale = std::min(box.height() * 0.62 / words.height(), box.width() * 0.92 / words.width());
+            QTransform fit;
+            fit.translate(box.center().x(), box.center().y());
+            fit.scale(scale, scale);
+            fit.translate(-words.center().x(), -words.center().y());
+            painter.setBrush(fade(Qt::white, kHaze, haze));
+            painter.drawPath(fit.map(*outline));
         }, (leftFoot->first + rightFoot->first) / 2.0});
     }
 
