@@ -3,6 +3,7 @@
 #include "racephysics.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -171,13 +172,117 @@ void RaceSimulation::step(double dtSec)
                                                      grade, rider.draftReduction);
         const double before = rider.distanceM;
         rider.distanceM += rider.speedMps * dtSec;
+        double after = rider.distanceM;
+        double endSec = m_elapsedSec + dtSec;
         if (rider.distanceM >= total) {
             const double share = rider.speedMps > 0.0 ? (total - before) / (rider.speedMps * dtSec) : 1.0;
             rider.finishTimeSec = m_elapsedSec + std::clamp(share, 0.0, 1.0) * dtSec;
             rider.distanceM = total;
+            after = total;
+            endSec = *rider.finishTimeSec;
         }
+        if (rider.isYou)
+            noteYourProgress(before, after, m_elapsedSec, endSec);
     }
     m_elapsedSec += dtSec;
+}
+
+void RaceSimulation::noteYourProgress(double fromM, double toM, double fromSec, double toSec)
+{
+    const auto at = [&](double sec) {
+        return toSec > fromSec ? fromM + (toM - fromM) * (sec - fromSec) / (toSec - fromSec) : toM;
+    };
+    const auto when = [&](double distanceM) {
+        return toM > fromM ? fromSec + (toSec - fromSec) * (distanceM - fromM) / (toM - fromM) : toSec;
+    };
+    if (m_yourTrack.isEmpty())
+        m_yourTrack.append(static_cast<float>(fromM));
+    while (static_cast<double>(m_yourTrack.size()) <= toSec)
+        m_yourTrack.append(static_cast<float>(at(static_cast<double>(m_yourTrack.size()))));
+
+    const QVector<RaceCourse::NamedClimb> &climbs = m_course.climbs();
+    m_climbStartSec.resize(climbs.size());
+    for (int index = 0; index < climbs.size(); ++index) {
+        const RaceCourse::NamedClimb &climb = climbs.at(index);
+        if (fromM < climb.startM && toM >= climb.startM)
+            m_climbStartSec[index] = when(climb.startM);
+        const std::optional<double> startedAt = m_climbStartSec.at(index);
+        if (startedAt && fromM < climb.endM() && toM >= climb.endM()) {
+            const double seconds = when(climb.endM()) - *startedAt;
+            const auto distanceAt = [&](double sec) {
+                const auto second = static_cast<qsizetype>(std::floor(sec));
+                if (sec >= fromSec || second + 1 >= m_yourTrack.size())
+                    return at(std::max(sec, fromSec));
+                const double share = sec - static_cast<double>(second);
+                return static_cast<double>(m_yourTrack.at(second))
+                    + share * static_cast<double>(m_yourTrack.at(second + 1) - m_yourTrack.at(second));
+            };
+            QVector<float> track;
+            for (int second = 0; second <= static_cast<int>(seconds); ++second)
+                track.append(static_cast<float>(std::clamp(distanceAt(*startedAt + second) - climb.startM, 0.0, climb.lengthM)));
+            m_climbEfforts.append({index, seconds, track});
+            m_climbStartSec[index].reset();
+        }
+    }
+}
+
+std::optional<double> RaceSimulation::bestRideGapSec() const
+{
+    if (!m_bestRide)
+        return std::nullopt;
+    const Rider &me = you();
+    const double yourSec = me.finishTimeSec.value_or(m_elapsedSec);
+    const std::optional<double> bestSec = m_bestRide->timeAt(me.distanceM);
+    if (!bestSec)
+        return std::nullopt;
+    return yourSec - *bestSec;
+}
+
+const RaceGhost *RaceSimulation::activeClimbGhost(double *footM, double *startedAtSec) const
+{
+    const std::optional<OnClimb> on = onClimb();
+    if (!on)
+        return nullptr;
+    const RaceCourse::NamedClimb &climb = m_course.climbs().at(on->climb);
+    const auto ghost = m_climbGhosts.constFind(climb.key);
+    if (ghost == m_climbGhosts.constEnd())
+        return nullptr;
+    *footM = climb.startM;
+    *startedAtSec = on->startedAtSec;
+    return &*ghost;
+}
+
+std::optional<double> RaceSimulation::ghostDistanceM(double aheadSec) const
+{
+    double footM = 0.0;
+    double startedAtSec = 0.0;
+    const RaceGhost *ghost = activeClimbGhost(&footM, &startedAtSec);
+    if (!ghost)
+        return std::nullopt;
+    return footM + ghost->distanceAt(m_elapsedSec + aheadSec - startedAtSec);
+}
+
+std::optional<double> RaceSimulation::climbGhostGapSec() const
+{
+    double footM = 0.0;
+    double startedAtSec = 0.0;
+    const RaceGhost *ghost = activeClimbGhost(&footM, &startedAtSec);
+    if (!ghost)
+        return std::nullopt;
+    const std::optional<double> ghostSec = ghost->timeAt(you().distanceM - footM);
+    if (!ghostSec)
+        return std::nullopt;
+    return m_elapsedSec - startedAtSec - *ghostSec;
+}
+
+std::optional<RaceSimulation::OnClimb> RaceSimulation::onClimb() const
+{
+    for (int index = 0; index < m_climbStartSec.size(); ++index) {
+        const std::optional<double> startedAt = m_climbStartSec.at(index);
+        if (startedAt && you().distanceM < m_course.climbs().at(index).endM())
+            return OnClimb{index, *startedAt};
+    }
+    return std::nullopt;
 }
 
 QVector<int> RaceSimulation::standings() const

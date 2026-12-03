@@ -61,6 +61,7 @@
 #include "idlecursor.h"
 #include "powerzones.h"
 #include "racesimulation.h"
+#include "courserecords.h"
 
 namespace {
 }
@@ -3307,8 +3308,22 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, account->userCda);
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
+    if (const auto best = m_courseRecords->bestOn(course.lapDistanceM())) {
+        const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());
+        if (ride.isValid())
+            m_race->setBestRide(ride);
+    }
+    for (const RaceCourse::NamedClimb &climb : course.climbs()) {
+        if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM)) {
+            const RaceGhost ghost(best->track, best->seconds, climb.lengthM);
+            if (ghost.isValid())
+                m_race->setClimbGhost(climb.key, ghost);
+        }
+    }
 
     m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
+    m_raceView->setCourseRecords(m_courseRecords.get());
     if (riderKg > 0.0)
         m_raceView->setFtpWattsPerKg(account->FTP / riderKg);   // sprints show in red
     m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));
@@ -3337,6 +3352,39 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
+void WorkoutDialog::noteCourseRecords() {
+    const QVector<RaceSimulation::ClimbEffort> &efforts = m_race->climbEfforts();
+    const QDateTime now = QDateTime::currentDateTime();
+    bool changed = false;
+    for (; m_climbEffortsSeen < efforts.size(); ++m_climbEffortsSeen) {
+        const RaceSimulation::ClimbEffort &effort = efforts.at(m_climbEffortsSeen);
+        const RaceCourse::NamedClimb &climb = m_race->course().climbs().at(effort.climb);
+        std::optional<double> previous;
+        if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM))
+            previous = best->seconds;
+        if (m_courseRecords->offerClimb(climb.key, {effort.seconds, now, climb.lengthM, effort.track})) {
+            changed = true;
+            // Next lap round, you race this ride up it.
+            const RaceGhost ghost(effort.track, effort.seconds, climb.lengthM);
+            if (ghost.isValid())
+                m_race->setClimbGhost(climb.key, ghost);
+        }
+        m_raceView->showClimbResult(climb.name, effort.seconds, previous);
+        qInfo() << "Course climb" << climb.name << "in" << effort.seconds << "s, best was" << previous.value_or(0.0);
+    }
+    if (const std::optional<double> finish = m_race->you().finishTimeSec; finish && !m_courseRecordsFinished) {
+        m_courseRecordsFinished = true;
+        const RaceCourse &course = m_race->course();
+        std::optional<double> previous;
+        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM()))
+            previous = best->seconds;
+        changed |= m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack()});
+        m_raceView->setFinishBest(previous);
+    }
+    if (changed && !m_courseRecords->save())
+        qWarning() << "Could not save the course records for" << m_race->course().id();
+}
+
 void WorkoutDialog::stepRace() {
     // Dropped sensor: no power for 3 s counts as freewheeling.
     constexpr qint64 kPowerStaleMs = 3000;
@@ -3351,6 +3399,7 @@ void WorkoutDialog::stepRace() {
     // Cap a stalled event loop at one second so nobody teleports.
     m_race->step((std::min)(dtSec, 1.0));
     m_raceView->addRideTime((std::min)(dtSec, 1.0));
+    noteCourseRecords();
     if (const std::optional<double> finish = m_race->you().finishTimeSec) {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->riders().size()
                 << "in" << *finish << "s";

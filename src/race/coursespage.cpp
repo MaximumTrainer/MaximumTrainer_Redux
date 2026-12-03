@@ -1,6 +1,8 @@
 #include "coursespage.h"
 
+#include "courserecords.h"
 #include "racesimulation.h"
+#include "raceview.h"
 
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -24,7 +26,7 @@ namespace {
 
 constexpr QSize kProfileThumb(200, 48);
 
-enum Column { ProfileColumn, NameColumn, PlaceColumn, LengthColumn, ClimbColumn, TimeColumn };
+enum Column { ProfileColumn, NameColumn, PlaceColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn };
 constexpr double kEstimateShareOfFtp = 0.70;
 constexpr int kCourseIndexRole = Qt::UserRole;
 constexpr int kSortValueRole = Qt::UserRole + 1;
@@ -171,7 +173,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_courseList->setUniformRowHeights(true);
     m_courseList->setIconSize(kProfileThumb);
     m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Where"), tr("Length (km)"), tr("Climbing (m)"),
-                                   tr("Est. time")});
+                                   tr("Est. time"), tr("Your best")});
     for (int index = 0; index < m_courses.size(); ++index) {
         const RaceCourse &course = m_courses.at(index);
         auto *item = new CourseItem(m_courseList);
@@ -189,6 +191,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         item->setTextAlignment(LengthColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(ClimbColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(TimeColumn, Qt::AlignRight | Qt::AlignVCenter);
+        item->setTextAlignment(BestColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setSizeHint(ProfileColumn, kProfileThumb + QSize(8, 8));
     }
     QHeaderView *header = m_courseList->header();
@@ -200,6 +203,9 @@ CoursesPage::CoursesPage(QWidget *parent)
     header->setSectionResizeMode(LengthColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(ClimbColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(TimeColumn, QHeaderView::ResizeToContents);
+    header->setSectionResizeMode(BestColumn, QHeaderView::ResizeToContents);
+    m_courseList->headerItem()->setToolTip(BestColumn, tr("Your fastest finish. Ride the course again to race it as a ghost."));
+    showBests();
     m_courseList->setSortingEnabled(true);
     m_courseList->sortByColumn(ClimbColumn, Qt::AscendingOrder);
     m_courseList->setCurrentItem(m_courseList->topLevelItem(0));
@@ -318,6 +324,7 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
                            "your bike. Bots and drafting are not counted.")
                             .arg(qRound(watts)).arg(weightKg, 0, 'f', 1);
     m_courseList->headerItem()->setToolTip(TimeColumn, how);
+    showBests();
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
         const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
@@ -330,5 +337,16 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
                                                 : tr("%1 min").arg(minutes));
         item->setData(TimeColumn, kSortValueRole, minutes);
         item->setToolTip(TimeColumn, how);
+    }
+}
+
+void CoursesPage::showBests()
+{
+    for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
+        QTreeWidgetItem *item = m_courseList->topLevelItem(row);
+        const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
+        const auto best = CourseRecords::load(course.id()).bestOn(course.lapDistanceM());
+        item->setText(BestColumn, best ? RaceView::clockText(best->seconds) : QStringLiteral("-"));
+        item->setData(BestColumn, kSortValueRole, best ? best->seconds : 1e9);
     }
 }

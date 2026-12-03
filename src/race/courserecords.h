@@ -1,0 +1,56 @@
+#ifndef COURSERECORDS_H
+#define COURSERECORDS_H
+
+#include <QDateTime>
+#include <QHash>
+#include <QString>
+#include <QVector>
+
+#include <optional>
+
+/// Your bests on one course, kept between rides: the fastest finish, and the
+/// fastest time up each climb with the whole climb, to come back as a ghost.
+class CourseRecords
+{
+public:
+    struct Ride {
+        double seconds = 0.0;
+        QDateTime date;
+        double lapDistanceM = 0.0;   // to spot a ride on an older version of the road
+        QVector<float> track;        // race distance at each second
+    };
+    struct Climb {
+        double seconds = 0.0;
+        QDateTime date;
+        double lengthM = 0.0;     // to spot a time on an older version of the road
+        QVector<float> track;     // metres from the foot at each second
+    };
+
+    /// Your records on \a courseId; empty when you have none yet.
+    static CourseRecords load(const QString &courseId);
+    bool save() const;
+
+    QString courseId() const { return m_courseId; }
+    const std::optional<Ride> &best() const { return m_best; }
+    /// The best ride, if it was ridden on this version of the road.
+    std::optional<Ride> bestOn(double lapDistanceM) const;
+    std::optional<Climb> climb(const QString &key) const;
+    /// The best up \a key, if ridden on a climb of this length (the same road).
+    std::optional<Climb> climbOn(const QString &key, double lengthM) const;
+
+    /// Keeps \a ride if it is faster than the best (or the first). Returns
+    /// whether it became the best.
+    bool offerRide(const Ride &ride);
+    /// Same for a time up the climb \a key.
+    bool offerClimb(const QString &key, const Climb &climb);
+
+    static QString directory();
+    static void setDirectoryForTesting(const QString &directory);
+
+private:
+    QString m_courseId;
+    std::optional<Ride> m_best;
+    QHash<QString, Climb> m_climbs;
+};
+
+#endif // COURSERECORDS_H

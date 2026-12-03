@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QMap>
+#include <QTemporaryDir>
 
 #include "racebot.h"
 #include "racecourse.h"
@@ -7,6 +8,8 @@
 #include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
+#include "raceghost.h"
+#include "courserecords.h"
 #include "virtual_gear.h"
 
 #include <algorithm>
@@ -41,6 +44,10 @@ private slots:
     void bundledCourses_loadWithSaneShape();
     void loopCourse_wrapsLapsAndStopsAtTheFinish();
     void flatCourse_staysFlat();
+    void climbs_areFoundOncePerLapAndNamed();
+    void ghost_replaysARideAndGivesTheGap();
+    void records_keepOnlyTheBestAndSurviveAReload();
+    void race_recordsYourTrackAndClimbTimes();
     void climb_gradeAndNextClimbMatchTheProfile();
     void malformedCourse_isRejected();
 
@@ -1101,6 +1108,119 @@ void TstRace::gears_climbingMakesTheSameGearHarder()
     QVERIFY(targetWatts(10, 85, 280, climb) > targetWatts(10, 85, 280));
     // Shifting down brings it back.
     QVERIFY(resistanceLevel(4, climb) < resistanceLevel(10));
+}
+
+void TstRace::climbs_areFoundOncePerLapAndNamed()
+{
+    const RaceCourse montRoyal = loadCourse(QStringLiteral("mont-royal"));
+    QStringList firstLap;
+    for (const RaceCourse::NamedClimb &climb : montRoyal.climbs())
+        if (climb.lap == 1)
+            firstLap.append(climb.name);
+    QCOMPARE(firstLap, (QStringList{QStringLiteral("Camillien-Houde"), QStringLiteral("Côte de la Polytechnique"),
+                                    QStringLiteral("Côte Pagnuelo")}));
+    QCOMPARE(montRoyal.climbs().size(), 3 * montRoyal.laps());
+    const RaceCourse::NamedClimb &third = montRoyal.climbs().at(6);
+    QCOMPARE(third.lap, 3);
+    QCOMPARE(third.key, QStringLiteral("Camillien-Houde"));
+    QVERIFY(qAbs(third.startM - montRoyal.climbs().at(0).startM - 2 * montRoyal.lapDistanceM()) < 0.01);
+
+    const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));
+    QCOMPARE(alpe.climbs().size(), 1);
+    QCOMPARE(alpe.climbs().constFirst().name, QStringLiteral("Alpe d'Huez"));
+    QVERIFY(alpe.climbs().constFirst().lengthM > 10000.0);
+}
+
+void TstRace::ghost_replaysARideAndGivesTheGap()
+{
+    // 10 m/s from the line, finishing 1000 m at 100 s.
+    QVector<float> track;
+    for (int second = 0; second <= 99; ++second)
+        track.append(static_cast<float>(second * 10.0));
+    const RaceGhost ghost(track, 100.0, 1000.0);
+    QVERIFY(ghost.isValid());
+    QCOMPARE(ghost.distanceAt(0.0), 0.0);
+    QVERIFY(qAbs(ghost.distanceAt(12.5) - 125.0) < 1e-6);
+    QVERIFY(qAbs(ghost.distanceAt(99.5) - 995.0) < 1e-6);
+    QCOMPARE(ghost.distanceAt(150.0), 1000.0);
+    QVERIFY(qAbs(*ghost.timeAt(125.0) - 12.5) < 1e-6);
+    QVERIFY(qAbs(*ghost.timeAt(995.0) - 99.5) < 1e-6);
+    QCOMPARE(*ghost.timeAt(1000.0), 100.0);
+    QVERIFY(!ghost.timeAt(-5.0));
+}
+
+void TstRace::records_keepOnlyTheBestAndSurviveAReload()
+{
+    QTemporaryDir directory;
+    CourseRecords::setDirectoryForTesting(directory.path());
+    CourseRecords records = CourseRecords::load(QStringLiteral("mont-royal"));
+    QVERIFY(!records.best());
+    const QDateTime when(QDate(2026, 12, 3), QTime(18, 0));
+    QVERIFY(records.offerRide({3600.0, when, 13600.0, {0.0f, 5.0f, 11.0f}}));
+    QVERIFY(!records.offerRide({3700.0, when, 13600.0, {0.0f}}));
+    QVERIFY(records.offerClimb(QStringLiteral("Camillien-Houde"), {300.0, when, 1680.0, {0.0f, 4.0f}}));
+    QVERIFY(!records.offerClimb(QStringLiteral("Camillien-Houde"), {310.0, when, 1680.0, {0.0f}}));
+    QVERIFY(records.offerClimb(QStringLiteral("Camillien-Houde"), {290.0, when, 1680.0, {0.0f, 5.0f, 9.5f}}));
+    QVERIFY(records.save());
+
+    const CourseRecords reloaded = CourseRecords::load(QStringLiteral("mont-royal"));
+    QVERIFY(reloaded.best());
+    QCOMPARE(reloaded.best()->seconds, 3600.0);
+    QCOMPARE(reloaded.best()->track, (QVector<float>{0.0f, 5.0f, 11.0f}));
+    QCOMPARE(reloaded.best()->date, when);
+    QCOMPARE(reloaded.climb(QStringLiteral("Camillien-Houde"))->seconds, 290.0);
+    QCOMPARE(reloaded.climb(QStringLiteral("Camillien-Houde"))->track, (QVector<float>{0.0f, 5.0f, 9.5f}));
+    QVERIFY(reloaded.climbOn(QStringLiteral("Camillien-Houde"), 1680.0));
+    QVERIFY(!reloaded.climbOn(QStringLiteral("Camillien-Houde"), 1720.0));
+    // A ride on an older version of the road is no ghost for the new one.
+    QVERIFY(reloaded.bestOn(13600.0));
+    QVERIFY(!reloaded.bestOn(13700.0));
+    CourseRecords::setDirectoryForTesting(QString());
+}
+
+void TstRace::race_recordsYourTrackAndClimbTimes()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceCourse::NamedClimb &alpe = course.climbs().constFirst();
+    RaceSimulation race(course, QStringLiteral("You"), 72.0, 8.0, 0.30);
+    race.setYourPower(300.0);
+    while (!race.youFinished() && race.elapsedSec() < 4 * 3600.0)
+        race.step(0.25);
+    QVERIFY(race.youFinished());
+    const double finish = *race.you().finishTimeSec;
+    QCOMPARE(race.yourTrack().size(), static_cast<qsizetype>(std::floor(finish)) + 1);
+    QVERIFY(race.yourTrack().constLast() <= course.totalDistanceM());
+    QCOMPARE(race.climbEfforts().size(), 1);
+    const RaceSimulation::ClimbEffort effort = race.climbEfforts().constFirst();
+    QVERIFY2(effort.seconds > 0.5 * finish && effort.seconds < finish, qPrintable(QString::number(effort.seconds)));
+    QCOMPARE(effort.track.size(), static_cast<qsizetype>(effort.seconds) + 1);
+    QCOMPARE(effort.track.constFirst(), 0.0f);
+    QVERIFY(std::is_sorted(effort.track.cbegin(), effort.track.cend()));
+    QVERIFY(alpe.lengthM - effort.track.constLast() < 10.0);
+
+    // The same ride again: level with the climb's ghost all the way up, and
+    // with the best ride; the ghost only comes out at the foot.
+    RaceSimulation again(course, QStringLiteral("You"), 72.0, 8.0, 0.30);
+    again.setBestRide(RaceGhost(race.yourTrack(), finish, course.totalDistanceM()));
+    again.setClimbGhost(alpe.key, RaceGhost(effort.track, effort.seconds, alpe.lengthM));
+    again.setYourPower(300.0);
+    for (int step = 0; step < 4 * 60; ++step)
+        again.step(0.25);
+    QVERIFY(again.you().distanceM < alpe.startM);
+    QVERIFY(!again.ghostDistanceM());
+    QVERIFY(qAbs(*again.bestRideGapSec()) < 0.5);
+    for (int step = 0; step < 4 * 600; ++step)
+        again.step(0.25);
+    QVERIFY(again.onClimb());
+    QVERIFY(again.climbGhostGapSec());
+    QVERIFY2(qAbs(*again.climbGhostGapSec()) < 0.5, qPrintable(QString::number(*again.climbGhostGapSec())));
+    QVERIFY(qAbs(*again.ghostDistanceM() - again.you().distanceM) < 3.0);
+    // Harder than the ghost: ahead of it.
+    again.setYourPower(400.0);
+    for (int step = 0; step < 4 * 300; ++step)
+        again.step(0.25);
+    QVERIFY(*again.climbGhostGapSec() < -5.0);
+    QVERIFY(*again.bestRideGapSec() < -5.0);
 }
 
 QTEST_GUILESS_MAIN(TstRace)
