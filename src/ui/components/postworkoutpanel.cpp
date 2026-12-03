@@ -662,12 +662,11 @@ void PostWorkoutPanel::doStravaUpload()
     setStravaPostStatus(tr("Uploading to Strava…"), false);
     StravaService svc;
     svc.setAccessToken(account->strava_access_token);
-    // A course follows a real road: a virtual ride, with its map. Not marked
-    // as a trainer ride, which Strava shows as stationary.
-    const bool course = m_activityKind == QLatin1String("Course");
+    // A ride on a course's real road: a virtual ride, with its map. Not
+    // marked as a trainer ride, which Strava shows as stationary.
     replyPostStravaUpload = svc.uploadActivity(fitFilePath, fitFileName, fitFileDescription,
-                                               /*onTrainer*/ !course,
-                                               course ? QStringLiteral("VirtualRide") : QStringLiteral("Ride"),
+                                               /*onTrainer*/ !m_virtualRide,
+                                               m_virtualRide ? QStringLiteral("VirtualRide") : QStringLiteral("Ride"),
                                                m_activityKind);
     if (!replyPostStravaUpload) {
         setStravaPostStatus(tr("Upload to Strava (Failed — Retry)"), true);

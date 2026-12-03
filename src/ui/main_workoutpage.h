@@ -50,6 +50,8 @@ signals :
 
 public:
     std::optional<Workout> selectedWorkout() const;
+    /// Every workout in the list (included and yours), in list order.
+    QList<Workout> allWorkouts() const;
 
 public slots:
     void addWorkout(const Workout&);

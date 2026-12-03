@@ -107,6 +107,11 @@ public:
     /// race view, races you against the bot field and drives the trainer's
     /// slope from the road. Call on a free ride, before the dialog is shown.
     void setRace(const RaceCourse &course, const RaceBot::FieldSettings &bots);
+    /// Ride this workout on a course's road, like a course ride (bots,
+    /// standings, metrics) with the workout's graph under it: the workout
+    /// sets the trainer and ends the ride, and the road never runs out. No
+    /// ghosts or records: in ERG the workout, not your legs, sets the pace.
+    void setWorkoutCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots);
     const RaceSimulation *race() const { return m_race.get(); }
 
     void showHeartRateDisplayWidget(int display);
@@ -512,6 +517,10 @@ private:
     void noteCourseRecords();   // climb times at each top, the ride at the finish
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
+    bool m_workoutOnCourse = false;
+    bool m_workoutCourseSplitDone = false;
+    bool isCourseRide() const { return m_race && !m_workoutOnCourse; }
+    void showRaceView();
     std::unique_ptr<CourseRecords> m_courseRecords;   // your bests on the course: the ghost and climb times
     qsizetype m_climbEffortsSeen = 0;
     bool m_courseRecordsFinished = false;

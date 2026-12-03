@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QSpinBox;
@@ -26,6 +27,7 @@ public:
 
     /// The courses bundled under :/courses, flattest first.
     static QVector<RaceCourse> bundledCourses();
+    const QVector<RaceCourse> &courses() const { return m_courses; }
     static double climbM(const RaceCourse &course);
     /// The left-bar icon: a climb profile in the gradient colours.
     static QIcon tabIcon();
@@ -38,6 +40,13 @@ public:
     /// Your time riding \a course alone at \a watts.
     static double estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda);
 
+    /// The workouts offered under "Workout" (by name, in this order).
+    void setWorkoutNames(const QStringList &names);
+    /// Pick a workout (an index into the names) to ride on the next course;
+    /// -1 for none, a plain course ride.
+    void selectWorkout(int index);
+    int selectedWorkout() const;
+
 signals:
     void rideRequested(const RaceCourse &course, const RaceBot::FieldSettings &bots);
     /// The rider changed their weight here (not signed in with Intervals.icu).
@@ -46,7 +55,12 @@ signals:
 private:
     void showBests();
 
+    void showWorkoutChoice();
+
     QVector<RaceCourse> m_courses;
+    QComboBox *m_workout = nullptr;
+    class QToolButton *m_clearWorkout = nullptr;
+    QLabel *m_workoutNote = nullptr;
     QLineEdit *m_search = nullptr;
     QTreeWidget *m_courseList = nullptr;
     QLabel *m_weight = nullptr;

@@ -1625,6 +1625,8 @@ void WorkoutDialog::SecondaryPowerDataReceived(int userID, int watts)
 
 void WorkoutDialog::sendLastSecondData(int seconds) {
 
+    if (m_workoutOnCourse)
+        m_raceView->setTargetWatts(qMax(0, currentTargetPower));
     if (m_race) {
         const RaceSimulation::Rider &you = m_race->you();
         const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
@@ -2030,6 +2032,12 @@ bool WorkoutDialog::gearsDriveNow() const {
 // leaves ERG for the virtual gears, or a flat road without virtual shifting.
 // Nothing after the finish is recorded.
 void WorkoutDialog::startFreeRideAfterWorkout() {
+    // A workout on a course: you ride on along the road, which takes the
+    // workout graph's room.
+    if (m_workoutOnCourse) {
+        m_raceView->setTargetWatts(0);
+        ui->widget_workoutPlot->hide();
+    }
     if (trainerControlUserId == -1)
         return;
     m_freeRideAfterWorkout = true;
@@ -2039,6 +2047,12 @@ void WorkoutDialog::startFreeRideAfterWorkout() {
         // ERG-fallback trainers follow cadence like a real gear.
         m_freeRideGearTimer = new QTimer(this);
         connect(m_freeRideGearTimer, &QTimer::timeout, this, &WorkoutDialog::sendGearLoad);
+        m_freeRideGearTimer->start(1000);
+    } else if (m_workoutOnCourse) {
+        // The road's slope, as on a course ride, re-sent as you move along it.
+        sendSlopes(raceTrainerSlopePercent());
+        m_freeRideGearTimer = new QTimer(this);
+        connect(m_freeRideGearTimer, &QTimer::timeout, this, [this]() { sendSlopes(raceTrainerSlopePercent()); });
         m_freeRideGearTimer->start(1000);
     } else {
         sendSlopes(0);
@@ -2609,7 +2623,7 @@ void WorkoutDialog::setMessagePlot() {
     QString toShow;
 
 
-    const bool course = m_race != nullptr;
+    const bool course = isCourseRide();
     if (!isWorkoutStarted) {
         showMessage = true;
         const QString startPedal = course ? tr("To start the course, pedal over ")
@@ -2766,6 +2780,17 @@ void WorkoutDialog::showEvent(QShowEvent *event) {
 
     QDialog::showEvent(event);
 
+    // A workout on a course: the road takes most of the window, the
+    // workout's graph the rest (once laid out, in pixels).
+    if (m_workoutOnCourse && !m_workoutCourseSplitDone) {
+        m_workoutCourseSplitDone = true;
+        QTimer::singleShot(0, this, [this]() {
+            const QList<int> sizes = ui->splitter->sizes();
+            const int below = sizes.at(1) + sizes.at(2) + sizes.at(3);
+            ui->splitter->setSizes({sizes.at(0), below * 80 / 100, below * 20 / 100, sizes.at(3)});
+        });
+    }
+
 
     // Build and load the web player once, in the background, just after the
     // dialog is mapped — while its container is still hidden, so the native
@@ -2914,7 +2939,7 @@ void WorkoutDialog::checkFitFileCreated() {
     if (fitFilename != "") {
         fitFilePath        = fitFilename;
         fitFileName        = workout.getName();
-        fitFileDescription = m_race ? m_race->course().place() : workout.getDescription();
+        fitFileDescription = isCourseRide() ? m_race->course().place() : workout.getDescription();
         // Workouts imported before the ERG/MRC header fix kept this placeholder.
         if (fitFileDescription == QLatin1String("Imported description"))
             fitFileDescription.clear();
@@ -2942,8 +2967,9 @@ void WorkoutDialog::showPostWorkoutPanel()
     // Parent to the whole dialog, not the bottom widget pane.
     widgetPostWorkout = new PostWorkoutPanel(account, earnedAchievements,
                                              fitFilePath, fitFileName, fitFileDescription, this);
-    if (m_race)
+    if (isCourseRide())
         widgetPostWorkout->setActivityKind(QStringLiteral("Course"));
+    widgetPostWorkout->setVirtualRide(m_race != nullptr);
     connect(widgetPostWorkout, &PostWorkoutPanel::ftpUpdated, this, &WorkoutDialog::ftp_lthr_changed);
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
         minimizePostWorkoutPanel();
@@ -3346,24 +3372,31 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
         }
     }
 
-    m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
+    showRaceView();
     m_raceView->setCourseRecords(m_courseRecords.get());
-    if (riderKg > 0.0)
-        m_raceView->setFtpWattsPerKg(account->FTP / riderKg);   // sprints show in red
-    m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));
-    if (auto *videoLayout = qobject_cast<QBoxLayout*>(ui->widgetVideo->parentWidget()->layout()))
-        videoLayout->insertWidget(videoLayout->indexOf(ui->widgetVideo), m_raceView, 1);
     ui->widget_workoutPlot->hide();
     ui->widget_allSpeedo->hide();   // power, cadence and heart rate are on the race card
     if (m_sensorStrip)
         m_raceView->setTopStrip(m_sensorStrip);   // the graph it sat on is hidden
     ui->widget_topMenu->setCourseMode();
     dconfig->setCourseMode();
+    ui->widget_topMenu->setStartLabel(tr("Start Course"));
+    ui->widget_topMenu->setWorkoutNameLabel(course.name());
+    setMessagePlot();   // the start prompt was drawn on the graph this view hides
+    qInfo() << "Bot race on" << course.id() << "rider" << riderKg << "kg," << bots.count << "bots"
+            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
+}
+
+void WorkoutDialog::showRaceView() {
+    m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
+    if (account->weight_kg > 0.0)
+        m_raceView->setFtpWattsPerKg(account->FTP / account->weight_kg);   // sprints show in red
+    m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));
+    if (auto *videoLayout = qobject_cast<QBoxLayout*>(ui->widgetVideo->parentWidget()->layout()))
+        videoLayout->insertWidget(videoLayout->indexOf(ui->widgetVideo), m_raceView, 1);
     connect(m_raceView, &RaceView::gearUpClicked, this, [this]() { shiftGear(1); });
     connect(m_raceView, &RaceView::gearDownClicked, this, [this]() { shiftGear(-1); });
     updateGearIndicator();
-    ui->widget_topMenu->setStartLabel(tr("Start Course"));
-    ui->widget_topMenu->setWorkoutNameLabel(course.name());
     showVideoPlayer(0);
 
     m_raceTimer = new QTimer(this);
@@ -3371,8 +3404,27 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     connect(m_raceTimer, &QTimer::timeout, this, &WorkoutDialog::stepRace);
     m_raceClock.start();
     m_raceTimer->start();
-    setMessagePlot();   // the start prompt was drawn on the graph this view hides
-    qInfo() << "Bot race on" << course.id() << "rider" << riderKg << "kg," << bots.count << "bots"
+}
+
+void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots) {
+    // About five hours at 50 km/h: no workout reaches the end of the road.
+    constexpr double kWorkoutRoadM = 250000.0;
+    constexpr quint32 kFieldSeed = 2026;
+    const double riderKg = account->weight_kg;
+    const QString name = account->display_name.trimmed().isEmpty() ? tr("You") : account->display_name.trimmed();
+    m_workoutOnCourse = true;
+    m_race = std::make_unique<RaceSimulation>(course.endless(kWorkoutRoadM), name, riderKg,
+                                              account->bike_weight_kg, account->userCda);
+    for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
+        m_race->addBot(bot);
+    m_dataWorkout->setVirtualRoute(true);
+    showRaceView();
+    m_raceView->setWorkoutMode(true);
+    ui->widget_allSpeedo->hide();   // power, cadence and heart rate are on the race card
+    if (m_sensorStrip)
+        m_raceView->setTopStrip(m_sensorStrip);
+    setMessagePlot();
+    qInfo() << "Workout on course" << course.id() << "," << bots.count << "bots"
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
@@ -3416,13 +3468,19 @@ void WorkoutDialog::stepRace() {
     // Your W/kg shows while you warm up, before the race moves.
     const bool fresh = QDateTime::currentMSecsSinceEpoch() - m_racePowerAtMs <= kPowerStaleMs;
     m_race->setYourPower(fresh ? m_racePowerW : 0);
-    if (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver || m_race->youFinished()) {
+    // After a workout on a course you ride on along the road.
+    const bool ridingOn = m_workoutOnCourse && isWorkoutOver;
+    if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
         m_raceView->update();
         return;
     }
     // Cap a stalled event loop at one second so nobody teleports.
     m_race->step((std::min)(dtSec, 1.0));
     m_raceView->addRideTime((std::min)(dtSec, 1.0));
+    if (m_workoutOnCourse) {   // the workout ends the ride, not the road
+        m_raceView->update();
+        return;
+    }
     noteCourseRecords();
     if (const std::optional<double> finish = m_race->you().finishTimeSec) {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->riders().size()

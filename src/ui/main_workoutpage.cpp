@@ -631,3 +631,11 @@ void Main_WorkoutPage::setupWeeklyGoal() {
         refresh();
     });
 }
+
+
+QList<Workout> Main_WorkoutPage::allWorkouts() const {
+    QList<Workout> workouts;
+    for (int row = 0; row < tableModel->rowCount(QModelIndex()); ++row)
+        workouts.append(tableModel->getWorkoutAtRow(tableModel->index(row, 0)));
+    return workouts;
+}
