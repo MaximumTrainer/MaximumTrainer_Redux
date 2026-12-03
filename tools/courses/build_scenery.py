@@ -24,7 +24,10 @@ Usage:
     python3 tools/courses/build_scenery.py              # every course
     python3 tools/courses/build_scenery.py mont-ventoux # one
 
-Downloads are cached in tools/courses/.cache (not in git).
+Downloads are cached in tools/courses/.cache (not in git). OpenStreetMap
+comes from Geofabrik's regional extracts, read locally (osm_local.py); the
+first run downloads the course's region and sets up pyosmium in a private
+virtual environment.
 Map data (c) OpenStreetMap contributors, ODbL. Terrain: AWS Terrain Tiles
 (SRTM, EU-DEM, USGS 3DEP and others; see the attribution in each course).
 """
@@ -33,6 +36,9 @@ import hashlib
 import io
 import json
 import math
+import os
+import re
+import subprocess
 import struct
 import sys
 import time
@@ -44,13 +50,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import osm_local
+
+OSM = None   # the course's area of the map, set by build()
+
 ROOT = Path(__file__).resolve().parents[2]
 COURSE_DIR = ROOT / "resources" / "courses"
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 USER_AGENT = "MaximumTrainer-course-builder"
-OVERPASS_SERVERS = ["https://overpass-api.de/api/interpreter",
-                    "https://overpass.private.coffee/api/interpreter",
-                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 TERRAIN_ZOOM = 12
 ROADSIDE_ZOOM = 13   # ~13 m pixels for the fine ground beside the road
@@ -100,6 +107,7 @@ def city_rule(elevation, slope):
 
 COURSES = {
     "central-park": {
+        "regions": ["north-america/us/new-york", "north-america/us/new-jersey"],   # Geofabrik extracts
         "rule": city_rule,
         "margin_m": 4000, "terrain_step_m": 100, "cover_margin_m": 1200,
         "near_buildings_m": 300, "near_min_m": 20, "tall_buildings_m": 4500, "tall_min_m": 90,
@@ -111,6 +119,7 @@ COURSES = {
         ],
     },
     "longchamp": {
+        "regions": ["europe/france/ile-de-france"],   # Geofabrik extracts
         "rule": city_rule,
         "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 400, "tall_buildings_m": 7500, "tall_min_m": 60,
@@ -120,6 +129,7 @@ COURSES = {
         ],
     },
     "alpe-dhuez": {
+        "regions": ["europe/france/rhone-alpes"],   # Geofabrik extracts
         "rule": alpine_rule,
         "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
@@ -129,6 +139,7 @@ COURSES = {
         "landmarks": [],
     },
     "mont-ventoux": {
+        "regions": ["europe/france/provence-alpes-cote-d-azur"],   # Geofabrik extracts
         "rule": ventoux_rule,
         "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
@@ -168,27 +179,6 @@ def fetch_url(url, data=None, attempts=4):
 
 def http_get(url):
     return cached(url, lambda: fetch_url(url))
-
-
-def overpass(query):
-    body = urllib.parse.urlencode({"data": query}).encode()
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / hashlib.sha1(("overpass" + query).encode()).hexdigest()
-    if path.exists():
-        try:
-            return json.loads(path.read_bytes())["elements"]
-        except (ValueError, KeyError):
-            path.unlink()   # a server's error page, cached by mistake
-    for server in OVERPASS_SERVERS:
-        try:
-            data = fetch_url(server, body, attempts=2)
-            elements = json.loads(data)["elements"]
-        except (RuntimeError, ValueError, KeyError) as error:
-            print(f"   {server}: {str(error)[:80]}; trying the next server")
-            continue
-        path.write_bytes(data)
-        return elements
-    raise RuntimeError("every Overpass server failed")
 
 
 class Projection:
@@ -331,19 +321,15 @@ def join_rings(ways):
 
 
 def cover_polygons(south, west, north, east):
-    query = f"""[out:json][timeout:240];
-(
-  way["landuse"]({south},{west},{north},{east});
-  way["natural"]({south},{west},{north},{east});
-  way["leisure"~"park|garden|golf_course|pitch|track|nature_reserve"]({south},{west},{north},{east});
-  way["waterway"="riverbank"]({south},{west},{north},{east});
-  relation["type"="multipolygon"]["landuse"]({south},{west},{north},{east});
-  relation["type"="multipolygon"]["natural"]({south},{west},{north},{east});
-  relation["type"="multipolygon"]["leisure"~"park|garden|golf_course|nature_reserve"]({south},{west},{north},{east});
-);
-out geom;"""
+    box = (south, west, north, east)
+    ways = OSM.select({"way"}, lambda t: "landuse" in t or "natural" in t
+                      or re.search("park|garden|golf_course|pitch|track|nature_reserve", t.get("leisure", ""))
+                      or t.get("waterway") == "riverbank", box=box)
+    relations = OSM.select({"relation"}, lambda t: t.get("type") == "multipolygon" and (
+        "landuse" in t or "natural" in t or re.search("park|garden|golf_course|nature_reserve", t.get("leisure", ""))),
+        box=box)
     polygons = []   # (class, outer rings, inner rings)
-    for element in overpass(query):
+    for element in ways + relations:
         kind = cover_class(element.get("tags", {}))
         if kind is None:
             continue
@@ -687,25 +673,17 @@ def buildings(spec, route_geo, proj, bbox, route_xy, base_of):
     found = {}
     if spec["near_buildings_m"] > 0:
         line = route_geo[::10] + [route_geo[-1]]
-        coords = ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in line)
-        query = f"""[out:json][timeout:240];
-way["building"](around:{spec['near_buildings_m']},{coords});
-out geom;"""
-        for element in overpass(query):
+        for element in OSM.select({"way"}, lambda t: "building" in t, around=(spec["near_buildings_m"], line)):
             if building_height(element.get("tags", {})) >= spec.get("near_min_m", 0):
                 found[element["id"]] = element
     if spec["tall_buildings_m"] > 0:
         south, west, north, east = bbox
         pad_lat = spec["tall_buildings_m"] / M_PER_DEG_LAT
         pad_lon = spec["tall_buildings_m"] / proj.lon_scale
-        box = f"{south - pad_lat},{west - pad_lon},{north + pad_lat},{east + pad_lon}"
-        query = f"""[out:json][timeout:240];
-(
-  way["building"]["height"~"^([4-9][0-9]|[1-9][0-9][0-9])"]({box});
-  way["building"]["building:levels"~"^([1-9][0-9])"]({box});
-);
-out geom;"""
-        for element in overpass(query):
+        box = (south - pad_lat, west - pad_lon, north + pad_lat, east + pad_lon)
+        tall = lambda t: "building" in t and (re.search("^([4-9][0-9]|[1-9][0-9][0-9])", t.get("height", ""))
+                                              or re.search("^([1-9][0-9])", t.get("building:levels", "")))
+        for element in OSM.select({"way"}, tall, box=box):
             if building_height(element.get("tags", {})) >= spec["tall_min_m"]:
                 found[element["id"]] = element
     result = []
@@ -736,9 +714,61 @@ out geom;"""
 
 # ---- road furniture, places, churches -------------------------------------
 
-def route_line(route_geo, every=5):
-    line = route_geo[::every] + [route_geo[-1]]
-    return ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in line)
+def route_points(route_geo, every=5):
+    return route_geo[::every] + [route_geo[-1]]
+
+
+TREE_REACH_M = 80.0      # mapped trees kept this far from the road
+TREE_ROW_STEP_M = 8.0    # a mapped row of trees gets one every 8 m
+TREE_CLEARANCE_M = 4.5   # never on the road or its verge posts
+
+
+def mapped_trees(route_geo, proj, route_xy):
+    """Single trees and tree rows mapped in OSM near the road (cities often
+    import their street-tree surveys): [x, y, height or 0, kind], kind 0
+    broadleaf, 1 conifer, 2 plane tree (the Paris avenue tree)."""
+    mapped = OSM.select({"node", "way"}, lambda t: t.get("natural") in ("tree", "tree_row"),
+                        around=(TREE_REACH_M, route_points(route_geo)))
+    route = np.asarray(route_xy)
+    seg_a, seg_d = route[:-1], np.diff(route, axis=0)
+    seg_len_sq = np.maximum((seg_d ** 2).sum(axis=1), 1e-9)
+
+    def distance(x, y):
+        t = np.clip(((x - seg_a[:, 0]) * seg_d[:, 0] + (y - seg_a[:, 1]) * seg_d[:, 1]) / seg_len_sq, 0.0, 1.0)
+        return float(np.min(np.hypot(x - seg_a[:, 0] - t * seg_d[:, 0], y - seg_a[:, 1] - t * seg_d[:, 1])))
+
+    def height_of(tags):
+        for key in ("height", "est_height"):
+            try:
+                return round(min(40.0, float(tags.get(key, "").split()[0])), 1)
+            except (ValueError, IndexError):
+                pass
+        return 0
+    def kind_of(tags):
+        if tags.get("leaf_type") == "needleleaved":
+            return 1
+        return 2 if tags.get("genus") == "Platanus" or tags.get("species", "").startswith("Platanus") else 0
+
+    found = {}
+    for element in mapped:
+        tags = element.get("tags", {})
+        if element["type"] == "node":
+            if tags.get("natural") != "tree":
+                continue
+            spots = [proj.to_map(element["lat"], element["lon"])]
+        else:
+            line = [proj.to_map(p["lat"], p["lon"]) for p in element.get("geometry", [])]
+            spots = []
+            for a, b in zip(line, line[1:]):
+                length = math.hypot(b[0] - a[0], b[1] - a[1])
+                for k in range(max(1, int(length / TREE_ROW_STEP_M))):
+                    t = k * TREE_ROW_STEP_M / length if length else 0.0
+                    spots.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        for x, y in spots:
+            near = distance(x, y)
+            if TREE_CLEARANCE_M <= near <= TREE_REACH_M:
+                found[(round(x, 1), round(y, 1))] = [round(x, 1), round(y, 1), height_of(tags), kind_of(tags)]
+    return list(found.values())
 
 
 def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
@@ -748,10 +778,9 @@ def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
     count = len(xy)
     sides = np.zeros((count, 2), dtype=np.uint8)
     kinds = {"guard_rail": 1, "wall": 2, "retaining_wall": 2, "city_wall": 2, "fence": 3, "railing": 3}
-    query = f"""[out:json][timeout:240];
-way["barrier"~"^(guard_rail|wall|retaining_wall|fence|railing)$"](around:25,{route_line(route_geo)});
-out geom;"""
-    barriers = overpass(query)
+    barriers = OSM.select({"way"}, lambda t: re.search("^(guard_rail|wall|retaining_wall|fence|railing)$",
+                                                       t.get("barrier", "")),
+                          around=(25, route_points(route_geo)))
     heading = []
     for k in range(count):
         a, b = xy[max(0, k - 1)], xy[min(count - 1, k + 1)]
@@ -791,12 +820,10 @@ out geom;"""
                 below = ground(*probe)
                 if below is not None and points[k][3] - below > 3.5:
                     sides[k, side] = 1
-    query = f"""[out:json][timeout:240];
-node["highway"="street_lamp"](around:20,{route_line(route_geo)});
-out;"""
     # A lamp mapped on the road itself goes to the edge of it.
     lamps = []
-    for element in overpass(query):
+    for element in OSM.select({"node"}, lambda t: t.get("highway") == "street_lamp",
+                              around=(20, route_points(route_geo))):
         x, y = proj.to_map(element["lat"], element["lon"])
         k = min(range(count), key=lambda i: (xy[i][0] - x) ** 2 + (xy[i][1] - y) ** 2)
         dx, dy = x - xy[k][0], y - xy[k][1]
@@ -812,12 +839,11 @@ out;"""
 
 def place_signs(points, route_geo, proj):
     """A name sign where the road comes into each village or town."""
-    query = f"""[out:json][timeout:240];
-node["place"~"^(village|town|hamlet|city)$"]["name"](around:1500,{route_line(route_geo, 10)});
-out;"""
     xy = [proj.to_map(p[1], p[2]) for p in points]
     signs = []
-    for element in overpass(query):
+    for element in OSM.select({"node"}, lambda t: "name" in t and re.search("^(village|town|hamlet|city)$",
+                                                                        t.get("place", "")),
+                              around=(1500, route_points(route_geo, 10))):
         reach = {"hamlet": 250.0, "village": 450.0, "town": 700.0, "city": 900.0}[element["tags"]["place"]]
         centre = proj.to_map(element["lat"], element["lon"])
         inside = [k for k, (x, y) in enumerate(xy) if math.hypot(x - centre[0], y - centre[1]) < reach]
@@ -835,14 +861,10 @@ out;"""
 
 
 def churches(route_geo, proj, route_xy):
-    query = f"""[out:json][timeout:240];
-(
-  way["building"~"^(church|chapel|cathedral)$"](around:1500,{route_line(route_geo, 10)});
-  way["amenity"="place_of_worship"]["building"](around:1500,{route_line(route_geo, 10)});
-);
-out center tags;"""
+    worship = lambda t: (re.search("^(church|chapel|cathedral)$", t.get("building", ""))
+                         or (t.get("amenity") == "place_of_worship" and "building" in t))
     found = []
-    for element in overpass(query):
+    for element in OSM.select({"way"}, worship, around=(1500, route_points(route_geo, 10)), center=True):
         centre = element.get("center")
         if not centre:
             continue
@@ -896,6 +918,15 @@ def build(course_id, spec):
     route_geo = [(p[1], p[2]) for p in points]
     xs = [p[0] for p in route_xy]
     ys = [p[1] for p in route_xy]
+
+    # The map out as far as any query reaches: land cover, tall buildings on
+    # the skyline, villages and churches within 1.5 km.
+    global OSM
+    reach = max(spec["cover_margin_m"], spec["tall_buildings_m"], 1600.0) + 200.0
+    south, west = proj.to_geo(min(xs) - reach, min(ys) - reach)
+    north, east = proj.to_geo(max(xs) + reach, max(ys) + reach)
+    OSM = osm_local.LocalOsm.for_course(CACHE_DIR, course_id, spec["regions"],
+                                        (round(south, 4), round(west, 4), round(north, 4), round(east, 4)))
 
     step = spec["terrain_step_m"]
     margin = spec["margin_m"]
@@ -1018,6 +1049,8 @@ def build(course_id, spec):
     landmarks += churches(route_geo, proj, route_xy)
     print(f"[{course_id}] road furniture")
     sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
+    trees = mapped_trees(route_geo, proj, route_xy)
+    print(f"   {len(trees)} mapped trees")
 
     course["scenery"] = {
         "terrain": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
@@ -1030,6 +1063,7 @@ def build(course_id, spec):
         "buildings": footprints,
         "landmarks": landmarks,
         "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps},
+        "trees": trees,
     }
     base = course["attribution"].split(" Terrain:")[0]
     course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"
@@ -1038,7 +1072,24 @@ def build(course_id, spec):
     print(f"[{course_id}] wrote {path.name}: {path.stat().st_size // 1024} KiB {sizes}")
 
 
+def ensure_pyosmium():
+    """Run under the private environment that has pyosmium, making it first."""
+    try:
+        import osmium  # noqa: F401
+        return
+    except ImportError:
+        pass
+    venv = CACHE_DIR / "venv"
+    python = venv / "bin" / "python"
+    if not python.exists():
+        print("setting up pyosmium in tools/courses/.cache/venv")
+        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)], check=True)
+        subprocess.run([str(python), "-m", "pip", "install", "-q", "osmium"], check=True)
+    os.execv(str(python), [str(python), *sys.argv])
+
+
 def main(argv):
+    ensure_pyosmium()
     for course_id in argv[1:] or list(COURSES):
         build(course_id, COURSES[course_id])
 

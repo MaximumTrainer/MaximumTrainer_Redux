@@ -20,6 +20,7 @@ constexpr double kEnoughToPass = 1.08;    // of the watts their speed takes with
 constexpr double kMinHoldWatts = 20.0;    // nearly coasting downhill: plain physics
 constexpr double kLettingGoMps = 0.15;    // a wheel this much slower than one further up is losing it
 constexpr double kLostWheelM = 3.0;        // ...and it has really opened a gap
+constexpr double kLetGoM = 6.0;           // a gap that wide is let go, however slowly it opened
 constexpr double kGapPull = 0.06;         // 1/s^2
 constexpr double kSpeedPull = 0.5;        // 1/s
 constexpr double kMaxEaseOff = 0.6;       // m/s^2
@@ -128,11 +129,14 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     // The nearest wheel, unless it is letting a faster one go whose draft these
     // watts fully cover (a wheel you would lose again is not worth leaving this one for).
     int chosen = wheelsAhead.constFirst();
-    for (const int candidate : std::as_const(wheelsAhead))
-        if (m_riders.at(candidate).speedMps > m_riders.at(chosen).speedMps + kLettingGoMps
-            && m_riders.at(candidate).distanceM > m_riders.at(chosen).distanceM + kLostWheelM
-            && smoothedW >= wattsOnWheelOf(m_riders.at(candidate)))
+    for (const int candidate : std::as_const(wheelsAhead)) {
+        const double openedM = m_riders.at(candidate).distanceM - m_riders.at(chosen).distanceM;
+        const bool lettingGo = (m_riders.at(candidate).speedMps > m_riders.at(chosen).speedMps + kLettingGoMps
+                                && openedM > kLostWheelM)
+                               || openedM > kLetGoM;
+        if (lettingGo && smoothedW >= wattsOnWheelOf(m_riders.at(candidate)))
             chosen = candidate;
+    }
     const Rider &wheel = m_riders.at(chosen);
     if (wattsOnWheelOf(wheel) < kMinHoldWatts || smoothedW > kEnoughToPass * wattsAtSpeedOf(wheel, 0.0))
         return plain;

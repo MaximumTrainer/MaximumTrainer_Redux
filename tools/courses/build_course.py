@@ -130,6 +130,33 @@ def prune_detours(points, close_m=15.0, max_share=0.25):
     return kept
 
 
+def close_loop_seam(points, close_m=15.0, max_spur_m=300.0):
+    """A loop whose first waypoint sits just off the circuit starts and ends
+    with an out-and-back spur, so the lap begins with a hairpin. Start the
+    lap where the spur leaves the circuit instead: the furthest-apart pair,
+    one near each end, that are within close_m of each other and cut off a
+    stretch much longer than the gap between them. Points are (lat, lon, ...)."""
+    cumulative = [0.0]
+    for previous, current in zip(points, points[1:]):
+        cumulative.append(cumulative[-1] + haversine_m(previous[:2], current[:2]))
+    total = cumulative[-1]
+    best = None
+    for first in range(len(points)):
+        if cumulative[first] > max_spur_m:
+            break
+        for last in range(len(points) - 1, first, -1):
+            if total - cumulative[last] > max_spur_m:
+                break
+            gap = haversine_m(points[first][:2], points[last][:2])
+            cut = cumulative[first] + total - cumulative[last]
+            if gap < close_m and cut >= 2 * gap + 10.0 and (best is None or cut > best[0]):
+                best = (cut, first, last)
+    if best is None:
+        return points
+    _, first, last = best
+    return points[first:last + 1] + [points[first]]
+
+
 def resample(points, step_m):
     cumulative = [0.0]
     for previous, current in zip(points, points[1:]):
@@ -202,7 +229,10 @@ def limit_grades(distances, elevations_m):
 
 def build(course_id, spec):
     print(f"[{course_id}] routing {len(spec['waypoints'])} waypoints")
-    samples = resample(prune_detours(route_geometry(spec["waypoints"], spec["router"])), STEP_M)
+    route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
+    if spec["loop"]:
+        route = close_loop_seam(route)
+    samples = resample(route, STEP_M)
     print(f"[{course_id}] {samples[-1][0] / 1000:.2f} km, {len(samples)} samples; fetching elevation")
     dem = spec.get("dem", "eudem25m")
     raw = elevations(samples, dem)

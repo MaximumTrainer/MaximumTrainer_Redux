@@ -9,6 +9,7 @@
 #include "racesimulation.h"
 #include "virtual_gear.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -78,6 +79,7 @@ private slots:
     void pose_botsPedalAtARealCadence();
     void start_ridersLineUpInRowsBehindTheLine();
     void surroundings_treesKnowWhereTheHousesAre();
+    void surroundings_parisStreetTreesStandBesideTheRoad();
     void surroundings_buildingPiecesAreSoundShapes_data();
     void surroundings_buildingPiecesAreSoundShapes();
     void surroundings_mountainRoadsHaveRailsSignsAndChurches();
@@ -855,6 +857,21 @@ void TstRace::surroundings_treesKnowWhereTheHousesAre()
     for (const auto &building : land->buildings().mid(0, 50))
         QVERIFY(land->nearBuilding(building.centre, 0.5));
     QVERIFY(!land->nearBuilding(QPointF(0.0, 0.0), 3.5));   // the start line, on the road
+}
+
+// Paris maps its street trees with species and height; they stand off the
+// road, never on it.
+void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    const auto &trees = land->mappedTrees();
+    QVERIFY(trees.size() > 300);
+    QVERIFY(std::any_of(trees.cbegin(), trees.cend(), [](const auto &tree) { return tree.plane; }));
+    QVERIFY(std::any_of(trees.cbegin(), trees.cend(), [](const auto &tree) { return tree.heightM > 5.0; }));
+    QVERIFY(land->nearMappedTree(trees.first().position, 0.5));
+    QVERIFY(!land->nearMappedTree(QPointF(0.0, 0.0), 4.0));   // the start line, on the road
 }
 
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()

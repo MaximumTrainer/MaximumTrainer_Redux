@@ -106,6 +106,21 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
         result.m_lamps.append({position, result.heightAt(position)});
     }
+    for (const auto &value : scenery.value(QStringLiteral("trees")).toArray()) {
+        // [x, y, height or 0, kind: 0 broadleaf, 1 conifer, 2 plane tree]
+        const QJsonArray row = value.toArray();
+        if (row.size() < 4)
+            continue;
+        MappedTree tree;
+        tree.position = QPointF(row.at(0).toDouble(), row.at(1).toDouble());
+        tree.heightM = row.at(2).toDouble();
+        tree.conifer = row.at(3).toInt() == 1;
+        tree.plane = row.at(3).toInt() == 2;
+        tree.baseM = result.heightAt(tree.position);
+        result.m_treeCells[cellKey(cellOf(tree.position.x()), cellOf(tree.position.y()))].append(
+            static_cast<int>(result.m_mappedTrees.size()));
+        result.m_mappedTrees.append(tree);
+    }
     for (qsizetype index = 0; index < result.m_buildings.size(); ++index) {
         QRectF box;
         for (const QPointF &corner : result.m_buildings.at(index).footprint)
@@ -115,6 +130,22 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
                 result.m_buildingCells[cellKey(x, y)].append(static_cast<int>(index));
     }
     return result;
+}
+
+bool Surroundings::nearMappedTree(const QPointF &mapMetres, double radiusM) const
+{
+    for (int x = cellOf(mapMetres.x() - radiusM); x <= cellOf(mapMetres.x() + radiusM); ++x)
+        for (int y = cellOf(mapMetres.y() - radiusM); y <= cellOf(mapMetres.y() + radiusM); ++y) {
+            const auto cell = m_treeCells.constFind(cellKey(x, y));
+            if (cell == m_treeCells.cend())
+                continue;
+            for (const int index : *cell) {
+                const QPointF offset = m_mappedTrees.at(index).position - mapMetres;
+                if (offset.x() * offset.x() + offset.y() * offset.y() <= radiusM * radiusM)
+                    return true;
+            }
+        }
+    return false;
 }
 
 bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const

@@ -6,6 +6,9 @@
 #include "racesimulation.h"
 
 #include <QDateTime>
+#include <QHash>
+#include <QImage>
+#include <QPixmap>
 #include <QLinearGradient>
 #include <QMatrix4x4>
 #include <QPainter>
@@ -1085,6 +1088,49 @@ void paintClouds(QPainter &painter, const Lens &lens, const QVector3D &eye, cons
 }
 
 // A street lamp: a dark pole and its lantern.
+// Trees as painted pictures (tools/courses/make_tree_sprites.py) rather than
+// shapes; only while comparing the two looks.
+bool treePictures()
+{
+    static const bool pictures = qEnvironmentVariable("MT_TREES") == QLatin1String("images");
+    return pictures;
+}
+
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB };
+
+// A tree picture \a heightPx tall standing on \a foot, hazed with distance.
+// Each size and haze is scaled once and kept, so drawing is a plain copy.
+void drawTreePicture(QPainter &painter, const QPointF &foot, double heightPx, TreePicture picture, double haze,
+                     const QColor &hazeColour)
+{
+    static const QImage sources[] = {
+        QImage(QStringLiteral(":/trees/broadleaf-a.png")), QImage(QStringLiteral(":/trees/broadleaf-b.png")),
+        QImage(QStringLiteral(":/trees/plane.png")), QImage(QStringLiteral(":/trees/conifer-a.png")),
+        QImage(QStringLiteral(":/trees/conifer-b.png"))};
+    static QHash<qint64, QPixmap> scaled;
+    if (heightPx < 3.0)
+        return;
+    const int height = heightPx < 60.0 ? qRound(heightPx) : qRound(heightPx / 4.0) * 4;
+    const int hazeStep = static_cast<int>(std::lround(std::clamp(haze, 0.0, 1.0) * 10.0));
+    const qint64 key = (static_cast<qint64>(picture) << 32) | (static_cast<qint64>(hazeStep) << 24) | height;
+    auto found = scaled.constFind(key);
+    if (found == scaled.cend()) {
+        if (scaled.size() > 3000)
+            scaled.clear();
+        const QImage &source = sources[static_cast<int>(picture)];
+        QImage image = source.scaledToHeight(height, Qt::SmoothTransformation);
+        if (hazeStep > 0) {
+            QPainter tint(&image);
+            tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+            QColor veil = hazeColour;
+            veil.setAlphaF(std::min(0.9, hazeStep / 10.0 * 0.85));
+            tint.fillRect(image.rect(), veil);
+        }
+        found = scaled.insert(key, QPixmap::fromImage(std::move(image)));
+    }
+    painter.drawPixmap(QPointF(foot.x() - found->width() / 2.0, foot.y() - found->height()), *found);
+}
+
 void drawLamp(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
 {
     const QColor iron = fade(QColor(0x2e, 0x31, 0x36), kGroundHaze, haze);
@@ -1623,6 +1669,31 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         }
         return TreeKind{};
     };
+    if (treePictures() && land) {
+        const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
+        for (qsizetype index = 0; index < mapped.size(); ++index) {
+            const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
+            const QPointF offset = tree.position - eyeMap;
+            if (std::hypot(offset.x(), offset.y()) > kSceneryRangeM || !inView(tree.position, 20.0))
+                continue;
+            if (land->nearBuilding(tree.position, 1.5))
+                continue;
+            const auto foot = lens.project(toWorld(tree.position, groundRise(tree.position, tree.baseM)));
+            if (!foot)
+                continue;
+            const double heightM = tree.heightM > 0.0 ? tree.heightM : 9.0 + scatter(index, 21) * 8.0;
+            const TreePicture picture = tree.conifer ? TreePicture::ConiferA
+                : tree.plane                                   ? TreePicture::Plane
+                : scatter(index, 23) < 0.5                     ? TreePicture::BroadleafA
+                                                               : TreePicture::BroadleafB;
+            const QPointF base = foot->first;
+            const double pxPerM = lens.pixels(1.0, foot->second);
+            const double haze = hazeShare(std::hypot(offset.x(), offset.y()));
+            sprites.append({foot->second, [&painter, base, pxPerM, heightM, picture, haze]() {
+                drawTreePicture(painter, base, heightM * pxPerM, picture, haze, kGroundHaze);
+            }, base});
+        }
+    }
     const auto firstSlot = static_cast<qint64>(std::floor((yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
     const auto lastSlot = static_cast<qint64>(sceneryEnd / kTreeSlotM);
     for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
@@ -1652,6 +1723,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 constexpr double kCrownClearM = 3.5;
                 if (land && land->nearBuilding(treeMap, kCrownClearM))
                     continue;
+                // Where the city has mapped its trees, the real ones stand there instead.
+                constexpr double kMappedTreeReachM = 25.0;
+                if (treePictures() && land && land->nearMappedTree(treeMap, kMappedTreeReachM))
+                    continue;
                 const double heightM = kind.minHeightM + scatter(key, 4) * kind.extraHeightM;
                 // On the verge the tree stands at the road's height, beyond it on the real ground.
                 const QVector3D footWorld = land && std::abs(lateral) > kRealVergeWidthM
@@ -1668,6 +1743,14 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 const QColor leaves = conifer ? (scatter(key, 5) > 0.5 ? QColor(0x23, 0x4f, 0x2e) : QColor(0x2d, 0x5c, 0x35))
                                               : (scatter(key, 5) > 0.5 ? QColor(0x2f, 0x6b, 0x34) : QColor(0x3d, 0x7d, 0x2e));
                 const QPointF base = foot->first;
+                if (treePictures()) {
+                        const TreePicture picture = conifer ? (scatter(key, 5) > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB)
+                                                            : (scatter(key, 5) > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB);
+                        sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, picture, hazeColour]() {
+                            drawTreePicture(painter, base, heightM * pxPerM, picture, haze, hazeColour);
+                        }, base});
+                        continue;
+                    }
                 sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, leaves, conifer, hazeColour]() {
                     const double trunkWidth = std::max(1.0, (conifer ? 0.25 : 0.35) * pxPerM);
                     const double trunkHeight = (conifer ? 0.15 : 0.4) * heightM * pxPerM;

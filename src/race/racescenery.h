@@ -69,6 +69,14 @@ public:
         QPointF position;
         double baseM = 0.0;
     };
+    /// A tree mapped in OpenStreetMap (city street-tree surveys).
+    struct MappedTree {
+        QPointF position;
+        double heightM = 0.0;   // 0 when not mapped
+        bool conifer = false;
+        bool plane = false;
+        double baseM = 0.0;
+    };
 
     static std::optional<Surroundings> fromJson(const QJsonObject &scenery);
 
@@ -91,12 +99,14 @@ public:
     /// (\a right false) or the right.
     Barrier barrierAt(double lapDistanceM, bool right) const;
     const QVector<Lamp> &lamps() const { return m_lamps; }
+    const QVector<MappedTree> &mappedTrees() const { return m_mappedTrees; }
     double highestM() const { return m_highestM; }
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
     /// Whether a point is inside a building or within \a marginM of its walls.
     bool nearBuilding(const QPointF &mapMetres, double marginM) const;
+    bool nearMappedTree(const QPointF &mapMetres, double radiusM) const;
 
 private:
     struct Grid {
@@ -130,9 +140,11 @@ private:
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
     QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
+    QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;
+    QVector<MappedTree> m_mappedTrees;
     QVector<quint32> m_coarseColours;
     QVector<quint32> m_fineColours;
     double m_highestM = 0.0;
