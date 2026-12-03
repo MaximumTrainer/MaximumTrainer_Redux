@@ -42,6 +42,9 @@ public:
     void setFeedsGraphs(bool feeds) { m_feedsGraphs = feeds; }
     void closeFitFile();
     void closeAndDeleteFitFile();
+    /// A course: the FIT file follows the road (see FitActivityCreator).
+    void setVirtualRoute(bool virtualRoute) { fitCreator.setVirtualRoute(virtualRoute); }
+    void setRoutePoint(const FitActivityCreator::RoutePoint &point) { fitCreator.setRoutePoint(point); }
 
     QString getFitFilename();
 

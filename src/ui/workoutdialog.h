@@ -299,6 +299,7 @@ private:
     double calculateNewTargetHr();
     void startWorkout();
     void workoutOver();
+    void endRideEarly();
     void moveToNextInterval();
 
     void targetPowerChanged_f(double percentageTarget, int range);
@@ -401,7 +402,6 @@ private:
     QString fitFilePath;
     QString fitFileName;
     QString fitFileDescription;
-    bool    m_quitAfterSave = false;   // suppress panel when saving-and-quitting
 
 
     QString msgPairingDone;

@@ -5,6 +5,8 @@
 #include <QString>
 #include <QDateTime>
 
+#include <optional>
+
 #include "fit_encode.hpp"
 #include <fstream>
 
@@ -47,9 +49,27 @@ public:
 
     void closeAndDeleteFile();
 
+    /// A ride on a real road (a course): records carry its position, and the
+    /// session is a virtual ride whose distance is the road ridden.
+    void setVirtualRoute(bool virtualRoute) { m_virtualRoute = virtualRoute; }
+    /// Where the rider is on the road; the next record carries it, and its
+    /// distance and speed in place of the speed sensor's.
+    struct RoutePoint {
+        double latitude = 0.0;
+        double longitude = 0.0;
+        double altitudeM = 0.0;
+        double distanceM = 0.0;
+        double speedMps = 0.0;
+    };
+    void setRoutePoint(const RoutePoint &point) { m_routePoint = point; }
+
 
 private :
     bool m_rowing = false; ///< Rowing (Beta): FIT sport for session/lap
+    bool m_virtualRoute = false;
+    std::optional<RoutePoint> m_routePoint;
+    double m_routeDistanceM = 0.0;            // the last distance written on the road
+    double m_routeDistanceAtLapStartM = 0.0;
     QString generateFileName(QString username, QString name, QDateTime startTimeWorkout,
                              const QString &deviceTag, const QString &subfolder);
 

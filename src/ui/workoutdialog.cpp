@@ -1371,6 +1371,28 @@ void WorkoutDialog::workoutOver() {
 }
 
 
+// Saving a ride cut short ends it like a finish, minus the completion
+// (achievements, test result, done mark): the summary opens with its upload
+// buttons, and closing the window afterwards asks nothing.
+void WorkoutDialog::endRideEarly() {
+
+    isWorkoutOver = true;
+    stopErgSmoothing();
+    startFreeRideAfterWorkout();
+    ui->widget_topMenu->setButtonStartReady(false);
+    ui->widget_workoutPlot->setSpinBoxDisabled();
+    setWidgetsStopped(true);
+    ui->widget_workoutPlot->removeMainMessage();   // the ride is over: nothing to resume
+    if (m_raceView)
+        m_raceView->setMessage(QString());
+    achievementManager->finishLiveRide();
+
+    const int intervalPausedTime_msec = totalTimePausedWorkout_msec - lastIntervalTotalTimePausedWorkout_msec;
+    changeIntervalsDataWorkout(lastIntervalEndTime_msec, timeElapsed_sec, intervalPausedTime_msec, true, false);
+    closeFitFiles(timeElapsed_sec);
+}
+
+
 void WorkoutDialog::onBleConnectionError(const QString &errorString)
 {
     // On WASM the DOM overlay (#ble-reconnect-overlay) already provides the
@@ -1603,6 +1625,12 @@ void WorkoutDialog::SecondaryPowerDataReceived(int userID, int watts)
 
 void WorkoutDialog::sendLastSecondData(int seconds) {
 
+    if (m_race) {
+        const RaceSimulation::Rider &you = m_race->you();
+        const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
+        const RaceCourse::Point point = m_race->course().pointAt(distanceM);
+        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, you.speedMps});
+    }
     recordRiderSecond(0, seconds);
     const RiderSecond &second = m_secondSamples.rider(0);
     achievementManager->checkLiveSecond(second.power, second.cadence, account->FTP);
@@ -2798,15 +2826,11 @@ void WorkoutDialog::sureYouWantToQuit() {
             const QMessageBox::StandardButton reply = msgBox->standardButton(button);
             if (reply == QMessageBox::Yes) {
 
-                // Save FIT FILE
-                if (Util::getSystemPathHistory() != "invalid_writable_path") {
-                    int intervalPausedTime_msec = totalTimePausedWorkout_msec - lastIntervalTotalTimePausedWorkout_msec;
-                    changeIntervalsDataWorkout(lastIntervalEndTime_msec, timeElapsed_sec, intervalPausedTime_msec, true, false);
-                    m_quitAfterSave = true;  // skip post-workout panel — dialog closes immediately after
-                    closeFitFiles(timeElapsed_sec);
+                if (Util::getSystemPathHistory() == "invalid_writable_path") {
+                    QDialog::accept();
+                    return;
                 }
-
-                QDialog::accept();
+                endRideEarly();
             }
             else if (reply == QMessageBox::No) {
                 closeAndDeleteFitFile();
@@ -2896,8 +2920,7 @@ void WorkoutDialog::checkFitFileCreated() {
             fitFileDescription.clear();
         // The new ride is in the history now: count it towards the totals.
         achievementManager->evaluateHistory();
-        if (!m_quitAfterSave)
-            showPostWorkoutPanel();
+        showPostWorkoutPanel();
         emit fitFileReady(fitFilename, workout.getName(), workout.getDescription());
 #ifdef Q_OS_WASM
         // The WASM virtual filesystem is not accessible to the user.
@@ -3308,6 +3331,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, account->userCda);
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    m_dataWorkout->setVirtualRoute(true);
     m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
     if (const auto best = m_courseRecords->bestOn(course.lapDistanceM())) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());

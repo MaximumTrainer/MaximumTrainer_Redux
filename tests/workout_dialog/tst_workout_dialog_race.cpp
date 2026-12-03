@@ -9,16 +9,24 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <optional>
+#include <fstream>
+#include <QScopeGuard>
 
 #include "account.h"
+#include "fit_decode.hpp"
+#include "fit_mesg_broadcaster.hpp"
+#include "fitactivitycreator.h"
 #include "interval.h"
 #include "managerachievement.h"
+#include "postworkoutpanel.h"
 #include "racecourse.h"
 #include "racesimulation.h"
 #include "raceghost.h"
@@ -101,6 +109,96 @@ private slots:
     {
         for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
+    }
+
+    // A course's FIT file follows the road: each record carries the position,
+    // height and road distance, and the session is a virtual ride of the road
+    // ridden, so Strava draws the route.
+    void courseFit_followsTheRoad()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(course.has_value());
+        FitActivityCreator fit;
+        fit.setVirtualRoute(true);
+        fit.initialize_FIT_File(QStringLiteral("test"), QStringLiteral("course-fit"),
+                                QDateTime::currentDateTimeUtc());
+        constexpr int kSeconds = 60;
+        constexpr double kSpeedMps = 9.0;
+        for (int second = 1; second <= kSeconds; ++second) {
+            const double distanceM = second * kSpeedMps;
+            const RaceCourse::Point point = course->pointAt(distanceM);
+            fit.setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, kSpeedMps});
+            fit.writeRecord(second, 140, 90, 20.0, 250, -1, -1, -1);
+        }
+        fit.writeLapMesg(0, kSeconds, 0, 20.0, 90, 250, 140, 20.0, 90, 250, 140, 50);
+        fit.writeEndFile(kSeconds, 20.0, 90, 250, 140, 20.0, 90, 250, 140, 50, 250, 0.8, 1, 1);
+        fit.close_FIT_File();
+        const QString path = fit.getFilename();
+        auto cleanup = qScopeGuard([&] { QFile::remove(path); });
+
+        struct Reader : fit::RecordMesgListener, fit::SessionMesgListener {
+            QVector<fit::RecordMesg> records;
+            std::optional<fit::SessionMesg> session;
+            void OnMesg(fit::RecordMesg &mesg) override { records.append(mesg); }
+            void OnMesg(fit::SessionMesg &mesg) override { session = mesg; }
+        } reader;
+        std::fstream file(path.toStdString(), std::ios::in | std::ios::binary);
+        QVERIFY(file.is_open());
+        fit::Decode decoder;
+        fit::MesgBroadcaster broadcaster;
+        broadcaster.AddListener(static_cast<fit::RecordMesgListener &>(reader));
+        broadcaster.AddListener(static_cast<fit::SessionMesgListener &>(reader));
+        QVERIFY(decoder.Read(file, broadcaster));
+
+        QCOMPARE(reader.records.size(), kSeconds);
+        constexpr double kDegreesPerSemicircle = 180.0 / 2147483648.0;
+        for (int index : {0, kSeconds / 2, kSeconds - 1}) {
+            const fit::RecordMesg &record = reader.records.at(index);
+            const double distanceM = (index + 1) * kSpeedMps;
+            const RaceCourse::Point point = course->pointAt(distanceM);
+            QVERIFY(record.IsPositionLatValid() == FIT_TRUE);
+            QVERIFY(qAbs(record.GetPositionLat() * kDegreesPerSemicircle - point.latitude) < 1e-6);
+            QVERIFY(qAbs(record.GetPositionLong() * kDegreesPerSemicircle - point.longitude) < 1e-6);
+            QVERIFY(qAbs(record.GetEnhancedAltitude() - point.elevationM) < 0.5);
+            QVERIFY(qAbs(record.GetDistance() - distanceM) < 0.1);
+        }
+        QVERIFY(reader.session.has_value());
+        QCOMPARE(int(reader.session->GetSubSport()), int(FIT_SUB_SPORT_VIRTUAL_ACTIVITY));
+        QVERIFY(qAbs(reader.session->GetTotalDistance() - kSeconds * kSpeedMps) < 0.5);
+    }
+
+    // Closing a ride before the end and saving it ends the ride: the summary
+    // opens with its upload buttons, and closing again asks nothing.
+    void savingARideCutShort_opensTheSummary()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        dialog->show();
+        dialog->start_or_pause_workout();
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QSignalSpy finished(dialog, &QDialog::finished);
+
+        dialog->reject();
+        auto *question = dialog->findChild<QMessageBox *>();
+        QVERIFY(question);
+        question->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(dialog->findChild<PostWorkoutPanel *>() != nullptr);
+        QVERIFY(dialog->findChild<PostWorkoutPanel *>()->isVisible());
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(dialog->findChild<RaceView *>()->message().isEmpty());
+
+        QTest::qWait(50);
+        dialog->reject();
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(dialog->findChildren<QMessageBox *>().isEmpty()
+                || !dialog->findChild<QMessageBox *>()->isVisible());
+        delete dialog;
     }
 
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.
