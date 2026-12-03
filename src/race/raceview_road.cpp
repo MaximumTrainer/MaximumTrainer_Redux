@@ -1125,11 +1125,11 @@ void paintClouds(QPainter &painter, const Lens &lens, const QVector3D &eye, cons
     }
 }
 
-// Trees as painted pictures (tools/courses/make_tree_sprites.py) rather than
-// shapes; only while comparing the two looks.
+// Trees as painted pictures (tools/courses/make_tree_sprites.py); MT_TREES=shapes
+// draws the older plain shapes.
 bool treePictures()
 {
-    static const bool pictures = qEnvironmentVariable("MT_TREES") == QLatin1String("images");
+    static const bool pictures = qEnvironmentVariable("MT_TREES") != QLatin1String("shapes");
     return pictures;
 }
 

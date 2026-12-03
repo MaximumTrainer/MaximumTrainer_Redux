@@ -81,8 +81,6 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
-        // Picture trees are read once per run, so every race test draws them.
-        qputenv("MT_TREES", "images");
         qRegisterMetaType<Sensor>("Sensor");
         qRegisterMetaType<QList<Sensor>>("QList<Sensor>");
         qRegisterMetaType<QList<int>>("QList<int>");
