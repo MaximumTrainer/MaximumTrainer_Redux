@@ -106,7 +106,46 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
         result.m_lamps.append({position, result.heightAt(position)});
     }
+    for (qsizetype index = 0; index < result.m_buildings.size(); ++index) {
+        QRectF box;
+        for (const QPointF &corner : result.m_buildings.at(index).footprint)
+            box = box.isNull() ? QRectF(corner, QSizeF(0.01, 0.01)) : box.united(QRectF(corner, QSizeF(0.01, 0.01)));
+        for (int x = cellOf(box.left()); x <= cellOf(box.right()); ++x)
+            for (int y = cellOf(box.top()); y <= cellOf(box.bottom()); ++y)
+                result.m_buildingCells[cellKey(x, y)].append(static_cast<int>(index));
+    }
     return result;
+}
+
+bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
+{
+    for (int x = cellOf(mapMetres.x() - marginM); x <= cellOf(mapMetres.x() + marginM); ++x)
+        for (int y = cellOf(mapMetres.y() - marginM); y <= cellOf(mapMetres.y() + marginM); ++y) {
+            const auto cell = m_buildingCells.constFind(cellKey(x, y));
+            if (cell == m_buildingCells.cend())
+                continue;
+            for (const int index : *cell) {
+                // Inside the convex footprint, or within the margin of one of its walls.
+                const QVector<QPointF> &footprint = m_buildings.at(index).footprint;
+                bool inside = true;
+                for (qsizetype corner = 0; corner < footprint.size(); ++corner) {
+                    const QPointF a = footprint.at(corner);
+                    const QPointF ab = footprint.at((corner + 1) % footprint.size()) - a;
+                    const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+                    if (lengthSq <= 0.0)
+                        continue;
+                    const QPointF ap = mapMetres - a;
+                    inside = inside && ab.x() * ap.y() - ab.y() * ap.x() >= 0.0;
+                    const double t = std::clamp((ap.x() * ab.x() + ap.y() * ab.y()) / lengthSq, 0.0, 1.0);
+                    const QPointF nearest = a + ab * t;
+                    if (std::hypot(mapMetres.x() - nearest.x(), mapMetres.y() - nearest.y()) < marginM)
+                        return true;
+                }
+                if (inside)
+                    return true;
+            }
+        }
+    return false;
 }
 
 QVector<float> Surroundings::readHeights(const QJsonValue &packed, const Grid &grid, double unitM)

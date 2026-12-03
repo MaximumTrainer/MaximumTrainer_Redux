@@ -35,6 +35,7 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     you.riderKg = yourRiderKg;
     you.massKg = yourRiderKg + yourBikeKg;
     you.cda = RacePhysics::cdaForWeight(referenceCda, yourRiderKg);
+    you.distanceM = gridDistanceM(0);
     m_riders.append(you);
 }
 
@@ -54,10 +55,22 @@ void RaceSimulation::addBot(const RaceBot &bot)
     rider.massKg = bot.massKg() + you().massKg - you().riderKg;
     rider.cda = RacePhysics::cdaForWeight(m_referenceCda, bot.massKg());
     rider.powerW = bot.wattsPerKg() * bot.massKg();   // on the start line, before the first step
-    // Everyone starts together on the line.
-    rider.distanceM = 0.0;
+    const int slot = static_cast<int>(m_bots.size());
+    rider.distanceM = gridDistanceM(slot);
+    m_riders.first().distanceM = gridDistanceM((slot / kGridAcross + 1) * kGridAcross);
     m_riders.append(rider);
     m_bots.append(bot);
+}
+
+void RaceSimulation::lineUp(int yourSlot)
+{
+    const int riders = static_cast<int>(m_riders.size());
+    yourSlot = std::clamp(yourSlot, 0, riders - 1);
+    m_riders.first().distanceM = gridDistanceM(yourSlot);
+    for (int bot = 1; bot < riders; ++bot) {
+        const int slot = bot - 1;
+        m_riders[bot].distanceM = gridDistanceM(slot < yourSlot ? slot : slot + 1);
+    }
 }
 
 void RaceSimulation::updateDrafting()

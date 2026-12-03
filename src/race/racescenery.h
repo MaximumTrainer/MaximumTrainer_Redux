@@ -1,7 +1,9 @@
 #ifndef RACESCENERY_H
 #define RACESCENERY_H
 
+#include <QHash>
 #include <QJsonObject>
+#include <QRectF>
 #include <QPointF>
 #include <QString>
 #include <QVector>
@@ -93,6 +95,8 @@ public:
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
+    /// Whether a point is inside a building or within \a marginM of its walls.
+    bool nearBuilding(const QPointF &mapMetres, double marginM) const;
 
 private:
     struct Grid {
@@ -111,6 +115,9 @@ private:
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
     void bakeColours();
+    static constexpr double kBuildingCellM = 20.0;
+    static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }
+    static qint64 cellKey(int x, int y) { return (static_cast<qint64>(x) << 32) ^ static_cast<quint32>(y); }
 
     Grid m_terrain;
     QVector<float> m_heights;
@@ -122,6 +129,7 @@ private:
     QVector<float> m_roadsideLight;
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
+    QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;

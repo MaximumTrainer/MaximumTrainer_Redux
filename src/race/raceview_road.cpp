@@ -69,6 +69,8 @@ constexpr double kEarthRadiusM = 6371000.0;
 constexpr double kBuildingRangeM = 9000.0;
 constexpr double kHairpinSignRangeM = 350.0;
 constexpr double kBarrierRangeM = 220.0;
+constexpr double kLeadInM = 80.0;     // road drawn behind the start grid
+constexpr double kStartGridM = 40.0;  // the furthest back a rider lines up
 constexpr double kLampRangeM = 260.0;
 const QColor kGroundHaze(0xa9, 0xc2, 0xd6);
 
@@ -1102,8 +1104,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     const RaceCourse &course = m_race->course();
     const QVector<RaceSimulation::Rider> &riders = m_race->riders();
     const RaceSimulation::Rider &you = riders.constFirst();
-    const double yourDistance = std::max(0.0, you.distanceM);
+    const double yourDistance = std::max(-kStartGridM, you.distanceM);
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
     const double raceSec = m_race->elapsedSec();
 
     if (!m_climbs) {
@@ -1138,11 +1141,11 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     const QPointF origin = project(yourDistance);
     const double originElevation = course.elevationAt(yourDistance);
     auto height = [&](double distance) {
-        return (course.elevationAt(std::clamp(distance, 0.0, lastDistance)) - originElevation) * kElevationScale;
+        return (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) - originElevation) * kElevationScale;
     };
     auto heading = [&](double distance) {
         const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
-        const QPointF behind = project(std::max(0.0, std::min(distance, lastDistance) - 3.0));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
         const QPointF direction = ahead - behind;
         const double length = std::hypot(direction.x(), direction.y());
         return length > 0.01 ? direction / length : QPointF(0, 1);
@@ -1153,7 +1156,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     };
     // lateralM > 0 is right of the direction of travel.
     auto mapPoint = [&](double distance, double lateralM) {
-        const double clamped = std::clamp(distance, 0.0, lastDistance);
+        const double clamped = std::clamp(distance, firstDistance, lastDistance);
         const QPointF along = heading(clamped);
         return project(clamped) + QPointF(along.y(), -along.x()) * lateralM;
     };
@@ -1253,7 +1256,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
     // Every 2 m close by, further apart into the distance.
     QVector<double> stations;
-    double station = std::max(0.0, yourDistance - kCameraBackM - 4.0);
+    double station = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
     while (station <= roadEnd + 0.01) {
         stations.append(station);
         station += 2.0 + std::max(0.0, station - yourDistance) / 25.0;
@@ -1268,7 +1271,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     QVector<Station> stationGeometry;
     stationGeometry.reserve(stations.size());
     for (const double distance : std::as_const(stations)) {
-        const double clamped = std::clamp(distance, 0.0, lastDistance);
+        const double clamped = std::clamp(distance, firstDistance, lastDistance);
         const QPointF along = heading(clamped);
         Station station{project(clamped), QPointF(along.y(), -along.x()), height(clamped), {kGrassNear, kGrassNear}};
         if (land)
@@ -1336,6 +1339,13 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                         fade(colour, kGroundHaze, hazeShare(depth)));
             }
         }
+    }
+    // The start: a white line across the road, under the START banner.
+    if (yourDistance < kViewDistanceM) {
+        addQuad(lens.project(world(0.0, 0.0)) ? lens.project(world(0.0, 0.0))->second : 0.0, 4,
+                {world(-0.25, -kRoadHalfWidthM, 0.02), world(-0.25, kRoadHalfWidthM, 0.02),
+                 world(0.25, kRoadHalfWidthM, 0.02), world(0.25, -kRoadHalfWidthM, 0.02)},
+                QColor(0xf2, 0xf2, 0xf2));
     }
     // The finish: a chequered band across the road.
     if (!course.isLoop() && course.totalDistanceM() - yourDistance < kViewDistanceM) {
@@ -1556,7 +1566,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
 
     // Marker posts every 10 m on both verges: the nearest ones rush past and
     // give the speed away.
-    const auto firstPost = static_cast<qint64>(std::ceil(std::max(0.0, yourDistance - kCameraBackM) / kPostSpacingM));
+    const auto firstPost = static_cast<qint64>(std::ceil((yourDistance - kCameraBackM) / kPostSpacingM));
     const auto lastPost = static_cast<qint64>(sceneryEnd / kPostSpacingM);
     for (qint64 post = firstPost; post <= lastPost; ++post)
         for (const int side : {-1, 1}) {
@@ -1613,12 +1623,16 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         }
         return TreeKind{};
     };
-    const auto firstSlot = static_cast<qint64>(std::floor(std::max(0.0, yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
+    const auto firstSlot = static_cast<qint64>(std::floor((yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
     const auto lastSlot = static_cast<qint64>(sceneryEnd / kTreeSlotM);
     for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
         for (const int side : {-1, 1}) {
             const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
-            const qint64 slotKey = static_cast<qint64>(std::fmod(slotDistance, lapLength) / kTreeSlotM) * 2 + (side > 0 ? 1 : 0);
+            // Before the start of a course that is not a loop, slots get their own keys.
+            const double lapSlot = slotDistance < 0.0 && !course.isLoop()
+                ? 1.0e7 - slotDistance
+                : std::fmod(std::fmod(slotDistance, lapLength) + lapLength, lapLength);
+            const qint64 slotKey = static_cast<qint64>(lapSlot / kTreeSlotM) * 2 + (side > 0 ? 1 : 0);
             TreeKind kind;
             if (land) {
                 const QPointF beside = mapPoint(slotDistance, side * (kRoadHalfWidthM + 10.0));
@@ -1634,6 +1648,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 if (!offRoad(key, onFirstLap(distance, treeMap), kTreeClearanceM))
                     continue;
                 if (land && std::abs(lateral) > kRealVergeWidthM && treesFor(land->coverAt(treeMap), 0.0).copies == 0)
+                    continue;
+                constexpr double kCrownClearM = 3.5;
+                if (land && land->nearBuilding(treeMap, kCrownClearM))
                     continue;
                 const double heightM = kind.minHeightM + scatter(key, 4) * kind.extraHeightM;
                 // On the verge the tree stands at the road's height, beyond it on the real ground.
@@ -1699,7 +1716,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         banners.append({climb.startM + climb.lengthM, tr("TOP"), kSprint});
     }
     for (const Banner &banner : std::as_const(banners)) {
-        if (banner.distance < std::max(0.0, yourDistance - kCameraBackM) || banner.distance > yourDistance + kViewDistanceM
+        if (banner.distance < yourDistance - kCameraBackM || banner.distance > yourDistance + kViewDistanceM
             || banner.distance > finishLine)
             continue;
         const double postLateral = kRoadHalfWidthM + 0.4;
@@ -1799,7 +1816,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Riders follow the road's line averaged over 16 m: the course is straight
     // pieces every ~20 m, and a sharper sample would swing them at each joint.
     auto smoothHeading = [&](double distance) {
-        const QPointF direction = project(std::min(distance + 8.0, lastDistance)) - project(std::max(0.0, distance - 8.0));
+        const QPointF direction = project(std::min(distance + 8.0, lastDistance)) - project(std::max(firstDistance, distance - 8.0));
         const double length = std::hypot(direction.x(), direction.y());
         return length > 0.01 ? direction / length : heading(distance);
     };
@@ -1829,7 +1846,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const RaceSimulation::Rider &rider = riders.at(index);
         if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
             continue;
-        const double distance = std::clamp(rider.distanceM, 0.0, lastDistance);
+        const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_laneOffsets.at(index));
         const QVector3D ground = toWorld(ground2d, height(distance));
@@ -1859,7 +1876,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         look.drafting = rider.isYou && drafting;
         // Lean into the bend as a real rider does (tan lean = v^2 / g r); a
         // sprinter also rocks the bike from side to side with each stroke.
-        const QPointF before = smoothHeading(std::max(0.0, distance - 6.0));
+        const QPointF before = smoothHeading(std::max(firstDistance, distance - 6.0));
         const QPointF after = smoothHeading(std::min(distance + 6.0, lastDistance));
         const double turnLeft = std::atan2(before.x() * after.y() - before.y() * after.x(),
                                            before.x() * after.x() + before.y() * after.y());

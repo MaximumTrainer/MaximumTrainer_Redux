@@ -337,20 +337,22 @@ private slots:
         auto *title = dialog->findChild<QLabel *>(QStringLiteral("label_nameWorkout"));
         QVERIFY(title);
         QCOMPARE(title->text(), course->name());
-        for (int index = 1; index < dialog->race()->riders().size(); ++index)
-            QCOMPARE(dialog->race()->gapToYouSec(index), 0.0);   // all on the start line
+        // Lined up in rows behind the start line, you at the back of the grid.
+        for (const RaceSimulation::Rider &rider : dialog->race()->riders())
+            QVERIFY(rider.distanceM < 0.0 && rider.distanceM >= dialog->race()->you().distanceM);
+        const double onTheGrid = dialog->race()->you().distanceM;
         dialog->enableTrainerControl();
 
         // Warming up: your W/kg and the bots' show, but nothing moves.
         ride(dialog, kThreeWattsPerKg, 600);
-        QCOMPARE(dialog->race()->you().distanceM, 0.0);
+        QCOMPARE(dialog->race()->you().distanceM, onTheGrid);
         QCOMPARE(dialog->race()->you().powerW, double(kThreeWattsPerKg));
         for (const RaceSimulation::Rider &rider : dialog->race()->riders())
             QVERIFY2(rider.powerW > 0.0, qPrintable(rider.name));
 
         dialog->start_or_pause_workout();   // start
         ride(dialog, kThreeWattsPerKg, 3500);
-        const double afterRiding = dialog->race()->you().distanceM;
+        const double afterRiding = dialog->race()->you().distanceM - onTheGrid;
         QVERIFY2(afterRiding > 5.0, qPrintable(QString::number(afterRiding)));
         QCOMPARE(dialog->race()->you().powerW, double(kThreeWattsPerKg));
 

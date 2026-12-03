@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QMap>
 
 #include "racebot.h"
 #include "racecourse.h"
@@ -75,6 +76,10 @@ private slots:
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_botsPedalAtARealCadence();
+    void start_ridersLineUpInRowsBehindTheLine();
+    void surroundings_treesKnowWhereTheHousesAre();
+    void surroundings_buildingPiecesAreSoundShapes_data();
+    void surroundings_buildingPiecesAreSoundShapes();
     void surroundings_mountainRoadsHaveRailsSignsAndChurches();
     void surroundings_buildingsTakeTheLocalLook();
     void surroundings_buildingsStayOffTheRoad_data();
@@ -805,6 +810,80 @@ void TstRace::pose_botsPedalAtARealCadence()
     QCOMPARE(RacePose::botCadenceRpm(3, false, Effort::Sprinting), 0);
     QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Climbing) < 75);
     QVERIFY(RacePose::botCadenceRpm(3, true, Effort::Sprinting) > 100);
+}
+
+// Like a real start: rows of five behind the line, you at the back of the grid.
+void TstRace::start_ridersLineUpInRowsBehindTheLine()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("mont-ventoux")), QStringLiteral("You"), 74, 9, 0.35);
+    for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 2026, 74))
+        race.addBot(bot);
+    QMap<double, int> perRow;
+    for (const RaceSimulation::Rider &rider : race.riders()) {
+        QVERIFY(rider.distanceM < 0.0);
+        ++perRow[rider.distanceM];
+    }
+    QCOMPARE(perRow.size(), 5);
+    for (auto row = perRow.cbegin(); row != perRow.cend(); ++row)
+        QVERIFY(row.value() <= RaceSimulation::kGridAcross);
+    QCOMPARE(race.you().distanceM, perRow.firstKey());   // the back row
+    QCOMPARE(perRow.first(), 1);
+
+    // Any slot can be yours; the bots fill the rest, one rider per slot.
+    for (const int slot : {0, 7, 20}) {
+        race.lineUp(slot);
+        QCOMPARE(race.you().distanceM, RaceSimulation::gridDistanceM(slot));
+        QMap<double, int> rows;
+        for (const RaceSimulation::Rider &rider : race.riders())
+            ++rows[rider.distanceM];
+        int total = 0;
+        for (auto row = rows.cbegin(); row != rows.cend(); ++row) {
+            QVERIFY(row.value() <= RaceSimulation::kGridAcross);
+            total += row.value();
+        }
+        QCOMPARE(total, 21);
+        QCOMPARE(rows.size(), 5);
+    }
+}
+
+// Trees come from the land cover; houses tell them where not to grow.
+void TstRace::surroundings_treesKnowWhereTheHousesAre()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land && !land->buildings().isEmpty());
+    for (const auto &building : land->buildings().mid(0, 50))
+        QVERIFY(land->nearBuilding(building.centre, 0.5));
+    QVERIFY(!land->nearBuilding(QPointF(0.0, 0.0), 3.5));   // the start line, on the road
+}
+
+void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+// The renderer draws convex anticlockwise pieces; a broken cut once left a
+// corner 10^16 m away.
+void TstRace::surroundings_buildingPiecesAreSoundShapes()
+{
+    QFETCH(QString, id);
+    const RaceCourse course = loadCourse(id);
+    for (const auto &building : course.surroundings()->buildings()) {
+        const QVector<QPointF> &corners = building.footprint;
+        for (qsizetype index = 0; index < corners.size(); ++index) {
+            const QPointF a = corners.at(index);
+            const QPointF b = corners.at((index + 1) % corners.size());
+            const QPointF c = corners.at((index + 2) % corners.size());
+            QVERIFY(std::hypot(b.x() - a.x(), b.y() - a.y()) < 400.0);
+            // Corners are stored to 0.1 m, so allow a degree or so of right turn.
+            const double lengths = std::hypot(b.x() - a.x(), b.y() - a.y()) * std::hypot(c.x() - b.x(), c.y() - b.y());
+            const double turn = (b.x() - a.x()) * (c.y() - b.y()) - (b.y() - a.y()) * (c.x() - b.x());
+            QVERIFY2(lengths < 1.0 || turn / lengths > -0.02,
+                     qPrintable(QStringLiteral("%1: turns right, sine %2").arg(id).arg(turn / lengths)));
+        }
+    }
 }
 
 void TstRace::surroundings_courseWithoutSceneryStillLoads()

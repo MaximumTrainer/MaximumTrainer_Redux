@@ -466,12 +466,16 @@ def signed_area(points):
 
 
 def is_convex(polygon):
+    """Every corner turns left and it winds round once (no star shapes)."""
     n = len(polygon)
+    if n < 3:
+        return False
     for k in range(n):
         a, b, c = polygon[k - 1], polygon[k], polygon[(k + 1) % n]
         if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-6:
             return False
-    return True
+    area = signed_area(polygon)
+    return area > 0 and abs(area - polygon_area(convex_hull(polygon))) <= 0.01 * area + 1e-6
 
 
 def convex_pieces(outline):
@@ -542,7 +546,10 @@ def footprint_pieces(points):
     if signed_area(outline) < 0:
         outline.reverse()
     pieces = convex_pieces(outline)
-    if not pieces:
+    # An outline OSM draws oddly (touching itself, doubled back) can split
+    # into nonsense; then the plain hull it is.
+    if not pieces or not all(is_convex(piece) for piece in pieces) \
+            or abs(sum(polygon_area(piece) for piece in pieces) - polygon_area(outline)) > 0.03 * polygon_area(outline):
         return [simplify_hull(hull)]
     return [simplify_hull(piece) for piece in pieces]
 
@@ -633,7 +640,9 @@ def clear_of_road(hull, route_xy):
             # Where p-q meets the clearance line.
             dp = side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) - ROAD_CLEARANCE_M
             dq = side * ((q[0] - a[0]) * nx + (q[1] - a[1]) * ny) - ROAD_CLEARANCE_M
-            u = dp / (dp - dq) if dp != dq else 0.0
+            # Kept on the edge: past a stretch's end the kept region is not a
+            # plain half plane, and an unclamped crossing can fly off.
+            u = min(1.0, max(0.0, dp / (dp - dq))) if dp != dq else 0.0
             return (p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u)
         clipped = []
         for k, p in enumerate(hull):
@@ -718,8 +727,9 @@ out geom;"""
             if base is None:
                 base = base_of(convex_hull(points))
             flat = [round(height, 1), wall, roof, pitched, round(base, 1)]
-            for x, y in piece:
-                flat += [round(x, 1), round(y, 1)]
+            # Stored to 0.1 m; the hull of the rounded corners stays convex.
+            for x, y in convex_hull([(round(x, 1), round(y, 1)) for x, y in piece]):
+                flat += [x, y]
             result.append(flat)
     return result
 
