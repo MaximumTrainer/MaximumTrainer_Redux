@@ -6,7 +6,6 @@
 #include "racesimulation.h"
 
 #include <QDateTime>
-#include <array>
 #include <QHash>
 #include <QImage>
 #include <QPixmap>
@@ -17,11 +16,11 @@
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTime>
-#include <QScopeGuard>
 #include <QPolygonF>
 #include <QVector3D>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -156,6 +155,7 @@ struct RiderLook {
     bool sprintFlash = false;
     Pose pose = Pose::Seated;
     bool drafting = false;
+    bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
 };
 
 // A rider on a bike, built in 3D around \a ground so it turns, climbs and
@@ -218,8 +218,10 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     };
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 70));
-    painter.drawPolygon(ring(0.75, 0.3));
+    if (!look.ghost) {
+        painter.setBrush(QColor(0, 0, 0, 70));
+        painter.drawPolygon(ring(0.75, 0.3));
+    }
     if (look.drafting) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(kDraft, std::max(1.5, 0.06 * pxPerM)));
@@ -324,7 +326,7 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     const double fromBehind = QVector3D::dotProduct(forward, cameraForward);
     const auto bibCentre = body((hipAlong + shoulderAlong) / 2.0, 0, (hipUp + shoulderUp) / 2.0 + 0.02);
     const double bibHeight = 0.16 * pxPerM;
-    if (fromBehind > 0.5 && bibCentre && bibHeight >= 9.0) {
+    if (!look.ghost && fromBehind > 0.5 && bibCentre && bibHeight >= 9.0) {
         const QRectF bib(bibCentre->x() - bibHeight * 0.7, bibCentre->y() - bibHeight / 2, bibHeight * 1.4, bibHeight);
         painter.setBrush(Qt::white);
         painter.drawRoundedRect(bib, 0.02 * pxPerM, 0.02 * pxPerM);
@@ -336,6 +338,76 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         painter.drawText(bib, Qt::AlignCenter, QString::number(look.number));
     }
     return head->first.y() - headR;
+}
+
+// Your best ride on the course, as a rider of light: the same rider drawn
+// off screen, turned into a pale silhouette with a soft halo, fading out
+// towards the wheels so it floats over the road, and shimmering a little.
+// Returns the screen y of the top of its head, as drawRider does.
+std::optional<double> drawGhost(QPainter &painter, const Lens &lens, const QVector3D &ground, const QVector3D &forward,
+                                const QVector3D &right, const QVector3D &up, const QVector3D &cameraForward,
+                                RiderLook look, const QPointF &base, double pxPerM, double shimmer)
+{
+    constexpr int kMaxLayerPx = 1400;
+    const QRectF box(base.x() - 1.7 * pxPerM, base.y() - 2.5 * pxPerM, 3.4 * pxPerM, 3.1 * pxPerM);
+    const QRect pixels = box.toAlignedRect().intersected(painter.window());
+    if (pixels.isEmpty() || pixels.width() > kMaxLayerPx || pixels.height() > kMaxLayerPx)
+        return std::nullopt;
+    const double ratio = painter.device()->devicePixelRatioF();
+    QImage rider((pixels.size() * ratio), QImage::Format_ARGB32_Premultiplied);
+    rider.setDevicePixelRatio(ratio);
+    rider.fill(Qt::transparent);
+    look.ghost = true;
+    look.jersey = QColor(0xe8, 0xf6, 0xff);
+    std::optional<double> top;
+    {
+        QPainter layer(&rider);
+        layer.setRenderHint(QPainter::Antialiasing);
+        layer.setFont(painter.font());
+        layer.translate(-pixels.topLeft());
+        top = drawRider(layer, lens, ground, forward, right, up, cameraForward, look);
+    }
+    if (!top)
+        return std::nullopt;
+
+    QImage light = rider;
+    {
+        QPainter tint(&light);
+        tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        QLinearGradient glow(0, 0, 0, pixels.height());
+        glow.setColorAt(0.0, QColor(0xf4, 0xfb, 0xff));
+        glow.setColorAt(1.0, RaceColours::kGhost);
+        tint.fillRect(QRectF(QPointF(0, 0), QSizeF(pixels.size())), glow);
+    }
+    const QSize blurred = (light.size() / 6).expandedTo(QSize(1, 1));
+    const QImage halo = light.scaled(blurred, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                            .scaled(light.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+    QImage ghost(rider.size(), QImage::Format_ARGB32_Premultiplied);
+    ghost.setDevicePixelRatio(ratio);
+    ghost.fill(Qt::transparent);
+    {
+        QPainter compose(&ghost);
+        const QRectF all(QPointF(0, 0), QSizeF(pixels.size()));
+        compose.setOpacity(0.75);
+        compose.drawImage(all, halo);
+        compose.setOpacity(0.5);
+        compose.drawImage(all, light);
+        compose.setOpacity(0.32);
+        compose.drawImage(all, rider);
+        compose.setOpacity(1.0);
+        compose.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        const double feet = base.y() - pixels.top();
+        QLinearGradient floating(0, feet - 1.1 * pxPerM, 0, feet + 0.2 * pxPerM);
+        floating.setColorAt(0.0, QColor(0, 0, 0, 255));
+        floating.setColorAt(1.0, QColor(0, 0, 0, 25));
+        compose.fillRect(all, floating);
+    }
+    painter.save();
+    painter.setOpacity(painter.opacity() * shimmer);
+    painter.drawImage(pixels.topLeft(), ghost);
+    painter.restore();
+    return top;
 }
 
 // Hills or mountains on the horizon, fixed to the compass so they swing past
@@ -1232,25 +1304,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     const double firstDistance = -kStartGridM - kLeadInM;
     const double raceSec = m_race->elapsedSec();
 
-    if (!m_climbs) {
-        QVector<Climb> climbs;
-        for (double from = 0.0; from < course.totalDistanceM();) {
-            const auto climb = course.nextClimb(from, 0.05, 300.0, course.totalDistanceM());
-            if (!climb)
-                break;
-            const double start = from + climb->startsInM;
-            // A hairpin's flatter turn splits a climb; under 500 m of easier
-            // road between two steep stretches is still the same climb.
-            constexpr double kSameClimbGapM = 500.0;
-            if (!climbs.isEmpty() && start - (climbs.last().startM + climbs.last().lengthM) < kSameClimbGapM)
-                climbs.last().lengthM = start + climb->lengthM - climbs.last().startM;
-            else
-                climbs.append({start, climb->lengthM, 0.0});
-            from = start + climb->lengthM + 1.0;
-        }
-        for (Climb &climb : climbs)
-            climb.grade = (course.elevationAt(climb.startM + climb.lengthM) - course.elevationAt(climb.startM)) / climb.lengthM;
-        m_climbs = climbs;
+    if (m_reliefM < 0.0) {
         double lowest = 1e9;
         double highest = -1e9;
         for (const RaceCourse::Point &point : course.points()) {
@@ -1922,10 +1976,12 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     banners.append({finishLine - 1000.0, tr("1 KM"), kCountdown});
     banners.append({finishLine - 500.0, tr("500 M"), kCountdown});
     banners.append({finishLine - 200.0, tr("200 M"), kCountdown});
-    for (const Climb &climb : std::as_const(*m_climbs)) {
-        banners.append({climb.startM, tr("CLIMB %1 km · %2 %").arg(climb.lengthM / 1000.0, 0, 'f', 1)
+    for (const RaceCourse::NamedClimb &climb : course.climbs()) {
+        const bool named = !climb.key.startsWith(QLatin1String("at-"));
+        const QString what = named ? climb.name.toUpper() : tr("CLIMB");
+        banners.append({climb.startM, tr("%1 %2 km · %3 %").arg(what).arg(climb.lengthM / 1000.0, 0, 'f', 1)
                                           .arg(climb.grade * 100.0, 0, 'f', 1), kSprint});
-        banners.append({climb.startM + climb.lengthM, tr("TOP"), kSprint});
+        banners.append({climb.endM(), tr("TOP"), kSprint});
     }
     for (const Banner &banner : std::as_const(banners)) {
         if (banner.distance < yourDistance - kCameraBackM || banner.distance > yourDistance + kViewDistanceM
@@ -2144,6 +2200,58 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.setPen(Qt::white);
             painter.drawText(tag, Qt::AlignCenter, name);
         }, rider.isYou ? std::nullopt : std::optional<QPointF>(base)});
+    }
+
+    // Your best ride up this climb, one lane over from you so the two of you never merge.
+    if (const std::optional<double> ghostAt = m_race->ghostDistanceM();
+        ghostAt && std::abs(*ghostAt - yourDistance) <= kViewDistanceM) {
+        const double yourLane = m_laneOffsets.isEmpty() ? (kLanes - 1) / 2.0 : m_laneOffsets.constFirst();
+        const double target = yourLane < (kLanes - 1) / 2.0 ? yourLane + 1.5 : yourLane - 1.5;
+        m_ghostLane = m_ghostLane < 0.0 ? target : glideLane(m_ghostLane, target, laneStep);
+        const double distance = std::clamp(*ghostAt, firstDistance, lastDistance);
+        const QPointF along = smoothHeading(distance);
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_ghostLane);
+        const QVector3D ground = toWorld(ground2d, height(distance));
+        const auto groundOnScreen = lens.project(ground);
+        const double nearCamera = groundOnScreen ? std::clamp((groundOnScreen->second - 3.0) / 3.0, 0.0, 1.0) : 0.0;
+        if (groundOnScreen && nearCamera > 0.0) {
+            const double slope = (height(distance + 3.0) - height(distance - 3.0)) / 6.0;
+            const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
+                                                static_cast<float>(-along.y())).normalized();
+            const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
+            RiderLook look;
+            const double ghostSpeed = std::max(0.0, m_race->ghostDistanceM(1.0).value_or(*ghostAt) - *ghostAt);
+            m_ghostPedalPhase = std::fmod(m_ghostPedalPhase - 88.0 / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
+            look.pedalPhase = ghostSpeed > 0.5 ? m_ghostPedalPhase : 0.0;
+            look.pose = course.gradeAt(distance) >= 0.08 ? Pose::Climbing : Pose::Seated;
+            const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
+            const QPointF base = groundOnScreen->first;
+            const double shimmer = (0.82 + 0.12 * std::sin(QDateTime::currentMSecsSinceEpoch() / 260.0)) * nearCamera;
+            // Tagged only once clear ahead of you, so the tag never sits on you.
+            constexpr double kTagAheadM = 3.0;
+            const bool tagged = *ghostAt - yourDistance > kTagAheadM;
+            sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, facing, base,
+                                                     pxPerM, look, shimmer, tagged]() {
+                const std::optional<double> top = drawGhost(painter, lens, ground, forward, right,
+                                                            QVector3D(0, 1, 0), facing, look, base, pxPerM, shimmer);
+                if (!top || !tagged || pxPerM < 6.0)
+                    return;
+                QFont tagFont = font();
+                tagFont.setBold(true);
+                painter.setFont(tagFont);
+                const QString label = tr("Your best");
+                const double width = QFontMetricsF(tagFont).horizontalAdvance(label) + 14;
+                const QRectF tag(base.x() - width / 2, *top - 24, width, 19);
+                if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(tag); }))
+                    return;
+                tags.append(tag);
+                painter.setPen(QPen(RaceColours::kGhost, 1.2));
+                painter.setBrush(QColor(10, 30, 45, 150));
+                painter.drawRoundedRect(tag, 9, 9);
+                painter.setPen(RaceColours::kGhost.lighter(115));
+                painter.drawText(tag, Qt::AlignCenter, label);
+            }, base});
+        }
     }
 
     std::sort(sprites.begin(), sprites.end(), [](const Sprite &a, const Sprite &b) { return a.depth > b.depth; });

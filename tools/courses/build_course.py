@@ -70,6 +70,7 @@ COURSES = {
         "name": "Mont-Royal circuit",
         "place": "Montréal, Canada",
         "laps": 3,
+        "climbs": [{"name": "Camillien-Houde", "atM": 1200}, {"name": "Côte de la Polytechnique", "atM": 6200}, {"name": "Côte Pagnuelo", "atM": 9450}],
         "loop": True,
         "router": "osm",   # the race circuit, street by street (one-ways closed for the race)
         "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],   # Quebec is 1.2 GB
@@ -102,6 +103,7 @@ COURSES = {
         "name": "Alpe d'Huez",
         "place": "Bourg-d'Oisans → Huez, France",
         "laps": 1,
+        "climbs": [{"name": "Alpe d'Huez", "atM": 6000}],
         "loop": False,
         "router": "car",
         "waypoints": [(45.05570, 6.03130), (45.07280, 6.04760), (45.09130, 6.06950)],
@@ -110,6 +112,7 @@ COURSES = {
         "name": "Mont Ventoux",
         "place": "Bédoin → summit, France",
         "laps": 1,
+        "climbs": [{"name": "Mont Ventoux", "atM": 12000}],
         "loop": False,
         "router": "car",
         "waypoints": [(44.12380, 5.17970), (44.17410, 5.27880)],
@@ -295,6 +298,7 @@ def build(course_id, spec):
         "attribution": f"Map data © OpenStreetMap contributors (ODbL). Elevation: {DEMS[dem]}.",
         "lapDistanceM": round(distances[-1], 1),
         "lapClimbM": round(climb, 1),
+        **({"climbs": spec["climbs"]} if "climbs" in spec else {}),
         "points": [[round(d, 1), round(lat, 6), round(lon, 6), round(e, 1)]
                    for (d, lat, lon), e in zip(samples, smoothed)],
     }

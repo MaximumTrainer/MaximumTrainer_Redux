@@ -1,5 +1,6 @@
 #include "raceview.h"
 
+#include "courserecords.h"
 #include "powerzones.h"
 #include "racecolours.h"
 #include "racesimulation.h"
@@ -11,11 +12,13 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
 
 using RaceColours::kDraft;
+using RaceColours::kGhost;
 using RaceColours::kRider;
 using RaceColours::kRoad;
 using RaceColours::kSprint;
@@ -31,7 +34,16 @@ constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
 constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
 
-QString clock(double seconds)
+// The ridden part of the mini map, a new colour each lap.
+QColor lapColour(int lap)
+{
+    static const std::array<QColor, 5> colours = {QColor(0x4c, 0xc0, 0x8f), QColor(0x4e, 0xa3, 0xff),
+                                                  QColor(0xc5, 0x8c, 0xff), QColor(0xff, 0xd3, 0x4d),
+                                                  QColor(0xff, 0x7a, 0xa8)};
+    return colours.at(static_cast<std::size_t>(std::max(0, lap - 1)) % colours.size());
+}
+
+QString raceClock(double seconds)
 {
     const int total = static_cast<int>(std::lround(std::abs(seconds)));
     const int hours = total / 3600;
@@ -46,7 +58,7 @@ QString gapText(double seconds)
 {
     if (std::abs(seconds) < 0.5)
         return QStringLiteral("0:00");
-    return (seconds < 0 ? QStringLiteral("−") : QStringLiteral("+")) + clock(seconds);
+    return (seconds < 0 ? QStringLiteral("−") : QStringLiteral("+")) + raceClock(seconds);
 }
 
 QString ordinal(int position)
@@ -63,6 +75,29 @@ QString ordinal(int position)
 }
 
 } // namespace
+
+QString RaceView::clockText(double seconds)
+{
+    return raceClock(seconds);
+}
+
+QString RaceView::gapText(double seconds)
+{
+    return ::gapText(seconds);
+}
+
+void RaceView::showClimbResult(const QString &climbName, double seconds, std::optional<double> previousBest)
+{
+    m_climbResult = ClimbResult{climbName, seconds, previousBest, QDateTime::currentMSecsSinceEpoch()};
+    update();
+}
+
+void RaceView::setFinishBest(std::optional<double> previousBest)
+{
+    m_finishCompared = true;
+    m_finishPreviousBest = previousBest;
+    update();
+}
 
 RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     : QWidget(parent), m_race(race)
@@ -148,6 +183,7 @@ void RaceView::paintEvent(QPaintEvent *)
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
+    paintClimbCard(painter, map);
     paintStandings(painter, standings);
     paintProfile(painter, profile);
     if (m_race->youFinished())
@@ -211,7 +247,9 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
     const QRectF top(panel.left() + 12, nameRow.bottom() + 2, panel.width() - 24, 26);
     if (course.isLoop()) {
         const int lap = std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1);
+        painter.setPen(lapColour(lap));
         painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, tr("Lap %1/%2").arg(lap).arg(course.laps()));
+        painter.setPen(palette().color(QPalette::Text));
     }
     painter.drawText(top, Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("%1 %").arg(qRound(share * 100)));
 
@@ -224,8 +262,22 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
 
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::PlaceholderText));
-    painter.drawText(QRectF(panel.left() + 12, bar.bottom() + 4, panel.width() - 24, 20), Qt::AlignLeft | Qt::AlignVCenter,
+    const QRectF bottomRow(panel.left() + 12, bar.bottom() + 4, panel.width() - 24, 20);
+    painter.drawText(bottomRow, Qt::AlignLeft | Qt::AlignVCenter,
                      tr("%1 / %2 km").arg(done / 1000.0, 0, 'f', 1).arg(course.totalDistanceM() / 1000.0, 0, 'f', 1));
+    if (const std::optional<double> behind = m_race->bestRideGapSec(); behind && m_race->elapsedSec() > 0.0) {
+        const QString gap = gapText(*behind);
+        QFont gapFont = font();
+        gapFont.setBold(true);
+        painter.setFont(gapFont);
+        painter.setPen(*behind > 0.5 ? kSprint : kDraft);
+        painter.drawText(bottomRow, Qt::AlignRight | Qt::AlignVCenter, gap);
+        painter.setFont(font());
+        const bool lightCard = palette().color(QPalette::Base).lightness() > 128;
+        painter.setPen(lightCard ? kGhost.darker(170) : kGhost);
+        const double gapWidth = QFontMetricsF(gapFont).horizontalAdvance(gap);
+        painter.drawText(bottomRow.adjusted(0, 0, -gapWidth - 6, 0), Qt::AlignRight | Qt::AlignVCenter, tr("Your best"));
+    }
 }
 
 QRectF RaceView::progressPanelRect(const QRectF &mapArea) const
@@ -290,27 +342,150 @@ double RaceView::glideLane(double current, double target, double stepSec)
 void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
 {
     const RaceCourse &course = m_race->course();
-    const QRectF box(mapArea.left() + 12, progressPanelRect(mapArea).bottom() + 10, 260, 190);
-    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-    painter.setBrush(palette().color(QPalette::Base));
-    painter.drawRoundedRect(box, 6, 6);
-
-    QPainterPath road;
-    for (int index = 0; index < course.points().size(); ++index) {
-        const QPointF point = routePoint(course.points().at(index).distanceM, box, m_projectedBounds, 10.0);
-        index == 0 ? road.moveTo(point) : road.lineTo(point);
-    }
-    painter.setPen(QPen(kRoad.lighter(130), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(road);
-
+    const QRectF box = overviewRect(mapArea);
+    // Always dark and see-through: it sits on the scenery in either theme.
     painter.setPen(Qt::NoPen);
-    for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 0; --index) {
-        const RaceSimulation::Rider &rider = m_race->riders().at(index);
-        painter.setBrush(rider.isYou ? kYou : kRider);
-        const double radius = rider.isYou ? 4.5 : 2.5;
-        painter.drawEllipse(routePoint(rider.distanceM, box, m_projectedBounds, 10.0), radius, radius);
+    painter.setBrush(QColor(0, 0, 0, 60));
+    painter.drawRoundedRect(box.translated(0, 2), 8, 8);
+    painter.setPen(QPen(QColor(255, 255, 255, 45), 1));
+    painter.setBrush(QColor(0x12, 0x18, 0x22, 220));
+    painter.drawRoundedRect(box, 8, 8);
+
+    const QVector<RaceCourse::Point> &points = course.points();
+    auto routeUpTo = [&](double lapM) {
+        QPainterPath path;
+        bool first = true;
+        for (const RaceCourse::Point &point : points) {
+            const double distance = std::min(point.distanceM, lapM);
+            const QPointF at = routePoint(distance, box, m_projectedBounds, 10.0);
+            first ? path.moveTo(at) : path.lineTo(at);
+            first = false;
+            if (point.distanceM >= lapM)
+                break;
+        }
+        return path;
+    };
+    const QPainterPath road = routeUpTo(course.lapDistanceM());
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(QColor(0, 0, 0, 170), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPath(road);
+    const double done = std::clamp(m_race->you().distanceM, 0.0, course.totalDistanceM());
+    const int lap = course.isLoop() ? std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1) : 1;
+    // Laps already ridden show under this one in their own colour.
+    painter.setPen(QPen(lap > 1 ? lapColour(lap - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPath(road);
+    const double intoLap = done - (lap - 1) * course.lapDistanceM();
+    if (intoLap > 0.0) {
+        painter.setPen(QPen(lapColour(lap), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPath(routeUpTo(intoLap));
     }
+    const QPointF start = routePoint(0.0, box, m_projectedBounds, 10.0);
+    painter.setPen(QPen(Qt::white, 2));
+    painter.setBrush(Qt::black);
+    painter.drawRect(QRectF(start.x() - 3.5, start.y() - 3.5, 7, 7));
+
+    painter.setPen(QPen(QColor(0x12, 0x18, 0x22), 1));
+    for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 1; --index) {
+        painter.setBrush(kRider);
+        painter.drawEllipse(routePoint(m_race->riders().at(index).distanceM, box, m_projectedBounds, 10.0), 3.0, 3.0);
+    }
+    if (const std::optional<double> ghostAt = m_race->ghostDistanceM()) {
+        painter.setPen(QPen(kGhost, 2));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(routePoint(*ghostAt, box, m_projectedBounds, 10.0), 4.5, 4.5);
+        painter.setPen(Qt::NoPen);
+    }
+    painter.setPen(QPen(Qt::white, 1.5));
+    painter.setBrush(kYou);
+    painter.drawEllipse(routePoint(m_race->you().distanceM, box, m_projectedBounds, 10.0), 5.0, 5.0);
+}
+
+QRectF RaceView::overviewRect(const QRectF &mapArea) const
+{
+    return {mapArea.left() + 12, progressPanelRect(mapArea).bottom() + 10, 260, 190};
+}
+
+void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
+{
+    // The climb you are on, timed from its foot, against your best up it;
+    // then for a while after the top, how that went.
+    constexpr qint64 kResultShownMs = 12000;
+    const QRectF card(mapArea.left() + 12, overviewRect(mapArea).bottom() + 10, 260, 66);
+    if (card.bottom() > mapArea.bottom() - 8)
+        return;
+    const QVector<RaceCourse::NamedClimb> &climbs = m_race->course().climbs();
+    const std::optional<RaceSimulation::OnClimb> on = m_race->onClimb();
+    const bool showResult = !on && m_climbResult
+        && QDateTime::currentMSecsSinceEpoch() - m_climbResult->shownAtMs < kResultShownMs;
+    if (!on && !showResult)
+        return;
+
+    QColor fill = palette().color(QPalette::Base);
+    fill.setAlpha(240);
+    painter.setPen(QPen(RaceColours::kSprint, 1.5));
+    painter.setBrush(fill);
+    painter.drawRoundedRect(card, 8, 8);
+
+    const QRectF titleRow(card.left() + 12, card.top() + 6, card.width() - 24, 18);
+    const QRectF timeRow(card.left() + 12, titleRow.bottom() + 2, card.width() - 24, 30);
+    QFont title = font();
+    title.setBold(true);
+    QFont big = font();
+    big.setBold(true);
+    big.setPointSizeF(font().pointSizeF() * 1.45);
+    QFont small = font();
+    small.setPointSizeF(font().pointSizeF() * 0.92);
+
+    QString name;
+    QString right;
+    double seconds = 0.0;
+    QString verdict;
+    QColor verdictColour = palette().color(QPalette::PlaceholderText);
+    if (on) {
+        const RaceCourse::NamedClimb &climb = climbs.at(on->climb);
+        name = climb.name;
+        const double done = std::clamp(m_race->you().distanceM - climb.startM, 0.0, climb.lengthM);
+        right = tr("%1 km to the top").arg((climb.lengthM - done) / 1000.0, 0, 'f', 1);
+        seconds = m_race->elapsedSec() - on->startedAtSec;
+        if (const std::optional<double> behind = m_race->climbGhostGapSec()) {
+            verdict = tr("%1 on your best").arg(gapText(*behind));
+            verdictColour = *behind > 0.5 ? RaceColours::kSprint : kDraft;
+        } else if (const auto best = m_records ? m_records->climbOn(climb.key, climb.lengthM) : std::nullopt) {
+            verdict = tr("best %1").arg(clockText(best->seconds));
+        }
+        const QRectF bar(card.left() + 12, card.bottom() - 7, card.width() - 24, 3);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().color(QPalette::Mid));
+        painter.drawRect(bar);
+        painter.setBrush(RaceColours::kSprint);
+        painter.drawRect(QRectF(bar.left(), bar.top(), bar.width() * done / climb.lengthM, bar.height()));
+    } else {
+        name = m_climbResult->name;
+        right = tr("TOP");
+        seconds = m_climbResult->seconds;
+        if (!m_climbResult->previousBest) {
+            verdict = tr("first time up");
+        } else if (seconds < *m_climbResult->previousBest) {
+            verdict = tr("new best! %1").arg(gapText(seconds - *m_climbResult->previousBest));
+            verdictColour = kDraft;
+        } else {
+            verdict = tr("%1 on your best").arg(gapText(seconds - *m_climbResult->previousBest));
+        }
+    }
+
+    painter.setFont(small);
+    painter.setPen(palette().color(QPalette::PlaceholderText));
+    const double rightWidth = QFontMetricsF(small).horizontalAdvance(right);
+    painter.drawText(titleRow, Qt::AlignRight | Qt::AlignVCenter, right);
+    painter.setFont(title);
+    painter.setPen(palette().color(QPalette::Text));
+    painter.drawText(titleRow.adjusted(0, 0, -rightWidth - 8, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetrics(title).elidedText(name, Qt::ElideRight, static_cast<int>(titleRow.width() - rightWidth - 8)));
+    painter.setFont(big);
+    painter.drawText(timeRow, Qt::AlignLeft | Qt::AlignVCenter, clockText(seconds));
+    painter.setFont(verdictColour == palette().color(QPalette::PlaceholderText) ? font() : title);
+    painter.setPen(verdictColour);
+    painter.drawText(timeRow, Qt::AlignRight | Qt::AlignVCenter, verdict);
 }
 
 QRectF RaceView::nowCardRect(const QRectF &mapArea) const
@@ -703,9 +878,9 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &area) const
         painter.setPen(muted);
         QString right;
         if (rider.isYou)
-            right = rider.finishTimeSec ? clock(*rider.finishTimeSec) : QString();
+            right = rider.finishTimeSec ? raceClock(*rider.finishTimeSec) : QString();
         else if (rider.finishTimeSec && !you.finishTimeSec)
-            right = clock(*rider.finishTimeSec);
+            right = raceClock(*rider.finishTimeSec);
         else
             right = gapText(m_race->gapToYouSec(index));
         painter.drawText(gapCell, Qt::AlignVCenter | Qt::AlignRight, right);
@@ -802,7 +977,8 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
 void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
 {
     const RaceSimulation::Rider &you = m_race->you();
-    const QRectF box(area.center().x() - 170, area.center().y() - 55, 340, 110);
+    const double boxHeight = m_finishCompared ? 134 : 110;
+    const QRectF box(area.center().x() - 170, area.center().y() - boxHeight / 2, 340, boxHeight);
     painter.setPen(QPen(kYou, 2));
     painter.setBrush(palette().color(QPalette::Base));
     painter.drawRoundedRect(box, 10, 10);
@@ -816,8 +992,26 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
                      tr("Finished %1").arg(ordinal(m_race->yourPosition())));
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::PlaceholderText));
-    painter.drawText(box.adjusted(0, 0, 0, -18), Qt::AlignHCenter | Qt::AlignBottom,
+    const double finish = you.finishTimeSec.value_or(0.0);
+    painter.drawText(box.adjusted(0, 0, 0, m_finishCompared ? -42 : -18), Qt::AlignHCenter | Qt::AlignBottom,
                      tr("%1 of %2 riders · %3").arg(ordinal(m_race->yourPosition()))
                          .arg(m_race->riders().size())
-                         .arg(clock(you.finishTimeSec.value_or(0.0))));
+                         .arg(raceClock(finish)));
+    if (!m_finishCompared)
+        return;
+    QString verdict;
+    QColor colour = kGhost;
+    if (!m_finishPreviousBest) {
+        verdict = tr("Your first ride here: next time it is your ghost");
+    } else if (finish < *m_finishPreviousBest) {
+        verdict = tr("New course best! %1").arg(gapText(finish - *m_finishPreviousBest));
+        colour = kDraft;
+    } else {
+        verdict = tr("%1 on your best (%2)").arg(gapText(finish - *m_finishPreviousBest), raceClock(*m_finishPreviousBest));
+    }
+    QFont bold = font();
+    bold.setBold(true);
+    painter.setFont(bold);
+    painter.setPen(colour);
+    painter.drawText(box.adjusted(0, 0, 0, -16), Qt::AlignHCenter | Qt::AlignBottom, verdict);
 }

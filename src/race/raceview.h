@@ -9,6 +9,7 @@
 
 #include <optional>
 
+class CourseRecords;
 class RaceSimulation;
 
 /// The race screen: progress bar, the road in 3D from a camera behind you with
@@ -58,6 +59,19 @@ public:
     /// eased, and never faster than about a lane a second.
     static double glideLane(double current, double target, double stepSec);
 
+    /// Your bests on this course, for the climb card. Not owned.
+    void setCourseRecords(const CourseRecords *records) { m_records = records; }
+    /// You topped \a climbName in \a seconds; \a previousBest is what your
+    /// best was before (none: the first time up). Shown under the map for a while.
+    void showClimbResult(const QString &climbName, double seconds, std::optional<double> previousBest);
+    /// The finish card compares your time with \a previousBest (none: your first ride here).
+    void setFinishBest(std::optional<double> previousBest);
+
+    /// "1:05:09" / "4:05".
+    static QString clockText(double seconds);
+    /// "+0:12" (behind), "−0:12" (ahead).
+    static QString gapText(double seconds);
+
 signals:
     void gearUpClicked();
     void gearDownClicked();
@@ -83,6 +97,8 @@ private:
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;
+    void paintClimbCard(QPainter &painter, const QRectF &mapArea) const;
+    QRectF overviewRect(const QRectF &mapArea) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     double gapM(int riderIndex) const;
@@ -105,12 +121,6 @@ private:
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
-    struct Climb {
-        double startM;
-        double lengthM;
-        double grade;
-    };
-    mutable std::optional<QVector<Climb>> m_climbs;   // the course's climbs, found once
     mutable double m_reliefM = -1.0;                  // highest minus lowest point
     mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
     mutable QImage m_terrainImage;                    // the ground out to the horizon, drawn at half size
@@ -136,6 +146,18 @@ private:
     mutable QRectF m_gearUpRect;
     mutable QRectF m_gearDownRect;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
+    mutable double m_ghostLane = -1.0;
+    mutable double m_ghostPedalPhase = 0.0;
+    const CourseRecords *m_records = nullptr;
+    struct ClimbResult {
+        QString name;
+        double seconds = 0.0;
+        std::optional<double> previousBest;
+        qint64 shownAtMs = 0;
+    };
+    std::optional<ClimbResult> m_climbResult;
+    bool m_finishCompared = false;
+    std::optional<double> m_finishPreviousBest;
 };
 
 #endif // RACEVIEW_H

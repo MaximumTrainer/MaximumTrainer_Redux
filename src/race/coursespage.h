@@ -44,6 +44,8 @@ signals:
     void weightEdited(double weightKg);
 
 private:
+    void showBests();
+
     QVector<RaceCourse> m_courses;
     QLineEdit *m_search = nullptr;
     QTreeWidget *m_courseList = nullptr;

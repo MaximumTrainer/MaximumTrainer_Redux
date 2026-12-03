@@ -321,6 +321,21 @@ int main(int argc, char *argv[]) {
         constexpr double kRiderKg = 72.0;
         RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
         for (const RaceBot &bot : RaceBot::defaultField(42)) race.addBot(bot);
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_GHOST")) {
+            // A best ride a little stronger than this one, to race up the climbs.
+            RaceSimulation best(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+            const double ghostWattsPerKg = qEnvironmentVariable("MT_PREVIEW_GHOST").toDouble();
+            best.setYourPower((ghostWattsPerKg > 0.0 ? ghostWattsPerKg : 3.05) * kRiderKg);
+            while (!best.youFinished())
+                best.step(0.25);
+            race.setBestRide(RaceGhost(best.yourTrack(), best.you().finishTimeSec.value_or(best.elapsedSec()),
+                                       course->totalDistanceM()));
+            for (const RaceSimulation::ClimbEffort &effort : best.climbEfforts()) {
+                const RaceCourse::NamedClimb &climb = course->climbs().at(effort.climb);
+                if (!race.hasClimbGhost(climb.key))
+                    race.setClimbGhost(climb.key, RaceGhost(effort.track, effort.seconds, climb.lengthM));
+            }
+        }
         RaceView view(&race);
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);

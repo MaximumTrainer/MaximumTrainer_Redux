@@ -2,6 +2,7 @@
 
 #include "racescenery.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -45,6 +46,12 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         course.m_laps = 1;
     if (const auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject()))
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
+    QVector<ClimbName> names;
+    for (const auto &value : object.value(QStringLiteral("climbs")).toArray()) {
+        const QJsonObject climb = value.toObject();
+        names.append({climb.value(QStringLiteral("name")).toString(), climb.value(QStringLiteral("atM")).toDouble()});
+    }
+    course.findClimbs(names);
     return course;
 }
 
@@ -54,6 +61,49 @@ std::optional<RaceCourse> RaceCourse::fromFile(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         return std::nullopt;
     return fromJson(file.readAll());
+}
+
+void RaceCourse::findClimbs(const QVector<ClimbName> &names)
+{
+    // Over 5 % for 300 m. A hairpin's flatter turn splits a climb; under
+    // 500 m of easier road between two steep stretches is still the same climb.
+    constexpr double kMinGrade = 0.05;
+    constexpr double kMinLengthM = 300.0;
+    constexpr double kSameClimbGapM = 500.0;
+    QVector<NamedClimb> found;
+    for (double from = 0.0; from < m_lapDistanceM;) {
+        const auto climb = nextClimb(from, kMinGrade, kMinLengthM, m_lapDistanceM);
+        if (!climb || from + climb->startsInM >= m_lapDistanceM)
+            break;
+        const double start = from + climb->startsInM;
+        const double length = std::min(climb->lengthM, m_lapDistanceM - start);
+        if (!found.isEmpty() && start - found.constLast().endM() < kSameClimbGapM)
+            found.last().lengthM = start + length - found.constLast().startM;
+        else
+            found.append({QString(), QString(), start, length, 0.0, 1});
+        from = start + length + 1.0;
+    }
+    for (NamedClimb &climb : found) {
+        climb.grade = (elevationAt(climb.endM()) - elevationAt(climb.startM)) / climb.lengthM;
+        const auto named = std::find_if(names.cbegin(), names.cend(), [&](const ClimbName &name) {
+            return name.atM >= climb.startM && name.atM <= climb.endM();
+        });
+        if (named != names.cend()) {
+            climb.name = named->name;
+            climb.key = named->name;
+        } else {
+            climb.name = QCoreApplication::translate("RaceCourse", "Climb at %1 km").arg(climb.startM / 1000.0, 0, 'f', 1);
+            climb.key = QStringLiteral("at-%1").arg(qRound(climb.startM / 100.0) * 100);
+        }
+    }
+    m_climbs.clear();
+    for (int lap = 1; lap <= m_laps; ++lap) {
+        for (NamedClimb climb : std::as_const(found)) {
+            climb.startM += (lap - 1) * m_lapDistanceM;
+            climb.lap = lap;
+            m_climbs.append(climb);
+        }
+    }
 }
 
 double RaceCourse::lapPosition(double raceDistanceM) const

@@ -49,6 +49,7 @@ class TrendChart;            // live 30 s trend in a metric card
 class GroupSession;
 class GroupPanel;
 class RaceCourse;
+class CourseRecords;
 class RaceSimulation;
 class RaceView;
 class GroupRideCoordinator;
@@ -508,8 +509,12 @@ private:
     GroupRideCoordinator *m_groupRide = nullptr;
 
     void stepRace();
+    void noteCourseRecords();   // climb times at each top, the ride at the finish
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
+    std::unique_ptr<CourseRecords> m_courseRecords;   // your bests on the course: the ghost and climb times
+    qsizetype m_climbEffortsSeen = 0;
+    bool m_courseRecordsFinished = false;
     RaceView *m_raceView = nullptr;
     QTimer *m_raceTimer = nullptr;
     QElapsedTimer m_raceClock;

@@ -3,7 +3,9 @@
 
 #include "racebot.h"
 #include "racecourse.h"
+#include "raceghost.h"
 
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -75,9 +77,47 @@ public:
     /// Time gap from you to \a riderIndex in seconds: negative = ahead of you.
     double gapToYouSec(int riderIndex) const;
 
+    /// Your ride so far: race distance at each whole second.
+    const QVector<float> &yourTrack() const { return m_yourTrack; }
+
+    /// Your best finish on the course, to compare with as you go (not raced on the road).
+    void setBestRide(const RaceGhost &ride) { m_bestRide = ride; }
+    const std::optional<RaceGhost> &bestRide() const { return m_bestRide; }
+    /// How far behind your best ride you are, in seconds (negative: ahead),
+    /// at the point you have reached.
+    std::optional<double> bestRideGapSec() const;
+
+    /// Your best ride up the climb \a key (metres from its foot each second).
+    /// It sets off from the foot with you and races you to the top; it does
+    /// not draft or shelter anyone.
+    void setClimbGhost(const QString &key, const RaceGhost &ghost) { m_climbGhosts.insert(key, ghost); }
+    bool hasClimbGhost(const QString &key) const { return m_climbGhosts.contains(key); }
+    /// Where the climb's ghost is \a aheadSec from now; nothing off the climbs.
+    std::optional<double> ghostDistanceM(double aheadSec = 0.0) const;
+    /// How far behind the climb's ghost you are, in seconds (negative: ahead of it).
+    std::optional<double> climbGhostGapSec() const;
+
+    /// A climb you rode from foot to top: its index in course().climbs(), and
+    /// the metres from its foot at each second.
+    struct ClimbEffort {
+        int climb = 0;
+        double seconds = 0.0;
+        QVector<float> track;
+    };
+    const QVector<ClimbEffort> &climbEfforts() const { return m_climbEfforts; }
+    /// The climb you are on now (index in course().climbs()) and the race
+    /// time you started it.
+    struct OnClimb {
+        int climb = 0;
+        double startedAtSec = 0.0;
+    };
+    std::optional<OnClimb> onClimb() const;
+
 private:
     void updateDrafting();
     double speedAfter(int riderIndex, double watts, double dtSec, double grade) const;
+    void noteYourProgress(double fromM, double toM, double fromSec, double toSec);
+    const RaceGhost *activeClimbGhost(double *footM, double *startedAtSec) const;
 
     RaceCourse m_course;
     QVector<Rider> m_riders;          // index 0 is you
@@ -86,6 +126,11 @@ private:
     double m_yourPowerW = 0.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     double m_elapsedSec = 0.0;
+    QVector<float> m_yourTrack;
+    std::optional<RaceGhost> m_bestRide;
+    QHash<QString, RaceGhost> m_climbGhosts;
+    QVector<ClimbEffort> m_climbEfforts;
+    QVector<std::optional<double>> m_climbStartSec;   // per climb, once you pass its foot
 };
 
 #endif // RACESIMULATION_H

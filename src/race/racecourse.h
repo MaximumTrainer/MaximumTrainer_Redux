@@ -30,6 +30,18 @@ public:
         double averageGrade = 0.0;   // 0.08 = 8 %
     };
 
+    /// One climb of the race, found from the road's gradient. On a loop it
+    /// comes round each lap: the laps share its \a key and \a name.
+    struct NamedClimb {
+        QString key;          // stable across laps and rides: the name, or where it starts in the lap
+        QString name;         // from the course file, or "Climb at 3.2 km"
+        double startM = 0.0;  // race distance of its foot
+        double lengthM = 0.0;
+        double grade = 0.0;
+        int lap = 1;
+        double endM() const { return startM + lengthM; }
+    };
+
     static std::optional<RaceCourse> fromJson(const QByteArray &json);
     static std::optional<RaceCourse> fromFile(const QString &path);
 
@@ -57,9 +69,16 @@ public:
     /// more, starting within \a lookAheadM of the rider. Empty when none.
     std::optional<Climb> nextClimb(double raceDistanceM, double minGrade = 0.06,
                                    double minLengthM = 200.0, double lookAheadM = 3000.0) const;
+    /// Every climb of the race, in order (each lap's on a loop).
+    const QVector<NamedClimb> &climbs() const { return m_climbs; }
 
 private:
     double lapPosition(double raceDistanceM) const;
+    struct ClimbName {
+        QString name;
+        double atM;   // a point on the climb, along the lap
+    };
+    void findClimbs(const QVector<ClimbName> &names);
 
     QString m_id;
     QString m_name;
@@ -69,6 +88,7 @@ private:
     bool m_loop = false;
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
+    QVector<NamedClimb> m_climbs;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;
 };
 

@@ -13,6 +13,7 @@
 #include <QSplitter>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "account.h"
@@ -20,6 +21,8 @@
 #include "managerachievement.h"
 #include "racecourse.h"
 #include "racesimulation.h"
+#include "raceghost.h"
+#include "courserecords.h"
 #include "achievementcatalog.h"
 #include "raceview.h"
 #include "radio.h"
@@ -114,6 +117,15 @@ private slots:
             race.setYourPower(kThreeWattsPerKg);
             race.step(0.25);
         }
+        // Your best ride up the climb a few metres up the road: its glow is drawn each frame too.
+        const RaceCourse::NamedClimb &climb = course->climbs().constFirst();
+        const std::optional<RaceSimulation::OnClimb> on = race.onClimb();
+        QVERIFY(on);
+        QVector<float> ghostTrack;
+        for (int second = 0; second <= static_cast<int>(race.elapsedSec() - on->startedAtSec) + 60; ++second)
+            ghostTrack.append(static_cast<float>(std::min(climb.lengthM, 6.0 + second * 2.5)));
+        race.setClimbGhost(climb.key, RaceGhost(ghostTrack, ghostTrack.size() - 1.0, climb.lengthM));
+        QVERIFY(race.ghostDistanceM());
         RaceView view(&race);
         view.resize(1350, 640);
         QImage frame(view.size(), QImage::Format_ARGB32_Premultiplied);
@@ -127,7 +139,7 @@ private slots:
             view.render(&frame);
         }
         const double frameMs = clock.nsecsElapsed() / 1e6 / kFrames;
-        qInfo("sprint with %d bots: %.2f ms per frame (budget 40 ms)", RaceBot::kMaxBots, frameMs);
+        qInfo("sprint with %d bots and a ghost: %.2f ms per frame (budget 40 ms)", RaceBot::kMaxBots, frameMs);
         QVERIFY2(frameMs < 20.0, qPrintable(QStringLiteral("%1 ms per frame").arg(frameMs)));
     }
 
@@ -290,6 +302,47 @@ private slots:
 
         m_account->start_trigger = 3;
         delete dialog;
+    }
+
+    // Your best time up a climb comes back as a ghost the next time you ride
+    // the course, and your best finish as the gap to beat; a best ridden on
+    // an older version of the road does not.
+    void bestRide_comesBackAsAGhost()
+    {
+        m_account->weight_kg = kRiderKg;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        QTemporaryDir directory;
+        CourseRecords::setDirectoryForTesting(directory.path());
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(course.has_value());
+        const QDateTime when(QDate(2026, 12, 1), QTime(9, 0));
+        CourseRecords records = CourseRecords::load(course->id());
+        const RaceCourse::NamedClimb &houde = course->climbs().constFirst();
+        QCOMPARE(houde.key, QStringLiteral("Camillien-Houde"));
+        QVERIFY(records.offerRide({4000.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 9.0f, 17.0f}}));
+        QVERIFY(records.offerClimb(houde.key, {500.0, when, houde.lengthM, {0.0f, 3.0f, 7.0f}}));
+        QVERIFY(records.save());
+
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        QVERIFY(dialog->race()->bestRide());
+        QCOMPARE(dialog->race()->bestRide()->finishSec(), 4000.0);
+        QVERIFY(dialog->race()->hasClimbGhost(houde.key));
+        QVERIFY(!dialog->race()->hasClimbGhost(QStringLiteral("Côte Pagnuelo")));
+        delete dialog;
+
+        // Another version of the road: a new first.
+        CourseRecords older = CourseRecords::load(course->id());
+        older.offerRide({1.0, when, course->lapDistanceM() + 50.0, {0.0f, 5.0f}});
+        older.offerClimb(houde.key, {1.0, when, houde.lengthM + 50.0, {0.0f, 5.0f}});
+        QVERIFY(older.save());
+        dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        QVERIFY(!dialog->race()->bestRide());
+        QVERIFY(!dialog->race()->hasClimbGhost(houde.key));
+        delete dialog;
+        CourseRecords::setDirectoryForTesting(QString());
     }
 
     // Riders drift across the road, they never jump: at most about a lane a
