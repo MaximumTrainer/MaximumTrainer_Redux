@@ -103,12 +103,18 @@ COURSES = {
         "rule": city_rule,
         "margin_m": 4000, "terrain_step_m": 100, "cover_margin_m": 1200,
         "near_buildings_m": 300, "near_min_m": 20, "tall_buildings_m": 4500, "tall_min_m": 90,
-        "landmarks": [],
+        "style": "newyork", "place_signs": False, "guard_rails": False,
+        "landmarks": [
+            {"kind": "fountain", "lat": 40.77406, "lon": -73.97087, "height": 8},    # Bethesda Fountain
+            {"kind": "bowbridge", "lat": 40.77577, "lon": -73.97188, "height": 4},   # Bow Bridge
+            {"kind": "castle", "lat": 40.77943, "lon": -73.96913, "height": 20},     # Belvedere Castle
+        ],
     },
     "longchamp": {
         "rule": city_rule,
         "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 400, "tall_buildings_m": 7500, "tall_min_m": 60,
+        "style": "paris", "place_signs": False, "guard_rails": False,
         "landmarks": [
             {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
         ],
@@ -117,6 +123,7 @@ COURSES = {
         "rule": alpine_rule,
         "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "alpine", "place_signs": True, "guard_rails": True,
         # The 21 numbered hairpins, counted down from the bottom.
         "hairpins_from": 21,
         "landmarks": [],
@@ -125,6 +132,7 @@ COURSES = {
         "rule": ventoux_rule,
         "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "provence", "place_signs": True, "guard_rails": True,
         "landmarks": [
             # The red and white TDF mast on the summit station.
             {"kind": "mast", "lat": 44.17376, "lon": 5.27778, "height": 78},
@@ -164,12 +172,22 @@ def http_get(url):
 
 def overpass(query):
     body = urllib.parse.urlencode({"data": query}).encode()
-    key = "overpass" + query
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = CACHE_DIR / hashlib.sha1(("overpass" + query).encode()).hexdigest()
+    if path.exists():
+        try:
+            return json.loads(path.read_bytes())["elements"]
+        except (ValueError, KeyError):
+            path.unlink()   # a server's error page, cached by mistake
     for server in OVERPASS_SERVERS:
         try:
-            return json.loads(cached(key, lambda: fetch_url(server, body, attempts=2)))["elements"]
-        except RuntimeError as error:
-            print(f"   {error}; trying the next server")
+            data = fetch_url(server, body, attempts=2)
+            elements = json.loads(data)["elements"]
+        except (RuntimeError, ValueError, KeyError) as error:
+            print(f"   {server}: {str(error)[:80]}; trying the next server")
+            continue
+        path.write_bytes(data)
+        return elements
     raise RuntimeError("every Overpass server failed")
 
 
@@ -419,6 +437,55 @@ def simplify_hull(hull, max_points=10):
     return hull
 
 
+# Walls and roofs (0xRRGGBB) by the look of the place; small buildings get a
+# pitched roof where that is the local way.
+STYLES = {
+    "newyork": {"walls": [0xa0624c, 0x7a5545, 0xd6ccb6, 0x8a9fb4, 0xa8aaad, 0xc9b79c],
+                "roofs": [0x5a5a5e], "pitched_below_m": 0, "tower_walls": [0x8a9fb4, 0x9fb3c4, 0xb8bcc0, 0xc9c0ae]},
+    "paris": {"walls": [0xe0d6be, 0xd2c7ae, 0xe8e0cc], "roofs": [0x7d8690],
+              "pitched_below_m": 10, "tower_walls": [0x8fa6ba, 0xa9b6c2, 0x7d93a8]},
+    "alpine": {"walls": [0xece6da, 0xe2d9c6, 0x8a5e3c, 0xd8cfbd], "roofs": [0x55555a, 0x6b5a4a],
+               "pitched_below_m": 16, "tower_walls": [0xece6da]},
+    "provence": {"walls": [0xe3cfa6, 0xd9bf93, 0xeadcc0, 0xcfae84], "roofs": [0xb55a3c, 0xa8533a, 0xc06a48],
+                 "pitched_below_m": 13, "tower_walls": [0xe3cfa6]},
+}
+
+NAMED_COLOURS = {"white": 0xf2f2f2, "grey": 0x9a9a9a, "gray": 0x9a9a9a, "red": 0xa8473a, "brown": 0x7a5a42,
+                 "beige": 0xd8ccb0, "yellow": 0xe0c878, "black": 0x3a3a3a, "darkgrey": 0x6a6a6a,
+                 "darkgray": 0x6a6a6a, "lightgrey": 0xc4c4c4, "lightgray": 0xc4c4c4, "silver": 0xb8bcc0,
+                 "blue": 0x6a86a8, "green": 0x6a8a5a, "orange": 0xc8783c, "tan": 0xc8b08a, "cream": 0xeee4cc}
+
+
+def tag_colour(text):
+    if not text:
+        return None
+    text = text.strip().lower()
+    if text.startswith("#") and len(text) in (4, 7):
+        if len(text) == 4:
+            text = "#" + "".join(c * 2 for c in text[1:])
+        try:
+            return int(text[1:], 16)
+        except ValueError:
+            return None
+    return NAMED_COLOURS.get(text)
+
+
+def building_look(element, height, style):
+    tags = element.get("tags", {})
+    pick = lambda options, salt: options[(element["id"] * 2654435761 + salt) % len(options)]
+    tall = height >= 40
+    wall = tag_colour(tags.get("building:colour")) or pick(style["tower_walls" if tall else "walls"], 1)
+    roof = tag_colour(tags.get("roof:colour")) or pick(style["roofs"], 2)
+    shape = tags.get("roof:shape", "")
+    if shape in ("gabled", "hipped", "pyramidal", "gambrel", "mansard", "half-hipped", "saltbox", "skillion"):
+        pitched = 1
+    elif shape == "flat":
+        pitched = 0
+    else:
+        pitched = 1 if height <= style["pitched_below_m"] else 0
+    return wall, roof, pitched
+
+
 def buildings(spec, route_geo, proj, bbox):
     found = {}
     if spec["near_buildings_m"] > 0:
@@ -453,11 +520,130 @@ out geom;"""
         if len(hull) < 3:
             continue
         height = min(building_height(element.get("tags", {})), 550.0)
-        flat = [round(height, 1)]
+        wall, roof, pitched = building_look(element, height, STYLES[spec["style"]])
+        flat = [round(height, 1), wall, roof, pitched]
         for x, y in hull:
             flat += [round(x, 1), round(y, 1)]
         result.append(flat)
     return result
+
+
+# ---- road furniture, places, churches -------------------------------------
+
+def route_line(route_geo, every=5):
+    line = route_geo[::every] + [route_geo[-1]]
+    return ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in line)
+
+
+def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
+    """Per road point, left and right: 0 none, 1 guard rail, 2 stone wall,
+    3 fence; and the street lamps along the road."""
+    xy = [proj.to_map(p[1], p[2]) for p in points]
+    count = len(xy)
+    sides = np.zeros((count, 2), dtype=np.uint8)
+    kinds = {"guard_rail": 1, "wall": 2, "retaining_wall": 2, "city_wall": 2, "fence": 3, "railing": 3}
+    query = f"""[out:json][timeout:240];
+way["barrier"~"^(guard_rail|wall|retaining_wall|fence|railing)$"](around:25,{route_line(route_geo)});
+out geom;"""
+    barriers = overpass(query)
+    heading = []
+    for k in range(count):
+        a, b = xy[max(0, k - 1)], xy[min(count - 1, k + 1)]
+        length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        heading.append(((b[0] - a[0]) / length, (b[1] - a[1]) / length))
+    for element in barriers:
+        kind = kinds.get(element.get("tags", {}).get("barrier"))
+        geometry = [proj.to_map(p["lat"], p["lon"]) for p in element.get("geometry", [])]
+        if not kind or len(geometry) < 2:
+            continue
+        # Densify the barrier to 5 m and mark the road points it runs beside.
+        dense = []
+        for a, b in zip(geometry, geometry[1:]):
+            steps = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 5.0))
+            dense += [(a[0] + (b[0] - a[0]) * t / steps, a[1] + (b[1] - a[1]) * t / steps) for t in range(steps)]
+        for x, y in dense:
+            k = min(range(count), key=lambda i: (xy[i][0] - x) ** 2 + (xy[i][1] - y) ** 2)
+            dx, dy = x - xy[k][0], y - xy[k][1]
+            across = dx * heading[k][1] - dy * heading[k][0]   # > 0: right of the road
+            along = dx * heading[k][0] + dy * heading[k][1]
+            if 3.0 < abs(across) < 14.0 and abs(along) < 12.0:
+                sides[k, 0 if across < 0 else 1] = kind
+    if spec["guard_rails"]:
+        # Where the ground falls away beside a mountain road there is a rail.
+        def ground(x, y):
+            col = int((x - fx0) / fine_step)
+            row = int((y - fy0) / fine_step)
+            if 0 <= row < fine_heights.shape[0] and 0 <= col < fine_heights.shape[1]:
+                return fine_heights[row, col]
+            return None
+        for k in range(count):
+            for side, sign in ((0, -1.0), (1, 1.0)):
+                if sides[k, side]:
+                    continue
+                hx, hy = heading[k]
+                probe = (xy[k][0] + hy * sign * 16.0, xy[k][1] - hx * sign * 16.0)
+                below = ground(*probe)
+                if below is not None and points[k][3] - below > 3.5:
+                    sides[k, side] = 1
+    query = f"""[out:json][timeout:240];
+node["highway"="street_lamp"](around:20,{route_line(route_geo)});
+out;"""
+    # A lamp mapped on the road itself goes to the edge of it.
+    lamps = []
+    for element in overpass(query):
+        x, y = proj.to_map(element["lat"], element["lon"])
+        k = min(range(count), key=lambda i: (xy[i][0] - x) ** 2 + (xy[i][1] - y) ** 2)
+        dx, dy = x - xy[k][0], y - xy[k][1]
+        across = dx * heading[k][1] - dy * heading[k][0]
+        if abs(across) < 5.5:
+            side = 1.0 if across >= 0 else -1.0
+            shift = side * 5.5 - across
+            x, y = x + heading[k][1] * shift, y - heading[k][0] * shift
+        lamps.append([round(x, 1), round(y, 1)])
+    print(f"   {int((sides > 0).sum())} barrier points, {len(lamps)} lamps")
+    return sides, lamps
+
+
+def place_signs(points, route_geo, proj):
+    """A name sign where the road comes into each village or town."""
+    query = f"""[out:json][timeout:240];
+node["place"~"^(village|town|hamlet|city)$"]["name"](around:1500,{route_line(route_geo, 10)});
+out;"""
+    xy = [proj.to_map(p[1], p[2]) for p in points]
+    signs = []
+    for element in overpass(query):
+        reach = {"hamlet": 250.0, "village": 450.0, "town": 700.0, "city": 900.0}[element["tags"]["place"]]
+        centre = proj.to_map(element["lat"], element["lon"])
+        inside = [k for k, (x, y) in enumerate(xy) if math.hypot(x - centre[0], y - centre[1]) < reach]
+        if not inside or inside[0] < 3:   # the start is already inside it
+            continue
+        k = inside[0]
+        a, b = xy[k - 1], xy[min(len(xy) - 1, k + 1)]
+        length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        hx, hy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+        x, y = xy[k][0] + hy * 6.5, xy[k][1] - hx * 6.5   # on the right
+        signs.append({"kind": "placesign", "x": round(x, 1), "y": round(y, 1), "height": 2.4,
+                      "text": element["tags"]["name"]})
+    print(f"   {len(signs)} place signs: {', '.join(s['text'] for s in signs)}")
+    return signs
+
+
+def churches(route_geo, proj):
+    query = f"""[out:json][timeout:240];
+(
+  way["building"~"^(church|chapel|cathedral)$"](around:1500,{route_line(route_geo, 10)});
+  way["amenity"="place_of_worship"]["building"](around:1500,{route_line(route_geo, 10)});
+);
+out center tags;"""
+    found = []
+    for element in overpass(query):
+        centre = element.get("center")
+        if not centre:
+            continue
+        x, y = proj.to_map(centre["lat"], centre["lon"])
+        found.append({"kind": "steeple", "x": round(x, 1), "y": round(y, 1), "height": 28})
+    print(f"   {len(found)} churches")
+    return found
 
 
 # ---- hairpins ------------------------------------------------------------
@@ -573,9 +759,14 @@ def build(course_id, spec):
     for landmark in spec["landmarks"]:
         x, y = proj.to_map(landmark["lat"], landmark["lon"])
         landmarks.append({"kind": landmark["kind"], "x": round(x, 1), "y": round(y, 1),
-                          "height": landmark["height"]})
+                          "height": landmark["height"], **({"text": landmark["text"]} if "text" in landmark else {})})
     if spec.get("hairpins_from"):
         landmarks += hairpins(points, proj, spec["hairpins_from"])
+    if spec["place_signs"]:
+        landmarks += place_signs(points, route_geo, proj)
+    landmarks += churches(route_geo, proj)
+    print(f"[{course_id}] road furniture")
+    sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
 
     course["scenery"] = {
         "terrain": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
@@ -587,6 +778,7 @@ def build(course_id, spec):
                      "heights": qt_compress(row_deltas(np.round(fine_heights * 2).astype(np.int64)))},
         "buildings": footprints,
         "landmarks": landmarks,
+        "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps},
     }
     base = course["attribution"].split(" Terrain:")[0]
     course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"

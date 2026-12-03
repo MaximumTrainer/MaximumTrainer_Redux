@@ -72,6 +72,8 @@ private slots:
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
     void surroundings_courseWithoutSceneryStillLoads();
+    void surroundings_mountainRoadsHaveRailsSignsAndChurches();
+    void surroundings_buildingsTakeTheLocalLook();
     void wheel_holdsUpToTheDraftSavingOnTheFlat();
     void bunch_holdsWeakerRidersThanOneWheelDoes();
     void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
@@ -688,6 +690,49 @@ void TstRace::surroundings_longchampSeesTheEiffelTower()
     QCOMPARE(tower->heightM, 330.0);
     // About 4 km east of the start.
     QVERIFY(tower->position.x() > 3500.0 && tower->position.x() < 4500.0);
+}
+
+void TstRace::surroundings_mountainRoadsHaveRailsSignsAndChurches()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    int railed = 0;
+    for (double distance = 0.0; distance < course.lapDistanceM(); distance += 20.0)
+        for (const bool right : {false, true})
+            railed += land->barrierAt(distance, right) != RaceScenery::Surroundings::Barrier::None ? 1 : 0;
+    QVERIFY(railed > 20);
+    QCOMPARE(land->barrierAt(-500.0, true), RaceScenery::Surroundings::Barrier::None);
+    QCOMPARE(land->barrierAt(1e7, true), RaceScenery::Surroundings::Barrier::None);
+    QStringList signs;
+    int churches = 0;
+    for (const auto &landmark : land->landmarks()) {
+        if (landmark.kind == QLatin1String("placesign"))
+            signs.append(landmark.text);
+        churches += landmark.kind == QLatin1String("steeple") ? 1 : 0;
+    }
+    QVERIFY2(signs.contains(QStringLiteral("Huez")), qPrintable(signs.join(QLatin1String(", "))));
+    QVERIFY(churches >= 1);
+}
+
+void TstRace::surroundings_buildingsTakeTheLocalLook()
+{
+    // Provence: terracotta roofs, and most small houses have a pitched one.
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    int small = 0;
+    int pitched = 0;
+    int terracotta = 0;
+    for (const auto &building : course.surroundings()->buildings()) {
+        if (building.heightM > 12.0)
+            continue;
+        ++small;
+        pitched += building.pitched ? 1 : 0;
+        const int red = static_cast<int>((building.roofRgb >> 16) & 0xff);
+        const int blue = static_cast<int>(building.roofRgb & 0xff);
+        terracotta += red > blue + 60 ? 1 : 0;
+    }
+    QVERIFY(small > 100);
+    QVERIFY(pitched > small * 3 / 4);
+    QVERIFY(terracotta > small / 2);
 }
 
 void TstRace::surroundings_courseWithoutSceneryStillLoads()

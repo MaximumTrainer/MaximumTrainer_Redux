@@ -49,14 +49,23 @@ public:
         double baseM = 0.0;            // ground height under it
         QVector<QPointF> footprint;    // convex, anticlockwise
         QPointF centre;
+        quint32 wallRgb = 0xd8d0c0;
+        quint32 roofRgb = 0x606064;
+        bool pitched = false;          // a sloping roof rather than a flat one
     };
     struct Landmark {
-        QString kind;                  // "eiffel", "mast" or "hairpin"
+        QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle
         QPointF position;
         double heightM = 0.0;
         double baseM = 0.0;
         int number = 0;                // hairpin number
         int elevationM = 0;            // shown on a hairpin sign
+        QString text;                  // a place sign's name
+    };
+    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence };
+    struct Lamp {
+        QPointF position;
+        double baseM = 0.0;
     };
 
     static std::optional<Surroundings> fromJson(const QJsonObject &scenery);
@@ -74,6 +83,12 @@ public:
     static quint32 coverRgb(Cover cover);
     /// The ground's colour there, in its light: fine near the road, coarse beyond.
     quint32 colourAt(const QPointF &mapMetres) const;
+    /// The same, blended smoothly between the fine cells near the road.
+    quint32 smoothColourAt(const QPointF &mapMetres) const;
+    /// What lines the road \a lapDistanceM along one lap, on the left
+    /// (\a right false) or the right.
+    Barrier barrierAt(double lapDistanceM, bool right) const;
+    const QVector<Lamp> &lamps() const { return m_lamps; }
     double highestM() const { return m_highestM; }
 
     const QVector<Building> &buildings() const { return m_buildings; }
@@ -107,6 +122,9 @@ private:
     QVector<float> m_roadsideLight;
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
+    QVector<quint8> m_barriers;   // left, right per road point
+    double m_roadStepM = 20.0;
+    QVector<Lamp> m_lamps;
     QVector<quint32> m_coarseColours;
     QVector<quint32> m_fineColours;
     double m_highestM = 0.0;
