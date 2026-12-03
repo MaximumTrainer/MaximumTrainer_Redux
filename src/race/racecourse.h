@@ -51,6 +51,8 @@ public:
     QString attribution() const { return m_attribution; }
     int laps() const { return m_laps; }
     bool isLoop() const { return m_loop; }
+    /// A point-to-point road made a loop by endless(): up, then back down.
+    bool isUpAndBack() const { return m_upAndBack; }
     double lapDistanceM() const { return m_lapDistanceM; }
     double totalDistanceM() const { return m_lapDistanceM * m_laps; }
     const QVector<Point> &points() const { return m_points; }
@@ -72,6 +74,12 @@ public:
     /// Every climb of the race, in order (each lap's on a loop).
     const QVector<NamedClimb> &climbs() const { return m_climbs; }
 
+    /// The same road for a workout, long enough for at least \a minDistanceM:
+    /// a loop gets more laps, and a point-to-point road becomes an up-and-back
+    /// loop (to the end and back down), so the road never runs out and the
+    /// GPS track stays continuous.
+    RaceCourse endless(double minDistanceM) const;
+
 private:
     double lapPosition(double raceDistanceM) const;
     struct ClimbName {
@@ -86,9 +94,11 @@ private:
     QString m_attribution;
     int m_laps = 1;
     bool m_loop = false;
+    bool m_upAndBack = false;   // endless() made a point-to-point road a loop
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
     QVector<NamedClimb> m_climbs;
+    QVector<ClimbName> m_climbNames;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;
 };
 

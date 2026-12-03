@@ -45,6 +45,7 @@ private slots:
     void loopCourse_wrapsLapsAndStopsAtTheFinish();
     void flatCourse_staysFlat();
     void climbs_areFoundOncePerLapAndNamed();
+    void endless_loopAddsLapsAndClimbsUpAndBack();
     void ghost_replaysARideAndGivesTheGap();
     void records_keepOnlyTheBestAndSurviveAReload();
     void race_recordsYourTrackAndClimbTimes();
@@ -133,6 +134,41 @@ void TstRace::bundledCourses_loadWithSaneShape()
     QVERIFY2(course.lapDistanceM() > minLapKm * 1000 && course.lapDistanceM() < maxLapKm * 1000,
              qPrintable(QString::number(course.lapDistanceM())));
     QVERIFY(course.points().size() > 100);
+}
+
+// A workout's road never runs out: a loop gets laps, and a climb becomes up
+// to the top and back down, with no jump in the GPS at the turn or the lap.
+void TstRace::endless_loopAddsLapsAndClimbsUpAndBack()
+{
+    const RaceCourse loop = loadCourse(QStringLiteral("mont-royal"));
+    const RaceCourse longLoop = loop.endless(200000.0);
+    QVERIFY(longLoop.totalDistanceM() >= 200000.0);
+    QCOMPARE(longLoop.lapDistanceM(), loop.lapDistanceM());
+    QCOMPARE(longLoop.climbs().size(), loop.climbs().size() / loop.laps() * longLoop.laps());
+    QCOMPARE(longLoop.climbs().constFirst().name, loop.climbs().constFirst().name);
+
+    const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));
+    const double upM = alpe.lapDistanceM();
+    const RaceCourse upAndBack = alpe.endless(100000.0);
+    QVERIFY(upAndBack.isLoop());
+    QVERIFY(qAbs(upAndBack.lapDistanceM() - 2.0 * upM) < 1.0);
+    QVERIFY(upAndBack.totalDistanceM() >= 100000.0);
+    // At the top, then the same road on the way down.
+    QVERIFY(qAbs(upAndBack.elevationAt(upM) - alpe.elevationAt(upM)) < 0.5);
+    for (double fromTopM : {500.0, 4000.0, 10000.0}) {
+        const RaceCourse::Point down = upAndBack.pointAt(upM + fromTopM);
+        const RaceCourse::Point up = alpe.pointAt(upM - fromTopM);
+        QVERIFY(qAbs(down.latitude - up.latitude) < 1e-6);
+        QVERIFY(qAbs(down.longitude - up.longitude) < 1e-6);
+        QVERIFY(upAndBack.gradeAt(upM + fromTopM) < 0.0);
+    }
+    // Back at the foot the next lap starts where the last one ended.
+    const RaceCourse::Point end = upAndBack.pointAt(2.0 * upM - 1.0);
+    const RaceCourse::Point start = upAndBack.pointAt(2.0 * upM + 1.0);
+    QVERIFY(qAbs(end.latitude - start.latitude) < 1e-4 && qAbs(end.longitude - start.longitude) < 1e-4);
+    // Only the way up is a climb, once a lap, with its name.
+    QCOMPARE(upAndBack.climbs().size(), upAndBack.laps());
+    QCOMPARE(upAndBack.climbs().constFirst().name, alpe.climbs().constFirst().name);
 }
 
 void TstRace::loopCourse_wrapsLapsAndStopsAtTheFinish()

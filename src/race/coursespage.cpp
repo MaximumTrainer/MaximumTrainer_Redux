@@ -11,7 +11,9 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QHBoxLayout>
+#include <QComboBox>
 #include <QLabel>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QHeaderView>
 #include <QTreeWidget>
@@ -160,6 +162,33 @@ CoursesPage::CoursesPage(QWidget *parent)
 
     auto *intro = new QLabel(tr("Ride a real road against bots."), this);
     layout->addWidget(intro);
+
+    // A workout to ride on the course: the workout sets the trainer (ERG).
+    auto *workoutRow = new QHBoxLayout();
+    auto *workoutLabel = new QLabel(tr("Workout"), this);
+    QFont workoutLabelFont = workoutLabel->font();
+    workoutLabelFont.setBold(true);
+    workoutLabel->setFont(workoutLabelFont);
+    m_workout = new QComboBox(this);
+    m_workout->setObjectName(QStringLiteral("coursesWorkout"));
+    m_workout->setMinimumWidth(320);
+    m_workout->setMaxVisibleItems(20);
+    m_workout->addItem(tr("None - ride the course"), -1);
+    m_workoutNote = new QLabel(this);
+    m_workoutNote->setObjectName(QStringLiteral("coursesWorkoutNote"));
+    m_workoutNote->setWordWrap(true);
+    m_clearWorkout = new QToolButton(this);
+    m_clearWorkout->setObjectName(QStringLiteral("coursesClearWorkout"));
+    m_clearWorkout->setText(QStringLiteral("\u2715"));
+    m_clearWorkout->setToolTip(tr("No workout: ride the course"));
+    m_clearWorkout->setAutoRaise(true);
+    connect(m_clearWorkout, &QToolButton::clicked, this, [this]() { selectWorkout(-1); });
+    workoutRow->addWidget(workoutLabel);
+    workoutRow->addWidget(m_workout);
+    workoutRow->addWidget(m_clearWorkout);
+    workoutRow->addWidget(m_workoutNote, 1);
+    layout->addLayout(workoutRow);
+    connect(m_workout, &QComboBox::currentIndexChanged, this, [this](int) { showWorkoutChoice(); });
 
     m_search = new QLineEdit(this);
     m_search->setObjectName(QStringLiteral("coursesSearch"));
@@ -349,4 +378,35 @@ void CoursesPage::showBests()
         item->setText(BestColumn, best ? RaceView::clockText(best->seconds) : QStringLiteral("-"));
         item->setData(BestColumn, kSortValueRole, best ? best->seconds : 1e9);
     }
+}
+
+
+void CoursesPage::setWorkoutNames(const QStringList &names)
+{
+    const int selected = selectedWorkout();
+    const QSignalBlocker blocker(m_workout);
+    while (m_workout->count() > 1)
+        m_workout->removeItem(1);
+    for (int index = 0; index < names.size(); ++index)
+        m_workout->addItem(names.at(index), index);
+    m_workout->setCurrentIndex(selected >= 0 && selected < names.size() ? selected + 1 : 0);
+    showWorkoutChoice();
+}
+
+void CoursesPage::selectWorkout(int index)
+{
+    m_workout->setCurrentIndex(index >= 0 && index + 1 < m_workout->count() ? index + 1 : 0);
+    showWorkoutChoice();
+}
+
+int CoursesPage::selectedWorkout() const
+{
+    return m_workout->currentData().toInt();
+}
+
+void CoursesPage::showWorkoutChoice()
+{
+    const bool workout = selectedWorkout() >= 0;
+    m_clearWorkout->setVisible(workout);
+    m_workoutNote->setText(workout ? tr("ERG follows the workout. Double-click a course to start.") : QString());
 }

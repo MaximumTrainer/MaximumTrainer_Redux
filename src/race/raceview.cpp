@@ -140,8 +140,9 @@ QPointF RaceView::project(double raceDistanceM) const
         return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat);
     };
     // Riders line up behind the start: on a loop that is the end of the lap,
-    // otherwise the road runs on straight back from the line.
-    if (raceDistanceM < 0.0 && !course.isLoop()) {
+    // otherwise (and up and back, whose lap ends on the same road the other
+    // way) the road runs on straight back from the line.
+    if (raceDistanceM < 0.0 && (!course.isLoop() || course.isUpAndBack())) {
         constexpr double kLeadDirectionM = 30.0;
         const QPointF ahead = onMap(course.pointAt(kLeadDirectionM));
         const double length = std::hypot(ahead.x(), ahead.y());
@@ -174,7 +175,7 @@ void RaceView::paintEvent(QPaintEvent *)
     const QRectF profile(all.left(), all.bottom() - profileHeight, all.width(), profileHeight);
     const double middleTop = all.top();
     const double middleHeight = profile.top() - middleTop;
-    const double standingsWidth = std::min(kStandingsWidth, all.width() * 0.38);
+    const double standingsWidth = m_race->riders().size() > 1 ? std::min(kStandingsWidth, all.width() * 0.38) : 0.0;
     const QRectF map(all.left(), middleTop, all.width() - standingsWidth, middleHeight);
     const QRectF standings(map.right(), middleTop, standingsWidth, middleHeight);
 
@@ -184,9 +185,10 @@ void RaceView::paintEvent(QPaintEvent *)
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
     paintClimbCard(painter, map);
-    paintStandings(painter, standings);
+    if (standingsWidth > 0.0)
+        paintStandings(painter, standings);
     paintProfile(painter, profile);
-    if (m_race->youFinished())
+    if (m_race->youFinished() && !m_workoutMode)
         paintFinish(painter, map);
     else if (!m_message.isEmpty())
         paintMessage(painter, map);
@@ -245,6 +247,15 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
     big.setPointSizeF(font().pointSizeF() * 1.35);
     painter.setFont(big);
     const QRectF top(panel.left() + 12, nameRow.bottom() + 2, panel.width() - 24, 26);
+    if (m_workoutMode) {
+        // An endless road: the lap and the distance, no share of a finish.
+        const int lap = static_cast<int>(done / course.lapDistanceM()) + 1;
+        painter.setPen(lapColour(lap));
+        painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, tr("Lap %1").arg(lap));
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(top, Qt::AlignRight | Qt::AlignVCenter, tr("%1 km").arg(done / 1000.0, 0, 'f', 1));
+        return;
+    }
     if (course.isLoop()) {
         const int lap = std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1);
         painter.setPen(lapColour(lap));
@@ -282,7 +293,7 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
 
 QRectF RaceView::progressPanelRect(const QRectF &mapArea) const
 {
-    return {mapArea.left() + 12, mapArea.top() + 12, 260, 100};
+    return {mapArea.left() + 12, mapArea.top() + 12, 260, m_workoutMode ? 62.0 : 100.0};
 }
 
 void RaceView::updateDisplayOrder()
@@ -542,9 +553,12 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     const QColor text = palette().color(QPalette::Text);
     auto orDash = [](int value) { return value > 0 ? QString::number(value) : QStringLiteral("-"); };
     // W/kg sits under the power, in the power cell.
+    // In a workout the trainer holds the target: it goes under the power.
+    const QString powerSub = m_targetWatts > 0 ? tr("Target %1 W").arg(m_targetWatts)
+                                               : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
-         tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1), sprinting(0) ? kSprint : text},
+         powerSub, sprinting(0) ? kSprint : text},
         {tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
         {tr("HEART RATE"), orDash(m_heartRateBpm), tr("bpm"), text, QString(), text},
         {tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
@@ -906,8 +920,15 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     const double span = std::max(60.0, high - low);
     // The top strip is kept for the grade label, so it never covers the hill.
     const QRectF plot = area.adjusted(14, 36, -14, -10);
-    const double total = course.totalDistanceM();
-    auto toX = [&](double distance) { return plot.left() + plot.width() * std::clamp(distance / total, 0.0, 1.0); };
+    // The whole course; on a workout's endless road, the lap you are on.
+    double from = 0.0;
+    double to = course.totalDistanceM();
+    if (m_workoutMode) {
+        from = std::floor(std::max(0.0, you.distanceM) / course.lapDistanceM()) * course.lapDistanceM();
+        to = from + course.lapDistanceM();
+    }
+    const double total = to - from;
+    auto toX = [&](double distance) { return plot.left() + plot.width() * std::clamp((distance - from) / total, 0.0, 1.0); };
     auto toY = [&](double elevation) { return plot.bottom() - plot.height() * (elevation - low) / span; };
 
     // Bands scale with the course so a long climb reads as sections, not noise.
@@ -916,19 +937,19 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     painter.setRenderHint(QPainter::Antialiasing, false);   // no seams between bands
     const int bands = static_cast<int>(std::ceil(total / segmentM));
     for (int band = 0; band < bands; ++band) {
-        const double from = band * segmentM;
-        const double to = std::min(total, from + segmentM);
-        const double grade = (course.elevationAt(to) - course.elevationAt(from)) / (to - from);
+        const double bandFrom = from + band * segmentM;
+        const double bandTo = std::min(to, bandFrom + segmentM);
+        const double grade = (course.elevationAt(bandTo) - course.elevationAt(bandFrom)) / (bandTo - bandFrom);
         QPolygonF shape;
-        shape << QPointF(toX(from), plot.bottom()) << QPointF(toX(from), toY(course.elevationAt(from)))
-              << QPointF(toX(to), toY(course.elevationAt(to))) << QPointF(toX(to), plot.bottom());
+        shape << QPointF(toX(bandFrom), plot.bottom()) << QPointF(toX(bandFrom), toY(course.elevationAt(bandFrom)))
+              << QPointF(toX(bandTo), toY(course.elevationAt(bandTo))) << QPointF(toX(bandTo), plot.bottom());
         painter.setBrush(gradeColor(grade));
         painter.drawPolygon(shape);
     }
     painter.setRenderHint(QPainter::Antialiasing, true);
 
     // Where each new lap starts: a dotted line and its number.
-    if (course.isLoop() && course.laps() > 1) {
+    if (course.isLoop() && course.laps() > 1 && !m_workoutMode) {
         QFont lapFont = font();
         lapFont.setPointSizeF(font().pointSizeF() * 0.8);
         painter.setFont(lapFont);
@@ -944,6 +965,8 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 1; --index) {
         const RaceSimulation::Rider &rider = m_race->riders().at(index);
         const double distance = std::max(0.0, rider.distanceM);
+        if (distance < from || distance > to)
+            continue;
         painter.setBrush(kRider);
         painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
         painter.drawEllipse(QPointF(toX(distance), toY(course.elevationAt(distance)) - 3), 4.5, 4.5);

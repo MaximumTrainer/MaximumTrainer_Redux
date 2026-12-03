@@ -8,6 +8,9 @@
 #include <QSet>
 #include <QDateTime>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include <QDialog>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QApplication>
@@ -230,7 +233,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 
     // connect Workout Dialog done with refresh Training Data page
-    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::executeWorkout);
+    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::executeWorkoutFromList);
 
 #ifndef GC_WASM_BUILD
     connect(ui->tab_workout1, &Main_WorkoutPage::hostGroupWorkout, this, &MainWindow::hostGroupWorkout);
@@ -470,9 +473,11 @@ void MainWindow::leftMenuChanged(int tabSelected) {
     }
     if (tabSelected == m_tabs.achievements && m_achievementsPage)
         m_achievementsPage->reload();
-    if (tabSelected == m_tabs.courses && m_coursesPage)
+    if (tabSelected == m_tabs.courses && m_coursesPage) {
         m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg, account->userCda,
                                   !account->intervals_icu_access_token.isEmpty());
+        refreshCourseWorkouts();
+    }
 }
 
 
@@ -1417,8 +1422,65 @@ void MainWindow::rideCourse(const RaceCourse &course, const RaceBot::FieldSettin
                  course.place(), "-", Workout::T_OTHERS);
     m_pendingRaceCourse = course;
     m_pendingRaceBots = bots;
-    executeWorkout(ride);
+    const int workoutIndex = m_coursesPage->selectedWorkout();
+    if (workoutIndex >= 0 && workoutIndex < m_courseWorkouts.size()) {
+        m_pendingWorkoutOnCourse = true;
+        executeWorkout(m_courseWorkouts.at(workoutIndex));
+    } else {
+        executeWorkout(ride);
+    }
     m_pendingRaceCourse.reset();   // a cancelled launch never attached it
+    m_pendingWorkoutOnCourse = false;
+}
+
+void MainWindow::refreshCourseWorkouts() {
+    m_courseWorkouts = ui->tab_workout1->allWorkouts();
+    QStringList names;
+    names.reserve(m_courseWorkouts.size());
+    for (const Workout &workout : std::as_const(m_courseWorkouts))
+        names.append(workout.getName());
+    m_coursesPage->setWorkoutNames(names);
+}
+
+// Double-click on a workout: ride it on its graph, or on a course's road
+// (the Courses page opens with the workout chosen).
+void MainWindow::executeWorkoutFromList(const Workout &workout) {
+    if (isInsideWorkout || m_launchingWorkout) return;
+    auto *question = new QDialog(this);
+    question->setObjectName(QStringLiteral("rideOnDialog"));
+    question->setWindowTitle(workout.getName());
+    question->setAttribute(Qt::WA_DeleteOnClose);
+    auto *layout = new QVBoxLayout(question);
+    layout->addWidget(new QLabel(tr("Ride it on:"), question));
+    // Fixed order (the platform's button-box order put Cancel in the middle).
+    auto *buttons = new QHBoxLayout();
+    auto *graphOnly = new QPushButton(tr("Graph only"), question);
+    auto *onCourse = new QPushButton(tr("A course"), question);
+    auto *cancel = new QPushButton(tr("Cancel"), question);
+    graphOnly->setObjectName(QStringLiteral("rideOnGraph"));
+    onCourse->setObjectName(QStringLiteral("rideOnCourse"));
+    graphOnly->setDefault(true);
+    buttons->addWidget(graphOnly);
+    buttons->addWidget(onCourse);
+    buttons->addStretch(1);
+    buttons->addWidget(cancel);
+    layout->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, question, &QDialog::reject);
+    connect(graphOnly, &QPushButton::clicked, question, [this, question, workout]() {
+        question->accept();
+        QTimer::singleShot(0, this, [this, workout]() { executeWorkout(workout); });
+    });
+    connect(onCourse, &QPushButton::clicked, question, [this, question, workout]() {
+        question->accept();
+        refreshCourseWorkouts();
+        const auto found = std::find_if(m_courseWorkouts.cbegin(), m_courseWorkouts.cend(), [&](const Workout &candidate) {
+            return candidate.getFilePath() == workout.getFilePath() && candidate.getName() == workout.getName();
+        });
+        m_coursesPage->selectWorkout(found == m_courseWorkouts.cend()
+                                         ? -1 : static_cast<int>(found - m_courseWorkouts.cbegin()));
+        ftb->setCurrentIndex(m_tabs.courses);
+    });
+    question->open();
 }
 
 void MainWindow::startGroupWorkout(const Workout &workout, GroupSession *session) {
@@ -1438,7 +1500,10 @@ void MainWindow::startGroupWorkout(const Workout &workout, GroupSession *session
 
 void MainWindow::attachPendingGroupSession(WorkoutDialog *dialog) {
     if (m_pendingRaceCourse) {
-        dialog->setRace(*m_pendingRaceCourse, m_pendingRaceBots);
+        if (m_pendingWorkoutOnCourse)
+            dialog->setWorkoutCourse(*m_pendingRaceCourse, m_pendingRaceBots);
+        else
+            dialog->setRace(*m_pendingRaceCourse, m_pendingRaceBots);
         m_pendingRaceCourse.reset();
     }
     if (!m_pendingGroupSession) return;

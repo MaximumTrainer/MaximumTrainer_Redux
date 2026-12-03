@@ -25,6 +25,8 @@ class PostWorkoutPanel : public QWidget
 public:
     /// "Workout" or "Course", for the "... logged with MaximumTrainer" line.
     void setActivityKind(const QString &kind) { m_activityKind = kind; }
+    /// The ride followed a course's road (its FIT file has the GPS).
+    void setVirtualRide(bool virtualRide) { m_virtualRide = virtualRide; }
     PostWorkoutPanel(Account *account, const QList<Achievement> &earnedAchievements,
                      const QString &fitFilePath, const QString &fitFileName,
                      const QString &fitFileDescription, QWidget *parent);
@@ -63,6 +65,7 @@ private:
     const QString fitFileName;
     const QString fitFileDescription;
     QString m_activityKind = QStringLiteral("Workout");
+    bool m_virtualRide = false;
 
     QNetworkReply *replyPostStravaUpload       = nullptr;
     QNetworkReply *replyPostStravaStatus       = nullptr;

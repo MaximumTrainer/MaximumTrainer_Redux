@@ -63,8 +63,28 @@ std::optional<RaceCourse> RaceCourse::fromFile(const QString &path)
     return fromJson(file.readAll());
 }
 
+RaceCourse RaceCourse::endless(double minDistanceM) const
+{
+    RaceCourse course = *this;
+    if (!m_loop) {
+        const double out = m_lapDistanceM;
+        for (qsizetype index = m_points.size() - 2; index >= 0; --index) {
+            Point back = m_points.at(index);
+            back.distanceM = 2.0 * out - back.distanceM;
+            course.m_points.append(back);
+        }
+        course.m_loop = true;
+        course.m_upAndBack = true;
+        course.m_lapDistanceM = course.m_points.constLast().distanceM;
+    }
+    course.m_laps = std::max(1, static_cast<int>(std::ceil(minDistanceM / course.m_lapDistanceM)));
+    course.findClimbs(m_climbNames);
+    return course;
+}
+
 void RaceCourse::findClimbs(const QVector<ClimbName> &names)
 {
+    m_climbNames = names;
     // Over 5 % for 300 m. A hairpin's flatter turn splits a climb; under
     // 500 m of easier road between two steep stretches is still the same climb.
     constexpr double kMinGrade = 0.05;
@@ -108,9 +128,12 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
 
 double RaceCourse::lapPosition(double raceDistanceM) const
 {
+    // Before the start of an up-and-back road is still the foot, not the end
+    // of the way down (the same road the other way).
     if (raceDistanceM <= 0.0)
-        return m_loop ? std::fmod(std::fmod(raceDistanceM, m_lapDistanceM) + m_lapDistanceM, m_lapDistanceM)
-                      : 0.0;
+        return m_loop && !m_upAndBack
+                   ? std::fmod(std::fmod(raceDistanceM, m_lapDistanceM) + m_lapDistanceM, m_lapDistanceM)
+                   : 0.0;
     if (m_loop) {
         if (raceDistanceM >= totalDistanceM())
             return m_lapDistanceM;

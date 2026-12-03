@@ -22,6 +22,7 @@ class RaceView : public QWidget
 
 public:
     explicit RaceView(const RaceSimulation *race, QWidget *parent = nullptr);
+    const RaceSimulation *race() const { return m_race; }
 
     QSize sizeHint() const override { return {960, 520}; }
 
@@ -61,6 +62,12 @@ public:
 
     /// Your bests on this course, for the climb card. Not owned.
     void setCourseRecords(const CourseRecords *records) { m_records = records; }
+    /// A workout ridden on the road: the road never ends (the lap and the
+    /// distance, the profile of the lap you are on, no finish), and the power
+    /// shows the workout's target.
+    void setWorkoutMode(bool workoutMode) { m_workoutMode = workoutMode; update(); }
+    /// The workout's power target (ERG); 0 for none.
+    void setTargetWatts(int watts) { m_targetWatts = watts; }
     /// You topped \a climbName in \a seconds; \a previousBest is what your
     /// best was before (none: the first time up). Shown under the map for a while.
     void showClimbResult(const QString &climbName, double seconds, std::optional<double> previousBest);
@@ -140,6 +147,8 @@ private:
     int m_gear = 1;
     int m_gearCount = 1;
     bool m_gearVisible = false;
+    bool m_workoutMode = false;
+    int m_targetWatts = 0;
     QString m_message;
     int m_shiftDirection = 0;
     qint64 m_shiftAtMs = 0;

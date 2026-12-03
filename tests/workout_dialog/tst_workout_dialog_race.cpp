@@ -9,6 +9,9 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QToolButton>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
@@ -32,6 +35,7 @@
 #include "raceghost.h"
 #include "courserecords.h"
 #include "achievementcatalog.h"
+#include "coursespage.h"
 #include "raceview.h"
 #include "radio.h"
 #include "sensor.h"
@@ -199,6 +203,94 @@ private slots:
         QVERIFY(dialog->findChildren<QMessageBox *>().isEmpty()
                 || !dialog->findChild<QMessageBox *>()->isVisible());
         delete dialog;
+    }
+
+    // A workout ridden on a course: it looks like a course ride (bots, the
+    // metrics card) with the workout's graph under the road, and your power
+    // moves you along the road.
+    void workoutOnACourse_keepsTheWorkoutAndRidesTheRoad()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        Interval steady;
+        steady.setTime(QTime(0, 20, 0));
+        steady.setPowerStepType(Interval::FLAT);
+        steady.setTargetFTP_start(0.75);
+        steady.setTargetFTP_end(0.75);
+        steady.setTargetFTP_range(5);
+        steady.setRightPowerTarget(-1.0);
+        const Workout workout("steady.workout", Workout::USER_MADE, {steady}, "Steady 20", "MaximumTrainer",
+                              "Twenty minutes at 75 %", "Base", Workout::T_ENDURANCE);
+        auto *dialog = new WorkoutDialog(workout, QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{5, 2.0, 3.0});
+        dialog->resize(1350, 800);
+        dialog->show();
+        QVERIFY(QTest::qWaitForWindowExposed(dialog));
+
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view && view->isVisible());
+        QVERIFY(dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->isVisible());
+        QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("widget_allSpeedo"))->isVisible());
+        QTRY_VERIFY(view->height() > dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->height());
+        QVERIFY(!view->message().contains(QStringLiteral("course")));
+        auto *startButton = dialog->findChild<QPushButton *>(QStringLiteral("pushButton_start"));
+        QVERIFY(!startButton->text().contains(QStringLiteral("Course")));
+
+        dialog->start_or_pause_workout();
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QVERIFY(view->race()->you().distanceM > 1.0);   // from a standstill, 8 % up the Alpe
+        QCOMPARE(view->race()->riders().size(), 6);
+        QVERIFY(view->race()->course().totalDistanceM() > 100000.0);
+        if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT"); !shot.isEmpty())
+            dialog->grab().save(QString::fromLocal8Bit(shot));
+
+        // The workout ends (saved early here): you ride on along the road,
+        // which takes the workout graph's room.
+        dialog->reject();
+        auto *question = dialog->findChild<QMessageBox *>();
+        QVERIFY(question);
+        question->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(dialog->findChild<PostWorkoutPanel *>() != nullptr);
+        QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->isVisible());
+        const double atTheEnd = view->race()->you().distanceM;
+        ride(dialog, kThreeWattsPerKg, 1500);
+        QVERIFY(view->race()->you().distanceM > atTheEnd + 1.0);
+        if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT_AFTER"); !shot.isEmpty())
+            dialog->grab().save(QString::fromLocal8Bit(shot));
+        delete dialog;
+    }
+
+    // The Courses page's Workout box: the clear button goes back to none,
+    // and the box still picks a workout afterwards.
+    void coursesPage_workoutBoxClearsAndPicksAgain()
+    {
+        CoursesPage page;
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.setWorkoutNames({QStringLiteral("Steady 20"), QStringLiteral("Sweet spot 3x15"), QStringLiteral("VO2 5x5")});
+        page.selectWorkout(1);
+        auto *combo = page.findChild<QComboBox *>(QStringLiteral("coursesWorkout"));
+        auto *clear = page.findChild<QToolButton *>(QStringLiteral("coursesClearWorkout"));
+        QVERIFY(combo && clear);
+        QCOMPARE(page.selectedWorkout(), 1);
+        QVERIFY(clear->isVisible());
+
+        QTest::mouseClick(clear, Qt::LeftButton);
+        QCOMPARE(page.selectedWorkout(), -1);
+        QVERIFY(!clear->isVisible());
+        QVERIFY(!combo->isEditable());   // a click anywhere on it opens the list
+
+        combo->showPopup();
+        QTRY_VERIFY(combo->view()->isVisible());
+        combo->view()->setCurrentIndex(combo->model()->index(3, 0));
+        QTest::keyClick(combo->view(), Qt::Key_Return);
+        QTRY_COMPARE(page.selectedWorkout(), 2);
+        QCOMPARE(combo->currentText(), QStringLiteral("VO2 5x5"));
+        QVERIFY(clear->isVisible());
     }
 
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.
