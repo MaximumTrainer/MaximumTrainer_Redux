@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QPushButton>
@@ -32,6 +33,23 @@
 namespace {
 constexpr double kRiderKg = 72.0;
 constexpr int kThreeWattsPerKg = 216;
+
+// Resident and peak resident memory in MB (Linux), or -1 where /proc is missing.
+std::pair<double, double> residentMb()
+{
+    QFile status(QStringLiteral("/proc/self/status"));
+    if (!status.open(QIODevice::ReadOnly))
+        return {-1.0, -1.0};
+    double residentKb = -1.0;
+    double peakKb = -1.0;
+    for (const QByteArray &line : status.readAll().split('\n')) {
+        if (line.startsWith("VmRSS:"))
+            residentKb = line.mid(6).trimmed().split(' ').first().toDouble();
+        else if (line.startsWith("VmHWM:"))
+            peakKb = line.mid(6).trimmed().split(' ').first().toDouble();
+    }
+    return {residentKb / 1024.0, peakKb / 1024.0};
+}
 
 Workout freeRide()
 {
@@ -63,6 +81,8 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        // Picture trees are read once per run, so every race test draws them.
+        qputenv("MT_TREES", "images");
         qRegisterMetaType<Sensor>("Sensor");
         qRegisterMetaType<QList<Sensor>>("QList<Sensor>");
         qRegisterMetaType<QList<int>>("QList<int>");
@@ -312,6 +332,47 @@ private slots:
         }
         QVERIFY(race.youFinished());
         QVERIFY2(slowestMs < 150, qPrintable(QStringLiteral("%1 ms").arg(slowestMs)));
+    }
+
+    // A lap of Longchamp among the mapped street trees, close enough to brush
+    // the camera. Tree pictures once cached a scaled copy per pixel height,
+    // up to screen-filling sizes, and the app was OOM-killed at 58 GB.
+    void raceView_memoryStaysBoundedAlongTheTrees()
+    {
+        if (residentMb().first < 0)
+            QSKIP("needs /proc/self/status");
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course.has_value());
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, 8.0, 0.30);
+        for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 7))
+            race.addBot(bot);
+        RaceView view(&race);
+        view.resize(1350, 640);
+        QImage frame(view.size(), QImage::Format_ARGB32_Premultiplied);
+        for (int warmUp = 0; warmUp < 10; ++warmUp)
+            view.render(&frame);
+        QFile clearRefs(QStringLiteral("/proc/self/clear_refs"));
+        if (clearRefs.open(QIODevice::WriteOnly))
+            clearRefs.write("5");   // restart the peak from here, not from earlier tests
+        clearRefs.close();
+        const double baselineMb = residentMb().first;
+        constexpr double kGrowthBudgetMb = 150.0;
+        const double lapM = course->lapDistanceM();
+        while (race.you().distanceM < lapM && race.elapsedSec() < 3600) {
+            race.setYourPower(4.0 * kRiderKg);
+            race.step(1.0);
+            view.render(&frame);
+            // Checked as it goes, so a leak fails here instead of taking the machine down.
+            const double grownMb = residentMb().second - baselineMb;
+            QVERIFY2(grownMb < kGrowthBudgetMb,
+                     qPrintable(QStringLiteral("grew %1 MB by %2 m into the lap")
+                                    .arg(qRound(grownMb))
+                                    .arg(qRound(race.you().distanceM))));
+        }
+        QVERIFY(race.you().distanceM >= lapM);
+        const auto [residentAfterMb, peakMb] = residentMb();
+        qInfo("race view memory: %.0f MB before the lap, %.0f MB after, %.0f MB peak", baselineMb, residentAfterMb,
+              peakMb);
     }
 
     void race_followsPowerAndSteersTheTrainer()
