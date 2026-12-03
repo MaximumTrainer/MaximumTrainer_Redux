@@ -171,8 +171,10 @@ Validation checklist:
 - Screenshots live in `docs/assets/screenshots/`; regenerate with
   `--screenshots /tmp/shots` (set `app_theme=1` in the QSettings conf for dark mode)
   when the UI changes. The README/guide reference them via `docs/assets/...`.
-  Shortcut: run `scripts/update-screenshots.sh` — it captures the app in headless
-  dark-theme mode and overwrites the docs screenshots in place (build the app first).
+  Shortcut: run `scripts/update-screenshots.sh` — it captures the app in dark theme
+  on a throwaway profile (defaults, no personal data) and overwrites the docs
+  screenshots in place. Pass the release AppImage as the argument if the local
+  build draws the desktop font instead of Inter (happens with a patched distro Qt).
 
 ---
 

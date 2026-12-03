@@ -8,30 +8,30 @@
 # docs already reference. Files the docs use but the capture mode does not
 # produce (e.g. the group workout images) are left untouched.
 #
+# The capture runs on a throwaway profile (its own HOME and XDG dirs, dark
+# theme only), so the images show defaults and never your weight, trainer or
+# sign-ins, and your real settings are not touched.
+#
 # Usage:
-#   scripts/update-screenshots.sh [path-to-MaximumTrainer-binary]
+#   scripts/update-screenshots.sh [path-to-MaximumTrainer-binary-or-AppImage]
 #
 # Defaults to build/release/MaximumTrainer. Build first (see CLAUDE.md) if it
 # does not exist. QWT in a non-standard prefix needs LD_LIBRARY_PATH set, e.g.:
 #   LD_LIBRARY_PATH=/tmp/qwt6/lib scripts/update-screenshots.sh
+# A release AppImage works too and renders with the Qt the app ships with
+# (a distro Qt can swap the bundled Inter font for the desktop font).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${1:-$REPO_ROOT/build/release/MaximumTrainer}"
 DEST="$REPO_ROOT/docs/assets/screenshots"
 SHOTS="$(mktemp -d)"
-CONF="$HOME/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
 
 # Capture-mode output name -> docs filename. Most match 1:1; the Bluetooth page
 # is captured as "sensors" but the docs call it "devices".
 declare -A RENAME=( [screenshot_sensors.png]=screenshot_devices.png )
 
-cleanup() {
-  # Restore the user's real settings if we forced the theme.
-  [[ -f "$SHOTS/conf.bak" ]] && cp -f "$SHOTS/conf.bak" "$CONF"
-  rm -rf "$SHOTS"
-}
-trap cleanup EXIT
+trap 'rm -rf "$SHOTS"' EXIT
 
 if [[ ! -x "$BIN" ]]; then
   echo "error: binary not found at $BIN" >&2
@@ -39,26 +39,21 @@ if [[ ! -x "$BIN" ]]; then
   exit 1
 fi
 
-# Force dark theme for the capture (the docs use dark mode). Back up the whole
-# settings file and restore it verbatim afterwards, so nothing the app rewrites
-# during the throwaway capture run leaks into the user's real settings.
-if [[ -f "$CONF" ]]; then
-  cp "$CONF" "$SHOTS/conf.bak"
-  if grep -q '^app_theme=' "$CONF"; then
-    sed -i 's/^app_theme=.*/app_theme=1/' "$CONF"
-  else
-    sed -i '0,/^\[General\]/s//[General]\napp_theme=1/' "$CONF"
-  fi
-else
-  echo "note: no settings file at $CONF; capturing with the default theme." >&2
-fi
+RUN=("$BIN")
+[[ "$BIN" == *.AppImage ]] && RUN+=(--appimage-extract-and-run)
+
+PROFILE="$SHOTS/profile"
+mkdir -p "$PROFILE/.config/MaximumTrainer" "$SHOTS/out"
+printf '[General]\napp_theme=1\n' > "$PROFILE/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
+export HOME="$PROFILE" XDG_CONFIG_HOME="$PROFILE/.config" \
+       XDG_DATA_HOME="$PROFILE/.local/share" XDG_CACHE_HOME="$PROFILE/.cache"
 
 echo "Capturing screenshots to $SHOTS ..."
-"$BIN" --screenshots "$SHOTS"
+"${RUN[@]}" --screenshots "$SHOTS/out"
 
 echo "Updating docs screenshots in $DEST ..."
 updated=0
-for src in "$SHOTS"/*.png; do
+for src in "$SHOTS"/out/*.png; do
   [[ -e "$src" ]] || continue
   name="$(basename "$src")"
   target="${RENAME[$name]:-$name}"
@@ -72,7 +67,7 @@ done
 
 # The course race view is rendered on its own (a bot race ridden at 3 W/kg).
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
-  MT_PREVIEW_DARK=1 "$BIN" --race-shot "$DEST/screenshot_course_race.png" mont-royal 300
+  MT_PREVIEW_DARK=1 "${RUN[@]}" --race-shot "$DEST/screenshot_course_race.png" mont-royal 300
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
