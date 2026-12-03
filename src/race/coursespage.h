@@ -63,6 +63,8 @@ private:
     QLabel *m_workoutNote = nullptr;
     QLineEdit *m_search = nullptr;
     QTreeWidget *m_courseList = nullptr;
+    class CoursePreview *m_preview = nullptr;
+    void showPreview();
     QLabel *m_weight = nullptr;
     QDoubleSpinBox *m_weightEdit = nullptr;
     int m_ftpWatts = 0;
