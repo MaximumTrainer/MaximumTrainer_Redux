@@ -10,6 +10,7 @@
 #include "racesimulation.h"
 #include "raceghost.h"
 #include "courserecords.h"
+#include "courseridesummary.h"
 #include "virtual_gear.h"
 
 #include <algorithm>
@@ -46,6 +47,7 @@ private slots:
     void flatCourse_staysFlat();
     void climbs_areFoundOncePerLapAndNamed();
     void endless_loopAddsLapsAndClimbsUpAndBack();
+    void rideSummary_survivesASaveAndSitsBesideTheRide();
     void ghost_replaysARideAndGivesTheGap();
     void records_keepOnlyTheBestAndSurviveAReload();
     void race_recordsYourTrackAndClimbTimes();
@@ -169,6 +171,39 @@ void TstRace::endless_loopAddsLapsAndClimbsUpAndBack()
     // Only the way up is a climb, once a lap, with its name.
     QCOMPARE(upAndBack.climbs().size(), upAndBack.laps());
     QCOMPARE(upAndBack.climbs().constFirst().name, alpe.climbs().constFirst().name);
+}
+
+void TstRace::rideSummary_survivesASaveAndSitsBesideTheRide()
+{
+    QCOMPARE(CourseRideSummary::pathFor(QStringLiteral("/h/2026-12-03(10-00-00)-MT-me-Mont-Royal circuit.fit")),
+             QStringLiteral("/h/2026-12-03(10-00-00)-MT-me-Mont-Royal circuit.course.json"));
+    CourseRideSummary summary;
+    summary.courseId = QStringLiteral("mont-royal");
+    summary.courseName = QStringLiteral("Mont-Royal circuit");
+    summary.laps = 3;
+    summary.lapSeconds = {1830.5, 1802.0, 1817.25};
+    summary.climbs = {{QStringLiteral("Camillien-Houde"), 1, 542.0, 553.0},
+                      {QStringLiteral("Camillien-Houde"), 2, 560.0, 542.0},
+                      {QStringLiteral("Côte Pagnuelo"), 1, 110.0, std::nullopt}};
+    summary.finishSec = 5449.75;
+    summary.previousBestFinishSec = 5600.0;
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("ride.course.json"));
+    QVERIFY(summary.save(path));
+    const auto loaded = CourseRideSummary::load(path);
+    QVERIFY(loaded.has_value());
+    QCOMPARE(loaded->courseId, summary.courseId);
+    QCOMPARE(loaded->courseName, summary.courseName);
+    QCOMPARE(loaded->laps, 3);
+    QCOMPARE(loaded->lapSeconds, summary.lapSeconds);
+    QCOMPARE(loaded->climbs.size(), 3);
+    QCOMPARE(loaded->climbs.at(1).lap, 2);
+    QCOMPARE(loaded->climbs.at(1).previousBestSec, std::optional<double>(542.0));
+    QVERIFY(!loaded->climbs.at(2).previousBestSec);
+    QCOMPARE(loaded->climbs.at(2).name, QStringLiteral("Côte Pagnuelo"));
+    QCOMPARE(loaded->finishSec, summary.finishSec);
+    QCOMPARE(loaded->previousBestFinishSec, summary.previousBestFinishSec);
+    QVERIFY(!CourseRideSummary::load(dir.filePath(QStringLiteral("missing.course.json"))));
 }
 
 void TstRace::loopCourse_wrapsLapsAndStopsAtTheFinish()

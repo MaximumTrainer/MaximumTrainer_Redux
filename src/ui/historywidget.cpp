@@ -1,4 +1,6 @@
 #include "historywidget.h"
+
+#include "courseridesummary.h"
 #include "weeklysummarywidget.h"
 #include "asyncdialogs.h"
 #include "workouthistorymodel.h"
@@ -329,6 +331,7 @@ void HistoryWidget::deleteSelected()
                                   tr("Could not delete the file:\n%1").arg(filePath));
             return;
         }
+        QFile::remove(CourseRideSummary::pathFor(filePath));   // a course ride's splits, if any
 
         loadHistory();
     });

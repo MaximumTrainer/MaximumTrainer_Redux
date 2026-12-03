@@ -3,6 +3,7 @@
 
 #include <QDialog>
 
+#include "courseridesummary.h"
 #include "racebot.h"
 #include <QElapsedTimer>
 #include <memory>
@@ -524,6 +525,10 @@ private:
     std::unique_ptr<CourseRecords> m_courseRecords;   // your bests on the course: the ghost and climb times
     qsizetype m_climbEffortsSeen = 0;
     bool m_courseRecordsFinished = false;
+    CourseRideSummary m_courseSummary;   // laps, climbs and finish, against your bests
+    double m_courseLapStartSec = 0.0;
+    void noteCourseLaps();
+    void writeCourseLap(bool last);
     RaceView *m_raceView = nullptr;
     QTimer *m_raceTimer = nullptr;
     QElapsedTimer m_raceClock;

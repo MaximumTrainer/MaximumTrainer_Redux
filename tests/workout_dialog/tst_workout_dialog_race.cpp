@@ -36,6 +36,9 @@
 #include "courserecords.h"
 #include "achievementcatalog.h"
 #include "coursespage.h"
+#include "courseridesummary.h"
+#include "coursesummarywidget.h"
+#include "fitactivitydetailreader.h"
 #include "raceview.h"
 #include "radio.h"
 #include "sensor.h"
@@ -291,6 +294,63 @@ private slots:
         QTRY_COMPARE(page.selectedWorkout(), 2);
         QCOMPARE(combo->currentText(), QStringLiteral("VO2 5x5"));
         QVERIFY(clear->isVisible());
+    }
+
+    // A whole course ride, on a tiny three-lap loop: each lap line is a lap
+    // in the FIT file, and the splits are saved beside it and shown in the
+    // summary.
+    void courseRide_splitsLapsIntoTheFitAndTheSummary()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        // 50 m a lap, round a small block of Montreal.
+        const QByteArray json = R"({"id": "test-block", "name": "Test block", "place": "Montreal", "loop": true,
+            "laps": 3, "points": [[0, 45.50000, -73.60000, 50], [12.5, 45.50011, -73.60000, 50],
+            [25, 45.50011, -73.59984, 50], [37.5, 45.50000, -73.59984, 50], [50, 45.50000, -73.60000, 50]]})";
+        const auto course = RaceCourse::fromJson(json);
+        QVERIFY(course.has_value());
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings{1, 1.0, 1.0});
+        QSignalSpy fitReady(dialog, SIGNAL(fitFileReady(QString,QString,QString)));
+        dialog->show();
+        dialog->start_or_pause_workout();
+        QElapsedTimer clock;
+        clock.start();
+        while (fitReady.isEmpty() && clock.elapsed() < 60000) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        QVERIFY2(!fitReady.isEmpty(), "the ride never reached the finish");
+        const QString fitPath = fitReady.first().at(0).toString();
+        auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+
+        QCOMPARE(FitActivityDetailReader::readFile(fitPath).laps.size(), 3);
+        const auto splits = CourseRideSummary::load(CourseRideSummary::pathFor(fitPath));
+        QVERIFY(splits.has_value());
+        QCOMPARE(splits->courseId, QStringLiteral("test-block"));
+        QCOMPARE(splits->lapSeconds.size(), 3);
+        QVERIFY(splits->finishSec.has_value());
+        double laps = 0.0;
+        for (double seconds : splits->lapSeconds)
+            laps += seconds;
+        QVERIFY(qAbs(laps - *splits->finishSec) < 0.01);
+        QTRY_VERIFY(dialog->findChild<CourseSummaryWidget *>() != nullptr);
+        if (const QByteArray shot = qgetenv("MT_COURSE_SPLITS_SHOT"); !shot.isEmpty())
+            dialog->grab().save(QString::fromLocal8Bit(shot));
+        delete dialog;
+    }
+
+    void courseSplits_sayHowItWentAgainstYourBest()
+    {
+        QCOMPARE(CourseSummaryWidget::verdict(540.0, std::nullopt), QStringLiteral("First time"));
+        QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).startsWith(QStringLiteral("New best!")));
+        QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).contains(QStringLiteral("0:13")));
+        QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).endsWith(QStringLiteral("on your best")));
+        QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).contains(QStringLiteral("+0:07")));
     }
 
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.

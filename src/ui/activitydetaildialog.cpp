@@ -1,4 +1,7 @@
 #include "activitydetaildialog.h"
+
+#include "courseridesummary.h"
+#include "coursesummarywidget.h"
 #include "setting_keys.h"
 
 #include <QVBoxLayout>
@@ -119,8 +122,20 @@ ActivityDetailDialog::ActivityDetailDialog(const WorkoutHistorySummary &summary,
         }
     }
     layout->addWidget(m_plot, 3);
-    if (m_lapTable)
+    // A course ride: its splits (laps, climbs, finish) beside the lap table.
+    const std::optional<CourseRideSummary> courseSplits =
+        CourseRideSummary::load(CourseRideSummary::pathFor(summary.filePath));
+    if (courseSplits && !courseSplits->isEmpty()) {
+        auto *bottom = new QHBoxLayout();
+        if (m_lapTable)
+            bottom->addWidget(m_lapTable, 3);
+        auto *splits = new CourseSummaryWidget(*courseSplits, this);
+        splits->setMinimumWidth(320);
+        bottom->addWidget(splits, 2, Qt::AlignTop);
+        layout->addLayout(bottom, 2);
+    } else if (m_lapTable) {
         layout->addWidget(m_lapTable, 2);
+    }
     layout->addWidget(buttons);
 
     // Reopen in the same state the user last left (maximised or a given size).

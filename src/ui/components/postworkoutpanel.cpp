@@ -1,5 +1,7 @@
 #include "postworkoutpanel.h"
 
+#include "coursesummarywidget.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -207,6 +209,7 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     rideColumn->setSpacing(8);
     addRideSummary(rideColumn);
     rideColumn->addStretch();
+    m_rideColumn = rideColumn;
     auto *sidePanel = new QWidget(this);
     auto *side = new QVBoxLayout(sidePanel);
     side->setContentsMargins(0, 0, 0, 0);
@@ -863,4 +866,14 @@ void PostWorkoutPanel::slotPostIntervalsIcuUploadDone()
              ? QStringLiteral("Intervals.icu upload succeeded (HTTP %1, no activity id in response)").arg(httpStatus)
              : QStringLiteral("Intervals.icu upload succeeded (HTTP %1): https://intervals.icu/activities/%2")
                    .arg(httpStatus).arg(activityId));
+}
+
+
+void PostWorkoutPanel::setCourseSummary(const CourseRideSummary &summary)
+{
+    if (!m_rideColumn || summary.isEmpty())
+        return;
+    // Above the stretch that keeps the ride column at the top.
+    m_rideColumn->insertWidget(m_rideColumn->count() - 1, new CourseSummaryWidget(summary, this));
+    fitToContents();
 }
