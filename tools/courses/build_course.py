@@ -66,6 +66,38 @@ COURSES = {
             (48.86360, 2.23960),
         ],
     },
+    "mont-royal": {
+        "name": "Mont-Royal circuit",
+        "place": "Montréal, Canada",
+        "laps": 3,
+        "loop": True,
+        "router": "osm",   # the race circuit, street by street (one-ways closed for the race)
+        "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],   # Quebec is 1.2 GB
+        "dem": "srtm30m",
+        # The Grand Prix Cycliste de Montréal circuit, also the 2026 Worlds
+        # circuit: up Voie Camillien-Houde, round the Université de Montréal
+        # over Polytechnique, up Pagnuelo, round Parc Jeanne-Mance and up
+        # Avenue du Parc to the line. Waypoints are (street, lat, lon).
+        "waypoints": [
+            ("Avenue du Parc", 45.51560, -73.58380),
+            ("Voie Camillien-Houde", 45.51000, -73.59150), ("Voie Camillien-Houde", 45.50500, -73.59300),
+            ("Chemin Remembrance", 45.49900, -73.60000),
+            ("Chemin de la Côte-des-Neiges", 45.49550, -73.61400),
+            ("Avenue Gatineau", 45.49650, -73.61950), ("Avenue Maréchal", 45.49760, -73.62140),
+            ("Avenue Decelles", 45.49750, -73.62000),
+            ("Chemin de Polytechnique", 45.49850, -73.61720), ("Chemin de Polytechnique", 45.50000, -73.61500),
+            ("Chemin de la Rampe", 45.50200, -73.61200),
+            ("Boulevard Édouard-Montpetit", 45.50700, -73.61500),
+            ("Avenue Vincent-D'Indy", 45.51000, -73.61350),
+            ("Chemin de la Côte-Sainte-Catherine", 45.51300, -73.61100),
+            ("Avenue Pagnuelo", 45.51300, -73.60700), ("Avenue Pagnuelo", 45.51200, -73.60450),
+            ("Boulevard du Mont-Royal", 45.51350, -73.59800), ("Boulevard du Mont-Royal", 45.51500, -73.59250),
+            ("Avenue du Mont-Royal Ouest", 45.51700, -73.58600), ("Avenue du Mont-Royal Ouest", 45.51880, -73.58300),
+            ("Rue Saint-Urbain", 45.51700, -73.58100), ("Rue Saint-Urbain", 45.51500, -73.57850),
+            ("Avenue des Pins Ouest", 45.51250, -73.57650),
+            ("Avenue du Parc", 45.51250, -73.57900), ("Avenue du Parc", 45.51560, -73.58380),
+        ],
+    },
     "alpe-dhuez": {
         "name": "Alpe d'Huez",
         "place": "Bourg-d'Oisans → Huez, France",
@@ -229,7 +261,12 @@ def limit_grades(distances, elevations_m):
 
 def build(course_id, spec):
     print(f"[{course_id}] routing {len(spec['waypoints'])} waypoints")
-    route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
+    if spec["router"] == "osm":
+        import osm_local
+        cache = Path(__file__).resolve().parent / ".cache"
+        route = osm_local.road_route(cache, spec["regions"], spec["waypoints"])
+    else:
+        route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
     if spec["loop"]:
         route = close_loop_seam(route)
     samples = resample(route, STEP_M)

@@ -74,6 +74,7 @@ private slots:
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
+    void montRoyal_followsTheOfficialProfile();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_botsPedalAtARealCadence();
@@ -107,6 +108,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("longchamp") << "longchamp" << true << 4.0 << 7.0;
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << false << 13.0 << 16.0;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << false << 20.5 << 22.5;
+    QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -618,6 +620,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("longchamp") << "longchamp" << 300;
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << 300;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
+    QTest::newRow("mont-royal") << "mont-royal" << 500;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -692,6 +695,33 @@ void TstRace::surroundings_alpeHairpinsCountDownUpTheClimb()
     }
 }
 
+// The Grand Prix de Montréal / 2026 Worlds circuit as published: the line on
+// Avenue du Parc at 79 m, Camillien-Houde topping out at 212 m around km 2,
+// Polytechnique at 158 m, Pagnuelo at 126 m, then the drag up Parc.
+void TstRace::montRoyal_followsTheOfficialProfile()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-royal"));
+    QCOMPARE(course.laps(), 3);
+    const auto highestBetween = [&course](double fromM, double toM) {
+        RaceCourse::Point highest;
+        highest.elevationM = -1.0;
+        for (const RaceCourse::Point &point : course.points())
+            if (point.distanceM >= fromM && point.distanceM < toM && point.elevationM > highest.elevationM)
+                highest = point;
+        return highest;
+    };
+    QVERIFY(std::abs(course.points().constFirst().elevationM - 79.0) < 8.0);
+    const RaceCourse::Point camillienHoude = highestBetween(0.0, 4000.0);
+    QVERIFY2(std::abs(camillienHoude.elevationM - 212.0) < 10.0, qPrintable(QString::number(camillienHoude.elevationM)));
+    QVERIFY(camillienHoude.distanceM > 1500.0 && camillienHoude.distanceM < 3000.0);
+    QVERIFY(std::abs(highestBetween(4000.0, 8000.0).elevationM - 158.0) < 10.0);
+    QVERIFY(std::abs(highestBetween(8000.0, 11000.0).elevationM - 126.0) < 10.0);
+    // A finish uphill: the last 600 m climb to the line.
+    const double lapM = course.lapDistanceM();
+    const double finishRiseM = course.points().constLast().elevationM - course.elevationAt(lapM - 600.0);
+    QVERIFY2(finishRiseM > 12.0, qPrintable(QString::number(finishRiseM)));
+}
+
 void TstRace::surroundings_longchampSeesTheEiffelTower()
 {
     const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
@@ -750,7 +780,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -877,7 +907,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 

@@ -845,6 +845,43 @@ void drawMast(QPainter &painter, const QPointF &foot, double pxPerM, double heig
     }
 }
 
+// The steel lattice cross on Mount Royal: a shaft and one crossbar, braced.
+void drawCross(QPainter &painter, const QPointF &foot, double pxPerM, double heightM, double haze)
+{
+    const QColor steel = fade(QColor(0x8c, 0x90, 0x94), kGroundHaze, haze);
+    const double shaftHalfM = 1.1;
+    const double armHalfM = heightM * 0.17;
+    const double armThickM = 1.8;
+    const double armTopM = heightM * 0.78;
+    const QRectF shaft(foot.x() - shaftHalfM * pxPerM, foot.y() - heightM * pxPerM, 2 * shaftHalfM * pxPerM,
+                       heightM * pxPerM);
+    const QRectF arm(foot.x() - armHalfM * pxPerM, foot.y() - armTopM * pxPerM, 2 * armHalfM * pxPerM,
+                     armThickM * pxPerM);
+    if (shaft.width() < 4.0) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(steel);
+        painter.drawRect(shaft);
+        painter.drawRect(arm);
+        return;
+    }
+    // Close enough to see through: draw the lattice as an outline with zig-zag bracing.
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(steel, std::max(1.0, 0.18 * pxPerM)));
+    painter.drawRect(shaft);
+    painter.drawRect(arm);
+    QPolygonF bracing;
+    const double stepM = 2.0 * shaftHalfM;
+    const int shaftSteps = static_cast<int>(heightM / stepM);
+    for (int step = 0; step <= shaftSteps; ++step)
+        bracing << QPointF(step % 2 ? shaft.right() : shaft.left(), foot.y() - step * stepM * pxPerM);
+    painter.drawPolyline(bracing);
+    bracing.clear();
+    const int armSteps = static_cast<int>(2.0 * armHalfM / armThickM);
+    for (int step = 0; step <= armSteps; ++step)
+        bracing << QPointF(foot.x() + (step * armThickM - armHalfM) * pxPerM, step % 2 ? arm.bottom() : arm.top());
+    painter.drawPolyline(bracing);
+}
+
 // The numbered sign on each of the Alpe's hairpins.
 void drawHairpinSign(QPainter &painter, const QPointF &foot, double pxPerM, int number, int elevationM,
                      const QFont &baseFont)
@@ -1602,6 +1639,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                     drawBowBridge(painter, base, pxPerM, haze);
                 else if (mark.kind == QLatin1String("castle"))
                     drawCastle(painter, base, pxPerM, mark.heightM, haze);
+                else if (mark.kind == QLatin1String("cross"))
+                    drawCross(painter, base, pxPerM, mark.heightM, haze);
                 painter.restore();
             }, sign ? std::optional<QPointF>(base) : std::nullopt});
         }

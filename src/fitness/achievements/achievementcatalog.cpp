@@ -91,6 +91,7 @@ QList<Definition> buildList()
         {Events::courseFinished(QStringLiteral("longchamp")),    tr("Longchamp Regular"), tr("Finish the Longchamp loop course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("alpe-dhuez")),   tr("21 Hairpins"),       tr("Finish the Alpe d'Huez course."),    C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("mont-ventoux")), tr("Giant of Provence"), tr("Finish the Mont Ventoux course."),   C::Courses, K::Event, 0},
+        {Events::courseFinished(QStringLiteral("mont-royal")),   tr("Camillien-Houde"),   tr("Finish the Mont-Royal circuit course."), C::Courses, K::Event, 0},
     };
 }
 

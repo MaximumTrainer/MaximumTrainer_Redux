@@ -98,7 +98,7 @@ private slots:
 
     void bundledCoursesAreInTheApp()
     {
-        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux"})
+        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
     }
 

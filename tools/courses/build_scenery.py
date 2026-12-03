@@ -128,6 +128,16 @@ COURSES = {
             {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
         ],
     },
+    "mont-royal": {
+        "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],   # Quebec is 1.2 GB
+        "rule": city_rule,
+        "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 300, "tall_buildings_m": 5000, "tall_min_m": 60,
+        "style": "montreal", "place_signs": False, "guard_rails": False,
+        "landmarks": [
+            {"kind": "cross", "lat": 45.50878, "lon": -73.58735, "height": 31},   # Croix du mont Royal
+        ],
+    },
     "alpe-dhuez": {
         "regions": ["europe/france/rhone-alpes"],   # Geofabrik extracts
         "rule": alpine_rule,
@@ -362,8 +372,22 @@ def rasterise_cover(polygons, proj, x0, y0, step, cols, rows):
         return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))) / 2
 
     # Big areas first, so a park inside a town or a lake in a forest wins.
+    # A park is only what it is not otherwise mapped as: the woods and lakes
+    # inside it stay, even when they are mapped bigger than the park.
     ordered = sorted(polygons, key=lambda p: -sum(area(r) for r in p[1]))
     for kind, outers, inners in ordered:
+        if kind == PARK:
+            mask = Image.new("1", (cols, rows), 0)
+            masked = ImageDraw.Draw(mask)
+            for ring in outers:
+                masked.polygon(pixels(ring), fill=1)
+            for ring in inners:
+                masked.polygon(pixels(ring), fill=0)
+            under = np.asarray(image)
+            keep = np.isin(under, (FOREST, CONIFER, WATER))
+            image = Image.fromarray(np.where(np.asarray(mask) & ~keep, PARK, under).astype(np.uint8))
+            draw = ImageDraw.Draw(image)
+            continue
         for ring in outers:
             draw.polygon(pixels(ring), fill=kind)
         for ring in inners:
@@ -549,6 +573,8 @@ STYLES = {
               "pitched_below_m": 10, "tower_walls": [0x8fa6ba, 0xa9b6c2, 0x7d93a8]},
     "alpine": {"walls": [0xece6da, 0xe2d9c6, 0x8a5e3c, 0xd8cfbd], "roofs": [0x55555a, 0x6b5a4a],
                "pitched_below_m": 16, "tower_walls": [0xece6da]},
+    "montreal": {"walls": [0x9a5a42, 0xa86a4e, 0x7a4a3a, 0x8c8478, 0xb0a48e, 0xc9b79c],
+                 "roofs": [0x5a5a5e], "pitched_below_m": 0, "tower_walls": [0x8a9fb4, 0x9fb3c4, 0xb8bcc0, 0x6f7f8f]},
     "provence": {"walls": [0xe3cfa6, 0xd9bf93, 0xeadcc0, 0xcfae84], "roofs": [0xb55a3c, 0xa8533a, 0xc06a48],
                  "pitched_below_m": 13, "tower_walls": [0xe3cfa6]},
 }

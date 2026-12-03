@@ -32,15 +32,20 @@ M_PER_DEG_LON_EQ = 111320.0
 
 
 def region_file(cache_dir, region):
-    """The region's extract, downloaded once (and resumed if cut off)."""
+    """The region's extract, downloaded once (and resumed if cut off): a
+    Geofabrik region path, or the https URL of a smaller city extract."""
     folder = Path(cache_dir) / "osm"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{region.rsplit('/', 1)[-1]}.osm.pbf"
+    if region.startswith("https://"):   # a city extract (BBBike), named by its file
+        path = folder / region.rsplit("/", 1)[-1].lower()
+        url = region
+    else:
+        path = folder / f"{region.rsplit('/', 1)[-1]}.osm.pbf"
+        url = f"{GEOFABRIK}/{region}-latest.osm.pbf"
     done = path.with_suffix(".done")
     if not done.exists():
-        print(f"   downloading {region} from Geofabrik")
-        subprocess.run(["curl", "-sSL", "-C", "-", "--retry", "5", "-o", str(path),
-                        f"{GEOFABRIK}/{region}-latest.osm.pbf"], check=True)
+        print(f"   downloading {url}")
+        subprocess.run(["curl", "-sSL", "-C", "-", "--retry", "5", "-o", str(path), url], check=True)
         done.write_text("ok\n")
     return path
 
@@ -210,3 +215,76 @@ class _Around:
             if np.min(np.hypot(x - self.a[:, 0] - t * self.d[:, 0], y - self.a[:, 1] - t * self.d[:, 1])) <= self.radius:
                 return True
         return False
+
+
+ROUTE_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+               "living_street", "primary_link", "secondary_link", "tertiary_link"}
+
+
+def road_route(cache_dir, regions, waypoints):
+    """The shortest way by road through \\a waypoints, each (street name, lat,
+    lon) and snapped to that street, so a race circuit follows the streets it
+    is ridden on. One-way rules are ignored (the roads are closed for a race)
+    and footpaths left out; named service roads (campus roads) are allowed.
+    Returns [(lat, lon), ...]."""
+    import heapq
+    import osmium
+
+    pad = 0.01
+    south = min(lat for _, lat, _ in waypoints) - pad
+    north = max(lat for _, lat, _ in waypoints) + pad
+    west = min(lon for _, _, lon in waypoints) - pad
+    east = max(lon for _, _, lon in waypoints) + pad
+    links, where, streets = {}, {}, {}
+    for region in regions:
+        processor = osmium.FileProcessor(str(region_file(cache_dir, region)),
+                                         osmium.osm.NODE | osmium.osm.WAY).with_locations()
+        for way in processor:
+            if not way.is_way():
+                continue
+            kind = way.tags.get("highway")
+            if kind not in ROUTE_ROADS and not (kind == "service" and "name" in way.tags):
+                continue
+            nodes = [(n.ref, n.location.lat, n.location.lon) for n in way.nodes if n.location.valid()]
+            if not any(south <= lat <= north and west <= lon <= east for _, lat, lon in nodes):
+                continue
+            name = way.tags.get("name", "")
+            for (a, a_lat, a_lon), (b, b_lat, b_lon) in zip(nodes, nodes[1:]):
+                where[a], where[b] = (a_lat, a_lon), (b_lat, b_lon)
+                streets.setdefault(name, set()).update((a, b))
+                metres = math.hypot((b_lon - a_lon) * M_PER_DEG_LON_EQ * math.cos(math.radians(a_lat)),
+                                    (b_lat - a_lat) * M_PER_DEG_LAT)
+                links.setdefault(a, []).append((b, metres))
+                links.setdefault(b, []).append((a, metres))
+
+    def snap(street, lat, lon):
+        if street not in streets:
+            raise RuntimeError(f"no road named {street!r} near the course")
+        scale = math.cos(math.radians(lat))
+        return min(streets[street], key=lambda n: (where[n][0] - lat) ** 2 + ((where[n][1] - lon) * scale) ** 2)
+
+    def shortest(start, goal):
+        best, previous, queue = {start: 0.0}, {}, [(0.0, start)]
+        while queue:
+            distance, node = heapq.heappop(queue)
+            if node == goal:
+                break
+            if distance > best[node]:
+                continue
+            for neighbour, metres in links.get(node, []):
+                if distance + metres < best.get(neighbour, math.inf):
+                    best[neighbour] = distance + metres
+                    previous[neighbour] = node
+                    heapq.heappush(queue, (distance + metres, neighbour))
+        if goal not in previous and goal != start:
+            raise RuntimeError("waypoints are not connected by road")
+        path = [goal]
+        while path[-1] != start:
+            path.append(previous[path[-1]])
+        return path[::-1]
+
+    snapped = [snap(*waypoint) for waypoint in waypoints]
+    route = [snapped[0]]
+    for start, goal in zip(snapped, snapped[1:]):
+        route += shortest(start, goal)[1:]
+    return [where[node] for node in route]
