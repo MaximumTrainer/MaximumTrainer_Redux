@@ -2236,6 +2236,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         std::function<void()> draw;
         std::optional<QPointF> anchor = std::nullopt;   // where it stands, to hide it behind a hill
         std::optional<QPointF> top = std::nullopt;      // its highest point: a tree sinks behind a hill
+        // The same drawing onto any painter, and where on screen it lands:
+        // far buildings are painted a few at a time on other cores.
+        std::function<void(QPainter &)> drawOn = {};
+        QRectF bounds = {};
     };
     QVector<Sprite> sprites;
     // A tree only partly behind a hill is cut off at the hill's line rather
@@ -2255,6 +2259,82 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         painter.setClipPath(skyline.openAt(sprite.depth), Qt::IntersectClip);
         sprite.draw();
         painter.restore();
+    };
+    constexpr qsizetype kFarSliceMinimum = 48;
+    auto paintFarSlices = [](QPainter &screen, auto from, auto to) {
+#if QT_CONFIG(thread)
+        const int slices = static_cast<int>(std::clamp<qsizetype>(QThread::idealThreadCount(), 1, 6));
+#else
+        const int slices = 1;
+#endif
+        if (slices < 2) {
+            for (auto sprite = from; sprite != to; ++sprite)
+                sprite->drawOn(screen);
+            return;
+        }
+        const double ratio = screen.device()->devicePixelRatioF();
+        struct Slice {
+            QRectF area;
+            QImage image;
+        };
+        std::vector<Slice> layers(static_cast<std::size_t>(slices));
+        // Cut where each slice has about the same work: a building costs a
+        // little whatever its size, and more the more screen it covers.
+        std::vector<decltype(from)> cuts(static_cast<std::size_t>(slices) + 1, to);
+        {
+            auto cost = [](const auto &sprite) { return 1.0 + sprite.bounds.width() * sprite.bounds.height() / 1500.0; };
+            double total = 0.0;
+            for (auto sprite = from; sprite != to; ++sprite)
+                total += cost(*sprite);
+            double sofar = 0.0;
+            int slice = 1;
+            cuts.front() = from;
+            for (auto sprite = from; sprite != to && slice < slices; ++sprite) {
+                sofar += cost(*sprite);
+                while (slice < slices && sofar >= total * slice / slices)
+                    cuts[static_cast<std::size_t>(slice++)] = sprite + 1;
+            }
+        }
+        auto first = [&](int slice) { return cuts[static_cast<std::size_t>(slice)]; };
+        for (int slice = 1; slice < slices; ++slice) {
+            QRectF bounds;
+            for (auto sprite = first(slice); sprite != first(slice + 1); ++sprite)
+                bounds = bounds.united(sprite->bounds);
+            // Whole device pixels, so the image lands without resampling.
+            const QRect pixels = QRectF(bounds.topLeft() * ratio, bounds.size() * ratio).adjusted(-2, -2, 2, 2).toAlignedRect();
+            layers[static_cast<std::size_t>(slice)].area = QRectF(QPointF(pixels.topLeft()) / ratio, QSizeF(pixels.size()) / ratio);
+        }
+#if QT_CONFIG(thread)
+        QSemaphore done;
+        for (int slice = 1; slice < slices; ++slice) {
+            QThreadPool::globalInstance()->start([&, slice]() {
+                Slice &layer = layers[static_cast<std::size_t>(slice)];
+                const QSize size = (layer.area.size() * ratio).toSize();
+                if (!size.isEmpty() && size.width() < 16384 && size.height() < 16384) {
+                    layer.image = QImage(size, QImage::Format_ARGB32_Premultiplied);
+                    layer.image.setDevicePixelRatio(ratio);
+                    layer.image.fill(Qt::transparent);
+                    QPainter painter(&layer.image);
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    painter.translate(-layer.area.topLeft());
+                    for (auto sprite = first(slice); sprite != first(slice + 1); ++sprite)
+                        sprite->drawOn(painter);
+                }
+                done.release();
+            });
+        }
+        for (auto sprite = first(0); sprite != first(1); ++sprite)
+            sprite->drawOn(screen);
+        done.acquire(slices - 1);
+#endif
+        for (int slice = 1; slice < slices; ++slice) {
+            const Slice &layer = layers[static_cast<std::size_t>(slice)];
+            if (!layer.image.isNull())
+                screen.drawImage(layer.area.topLeft(), layer.image);
+            else
+                for (auto sprite = first(slice); sprite != first(slice + 1); ++sprite)
+                    sprite->drawOn(screen);
+        }
     };
     const QPointF mapFacing(std::cos(m_cameraYaw), std::sin(m_cameraYaw));
     auto inView = [&](const QPointF &mapMetres, double sizeM) {
@@ -2327,20 +2407,28 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 if (openPart && openPart->isEmpty())
                     continue;
             }
-            auto paint = [&painter, &lens, bottom, top, &footprint, eyeMap, eye, look, openPart](const BuildingPart &part) {
+            auto paintOn = [&lens, bottom, top, &footprint, eyeMap, eye, look, openPart](QPainter &target, const BuildingPart &part) {
                 if (openPart) {
-                    painter.save();
-                    painter.setClipRegion(*openPart, Qt::IntersectClip);
+                    target.save();
+                    target.setClipRegion(*openPart, Qt::IntersectClip);
                 }
-                drawBuilding(painter, lens, bottom, top, footprint, eyeMap, eye, look, part);
+                drawBuilding(target, lens, bottom, top, footprint, eyeMap, eye, look, part);
                 if (openPart)
-                    painter.restore();
+                    target.restore();
             };
+            auto paint = [&painter, paintOn](const BuildingPart &part) { paintOn(painter, part); };
             constexpr double kPieceByPieceM = 350.0;
             if (nearestM > kPieceByPieceM) {
                 if (!centre)
                     continue;
-                sprites.append({centre->second, [paint]() { paint({}); }});
+                Sprite whole{centre->second, [paint]() { paint({}); }};
+                // Its bounds take in the peak of a pitched roof, above the walls.
+                const auto apex = look.apex ? lens.project(*look.apex) : std::nullopt;
+                if (everyCornerSeen && (!look.apex || apex)) {
+                    whole.drawOn = [paintOn](QPainter &target) { paintOn(target, {}); };
+                    whole.bounds = apex ? box.united(QRectF(apex->first, QSizeF(0.01, 0.01))) : box;
+                }
+                sprites.append(whole);
                 continue;
             }
             // Near: each facing wall in stretches of about 10 m, sorted by
@@ -2391,14 +2479,14 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             const RaceScenery::Surroundings::Landmark &mark = landmark;
             // Tall things far off are cut by the hills in front of them.
             const QPainterPath open = sign ? QPainterPath() : skyline.openAt(distance);
-            sprites.append({foot->second, [this, &painter, base, pxPerM, haze, &mark, open, sign]() {
+            auto drawMark = [base, pxPerM, haze, &mark, open, sign, signFont = font()](QPainter &painter) {
                 painter.save();
                 if (!sign && !open.isEmpty())
                     painter.setClipPath(open, Qt::IntersectClip);
                 if (mark.kind == QLatin1String("hairpin"))
-                    drawHairpinSign(painter, base, pxPerM, mark.number, mark.elevationM, font());
+                    drawHairpinSign(painter, base, pxPerM, mark.number, mark.elevationM, signFont);
                 else if (mark.kind == QLatin1String("placesign"))
-                    drawPlaceSign(painter, base, pxPerM, mark.text, font());
+                    drawPlaceSign(painter, base, pxPerM, mark.text, signFont);
                 else if (mark.kind == QLatin1String("eiffel"))
                     drawEiffel(painter, base, pxPerM, mark.heightM, haze);
                 else if (mark.kind == QLatin1String("mast"))
@@ -2424,7 +2512,17 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 else if (mark.kind == QLatin1String("dome"))
                     drawOratory(painter, base, pxPerM, haze);
                 painter.restore();
-            }, sign ? std::optional<QPointF>(base) : std::nullopt});
+            };
+            Sprite sprite{foot->second, [&painter, drawMark]() { drawMark(painter); }, sign ? std::optional<QPointF>(base) : std::nullopt};
+            if (!sign) {
+                // Generous bounds: the widest landmark (the Oratory) is about its own height across.
+                const double halfM = std::max(50.0, 0.6 * landmark.heightM);
+                const double tallM = 1.15 * std::max(landmark.heightM, 20.0);
+                sprite.drawOn = drawMark;
+                sprite.bounds = QRectF(QPointF(base.x() - halfM * pxPerM, base.y() - tallM * pxPerM),
+                                       QPointF(base.x() + halfM * pxPerM, base.y() + (kLandmarkFootingM + 1.0) * pxPerM));
+            }
+            sprites.append(sprite);
         }
         for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps()) {
             const QPointF offset = lamp.position - eyeMap;
@@ -2443,8 +2541,22 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const auto firstNear = std::find_if(sprites.cbegin(), sprites.cend(),
                                             [](const Sprite &sprite) { return sprite.depth <= kViewDistanceM; });
         painter.setRenderHint(QPainter::Antialiasing);
-        for (auto sprite = sprites.cbegin(); sprite != firstNear; ++sprite)
-            drawSprite(*sprite);
+        for (auto sprite = sprites.cbegin(); sprite != firstNear;) {
+            // A long run of far buildings is cut into slices, far to near:
+            // the first is painted here while the others are painted on
+            // other cores into small images of their own, laid down after
+            // it in order, so what covers what is the same.
+            auto runEnd = sprite;
+            while (runEnd != firstNear && runEnd->drawOn)
+                ++runEnd;
+            if (runEnd - sprite < kFarSliceMinimum || !painter.worldTransform().isIdentity()) {
+                drawSprite(*sprite);
+                ++sprite;
+                continue;
+            }
+            paintFarSlices(painter, sprite, runEnd);
+            sprite = runEnd;
+        }
         sprites.erase(sprites.cbegin(), firstNear);
     }
     for (const Quad &quad : std::as_const(quads)) {
