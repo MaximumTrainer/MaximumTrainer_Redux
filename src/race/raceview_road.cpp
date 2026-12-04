@@ -2375,9 +2375,12 @@ double RaceView::gpuPropRangeM()
     return kLampRangeM;
 }
 
-void RaceView::paintGpuSprites(QPainter &layer, const QSizeF &areaPx, QVector<GpuSprite> &sprites) const
+void RaceView::paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
+                               QVector<GpuSprite> &sprites) const
 {
     m_gpuSpriteSink = &sprites;
+    m_gpuAtlas = GpuAtlasShelves{atlasSize};
+    QPainter &layer = atlas;
     const auto done = qScopeGuard([this]() { m_gpuSpriteSink = nullptr; });
     paintRoad(layer, QRectF(QPointF(0, 0), areaPx));
 }
@@ -2787,6 +2790,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         // far buildings are painted a few at a time on other cores.
         std::function<void(QPainter &)> drawOn = {};
         QRectF bounds = {};
+        // On the graphics card it is laid in at one depth: a rider's wheel
+        // reaches ahead of where it stands, a landmark's body goes back.
+        double gpuForwardM = 2.0;
     };
     QVector<Sprite> sprites;
     // A tree only partly behind a hill is cut off at the hill's line rather
@@ -2819,14 +2825,25 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         QRectF bounds = sprite.bounds;
         if (bounds.isEmpty() && sprite.anchor)
             bounds = QRectF(*sprite.anchor - QPointF(150.0, 300.0), QSizeF(300.0, 330.0));
-        bounds = bounds.intersected(area);
+        bounds = bounds.intersected(area).toAlignedRect();
         if (bounds.isEmpty())
             return;
+        // Its own place on the atlas: where sprites overlap on screen, each
+        // is laid in with only its own pixels, at its own depth.
+        const std::optional<QPointF> at = m_gpuAtlas.place(bounds.size());
+        if (!at) {
+            m_gpuAtlas.full = true;
+            return;
+        }
+        painter.save();
+        painter.translate(*at - bounds.topLeft());
+        painter.setClipRect(bounds);
         if (sprite.drawOn)
             sprite.drawOn(painter);
         else
             sprite.draw();
-        m_gpuSpriteSink->append({bounds, sprite.depth});
+        painter.restore();
+        m_gpuSpriteSink->append({bounds, sprite.depth - sprite.gpuForwardM, *at});
     };
     constexpr qsizetype kFarSliceMinimum = 48;
     auto paintFarSlices = [](QPainter &screen, auto from, auto to) {
@@ -3089,6 +3106,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 const double halfM = std::max(50.0, 0.6 * landmark.heightM);
                 const double tallM = 1.15 * std::max(landmark.heightM, 20.0);
                 sprite.drawOn = drawMark;
+                sprite.gpuForwardM = -std::clamp(0.25 * landmark.heightM, 4.0, 20.0);
                 sprite.bounds = QRectF(QPointF(base.x() - halfM * pxPerM, base.y() - tallM * pxPerM),
                                        QPointF(base.x() + halfM * pxPerM, base.y() + (kLandmarkFootingM + 1.0) * pxPerM));
             } else {
@@ -3115,7 +3133,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const auto firstNear = std::find_if(sprites.cbegin(), sprites.cend(),
                                             [](const Sprite &sprite) { return sprite.depth <= kViewDistanceM; });
         painter.setRenderHint(QPainter::Antialiasing);
-        for (auto sprite = sprites.cbegin(); sprite != firstNear && groundOnGpu; ++sprite)
+        // Nearest first: each has its own place on the atlas, and if it runs
+        // out, what is left out is the farthest.
+        for (auto sprite = std::make_reverse_iterator(firstNear); sprite != sprites.crend() && groundOnGpu; ++sprite)
             if (m_gpuSpriteSink)
                 gpuSprite(*sprite);
         for (auto sprite = sprites.cbegin(); sprite != firstNear && !groundOnGpu;) {
@@ -3548,8 +3568,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         // The graphics card draws them at their depths, so what stands in
         // front hides them: painted only in its sprite pass, never on top.
         if (m_gpuSpriteSink) {
-            for (const Sprite &sprite : std::as_const(sprites))
-                gpuSprite(sprite);
+            for (auto sprite = sprites.crbegin(); sprite != sprites.crend(); ++sprite)
+                gpuSprite(*sprite);
             painter.restore();
             return;
         }

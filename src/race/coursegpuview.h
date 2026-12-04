@@ -39,6 +39,11 @@ protected:
     void releaseResources() override;
 
 private:
+    static constexpr quint32 kSpriteFloats = 5;   // x, y, z on screen; u, v on the atlas
+    /// Room for every sprite of a frame: a few times the view, within the card's limit.
+    QSize spriteAtlasPixels() const;
+    void resizeSpriteAtlas();
+
     RaceView *m_view;
     QRhi *m_rhi = nullptr;
     std::unique_ptr<QRhiBuffer> m_frameUniforms;
@@ -72,8 +77,10 @@ private:
     std::unique_ptr<QRhiSampler> m_spriteSampler;
     std::unique_ptr<QRhiBuffer> m_spriteVertices;
     quint32 m_spriteCapacity = 0;   // vertices
-    QImage m_spriteLayer;
-    QVector<QRect> m_spriteDirty;   // pixels the last frame's sprites covered
+    QImage m_spriteLayer;           // the atlas, as painted
+    int m_spriteUsedRows = 0;       // atlas rows the last frame painted
+    int m_spriteAtlasViews = 3;     // the atlas's height, in view heights
+    bool m_spriteGrow = false;      // make the atlas taller before the next frame
     quint32 m_terrainIndexCount = 0;
     quint32 m_roadCapacity = 0;   // vertices
     QRhiResourceUpdateBatch *m_pendingUploads = nullptr;   // the static meshes, sent with the next frame

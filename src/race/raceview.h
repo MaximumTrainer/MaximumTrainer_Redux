@@ -137,12 +137,17 @@ public:
     /// A CPU-drawn sprite (a rider, a landmark, a banner) on the graphics
     /// card's layer: where it is (in the view's pixels) and how deep.
     struct GpuSprite {
-        QRectF bounds;
-        double depthM;
+        QRectF bounds;      // on screen
+        double depthM;      // where it is laid in
+        QPointF atlasAt;    // the top left of its own place on the atlas
     };
-    /// Paints the riders, landmarks and banners for the view's camera now
-    /// onto \a layer (transparent where nothing is) and lists them.
-    void paintGpuSprites(QPainter &layer, const QSizeF &areaPx, QVector<GpuSprite> &sprites) const;
+    /// Paints the riders, landmarks and banners for the view's camera now,
+    /// each in a place of its own on \a atlas (\a atlasSize, transparent
+    /// where nothing is), and lists them. One that does not fit is left out.
+    void paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
+                         QVector<GpuSprite> &sprites) const;
+    /// The last sprite pass left a sprite out: the atlas is too small.
+    bool gpuAtlasFull() const { return m_gpuAtlas.full; }
     /// The tree pictures, by GpuTree::picture.
     static QStringList gpuTreePictures();
     /// Moves the camera on to now, as a CPU frame does. \a areaPx: the road view's size.
@@ -198,6 +203,30 @@ private:
     mutable bool m_gpuTreesBuilt = false;
     mutable QVector<GpuProp> m_gpuProps;
     mutable QVector<GpuSprite> *m_gpuSpriteSink = nullptr;   // set during the sprite pass
+    // Shelves on the sprite atlas, filled during the sprite pass.
+    struct GpuAtlasShelves {
+        QSizeF size;
+        double x = 0.0;
+        double y = 0.0;
+        double shelfHeight = 0.0;
+        bool full = false;   // a sprite did not fit
+        std::optional<QPointF> place(const QSizeF &sprite)
+        {
+            constexpr double kGapPx = 2.0;
+            if (x + sprite.width() > size.width()) {
+                x = 0.0;
+                y += shelfHeight + kGapPx;
+                shelfHeight = 0.0;
+            }
+            if (sprite.width() > size.width() || y + sprite.height() > size.height())
+                return std::nullopt;
+            const QPointF at(x, y);
+            x += sprite.width() + kGapPx;
+            shelfHeight = std::max(shelfHeight, sprite.height());
+            return at;
+        }
+    };
+    mutable GpuAtlasShelves m_gpuAtlas;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
     QWidget *m_overlay = nullptr;
