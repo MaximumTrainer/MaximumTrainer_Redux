@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -165,7 +166,21 @@ QPointF RaceView::project(double raceDistanceM) const
         const double length = std::hypot(ahead.x(), ahead.y());
         return length > 0.01 ? ahead * (raceDistanceM / length) : QPointF();
     }
-    return onMap(course.pointAt(raceDistanceM));
+    // The course is points every 20 m, so a turn is one sharp corner: the
+    // road is drawn on a line averaged over 16 m, which rounds a square
+    // corner into a curve like a real junction's.
+    constexpr int kSmoothSteps = 4;
+    constexpr double kSmoothStepM = 2.0;
+    const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
+    QPointF sum;
+    double weights = 0.0;
+    for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
+        const double weight = kSmoothSteps + 1 - std::abs(step);
+        const double at = std::clamp(raceDistanceM + step * kSmoothStepM, 0.0, lastDistance);
+        sum += onMap(course.pointAt(at)) * weight;
+        weights += weight;
+    }
+    return sum / weights;
 }
 
 QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin) const
