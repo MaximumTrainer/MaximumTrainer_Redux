@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QSettings>
 #include <QFileInfo>
 #include <QPushButton>
 #include <QSplitter>
@@ -115,30 +116,25 @@ private slots:
                           QVariant::fromValue<ManagerAchievement *>(new ManagerAchievement(qApp)));
     }
 
-    // Strava refused the saved link: it is forgotten, and the reason is
-    // explained once, until the user links again.
-    void stravaRelink_forgetsTheLinkAndExplainsOnce()
+    // Riders linked to Strava are asked once, at startup, to link again;
+    // the others never see it.
+    void stravaRelink_asksLinkedRidersOnce()
     {
-        m_account->strava_access_token = QStringLiteral("old-access");
-        m_account->strava_refresh_token = QStringLiteral("old-refresh");
-        StravaRelink::linked();
+        QSettings().remove(QStringLiteral("account/strava_relink_notice_shown"));
+        Account notLinked;
         QWidget parent;
-        StravaRelink::linkLost(&parent, {});
-        QVERIFY(m_account->strava_access_token.isEmpty());
-        QVERIFY(m_account->strava_refresh_token.isEmpty());
-        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 1);
-        auto *box = parent.findChild<QMessageBox *>();
-        QVERIFY(box->informativeText().contains(QString::fromLatin1(StravaRelink::kReportIssueUrl)));
-        QVERIFY(box->informativeText().contains(QStringLiteral("log")));
-        box->close();
-        QTRY_COMPARE(parent.findChildren<QMessageBox *>().size(), 0);
+        QVERIFY(!StravaRelink::showOnceAtStartup(&parent, notLinked));
+        QSettings().remove(QStringLiteral("account/strava_relink_notice_shown"));
 
-        StravaRelink::linkLost(&parent, {});
-        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 0);   // once
-        StravaRelink::linked();
-        StravaRelink::linkLost(&parent, {});
-        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 1);   // a new lost link: again
-        parent.findChild<QMessageBox *>()->close();
+        Account linked;
+        linked.strava_refresh_token = QStringLiteral("refresh");
+        QVERIFY(StravaRelink::showOnceAtStartup(&parent, linked));
+        auto *box = parent.findChild<QMessageBox *>();
+        QVERIFY(box);
+        QVERIFY(box->informativeText().contains(QString::fromLatin1(StravaRelink::kReportIssueUrl)));
+        QVERIFY(box->informativeText().contains(QStringLiteral("Unlink")));
+        box->close();
+        QVERIFY(!StravaRelink::showOnceAtStartup(&parent, linked));   // once
     }
 
     void bundledCoursesAreInTheApp()
