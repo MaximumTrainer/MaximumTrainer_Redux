@@ -836,21 +836,28 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         constexpr double kFloorM = 3.4;
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const double wallPx = std::max(QLineF(a->first, d->first).length(), QLineF(b->first, c->first).length());
-        if (floors < 1 || wallPx / std::max(1, floors) < 5.0)
+        if (floors < 1)
             continue;
-        painter.setBrush(fade(QColor(0x4f, 0x5d, 0x6b).lighter(static_cast<int>(100 + 18 * sun)), kGroundHaze, haze));
         // Towers get a band of glass along each floor; houses separate windows.
         constexpr double kHouseBelowM = 13.0;
         const double wallM = length;
         const double totalM = heightM + 1.0;   // the wall starts a metre below its base
         const int windows = heightM < kHouseBelowM ? static_cast<int>(wallM / 3.2) : 0;
-        if (heightM < kHouseBelowM && (windows < 1 || wallPx / floors < 8.0))
+        if (heightM < kHouseBelowM && windows < 1)
             continue;
-        // Seen nearly edge on, windows only make thin bars: leave them out.
+        // Windows grow out of the wall colour as they come closer (smaller
+        // than a few pixels, or seen nearly edge on, they would only make
+        // thin bars) rather than all appearing at once.
         const double acrossPx = std::max(QLineF(a->first, b->first).length(), QLineF(d->first, c->first).length())
             / std::max(0.05, toU - fromU);
-        if (windows > 0 && acrossPx / windows < 10.0)
+        const double floorPx = wallPx / floors;
+        const double tall = windows > 0 ? std::clamp((floorPx - 4.0) / 6.0, 0.0, 1.0) : std::clamp((floorPx - 3.0) / 4.0, 0.0, 1.0);
+        const double wide = windows > 0 ? std::clamp((acrossPx / windows - 4.0) / 8.0, 0.0, 1.0) : 1.0;
+        const double shown = std::min(tall, wide);
+        if (shown <= 0.0)
             continue;
+        const QColor glass = QColor(0x4f, 0x5d, 0x6b).lighter(static_cast<int>(100 + 18 * sun));
+        painter.setBrush(fade(fade(shaded, glass, shown), kGroundHaze, haze));
         // A window too narrow on screen (far along a wall seen edge on) is left out.
         auto pane = [&](double u0, double u1, double v0, double v1, double minWidthPx) {
             const auto p0 = onWall(u0, v0);
@@ -872,7 +879,7 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                 const double from = middle - 0.6 / wallM;
                 const double to = middle + 0.6 / wallM;
                 if (middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU)
-                    pane(from, to, low, high, 4.0);
+                    pane(from, to, low, high, 1.5);
             }
         }
     }
@@ -1507,6 +1514,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         QPointF right;
         double height;
         QColor verge[2];   // left, right
+        // How far out to each side the ground can be drawn: on the inside
+        // of a tight turn, past the turn's centre it would fold back over itself.
+        double reach[2] = {std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
     };
     QVector<Station> stationGeometry;
     stationGeometry.reserve(stations.size());
@@ -1561,6 +1571,18 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             for (const int side : {0, 1})
                 stationGeometry[index].verge[side] = blended.at(index).at(side);
     }
+    for (qsizetype index = 1; index + 1 < stationGeometry.size(); ++index) {
+        auto alongOf = [](const Station &station) { return QPointF(-station.right.y(), station.right.x()); };
+        const QPointF before = alongOf(stationGeometry.at(index - 1));
+        const QPointF after = alongOf(stationGeometry.at(index + 1));
+        const double turnLeft = std::atan2(before.x() * after.y() - before.y() * after.x(),
+                                           QPointF::dotProduct(before, after));
+        const double span = stations.at(index + 1) - stations.at(index - 1);
+        if (std::abs(turnLeft) < 1e-6 || span <= 0.0)
+            continue;
+        constexpr double kShortOfCentre = 0.9;
+        stationGeometry[index].reach[turnLeft > 0.0 ? 0 : 1] = kShortOfCentre * span / std::abs(turnLeft);
+    }
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const double near = stations.at(index - 1);
         const double far = stations.at(index);
@@ -1569,7 +1591,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         // Shadows world() for the slice's corners, from the stations above.
         auto world = [&](double distance, double lateralM, double upM = 0.0) {
             const Station &station = distance == near ? nearStation : farStation;
-            return toWorld(station.ground + station.right * lateralM, station.height + upM);
+            const double reach = station.reach[lateralM < 0.0 ? 0 : 1];
+            return toWorld(station.ground + station.right * std::clamp(lateralM, -reach, reach), station.height + upM);
         };
         const auto middle = lens.project(toWorld((nearStation.ground + farStation.ground) / 2.0,
                                                  (nearStation.height + farStation.height) / 2.0));
