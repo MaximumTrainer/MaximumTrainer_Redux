@@ -60,9 +60,12 @@ QShader loadShader(const QString &name)
 
 } // namespace
 
-CourseGpuView::CourseGpuView(RaceView *view) : QRhiWidget(view), m_view(view)
+CourseGpuView::CourseGpuView(RaceView *view) : m_view(view)
 {
     setSampleCount(4);
+    // Reparented rather than created inside the view: a window already on
+    // screen switches to GPU compositing only when a GPU widget moves in.
+    setParent(view);
 }
 
 CourseGpuView::~CourseGpuView() = default;
