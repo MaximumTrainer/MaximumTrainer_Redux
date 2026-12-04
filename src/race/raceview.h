@@ -150,6 +150,14 @@ public:
     /// The course is drawn on the graphics card: by default where built with
     /// it, on the CPU with MT_COURSE_GPU=0 or when the card cannot draw.
     bool drawsOnGpu() const { return m_gpuView != nullptr; }
+    /// Puts the course on the graphics card now. Call it before the window
+    /// opens: a GPU view added to a window already on screen makes Qt
+    /// rebuild that window, and its screen then kept the first frame.
+    void prepareGpu();
+    /// Makes \a window open ready to show a GPU course view later (call it
+    /// before it is first shown): Qt composites a window on the graphics card
+    /// only if a GPU widget is in it when it opens.
+    static void prepareWindowForGpu(QWidget *window);
     /// Draws the next frame: the cards and, on the graphics card, the road.
     void nextFrame();
     /// Whether a shown course view will try the graphics card.

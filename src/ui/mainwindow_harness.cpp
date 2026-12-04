@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QFileDialog>
 #include <QElapsedTimer>
+#include <QScreen>
 #include <QTimer>
 #include <QDir>
 #include <QFile>
@@ -765,6 +766,10 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             ++*shots;
             // Frames drawn on screen since the last shot, before the grab draws one more.
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 GPU frames on screen so far").arg(view->gpuFrames());
+            // What the window really shows (not drawn again for the grab).
+            if (QScreen *screen = ride->screen())
+                screen->grabWindow(ride->winId())
+                    .save(QStringLiteral("%1/screen-%2.png").arg(outDir).arg(*shots + 1, 2, 10, QLatin1Char('0')));
             ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 s, paint %2 ms, GPU record %3 ms, %4x%5")
                                      .arg(*shots * 5).arg(view->recentPaintMs(), 0, 'f', 1).arg(view->gpuRecordMs(), 0, 'f', 2)

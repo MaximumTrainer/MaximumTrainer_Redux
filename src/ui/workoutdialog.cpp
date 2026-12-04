@@ -108,6 +108,8 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
 
     ui->setupUi(this);
     this->setFocusPolicy(Qt::ClickFocus);
+    // A course ride draws on the graphics card: the window has to open ready for it.
+    RaceView::prepareWindowForGpu(this);
 
     // The embedded QWebEngineView needs a native window. Mark its container
     // native so Qt attaches it here rather than recreating the whole dialog's
@@ -3433,6 +3435,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
 
 void WorkoutDialog::showRaceView() {
     m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
+    m_raceView->prepareGpu();
     if (account->weight_kg > 0.0)
         m_raceView->setFtpWattsPerKg(account->FTP / account->weight_kg);   // sprints show in red
     m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));

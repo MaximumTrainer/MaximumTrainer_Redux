@@ -394,6 +394,7 @@ int main(int argc, char *argv[]) {
         }
         // The GPU course view needs a window: show it (MT_COURSE_GPU=0 keeps the CPU, unshown).
         if (RaceView::gpuWanted()) {
+            view.prepareGpu();
             view.show();
             QCoreApplication::processEvents();
         }

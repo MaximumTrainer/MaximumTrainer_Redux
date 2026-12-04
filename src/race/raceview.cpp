@@ -194,29 +194,49 @@ void RaceView::leaveGpu(const QString &why)
     update();
 }
 
+void RaceView::prepareWindowForGpu(QWidget *window)
+{
+#ifdef MT_COURSE_GPU
+    if (!gpuWanted())
+        return;
+    auto *placeholder = new QRhiWidget(window);
+    placeholder->setObjectName(QStringLiteral("gpuWindowPlaceholder"));
+    placeholder->setFixedSize(0, 0);
+    placeholder->hide();
+#else
+    Q_UNUSED(window);
+#endif
+}
+
+void RaceView::prepareGpu()
+{
+#ifdef MT_COURSE_GPU
+    if (m_gpuView || m_gpuFailed || !gpuWanted() || !m_race->course().surroundings())
+        return;
+    auto *gpuView = new CourseGpuView(this);
+    m_gpuView = gpuView;
+    m_gpuView->setAttribute(Qt::WA_TransparentForMouseEvents);
+    connect(gpuView, &QRhiWidget::renderFailed, this,
+            [this]() { leaveGpu(QStringLiteral("the graphics card cannot draw it")); });
+    m_overlay = new RaceOverlay(this);
+    m_gpuView->setGeometry(mapRect().toAlignedRect());
+    m_overlay->setGeometry(rect());
+    m_gpuView->show();
+    m_overlay->show();
+    // The sensor chips stay on top.
+    for (QWidget *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (child != m_gpuView && child != m_overlay)
+            child->raise();
+#endif
+}
+
 void RaceView::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-#ifdef MT_COURSE_GPU
-    // The road view drawn by the graphics card. Only once shown: a view
-    // rendered without a window (a test, a screenshot) stays on the CPU.
-    if (!m_gpuView && !m_gpuFailed && gpuWanted() && m_race->course().surroundings()) {
-        auto *gpuView = new CourseGpuView(this);
-        m_gpuView = gpuView;
-        m_gpuView->setAttribute(Qt::WA_TransparentForMouseEvents);
-        connect(gpuView, &QRhiWidget::renderFailed, this,
-                [this]() { leaveGpu(QStringLiteral("the graphics card cannot draw it")); });
-        m_overlay = new RaceOverlay(this);
-        m_gpuView->setGeometry(mapRect().toAlignedRect());
-        m_overlay->setGeometry(rect());
-        m_gpuView->show();
-        m_overlay->show();
-        // The sensor chips stay on top.
-        for (QWidget *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
-            if (child != m_gpuView && child != m_overlay)
-                child->raise();
-    }
-#endif
+    // A view shown on its own (not prepared in a window before it opened)
+    // gets its GPU view now. Never before it is shown: a view rendered
+    // without a window (a test, a screenshot) stays on the CPU.
+    prepareGpu();
 }
 
 void RaceView::rideOn()
