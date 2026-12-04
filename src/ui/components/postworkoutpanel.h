@@ -46,6 +46,8 @@ signals:
 private slots:
     void uploadToStrava();
     void doStravaUpload();   ///< the actual upload, after any token refresh
+    void stravaLinkLost();   ///< Strava refused the saved link: offer to link again
+    void relinkStrava();
     void uploadToIntervalsIcu();
     void slotPostIntervalsIcuUploadDone();
     void slotPostStravaUploadDone();

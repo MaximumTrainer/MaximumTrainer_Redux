@@ -32,6 +32,8 @@ inline constexpr SettingKey<int>    AppTheme                 {"account/app_theme
 inline constexpr SettingKey<bool>   ForcedDarkDefaultApplied {"account/forced_dark_default_applied", false};
 inline constexpr SettingKey<bool>   IntervalsIcuAutoUpload   {"account/intervals_icu_auto_upload",   false};
 inline constexpr SettingKey<qlonglong> StravaTokenExpiresAt  {"account/strava_token_expires_at",     0};
+/// The "link Strava again" notice was shown for the current broken link (cleared on linking).
+inline constexpr SettingKey<bool>   StravaRelinkNoticeShown  {"account/strava_relink_notice_shown",  false};
 /// Retired manual API key (sign-in uses OAuth); removed at load.
 inline const SettingKey<QString>    IntervalsIcuApiKey       {"account/intervals_icu_api_key",       QString()};
 inline const SettingKey<QString>    IntervalsIcuAthleteId    {"account/intervals_icu_athlete_id",    QString()};

@@ -25,6 +25,7 @@
 #include "extrequest.h"
 #include "strava_oauth_flow.h"
 #include "strava_service.h"
+#include "stravarelink.h"
 #include "xmlutil.h"
 #include "logger.h"
 #include "apptheme.h"
@@ -255,6 +256,7 @@ void SettingsPage::stravaLabelClicked() {
     connect(flow, &StravaOAuthFlow::finished, this, [this, flow](bool linked) {
         flow->deleteLater();
         if (linked) {
+            StravaRelink::linked();
             stravaLinked(true);
         } else {
             AsyncDialogs::warning(this, tr("Strava"),

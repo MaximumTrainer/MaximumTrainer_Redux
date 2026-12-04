@@ -31,6 +31,8 @@
 #include "intervalsicuftpsync.h"
 #include "setting_keys.h"
 #include "intervalsicuservice.h"
+#include "strava_oauth_flow.h"
+#include "stravarelink.h"
 #include "logger.h"
 #include "strava_service.h"
 #include "util.h"
@@ -270,6 +272,11 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
                 lbl->setText(tr("Uploading to Strava…"));
             lbl->setVisible(!lbl->text().isEmpty());
             side->addWidget(lbl);
+            auto *relink = new QPushButton(tr("Link Strava"), this);   // when Strava refuses the saved link
+            relink->setObjectName(QStringLiteral("btnStravaRelink"));
+            relink->hide();
+            connect(relink, &QPushButton::clicked, this, &PostWorkoutPanel::relinkStrava);
+            side->addWidget(relink);
             if (account->strava_auto_upload)
                 QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToStrava);
         }
@@ -291,6 +298,11 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
                 lbl->setText(tr("Uploading to Intervals.icu…"));
             lbl->setVisible(!lbl->text().isEmpty());
             side->addWidget(lbl);
+            auto *relink = new QPushButton(tr("Link Strava"), this);   // when Strava refuses the saved link
+            relink->setObjectName(QStringLiteral("btnStravaRelink"));
+            relink->hide();
+            connect(relink, &QPushButton::clicked, this, &PostWorkoutPanel::relinkStrava);
+            side->addWidget(relink);
             if (account->intervals_icu_auto_upload)
                 QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToIntervalsIcu);
         }
@@ -655,9 +667,54 @@ void PostWorkoutPanel::uploadToStrava()
         } else {
             LOG_WARN("PostWorkoutPanel",
                      QStringLiteral("Strava token refresh failed: ") + refresh->errorString());
+            // Strava turned the refresh token down: the link was revoked.
+            const int status = refresh->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status == 400 || status == 401) {
+                stravaLinkLost();
+                return;
+            }
         }
         doStravaUpload();
     });
+}
+
+void PostWorkoutPanel::stravaLinkLost()
+{
+    StravaRelink::linkLost(this, [this]() { relinkStrava(); });
+    setStravaPostStatus(tr("Strava needs you to link your account again; this ride uploads once you have."), false);
+    if (auto *relink = findChild<QPushButton *>(QStringLiteral("btnStravaRelink"))) {
+        relink->setEnabled(true);
+        relink->show();
+    }
+    fitToContents();
+}
+
+void PostWorkoutPanel::relinkStrava()
+{
+    auto *flow = new StravaOAuthFlow(this);
+    auto *relink = findChild<QPushButton *>(QStringLiteral("btnStravaRelink"));
+    if (relink)
+        relink->setEnabled(false);
+    connect(flow, &StravaOAuthFlow::finished, this, [this, flow, relink](bool linked) {
+        flow->deleteLater();
+        if (!linked) {
+            if (relink)
+                relink->setEnabled(true);
+            setStravaPostStatus(tr("Could not link Strava. Please try again."), false);
+            return;
+        }
+        StravaRelink::linked();
+        if (relink)
+            relink->hide();
+        m_stravaUpload401Retried = false;
+        uploadToStrava();
+    });
+    if (!flow->start()) {
+        flow->deleteLater();
+        if (relink)
+            relink->setEnabled(true);
+        setStravaPostStatus(tr("Could not start the Strava login. Please try again."), false);
+    }
 }
 
 void PostWorkoutPanel::doStravaUpload()
@@ -707,6 +764,10 @@ void PostWorkoutPanel::slotPostStravaUploadDone()
         }
         LOG_WARN("PostWorkoutPanel",
                  QStringLiteral("Strava upload failed: ") + reply->errorString());
+        if (httpStatus == 401) {   // refreshed and still refused
+            stravaLinkLost();
+            return;
+        }
         setStravaPostStatus(tr("✗ Strava upload failed (HTTP %1): %2")
                                 .arg(httpStatus).arg(QString::fromUtf8(body).trimmed()), true);
         return;

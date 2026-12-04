@@ -49,6 +49,7 @@
 #include "trackpoint.h"
 #include "workout.h"
 #include "workoutdialog.h"
+#include "stravarelink.h"
 
 namespace {
 constexpr double kRiderKg = 72.0;
@@ -112,6 +113,32 @@ private slots:
         qApp->setProperty("SoundPlayer", QVariant::fromValue<SoundPlayer *>(new SoundPlayer(qApp)));
         qApp->setProperty("ManagerAchievement",
                           QVariant::fromValue<ManagerAchievement *>(new ManagerAchievement(qApp)));
+    }
+
+    // Strava refused the saved link: it is forgotten, and the reason is
+    // explained once, until the user links again.
+    void stravaRelink_forgetsTheLinkAndExplainsOnce()
+    {
+        m_account->strava_access_token = QStringLiteral("old-access");
+        m_account->strava_refresh_token = QStringLiteral("old-refresh");
+        StravaRelink::linked();
+        QWidget parent;
+        StravaRelink::linkLost(&parent, {});
+        QVERIFY(m_account->strava_access_token.isEmpty());
+        QVERIFY(m_account->strava_refresh_token.isEmpty());
+        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 1);
+        auto *box = parent.findChild<QMessageBox *>();
+        QVERIFY(box->informativeText().contains(QString::fromLatin1(StravaRelink::kReportIssueUrl)));
+        QVERIFY(box->informativeText().contains(QStringLiteral("log")));
+        box->close();
+        QTRY_COMPARE(parent.findChildren<QMessageBox *>().size(), 0);
+
+        StravaRelink::linkLost(&parent, {});
+        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 0);   // once
+        StravaRelink::linked();
+        StravaRelink::linkLost(&parent, {});
+        QCOMPARE(parent.findChildren<QMessageBox *>().size(), 1);   // a new lost link: again
+        parent.findChild<QMessageBox *>()->close();
     }
 
     void bundledCoursesAreInTheApp()
