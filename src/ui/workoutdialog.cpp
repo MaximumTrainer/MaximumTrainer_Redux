@@ -2799,20 +2799,26 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
     QDialog::keyPressEvent(event);
 }
 
+// A workout on a course: the road takes most of the window, the workout's
+// graph the rest, as the rider last left them (once laid out, in pixels).
+// A fullscreen window is already showing when the course is set.
+void WorkoutDialog::applyWorkoutCourseSplit() {
+    if (!m_workoutOnCourse || m_workoutCourseSplitDone || !isVisible())
+        return;
+    m_workoutCourseSplitDone = true;
+    QTimer::singleShot(0, this, [this]() {
+        const int share = std::clamp(AppSettings::read(QSettings(), SettingKeys::WorkoutDialog::CourseRoadShare), 100, 950);
+        const QList<int> sizes = ui->splitter->sizes();
+        const int below = sizes.at(1) + sizes.at(2) + sizes.at(3);
+        ui->splitter->setSizes({sizes.at(0), below * share / 1000, below * (1000 - share) / 1000, sizes.at(3)});
+    });
+}
+
 void WorkoutDialog::showEvent(QShowEvent *event) {
 
     QDialog::showEvent(event);
 
-    // A workout on a course: the road takes most of the window, the
-    // workout's graph the rest (once laid out, in pixels).
-    if (m_workoutOnCourse && !m_workoutCourseSplitDone) {
-        m_workoutCourseSplitDone = true;
-        QTimer::singleShot(0, this, [this]() {
-            const QList<int> sizes = ui->splitter->sizes();
-            const int below = sizes.at(1) + sizes.at(2) + sizes.at(3);
-            ui->splitter->setSizes({sizes.at(0), below * 80 / 100, below * 20 / 100, sizes.at(3)});
-        });
-    }
+    applyWorkoutCourseSplit();
 
 
     // Build and load the web player once, in the background, just after the
@@ -2929,8 +2935,13 @@ void WorkoutDialog::saveInterface() {
     AppSettings::write(settings, Keys::Size, size());
     AppSettings::write(settings, Keys::Pos, pos());
 
-    // A course hides the graph and the bottom pane: keep the workout layout.
+    // A course hides the graph and the bottom pane: keep the workout layout,
+    // and for a workout on a course how the road and its graph are shared.
     if (m_race) {
+        const QList<int> sizes = ui->splitter->sizes();
+        const int roadAndGraph = sizes.at(1) + sizes.at(2);
+        if (m_workoutOnCourse && m_workoutCourseSplitDone && roadAndGraph > 0)
+            AppSettings::write(settings, Keys::CourseRoadShare, sizes.at(1) * 1000 / roadAndGraph);
         AppSettings::write(settings, Keys::Fullscreen, isFullScreen());
         return;
     }
@@ -3462,7 +3473,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
         m_raceView->setTopStrip(m_sensorStrip);
     setMessagePlot();
     qInfo() << "Workout on course" << course.id() << "," << bots.count << "bots"
-            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
+            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";    applyWorkoutCourseSplit();
 }
 
 void WorkoutDialog::noteCourseRecords() {

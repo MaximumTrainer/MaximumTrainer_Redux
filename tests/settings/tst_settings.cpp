@@ -321,6 +321,7 @@ void TstSettings::testUiStateKeys_onDiskNamesAndDefaults()
     checkKey(WorkoutDialog::Splitter1,  "WorkoutDialog/splitter1",  35);
     checkKey(WorkoutDialog::Splitter2,  "WorkoutDialog/splitter2",  39);
     checkKey(WorkoutDialog::Splitter3,  "WorkoutDialog/splitter3",  24);
+    checkKey(WorkoutDialog::CourseRoadShare, "WorkoutDialog/courseRoadShare", 800);
     checkKey(WorkoutDialog::Fullscreen, "WorkoutDialog/fullscreen", false);
     checkKey(ActivityDetailDialog::Geometry, "activityDetailDialog/geometry", QByteArray());
     checkKey(WorkoutFilter::Name,    "Filter/nameFilter",    QString());
