@@ -961,18 +961,23 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         const QVector3D outward3d = QVector3D(static_cast<float>(outward.x() / length), 0.0f,
                                               static_cast<float>(-outward.y() / length));
         bool shopHere = false;
-        for (const auto &shop : look.shopfronts) {
-            if (shop.wall != index || shop.alongU < part.fromU || shop.alongU >= part.toU || shop.alongU < seenFromU
-                || shop.alongU > seenToU)
-                continue;
-            shopHere = true;
-            drawShopfront(painter, shop, length, haze, [&](double u, double upM, double outM) -> std::optional<QPointF> {
-                const auto projected = lens.project(origin + along * static_cast<float>(u)
-                                                    + rise * static_cast<float>((upM + 1.0) / totalHeightM)
-                                                    + outward3d * static_cast<float>(outM));
-                return projected ? std::optional<QPointF>(projected->first) : std::nullopt;
-            });
-        }
+        for (const auto &shop : look.shopfronts)
+            shopHere = shopHere || shop.wall == index;
+        // Last on the wall, whichever way this wall ends: the awnings stand
+        // out in front of the windows beside them.
+        const auto shopfronts = qScopeGuard([&]() {
+            for (const auto &shop : look.shopfronts) {
+                if (shop.wall != index || shop.alongU < part.fromU || shop.alongU >= part.toU || shop.alongU < seenFromU
+                    || shop.alongU > seenToU)
+                    continue;
+                drawShopfront(painter, shop, length, haze, [&](double u, double upM, double outM) -> std::optional<QPointF> {
+                    const auto projected = lens.project(origin + along * static_cast<float>(u)
+                                                        + rise * static_cast<float>((upM + 1.0) / totalHeightM)
+                                                        + outward3d * static_cast<float>(outM));
+                    return projected ? std::optional<QPointF>(projected->first) : std::nullopt;
+                });
+            }
+        });
         auto behindAwning = [&](double u) {
             return std::any_of(look.shopfronts.cbegin(), look.shopfronts.cend(), [&](const auto &shop) {
                 return shop.wall == index && std::abs(u - shop.alongU) * length < shop.widthM / 2.0 + 0.4;
