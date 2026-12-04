@@ -160,24 +160,27 @@ QPointF RaceView::project(double raceDistanceM) const
     // Riders line up behind the start: on a loop that is the end of the lap,
     // otherwise (and up and back, whose lap ends on the same road the other
     // way) the road runs on straight back from the line.
-    if (raceDistanceM < 0.0 && (!course.isLoop() || course.isUpAndBack())) {
-        constexpr double kLeadDirectionM = 30.0;
-        const QPointF ahead = onMap(course.pointAt(kLeadDirectionM));
-        const double length = std::hypot(ahead.x(), ahead.y());
-        return length > 0.01 ? ahead * (raceDistanceM / length) : QPointF();
-    }
+    const bool leadIn = !course.isLoop() || course.isUpAndBack();
+    constexpr double kLeadDirectionM = 30.0;
+    const QPointF leadDirection = onMap(course.pointAt(kLeadDirectionM));
+    const double leadLength = std::hypot(leadDirection.x(), leadDirection.y());
+    const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
+    auto onRoute = [&](double distance) {
+        if (distance < 0.0 && leadIn)
+            return leadLength > 0.01 ? leadDirection * (distance / leadLength) : QPointF();
+        return onMap(course.pointAt(std::min(distance, lastDistance)));
+    };
     // The course is points every 20 m, so a turn is one sharp corner: the
     // road is drawn on a line averaged over 28 m, which rounds a square
-    // corner into a curve like a real junction's.
+    // corner into a curve like a real junction's. The lead-in is part of the
+    // same line, so nothing jumps at the start.
     constexpr int kSmoothSteps = 7;
     constexpr double kSmoothStepM = 2.0;
-    const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
     QPointF sum;
     double weights = 0.0;
     for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
         const double weight = kSmoothSteps + 1 - std::abs(step);
-        const double at = std::clamp(raceDistanceM + step * kSmoothStepM, 0.0, lastDistance);
-        sum += onMap(course.pointAt(at)) * weight;
+        sum += onRoute(raceDistanceM + step * kSmoothStepM) * weight;
         weights += weight;
     }
     return sum / weights;
