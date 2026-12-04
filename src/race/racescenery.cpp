@@ -332,7 +332,9 @@ void Surroundings::shapeChurches(const QVector<QPointF> &road)
                 mean += corner;
                 ++corners;
             }
-        mean /= corners;
+        if (corners == 0)
+            continue;
+        mean = QPointF(mean.x() / corners, mean.y() / corners);
         double xx = 0.0;
         double xy = 0.0;
         double yy = 0.0;
