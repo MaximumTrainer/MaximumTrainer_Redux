@@ -555,7 +555,10 @@ public:
     /// Whole terrain pixels, so a region: much cheaper to clip to than a path.
     std::optional<QRegion> coverOver(const QRectF &box, double distanceM) const
     {
-        const qsizetype step = stepAt(distanceM - 4.0);
+        // The street in front of a building is about its own height: the
+        // coarse ground there only nibbled at its foot, frame by frame.
+        constexpr double kOwnStreetM = 15.0;
+        const qsizetype step = stepAt(distanceM - kOwnStreetM);
         if (step < 0)
             return std::nullopt;
         const qsizetype steps = distances().size();
