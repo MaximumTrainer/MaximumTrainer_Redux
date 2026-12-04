@@ -679,7 +679,8 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
             const double depth = -seen.z();
             if (depth < kNearM)
                 continue;
-            const int top = std::max(0, static_cast<int>(std::ceil(centreRow - seen.y() * rowPerUnit / depth)));
+            const double topExact = centreRow - seen.y() * rowPerUnit / depth;
+            const int top = std::max(0, static_cast<int>(std::ceil(topExact)));
             if (top >= limit)
                 continue;
             const quint32 rgb = distance < 1500.0 ? land.smoothColourAt(map) : land.colourAt(map);
@@ -708,6 +709,12 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
                                                          (qGreen(colour) * (256 - t) + qGreen(previous) * t) >> 8,
                                                          (qBlue(colour) * (256 - t) + qBlue(previous) * t) >> 8);
                 }
+            }
+            // The row above, covered in part: a ridge against the sky gets a
+            // soft edge instead of steps. Anything rising behind paints over it.
+            if (top > 0) {
+                const int cover = static_cast<int>(std::clamp(top - topExact, 0.0, 1.0) * 255.0);
+                pixels[(top - 1) * stride + column] = qPremultiply(qRgba(qRed(colour), qGreen(colour), qBlue(colour), cover));
             }
             previous = colour;
             limit = top;
@@ -1722,7 +1729,13 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         for (const RaceScenery::Surroundings::Building &building : buildings) {
             const QPointF offset = building.centre - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
-            if (distance > kBuildingRangeM || !inView(building.centre, 80.0))
+            if (distance > kBuildingRangeM)
+                continue;
+            // A long block stays in view while its far end is already behind you.
+            double reachM = 0.0;
+            for (const QPointF &corner : building.footprint)
+                reachM = std::max(reachM, std::hypot(corner.x() - building.centre.x(), corner.y() - building.centre.y()));
+            if (!inView(building.centre, std::max(80.0, reachM + 20.0)))
                 continue;
             const double baseRise = groundRise(building.centre, building.baseM);
             QVector<QVector3D> bottom;
@@ -1731,10 +1744,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 bottom.append(toWorld(corner, baseRise - 1.0));
                 top.append(toWorld(corner, baseRise + building.heightM));
             }
+            // Its middle can already be behind you while its front is still beside you.
             const auto centre = lens.project(toWorld(building.centre, baseRise));
-            const auto roofCentre = lens.project(toWorld(building.centre, baseRise + building.heightM));
-            if (!centre || !roofCentre)
-                continue;
             BuildingLook look;
             look.wall = QColor::fromRgb(building.wallRgb);
             look.roof = QColor::fromRgb(building.roofRgb);
@@ -1785,6 +1796,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             };
             constexpr double kPieceByPieceM = 350.0;
             if (nearestM > kPieceByPieceM) {
+                if (!centre)
+                    continue;
                 sprites.append({centre->second, [paint]() { paint({}); }});
                 continue;
             }
@@ -1814,7 +1827,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             }
             BuildingPart roof;
             roof.walls = false;
-            sprites.append({std::max(centre->second, nearestPiece) - 0.01, [paint, roof]() { paint(roof); }});
+            const double roofDepth = centre ? std::max(centre->second, nearestPiece) : nearestPiece;
+            if (roofDepth < std::numeric_limits<double>::max())
+                sprites.append({roofDepth - 0.01, [paint, roof]() { paint(roof); }});
         }
         for (const RaceScenery::Surroundings::Landmark &landmark : land->landmarks()) {
             const QPointF offset = landmark.position - eyeMap;
