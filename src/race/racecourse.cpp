@@ -56,8 +56,9 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
         QVector<QPointF> road;
         QVector<double> roadHeights;
-        for (double distance = 0.0; distance <= course.m_lapDistanceM; distance += kRoadSampleM) {
-            const Point point = course.pointAt(distance);
+        const int samples = static_cast<int>(course.m_lapDistanceM / kRoadSampleM);
+        for (int sample = 0; sample <= samples; ++sample) {
+            const Point point = course.pointAt(sample * kRoadSampleM);
             road.append(QPointF((point.longitude - origin.longitude) * lonScale,
                                 (point.latitude - origin.latitude) * kMetresPerDegreeLat));
             roadHeights.append(point.elevationM);
