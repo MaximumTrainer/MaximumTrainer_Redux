@@ -524,6 +524,7 @@ private:
     void followRoadSlope();
     bool m_workoutCourseSplitDone = false;
     bool isCourseRide() const { return m_race && !m_workoutOnCourse; }
+    void applyWorkoutCourseSplit();
     void showRaceView();
     std::unique_ptr<CourseRecords> m_courseRecords;   // your bests on the course: the ghost and climb times
     qsizetype m_climbEffortsSeen = 0;
