@@ -85,6 +85,10 @@ private:
     struct ClimbName {
         QString name;
         double atM;   // a point on the climb, along the lap
+        // Foot and top, for a long steady climb under the 5 % the scan
+        // looks for; 0 when the course leaves it to the scan.
+        double fromM = 0.0;
+        double toM = 0.0;
     };
     void findClimbs(const QVector<ClimbName> &names);
 

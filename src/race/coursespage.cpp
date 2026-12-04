@@ -228,7 +228,11 @@ CoursesPage::CoursesPage(QWidget *parent)
     header->setStretchLastSection(false);
     header->setSectionResizeMode(ProfileColumn, QHeaderView::Fixed);
     header->resizeSection(ProfileColumn, kProfileThumb.width() + 12);
-    header->setSectionResizeMode(NameColumn, QHeaderView::ResizeToContents);
+    // Fitted once with room to spare: fitted exactly, the longest name ran
+    // straight into its place.
+    m_courseList->resizeColumnToContents(NameColumn);
+    header->setSectionResizeMode(NameColumn, QHeaderView::Interactive);
+    header->resizeSection(NameColumn, header->sectionSize(NameColumn) + 24);
     header->setSectionResizeMode(PlaceColumn, QHeaderView::Stretch);
     header->setSectionResizeMode(LengthColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(ClimbColumn, QHeaderView::ResizeToContents);

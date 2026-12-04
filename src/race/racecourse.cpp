@@ -49,7 +49,8 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     QVector<ClimbName> names;
     for (const auto &value : object.value(QStringLiteral("climbs")).toArray()) {
         const QJsonObject climb = value.toObject();
-        names.append({climb.value(QStringLiteral("name")).toString(), climb.value(QStringLiteral("atM")).toDouble()});
+        names.append({climb.value(QStringLiteral("name")).toString(), climb.value(QStringLiteral("atM")).toDouble(),
+                      climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble()});
     }
     course.findClimbs(names);
     return course;
@@ -103,6 +104,16 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
             found.append({QString(), QString(), start, length, 0.0, 1});
         from = start + length + 1.0;
     }
+    for (const ClimbName &name : names) {
+        if (name.toM <= name.fromM || name.toM > m_lapDistanceM)
+            continue;
+        found.erase(std::remove_if(found.begin(), found.end(), [&](const NamedClimb &climb) {
+                        return climb.startM < name.toM && climb.endM() > name.fromM;
+                    }),
+                    found.end());
+        found.append({QString(), QString(), name.fromM, name.toM - name.fromM, 0.0, 1});
+    }
+    std::sort(found.begin(), found.end(), [](const NamedClimb &a, const NamedClimb &b) { return a.startM < b.startM; });
     for (NamedClimb &climb : found) {
         climb.grade = (elevationAt(climb.endM()) - elevationAt(climb.startM)) / climb.lengthM;
         const auto named = std::find_if(names.cbegin(), names.cend(), [&](const ClimbName &name) {

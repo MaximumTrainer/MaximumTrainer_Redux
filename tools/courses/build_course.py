@@ -70,7 +70,9 @@ COURSES = {
         "name": "Mont-Royal circuit",
         "place": "Montréal, Canada",
         "laps": 3,
-        "climbs": [{"name": "Camillien-Houde", "atM": 1200}, {"name": "Côte de la Polytechnique", "atM": 6200}, {"name": "Côte Pagnuelo", "atM": 9450}],
+        "climbs": [{"name": "Camillien-Houde", "atM": 1200, "fromM": 400, "toM": 2200},
+                   {"name": "Côte de la Polytechnique", "atM": 6200, "fromM": 5800, "toM": 6600},
+                   {"name": "Côte Pagnuelo", "atM": 9450, "fromM": 9200, "toM": 9800}],
         "loop": True,
         "router": "osm",   # the race circuit, street by street (one-ways closed for the race)
         "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],   # Quebec is 1.2 GB
@@ -103,16 +105,19 @@ COURSES = {
         "name": "Alpe d'Huez",
         "place": "Bourg-d'Oisans → Huez, France",
         "laps": 1,
-        "climbs": [{"name": "Alpe d'Huez", "atM": 6000}],
+        "climbs": [{"name": "Alpe d'Huez", "atM": 6000, "fromM": 1400, "toM": 14267}],
         "loop": False,
         "router": "car",
         "waypoints": [(45.05570, 6.03130), (45.07280, 6.04760), (45.09130, 6.06950)],
     },
     "milan-sanremo": {
-        "name": "Milan-San Remo finale",
+        "name": "Milan-San Remo",
         "place": "Imperia → Sanremo, Italy",
         "laps": 1,
-        "climbs": [{"name": "Cipressa", "atM": 9500}, {"name": "Poggio", "atM": 26000}],
+        # Every course gives each climb's foot and top: the app's scan only
+        # marks road over 5 %, which cuts a long steady climb short.
+        "climbs": [{"name": "Cipressa", "atM": 9500, "fromM": 6460, "toM": 11720},
+                   {"name": "Poggio", "atM": 26000, "fromM": 23700, "toM": 27360}],
         "loop": False,
         "router": "car",
         # Along the cliffs the DEM cells beside the coast road catch the sea or
@@ -137,7 +142,7 @@ COURSES = {
         "name": "Mont Ventoux",
         "place": "Bédoin → summit, France",
         "laps": 1,
-        "climbs": [{"name": "Mont Ventoux", "atM": 12000}],
+        "climbs": [{"name": "Mont Ventoux", "atM": 12000, "fromM": 400, "toM": 21565}],
         "loop": False,
         "router": "car",
         "waypoints": [(44.12380, 5.17970), (44.17410, 5.27880)],
