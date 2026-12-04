@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QtMath>
 #include <QSettings>
 #include <QFileInfo>
 #include <QPushButton>
@@ -34,6 +35,7 @@
 #include "managerachievement.h"
 #include "postworkoutpanel.h"
 #include "racecourse.h"
+#include "racescenery.h"
 #include "racesimulation.h"
 #include "raceghost.h"
 #include "courserecords.h"
@@ -141,6 +143,34 @@ private slots:
     {
         for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
+    }
+
+    // The ground never rises over the road: on hillsides and hairpins it hid
+    // the road and the riders on it (Milan-San Remo, the Cipressa and Poggio).
+    void bundledCourses_groundStaysUnderTheRoad()
+    {
+        constexpr double kMetresPerDegreeLat = 110540.0;
+        constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"}) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id)));
+            QVERIFY2(course && course->surroundings(), id);
+            const RaceCourse::Point &origin = course->points().constFirst();
+            const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
+            double worstM = -1e9;
+            double worstAt = 0.0;
+            for (double distance = 0.0; distance < course->lapDistanceM(); distance += 5.0) {
+                const RaceCourse::Point point = course->pointAt(distance);
+                const QPointF map((point.longitude - origin.longitude) * lonScale,
+                                  (point.latitude - origin.latitude) * kMetresPerDegreeLat);
+                const double over = course->surroundings()->heightAt(map) - point.elevationM;
+                if (over > worstM) {
+                    worstM = over;
+                    worstAt = distance;
+                }
+            }
+            QVERIFY2(worstM < 0.25, qPrintable(QStringLiteral("%1: ground %2 m over the road at %3 m")
+                                                   .arg(QLatin1String(id)).arg(worstM, 0, 'f', 2).arg(worstAt, 0, 'f', 0)));
+        }
     }
 
     // A course's FIT file follows the road: each record carries the position,

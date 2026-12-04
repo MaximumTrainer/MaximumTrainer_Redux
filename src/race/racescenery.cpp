@@ -1,5 +1,7 @@
 #include "racescenery.h"
 
+#include <array>
+
 #include <QJsonArray>
 #include <QtEndian>
 
@@ -219,6 +221,67 @@ QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &
             light[static_cast<qsizetype>(row) * grid.cols + col] = static_cast<float>(std::clamp(lit, 0.0, 1.0));
         }
     return light;
+}
+
+void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
+{
+    // Pulls the four cells under each road point towards it, a few passes:
+    // ground over the road is lowered to just under it; ground well below
+    // (the road on an embankment) is raised. Where a hairpin's two legs share
+    // cells, the lower leg wins and the upper one stands on a bank.
+    constexpr double kUnderRoadM = 0.3;
+    constexpr double kBelowAllowedM = 1.5;
+    constexpr int kPasses = 16;
+    constexpr int kLowerOnlyPasses = 6;
+    const Grid &grid = m_roadside;
+    if (road.size() != roadHeightsM.size() || m_roadsideHeights.isEmpty())
+        return;
+    QVector<double> lower(m_roadsideHeights.size());
+    QVector<double> lowerWeight(m_roadsideHeights.size());
+    QVector<double> raise(m_roadsideHeights.size());
+    QVector<double> raiseWeight(m_roadsideHeights.size());
+    for (int pass = 0; pass < kPasses; ++pass) {
+        for (QVector<double> *values : {&lower, &lowerWeight, &raise, &raiseWeight})
+            std::fill(values->begin(), values->end(), 0.0);
+        for (qsizetype index = 0; index < road.size(); ++index) {
+            const QPointF &point = road.at(index);
+            if (!grid.contains(point))
+                continue;
+            const double error = sampled(grid, m_roadsideHeights, point) - (roadHeightsM.at(index) - kUnderRoadM);
+            const bool lowerOnly = pass >= kPasses - kLowerOnlyPasses;   // the last passes only lower
+            if (error < 0.0 && (error > -kBelowAllowedM || lowerOnly))
+                continue;
+            const double fx = std::clamp((point.x() - grid.x0) / grid.step - 0.5, 0.0, grid.cols - 1.001);
+            const double fy = std::clamp((point.y() - grid.y0) / grid.step - 0.5, 0.0, grid.rows - 1.001);
+            const int col = static_cast<int>(fx);
+            const int row = static_cast<int>(fy);
+            const double tx = fx - col;
+            const double ty = fy - row;
+            const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
+            const std::array<std::pair<qsizetype, double>, 4> corners{{{cell, (1 - tx) * (1 - ty)}, {cell + 1, tx * (1 - ty)},
+                                                                       {cell + grid.cols, (1 - tx) * ty},
+                                                                       {cell + grid.cols + 1, tx * ty}}};
+            QVector<double> &push = error > 0.0 ? lower : raise;
+            QVector<double> &weight = error > 0.0 ? lowerWeight : raiseWeight;
+            for (const auto &[at, w] : corners) {
+                push[at] -= error * w;
+                weight[at] += w;
+            }
+        }
+        // A cell another leg needs lowered is never raised.
+        for (qsizetype at = 0; at < lower.size(); ++at) {
+            if (lowerWeight.at(at) > 1e-6)
+                m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + lower.at(at) / lowerWeight.at(at));
+            else if (raiseWeight.at(at) > 1e-6)
+                m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at));
+        }
+    }
+    m_roadsideLight = lightOf(m_roadsideHeights, grid);
+    bakeColours();
+    for (Landmark &landmark : m_landmarks)
+        landmark.baseM = heightAt(landmark.position);
+    for (Lamp &lamp : m_lamps)
+        lamp.baseM = heightAt(lamp.position);
 }
 
 double Surroundings::sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres)
