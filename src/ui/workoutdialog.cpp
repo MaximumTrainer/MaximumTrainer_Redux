@@ -1483,6 +1483,8 @@ void WorkoutDialog::start_or_pause_workout() {
             QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
         isWorkoutStarted = true;
         isWorkoutPaused = false;
+        if (m_sensorStrip)
+            m_sensorStrip->rideStarted();
         if (this->workout.getInterval(0).getDisplayMessage() != "")
             ui->widget_workoutPlot->setDisplayIntervalMessage(true, this->workout.getInterval(0).getDisplayMessage(), account->nb_sec_show_interval);
         setWidgetsStopped(false);
