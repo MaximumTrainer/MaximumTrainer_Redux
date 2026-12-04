@@ -65,7 +65,7 @@ public:
         QVector<Shopfront> shopfronts;
     };
     struct Landmark {
-        QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle
+        QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle, cross, windmill, chapel, chalet, dome, lattice
         QPointF position;
         double heightM = 0.0;
         double baseM = 0.0;

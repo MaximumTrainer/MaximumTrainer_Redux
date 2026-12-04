@@ -288,10 +288,25 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     }
     m_roadsideLight = lightOf(m_roadsideHeights, grid);
     bakeColours();
-    for (Landmark &landmark : m_landmarks)
+    // A landmark is drawn flat across its width: it stands on the highest
+    // ground there, or the ground in front of it hid its walls.
+    constexpr double kLandmarkHalfWidthM = 12.0;
+    for (Landmark &landmark : m_landmarks) {
         landmark.baseM = heightAt(landmark.position);
+        for (const QPointF step : {QPointF(kLandmarkHalfWidthM, 0.0), QPointF(-kLandmarkHalfWidthM, 0.0),
+                                   QPointF(0.0, kLandmarkHalfWidthM), QPointF(0.0, -kLandmarkHalfWidthM)})
+            landmark.baseM = std::max(landmark.baseM, heightAt(landmark.position + step));
+    }
     for (Lamp &lamp : m_lamps)
         lamp.baseM = heightAt(lamp.position);
+    // The builder set each house on the ground as it was before the road was
+    // settled into it; where that raised the ground, a house was buried.
+    for (Building &building : m_buildings) {
+        double lowestM = std::numeric_limits<double>::max();
+        for (const QPointF &corner : building.footprint)
+            lowestM = std::min(lowestM, heightAt(corner));
+        building.baseM = std::max(building.baseM, lowestM);
+    }
 }
 
 void Surroundings::hideSharedWalls()
