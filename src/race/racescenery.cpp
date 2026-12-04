@@ -70,6 +70,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
     result.m_highestM = *std::max_element(result.m_heights.cbegin(), result.m_heights.cend());
+    result.m_houseStyle = scenery.value(QStringLiteral("style")).toString();
     result.bakeColours();
 
     for (const auto &value : scenery.value(QStringLiteral("buildings")).toArray()) {
@@ -91,7 +92,6 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         building.centre /= static_cast<double>(building.footprint.size());
         result.m_buildings.append(building);
     }
-    result.m_houseStyle = scenery.value(QStringLiteral("style")).toString();
     for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
         const QJsonObject object = value.toObject();
         Landmark landmark;
@@ -574,9 +574,15 @@ quint32 Surroundings::coverRgb(Cover cover)
 
 void Surroundings::bakeColours()
 {
+    // A village's houses stand among gardens and grass, a city's on paving.
+    const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
+        || m_houseStyle == QLatin1String("riviera");
+    const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x8a9a62
+        : village                                                 ? 0x9a9a72
+                                                                  : coverRgb(Cover::Town);
     // Shade with the light: a slope facing away from the sun is darker.
-    auto paint = [](Cover cover, double light) {
-        const quint32 rgb = coverRgb(cover);
+    auto paint = [townRgb](Cover cover, double light) {
+        const quint32 rgb = cover == Cover::Town ? townRgb : coverRgb(cover);
         const double factor = 0.5 + 0.65 * light;
         auto channel = [&](int shift) {
             return static_cast<quint32>(std::clamp(((rgb >> shift) & 0xff) * factor, 0.0, 255.0)) << shift;
