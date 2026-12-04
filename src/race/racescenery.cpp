@@ -1,8 +1,10 @@
 #include "racescenery.h"
 
 #include <array>
+#include <cmath>
 #include <limits>
 
+#include <QHash>
 #include <QJsonArray>
 #include <QtEndian>
 
@@ -283,6 +285,61 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
         landmark.baseM = heightAt(landmark.position);
     for (Lamp &lamp : m_lamps)
         lamp.baseM = heightAt(lamp.position);
+}
+
+void Surroundings::hideSharedWalls()
+{
+    constexpr double kCellM = 40.0;
+    constexpr double kOutsideM = 0.6;
+    constexpr double kTallEnoughM = 1.0;   // a neighbour this much lower still hides the wall
+    auto cellOf = [](const QPointF &point) {
+        return qMakePair(static_cast<int>(std::floor(point.x() / kCellM)), static_cast<int>(std::floor(point.y() / kCellM)));
+    };
+    QHash<QPair<int, int>, QVector<int>> cells;
+    for (int index = 0; index < m_buildings.size(); ++index) {
+        QRectF box;
+        for (const QPointF &corner : m_buildings.at(index).footprint)
+            box = box.isNull() ? QRectF(corner, QSizeF(0.01, 0.01)) : box.united(QRectF(corner, QSizeF(0.01, 0.01)));
+        const auto [left, top] = cellOf(box.topLeft());
+        const auto [right, bottom] = cellOf(box.bottomRight());
+        for (int x = left; x <= right; ++x)
+            for (int y = top; y <= bottom; ++y)
+                cells[qMakePair(x, y)].append(index);
+    }
+    auto inside = [](const QVector<QPointF> &outline, const QPointF &point) {
+        for (qsizetype corner = 0; corner < outline.size(); ++corner) {
+            const QPointF &a = outline.at(corner);
+            const QPointF &b = outline.at((corner + 1) % outline.size());
+            if ((b.x() - a.x()) * (point.y() - a.y()) - (b.y() - a.y()) * (point.x() - a.x()) < 0.0)
+                return false;
+        }
+        return outline.size() >= 3;
+    };
+    for (int index = 0; index < m_buildings.size(); ++index) {
+        Building &building = m_buildings[index];
+        const QVector<QPointF> &footprint = building.footprint;
+        building.hiddenWalls = QVector<bool>(footprint.size(), false);
+        for (qsizetype edge = 0; edge < footprint.size(); ++edge) {
+            const QPointF a = footprint.at(edge);
+            const QPointF b = footprint.at((edge + 1) % footprint.size());
+            const double length = std::hypot(b.x() - a.x(), b.y() - a.y());
+            if (length < 0.5)
+                continue;
+            const QPointF outward = QPointF(b.y() - a.y(), -(b.x() - a.x())) / length * kOutsideM;
+            int covered = 0;
+            for (const double along : {0.2, 0.5, 0.8}) {
+                const QPointF probe = a + (b - a) * along + outward;
+                const QVector<int> &near = cells.value(cellOf(probe));
+                for (const int other : near)
+                    if (other != index && m_buildings.at(other).heightM >= building.heightM - kTallEnoughM
+                        && inside(m_buildings.at(other).footprint, probe)) {
+                        ++covered;
+                        break;
+                    }
+            }
+            building.hiddenWalls[edge] = covered == 3;
+        }
+    }
 }
 
 void Surroundings::shapeChurches(const QVector<QPointF> &road)

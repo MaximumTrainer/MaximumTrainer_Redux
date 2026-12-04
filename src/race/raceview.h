@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QPointF>
 #include <QVector>
+#include <QPixmap>
 #include <QWidget>
 
 #include <optional>
@@ -129,6 +130,7 @@ private:
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
+    mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     mutable double m_reliefM = -1.0;                  // highest minus lowest point
     mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
@@ -148,6 +150,11 @@ private:
     double m_paintTotalMs = 0.0;
     double m_paintWorstMs = 0.0;
     double m_recentPaintMs = 0.0;
+    // The overview's panel and route, drawn once per size and lap.
+    mutable QPixmap m_overviewBase;
+    mutable QRectF m_overviewBox;
+    mutable int m_overviewLeg = -1;
+    mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
     qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;

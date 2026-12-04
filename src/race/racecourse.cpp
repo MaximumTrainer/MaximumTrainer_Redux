@@ -64,6 +64,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             roadHeights.append(point.elevationM);
         }
         surroundings->shapeChurches(road);
+        surroundings->hideSharedWalls();
         surroundings->fitToRoad(road, roadHeights);
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }

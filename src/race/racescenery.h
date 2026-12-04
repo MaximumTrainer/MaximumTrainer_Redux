@@ -54,6 +54,7 @@ public:
         quint32 wallRgb = 0xd8d0c0;
         quint32 roofRgb = 0x606064;
         bool pitched = false;          // a sloping roof rather than a flat one
+        QVector<bool> hiddenWalls;     // per footprint edge: against a neighbour as tall, never seen
     };
     struct Landmark {
         QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle
@@ -88,6 +89,9 @@ public:
     /// give it a pitched roof and stand the tower at the end of the nave
     /// nearest the \a road, as a church's front faces the street.
     void shapeChurches(const QVector<QPointF> &road);
+    /// Marks the walls of terraced houses that stand against a neighbour at
+    /// least as tall: drawn, they showed through at the neighbour's foot.
+    void hideSharedWalls();
 
     /// Ground height (m), smoothly between grid points: the fine grid near
     /// the road, the coarse one beyond; the nearest edge value outside both.

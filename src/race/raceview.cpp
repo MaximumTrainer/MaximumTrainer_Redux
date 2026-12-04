@@ -160,24 +160,27 @@ QPointF RaceView::project(double raceDistanceM) const
     // Riders line up behind the start: on a loop that is the end of the lap,
     // otherwise (and up and back, whose lap ends on the same road the other
     // way) the road runs on straight back from the line.
-    if (raceDistanceM < 0.0 && (!course.isLoop() || course.isUpAndBack())) {
-        constexpr double kLeadDirectionM = 30.0;
-        const QPointF ahead = onMap(course.pointAt(kLeadDirectionM));
-        const double length = std::hypot(ahead.x(), ahead.y());
-        return length > 0.01 ? ahead * (raceDistanceM / length) : QPointF();
-    }
-    // The course is points every 20 m, so a turn is one sharp corner: the
-    // road is drawn on a line averaged over 16 m, which rounds a square
-    // corner into a curve like a real junction's.
-    constexpr int kSmoothSteps = 4;
-    constexpr double kSmoothStepM = 2.0;
+    const bool leadIn = !course.isLoop() || course.isUpAndBack();
+    constexpr double kLeadDirectionM = 30.0;
+    const QPointF leadDirection = onMap(course.pointAt(kLeadDirectionM));
+    const double leadLength = std::hypot(leadDirection.x(), leadDirection.y());
     const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
+    auto onRoute = [&](double distance) {
+        if (distance < 0.0 && leadIn)
+            return leadLength > 0.01 ? leadDirection * (distance / leadLength) : QPointF();
+        return onMap(course.pointAt(std::min(distance, lastDistance)));
+    };
+    // The course is points every 20 m, so a turn is one sharp corner: the
+    // road is drawn on a line averaged over 28 m, which rounds a square
+    // corner into a curve like a real junction's. The lead-in is part of the
+    // same line, so nothing jumps at the start.
+    constexpr int kSmoothSteps = 7;
+    constexpr double kSmoothStepM = 2.0;
     QPointF sum;
     double weights = 0.0;
     for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
         const double weight = kSmoothSteps + 1 - std::abs(step);
-        const double at = std::clamp(raceDistanceM + step * kSmoothStepM, 0.0, lastDistance);
-        sum += onMap(course.pointAt(at)) * weight;
+        sum += onRoute(raceDistanceM + step * kSmoothStepM) * weight;
         weights += weight;
     }
     return sum / weights;
@@ -414,41 +417,62 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
 {
     const RaceCourse &course = m_race->course();
     const QRectF box = overviewRect(mapArea);
-    // Always dark and see-through: it sits on the scenery in either theme.
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 60));
-    painter.drawRoundedRect(box.translated(0, 2), 8, 8);
-    painter.setPen(QPen(QColor(255, 255, 255, 45), 1));
-    painter.setBrush(QColor(0x12, 0x18, 0x22, 220));
-    painter.drawRoundedRect(box, 8, 8);
-
     const QVector<RaceCourse::Point> &points = course.points();
+    if (box != m_overviewBox) {
+        m_overviewPoints.clear();
+        m_overviewPoints.reserve(points.size());
+        for (const RaceCourse::Point &point : points)
+            m_overviewPoints.append(routePoint(point.distanceM, box, m_projectedBounds, 10.0));
+    }
     auto routeBetween = [&](double fromM, double toM) {
         QPainterPath path;
         path.moveTo(routePoint(fromM, box, m_projectedBounds, 10.0));
-        for (const RaceCourse::Point &point : points) {
-            if (point.distanceM >= toM)
+        for (qsizetype index = 0; index < points.size(); ++index) {
+            if (points.at(index).distanceM >= toM)
                 break;
-            if (point.distanceM > fromM)
-                path.lineTo(routePoint(point.distanceM, box, m_projectedBounds, 10.0));
+            if (points.at(index).distanceM > fromM)
+                path.lineTo(m_overviewPoints.at(index));
         }
         path.lineTo(routePoint(toM, box, m_projectedBounds, 10.0));
         return path;
     };
     // Up and back, the way back runs over the way out: one leg draws the road.
     const double legM = legDistanceM(course);
-    const QPainterPath road = routeBetween(0.0, legM);
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(QColor(0, 0, 0, 170), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.drawPath(road);
     const double done = std::clamp(m_race->you().distanceM, 0.0, course.totalDistanceM());
     const int legs = course.isLoop() ? static_cast<int>(std::lround(course.totalDistanceM() / legM)) : 1;
     const int leg = std::min(legs, static_cast<int>(done / legM) + 1);
-    // Laps (or ways) already ridden show under this one in their own colour.
-    painter.setPen(QPen(leg > 1 ? lapColour(leg - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.drawPath(road);
+    if (box != m_overviewBox || leg != m_overviewLeg || m_overviewBase.isNull()
+        || !qFuzzyCompare(m_overviewBase.devicePixelRatio(), devicePixelRatioF())) {
+        m_overviewBox = box;
+        m_overviewLeg = leg;
+        const QRectF framed = box.adjusted(-2, -2, 2, 6);
+        const qreal ratio = devicePixelRatioF();
+        m_overviewBase = QPixmap((framed.size() * ratio).toSize());
+        m_overviewBase.setDevicePixelRatio(ratio);
+        m_overviewBase.fill(Qt::transparent);
+        QPainter base(&m_overviewBase);
+        base.setRenderHint(QPainter::Antialiasing);
+        base.translate(-framed.topLeft());
+        // Always dark and see-through: it sits on the scenery in either theme.
+        base.setPen(Qt::NoPen);
+        base.setBrush(QColor(0, 0, 0, 60));
+        base.drawRoundedRect(box.translated(0, 2), 8, 8);
+        base.setPen(QPen(QColor(255, 255, 255, 45), 1));
+        base.setBrush(QColor(0x12, 0x18, 0x22, 220));
+        base.drawRoundedRect(box, 8, 8);
+        const QPainterPath road = routeBetween(0.0, legM);
+        base.setBrush(Qt::NoBrush);
+        base.setPen(QPen(QColor(0, 0, 0, 170), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        base.drawPath(road);
+        // Laps (or ways) already ridden show under this one in their own colour.
+        base.setPen(QPen(leg > 1 ? lapColour(leg - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap,
+                         Qt::RoundJoin));
+        base.drawPath(road);
+    }
+    painter.drawPixmap(box.topLeft() - QPointF(2, 2), m_overviewBase);
     const double legStartM = (leg - 1) * legM;
     if (done > legStartM) {
+        painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(lapColour(leg), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.drawPath(routeBetween(legStartM, done));
     }
