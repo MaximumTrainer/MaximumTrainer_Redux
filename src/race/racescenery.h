@@ -128,6 +128,8 @@ public:
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
+    /// How the local houses look: riviera, provence, alpine, paris, newyork, montreal.
+    const QString &houseStyle() const { return m_houseStyle; }
     /// Whether a point is inside a building or within \a marginM of its walls.
     bool nearBuilding(const QPointF &mapMetres, double marginM) const;
     bool nearMappedTree(const QPointF &mapMetres, double radiusM) const;
@@ -163,6 +165,7 @@ private:
     QVector<float> m_roadsideLight;
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
+    QString m_houseStyle;
     QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
     QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point

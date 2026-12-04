@@ -1186,6 +1186,7 @@ def build(course_id, spec):
         "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps},
         "trees": trees,
         "shops": shops,
+        "style": spec["style"],
     }
     base = course["attribution"].split(" Terrain:")[0]
     course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"

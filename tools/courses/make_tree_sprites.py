@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Paint the race view's tree pictures: a few broadleaf trees, a Paris plane
-tree and conifers, lit from the upper left like the rest of the scene. Each
+tree, conifers, and the Mediterranean ones (olive, umbrella pine, cypress,
+Canary palm), lit from the upper left like the rest of the scene. Each
 picture stands on the middle of its bottom edge. Output:
 resources/images/trees/<name>.png
 
@@ -137,6 +138,127 @@ def conifer(seed, needles):
     return image
 
 
+def olive(seed):
+    """A low olive tree: a thick gnarled trunk under a wide grey-green crown."""
+    rng = random.Random(seed)
+    w, h = WIDTH * SCALE, HEIGHT * SCALE
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    foot_x, foot_y = w / 2, h - 2
+    bark = (0x6e, 0x64, 0x56)
+    draw.polygon([(foot_x - w * 0.13, foot_y), (foot_x + w * 0.12, foot_y), (foot_x + w * 0.07, h * 0.78),
+                  (foot_x + w * 0.1, h * 0.58), (foot_x - w * 0.08, h * 0.58), (foot_x - w * 0.06, h * 0.8)], fill=bark)
+    draw.polygon([(foot_x + w * 0.0, foot_y), (foot_x + w * 0.12, foot_y), (foot_x + w * 0.07, h * 0.78),
+                  (foot_x + w * 0.1, h * 0.58), (foot_x + w * 0.02, h * 0.58)], fill=shade(bark, 0.7))
+    for _ in range(6):   # the twists of an old trunk
+        x = foot_x + rng.uniform(-w * 0.07, w * 0.06)
+        draw.line([(x, rng.uniform(h * 0.62, h * 0.7)), (x + rng.uniform(-w * 0.03, w * 0.03), rng.uniform(h * 0.85, h * 0.98))],
+                  fill=shade(bark, 0.55), width=SCALE * 2)
+    crown(draw, (w / 2, h * 0.38), (w * 0.43, h * 0.24),
+          [(0x5e, 0x6c, 0x4a), (0x52, 0x60, 0x42), (0x6c, 0x7a, 0x58)], rng, clusters=80,
+          cluster_size=(w * 0.06, w * 0.1))
+    return image
+
+
+def stone_pine(seed):
+    """An umbrella pine: a tall bare trunk under a flat, spreading crown."""
+    rng = random.Random(seed)
+    w, h = WIDTH * SCALE, HEIGHT * SCALE
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    foot_x, foot_y = w / 2, h - 2
+    bark = (0x7a, 0x52, 0x3a)
+    draw.polygon([(foot_x - w * 0.035, foot_y), (foot_x + w * 0.035, foot_y),
+                  (foot_x + w * 0.06, h * 0.3), (foot_x + w * 0.02, h * 0.3)], fill=bark)
+    for side in (-1, 1):   # the limbs fanning out under the crown
+        draw.line([(foot_x + w * 0.04, h * 0.42), (foot_x + side * w * 0.25, h * 0.27)],
+                  fill=shade(bark, 0.85), width=int(w * 0.022))
+    crown(draw, (w / 2, h * 0.2), (w * 0.4, h * 0.1),
+          [(0x34, 0x52, 0x2a), (0x2e, 0x4a, 0x26), (0x3e, 0x5c, 0x30)], rng, clusters=60,
+          cluster_size=(w * 0.05, w * 0.08))
+    return image
+
+
+def cypress(seed):
+    """An Italian cypress: a narrow dark column tapering to a point."""
+    rng = random.Random(seed)
+    w, h = WIDTH * SCALE, HEIGHT * SCALE
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    foot_x, foot_y = w / 2, h - 2
+    draw.rectangle([foot_x - w * 0.015, h * 0.92, foot_x + w * 0.015, foot_y], fill=(0x4a, 0x38, 0x2a))
+    needles = (0x2c, 0x4c, 0x2c)
+
+    def half_width(y):   # a point at the top, widest a quarter of the way up
+        share = max(0.0, min(1.0, (y - h * 0.02) / (h * 0.92)))
+        return w * 0.1 * min(1.0, share / 0.72) ** 0.7 * (1.0 - 0.3 * max(0.0, (share - 0.75) / 0.25))
+
+    outline = [(foot_x + half_width(y), y) for y in range(int(h * 0.02), int(h * 0.94), 4)]
+    outline += [(foot_x - half_width(y), y) for y in range(int(h * 0.94), int(h * 0.02), -4)]
+    draw.polygon(outline, fill=shade(needles, 0.85))
+    for _ in range(260):
+        y = rng.uniform(h * 0.04, h * 0.92)
+        x = foot_x + rng.uniform(-1, 1) * half_width(y) * 0.85
+        r = rng.uniform(2.5, 5) * SCALE
+        f = 1.25 if x < foot_x - half_width(y) * 0.2 else 0.75 if x > foot_x + half_width(y) * 0.3 else 1.0
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=shade(needles, f * rng.uniform(0.92, 1.08)))
+    return image
+
+
+def palm(seed):
+    """A Canary date palm as along the Riviera seafronts: a thick trunk of old
+    leaf scars and a round head of arching fronds."""
+    rng = random.Random(seed)
+    w, h = WIDTH * SCALE, HEIGHT * SCALE
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    foot_x, foot_y = w / 2, h - 2
+    head_y = h * 0.4
+    bark = (0x8a, 0x72, 0x56)
+    draw.polygon([(foot_x - w * 0.045, foot_y), (foot_x + w * 0.045, foot_y),
+                  (foot_x + w * 0.055, head_y), (foot_x - w * 0.055, head_y)], fill=bark)
+    draw.polygon([(foot_x + w * 0.008, foot_y), (foot_x + w * 0.045, foot_y),
+                  (foot_x + w * 0.055, head_y), (foot_x + w * 0.008, head_y)], fill=shade(bark, 0.75))
+    y = head_y
+    row = 0
+    while y < foot_y:   # the diamond pattern of old leaf bases
+        for k in range(-2, 2 + (row % 2 == 0)):
+            x = foot_x + (k + (row % 2) * 0.5) * w * 0.02
+            draw.polygon([(x, y - h * 0.01), (x + w * 0.01, y), (x, y + h * 0.01), (x - w * 0.01, y)],
+                         fill=shade(bark, 0.62 if x > foot_x else 0.8))
+        y += h * 0.024
+        row += 1
+    head = (foot_x, head_y)
+    fronds = []
+    for k in range(24):   # from just below level on one side, over the top, to the other
+        theta = math.radians(-35 + 250 * k / 23 + rng.uniform(-4, 4))
+        up = math.sin(theta)
+        reach = w * 0.4 * rng.uniform(0.88, 1.04)
+        dx = math.cos(theta) * reach
+        tip = (head[0] + dx, head[1] - up * reach * 0.7 + reach * 0.32 * (1 - up))
+        mid = (head[0] + dx * 0.55, head[1] - up * reach * 0.62 - reach * 0.12)
+        lit = -(math.cos(theta) * LIGHT[0] - up * LIGHT[1])
+        fronds.append((lit, tip, mid))
+    fronds.sort()
+    for lit, tip, mid in fronds:
+        colour = shade((0x50, 0x6a, 0x30), 0.72 + 0.32 * (lit + 1) / 2 + rng.uniform(-0.05, 0.05))
+        points = []
+        for t in [i / 12 for i in range(13)]:
+            points.append(((1 - t) ** 2 * head[0] + 2 * (1 - t) * t * mid[0] + t * t * tip[0],
+                           (1 - t) ** 2 * head[1] + 2 * (1 - t) * t * mid[1] + t * t * tip[1]))
+        for index, ((x0, y0), (x1, y1)) in enumerate(zip(points, points[1:])):
+            # Leaflets either side of the midrib, hanging a little.
+            length = math.hypot(x1 - x0, y1 - y0) or 1.0
+            ux, uy = (x1 - x0) / length, (y1 - y0) / length
+            leaflet = w * 0.045 * (1 - 0.55 * index / 12)
+            for side in (-1, 1):
+                nx, ny = -uy * side, ux * side
+                draw.line([(x0, y0), (x0 + (nx * 0.8 + ux * 0.3) * leaflet, y0 + (ny * 0.8 + uy * 0.3) * leaflet + leaflet * 0.5)],
+                          fill=shade(colour, 0.88 if side > 0 else 1.05), width=SCALE + 1)
+        draw.line(points, fill=shade(colour, 1.15), width=SCALE)
+    return image
+
+
 def finish(image):
     small = image.resize((WIDTH, HEIGHT), Image.LANCZOS)
     # A soft dark edge keeps the crown readable against grass and sky.
@@ -155,6 +277,10 @@ def main():
         "plane": plane_tree(3),
         "conifer-a": conifer(4, (0x2d, 0x5c, 0x35)),
         "conifer-b": conifer(5, (0x23, 0x4f, 0x2e)),
+        "olive": olive(6),
+        "stone-pine": stone_pine(7),
+        "cypress": cypress(8),
+        "palm": palm(9),
     }
     for name, image in trees.items():
         finish(image).save(OUT_DIR / f"{name}.png", optimize=True)
