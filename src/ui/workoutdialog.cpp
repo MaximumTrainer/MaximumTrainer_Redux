@@ -3546,7 +3546,7 @@ void WorkoutDialog::stepRace() {
     // After a workout on a course you ride on along the road.
     const bool ridingOn = (m_workoutOnCourse || m_courseRidingOn) && isWorkoutOver;
     if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
-        m_raceView->update();
+        m_raceView->nextFrame();
         return;
     }
     // A PC that cannot paint 30 a second gets an even 20 rather than an uneven mix.
@@ -3562,7 +3562,7 @@ void WorkoutDialog::stepRace() {
     m_race->step((std::min)(dtSec, 1.0));
     m_raceView->addRideTime((std::min)(dtSec, 1.0));
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
-        m_raceView->update();
+        m_raceView->nextFrame();
         return;
     }
     noteCourseRecords();
@@ -3573,7 +3573,7 @@ void WorkoutDialog::stepRace() {
         achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
         workoutOver();   // save, upload and show the summary, as for a workout
     }
-    m_raceView->update();
+    m_raceView->nextFrame();
 }
 
 double WorkoutDialog::raceTrainerSlopePercent() const {

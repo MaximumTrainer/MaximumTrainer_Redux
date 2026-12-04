@@ -172,6 +172,13 @@ bool RaceView::gpuWanted()
 #endif
 }
 
+void RaceView::nextFrame()
+{
+    update();
+    if (m_gpuView)
+        m_gpuView->update();
+}
+
 void RaceView::leaveGpu(const QString &why)
 {
     if (!m_gpuView)
@@ -288,6 +295,15 @@ void RaceView::paintEvent(QPaintEvent *)
     if (m_overlay)
         return;
     paintTimed(this);
+}
+
+quint64 RaceView::gpuFrames() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->frames();
+#endif
+    return 0;
 }
 
 double RaceView::gpuRecordMs() const

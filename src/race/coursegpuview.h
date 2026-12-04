@@ -30,6 +30,8 @@ public:
     /// The last frame: CPU time spent recording it, GPU time drawing it (0 when the API cannot tell).
     double recordMs() const { return m_recordMs; }
     double drawMs() const { return m_drawMs; }
+    /// Frames drawn so far.
+    quint64 frames() const { return m_frames; }
 
 protected:
     void initialize(QRhiCommandBuffer *commands) override;
@@ -77,6 +79,7 @@ private:
     QRhiResourceUpdateBatch *m_pendingUploads = nullptr;   // the static meshes, sent with the next frame
     double m_recordMs = 0.0;
     double m_drawMs = 0.0;
+    quint64 m_frames = 0;
 };
 
 #endif // COURSEGPUVIEW_H

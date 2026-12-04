@@ -150,12 +150,16 @@ public:
     /// The course is drawn on the graphics card: by default where built with
     /// it, on the CPU with MT_COURSE_GPU=0 or when the card cannot draw.
     bool drawsOnGpu() const { return m_gpuView != nullptr; }
+    /// Draws the next frame: the cards and, on the graphics card, the road.
+    void nextFrame();
     /// Whether a shown course view will try the graphics card.
     static bool gpuWanted();
     /// Back to drawing on the CPU for good (no graphics card, or only a software one).
     void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
     double gpuRecordMs() const;
+    /// Frames the GPU view has drawn so far.
+    quint64 gpuFrames() const;
     double gpuDrawMs() const;
 
 signals:

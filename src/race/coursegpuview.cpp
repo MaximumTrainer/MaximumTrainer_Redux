@@ -385,6 +385,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->endPass();
         return;
     }
+    ++m_frames;
     QElapsedTimer timer;
     timer.start();
     const QSize pixels = renderTarget()->pixelSize();
