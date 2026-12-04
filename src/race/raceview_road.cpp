@@ -785,12 +785,14 @@ void drawShopfront(QPainter &painter, const RaceScenery::Surroundings::Building:
                    double haze, const std::function<std::optional<QPointF>(double, double, double)> &at)
 {
     const double half = shop.widthM / 2.0 / wallM;
-    const auto left = at(shop.alongU - half, 1.0, 0.0);
-    const auto right = at(shop.alongU + half, 1.0, 0.0);
-    if (!left || !right)
+    // Sized by its height: a wall along the street is seen nearly edge on,
+    // and going by its width the shop only appeared close by.
+    const auto foot = at(shop.alongU, 0.0, 0.0);
+    const auto top = at(shop.alongU, 2.75, 0.0);
+    if (!foot || !top)
         return;
-    const double widthPx = QLineF(*left, *right).length();
-    if (widthPx < 8.0)
+    const double pxPerM = QLineF(*foot, *top).length() / 2.75;
+    if (pxPerM * 2.75 < 5.0)
         return;
     auto quad = [&](std::initializer_list<std::optional<QPointF>> corners, const QColor &colour) {
         QPolygonF shape;
@@ -833,7 +835,7 @@ void drawShopfront(QPainter &painter, const RaceScenery::Surroundings::Building:
     }
     // The sign above, once it is big enough to read.
     const auto sign = at(shop.alongU, 3.25, 0.05);
-    const double radius = widthPx / shop.widthM * 0.36;
+    const double radius = pxPerM * 0.36;
     if (shop.kind == 0 || !sign || radius < 5.0)
         return;
     const QPointF centre = *sign;
