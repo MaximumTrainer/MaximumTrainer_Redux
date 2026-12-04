@@ -1,5 +1,8 @@
 #include "racecourse.h"
 
+#include <QtMath>
+#include <cmath>
+
 #include "racescenery.h"
 
 #include <QCoreApplication>
@@ -44,8 +47,26 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     course.m_lapDistanceM = course.m_points.constLast().distanceM;
     if (!course.m_loop)
         course.m_laps = 1;
-    if (const auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject()))
+    if (auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject())) {
+        // The road on the scenery's map (metres east and north of the first point).
+        constexpr double kMetresPerDegreeLat = 110540.0;
+        constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
+        constexpr double kRoadSampleM = 2.0;
+        const Point &origin = course.m_points.constFirst();
+        const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
+        QVector<QPointF> road;
+        QVector<double> roadHeights;
+        const int samples = static_cast<int>(course.m_lapDistanceM / kRoadSampleM);
+        for (int sample = 0; sample <= samples; ++sample) {
+            const Point point = course.pointAt(sample * kRoadSampleM);
+            road.append(QPointF((point.longitude - origin.longitude) * lonScale,
+                                (point.latitude - origin.latitude) * kMetresPerDegreeLat));
+            roadHeights.append(point.elevationM);
+        }
+        surroundings->shapeChurches(road);
+        surroundings->fitToRoad(road, roadHeights);
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
+    }
     QVector<ClimbName> names;
     for (const auto &value : object.value(QStringLiteral("climbs")).toArray()) {
         const QJsonObject climb = value.toObject();

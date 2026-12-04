@@ -1,5 +1,8 @@
 #include "racescenery.h"
 
+#include <array>
+#include <limits>
+
 #include <QJsonArray>
 #include <QtEndian>
 
@@ -219,6 +222,155 @@ QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &
             light[static_cast<qsizetype>(row) * grid.cols + col] = static_cast<float>(std::clamp(lit, 0.0, 1.0));
         }
     return light;
+}
+
+void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
+{
+    // Pulls the four cells under each road point towards it, a few passes:
+    // ground over the road is lowered to just under it; ground well below
+    // (the road on an embankment) is raised. Where a hairpin's two legs share
+    // cells, the lower leg wins and the upper one stands on a bank.
+    constexpr double kUnderRoadM = 0.3;
+    constexpr double kBelowAllowedM = 1.5;
+    constexpr int kPasses = 16;
+    constexpr int kLowerOnlyPasses = 6;
+    const Grid &grid = m_roadside;
+    if (road.size() != roadHeightsM.size() || m_roadsideHeights.isEmpty())
+        return;
+    QVector<double> lower(m_roadsideHeights.size());
+    QVector<double> lowerWeight(m_roadsideHeights.size());
+    QVector<double> raise(m_roadsideHeights.size());
+    QVector<double> raiseWeight(m_roadsideHeights.size());
+    for (int pass = 0; pass < kPasses; ++pass) {
+        for (QVector<double> *values : {&lower, &lowerWeight, &raise, &raiseWeight})
+            std::fill(values->begin(), values->end(), 0.0);
+        for (qsizetype index = 0; index < road.size(); ++index) {
+            const QPointF &point = road.at(index);
+            if (!grid.contains(point))
+                continue;
+            const double error = sampled(grid, m_roadsideHeights, point) - (roadHeightsM.at(index) - kUnderRoadM);
+            const bool lowerOnly = pass >= kPasses - kLowerOnlyPasses;   // the last passes only lower
+            if (error < 0.0 && (error > -kBelowAllowedM || lowerOnly))
+                continue;
+            const double fx = std::clamp((point.x() - grid.x0) / grid.step - 0.5, 0.0, grid.cols - 1.001);
+            const double fy = std::clamp((point.y() - grid.y0) / grid.step - 0.5, 0.0, grid.rows - 1.001);
+            const int col = static_cast<int>(fx);
+            const int row = static_cast<int>(fy);
+            const double tx = fx - col;
+            const double ty = fy - row;
+            const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
+            const std::array<std::pair<qsizetype, double>, 4> corners{{{cell, (1 - tx) * (1 - ty)}, {cell + 1, tx * (1 - ty)},
+                                                                       {cell + grid.cols, (1 - tx) * ty},
+                                                                       {cell + grid.cols + 1, tx * ty}}};
+            QVector<double> &push = error > 0.0 ? lower : raise;
+            QVector<double> &weight = error > 0.0 ? lowerWeight : raiseWeight;
+            for (const auto &[at, w] : corners) {
+                push[at] -= error * w;
+                weight[at] += w;
+            }
+        }
+        // A cell another leg needs lowered is never raised.
+        for (qsizetype at = 0; at < lower.size(); ++at) {
+            if (lowerWeight.at(at) > 1e-6)
+                m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + lower.at(at) / lowerWeight.at(at));
+            else if (raiseWeight.at(at) > 1e-6)
+                m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at));
+        }
+    }
+    m_roadsideLight = lightOf(m_roadsideHeights, grid);
+    bakeColours();
+    for (Landmark &landmark : m_landmarks)
+        landmark.baseM = heightAt(landmark.position);
+    for (Lamp &lamp : m_lamps)
+        lamp.baseM = heightAt(lamp.position);
+}
+
+void Surroundings::shapeChurches(const QVector<QPointF> &road)
+{
+    constexpr double kNearPieceM = 3.0;
+    constexpr double kNaveTopM = 13.0;
+    constexpr double kTowerInsetM = 3.0;   // the tower's half width: it stands inside the end wall
+    constexpr quint32 kStone = 0xd8ccb0;
+    constexpr quint32 kTiles = 0xa4553a;
+    auto inside = [](const QVector<QPointF> &outline, const QPointF &point) {
+        for (qsizetype index = 0; index < outline.size(); ++index) {
+            const QPointF &a = outline.at(index);
+            const QPointF &b = outline.at((index + 1) % outline.size());
+            if ((b.x() - a.x()) * (point.y() - a.y()) - (b.y() - a.y()) * (point.x() - a.x()) < 0.0)
+                return false;   // anticlockwise: inside is on the left of every edge
+        }
+        return true;
+    };
+    auto distanceToEdge = [](const QVector<QPointF> &outline, const QPointF &point) {
+        double nearest = std::numeric_limits<double>::max();
+        for (qsizetype index = 0; index < outline.size(); ++index) {
+            const QPointF a = outline.at(index);
+            const QPointF ab = outline.at((index + 1) % outline.size()) - a;
+            const double length2 = QPointF::dotProduct(ab, ab);
+            const double t = length2 > 0 ? std::clamp(QPointF::dotProduct(point - a, ab) / length2, 0.0, 1.0) : 0.0;
+            const QPointF offset = point - (a + ab * t);
+            nearest = std::min(nearest, std::hypot(offset.x(), offset.y()));
+        }
+        return nearest;
+    };
+    for (Landmark &tower : m_landmarks) {
+        if (tower.kind != QLatin1String("steeple"))
+            continue;
+        QVector<int> pieces;
+        for (int index = 0; index < m_buildings.size(); ++index) {
+            const Building &building = m_buildings.at(index);
+            if (inside(building.footprint, tower.position) || distanceToEdge(building.footprint, tower.position) < kNearPieceM)
+                pieces.append(index);
+        }
+        if (pieces.isEmpty())
+            continue;
+        // The nave's long axis, from the spread of its corners.
+        QPointF mean;
+        int corners = 0;
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                mean += corner;
+                ++corners;
+            }
+        if (corners == 0)
+            continue;
+        mean = QPointF(mean.x() / corners, mean.y() / corners);
+        double xx = 0.0;
+        double xy = 0.0;
+        double yy = 0.0;
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                const QPointF d = corner - mean;
+                xx += d.x() * d.x();
+                xy += d.x() * d.y();
+                yy += d.y() * d.y();
+            }
+        const double angle = 0.5 * std::atan2(2.0 * xy, xx - yy);
+        const QPointF axis(std::cos(angle), std::sin(angle));
+        double front = -std::numeric_limits<double>::max();
+        double back = std::numeric_limits<double>::max();
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                const double along = QPointF::dotProduct(corner - mean, axis);
+                front = std::max(front, along);
+                back = std::min(back, along);
+            }
+        const QPointF ends[2] = {mean + axis * (front - kTowerInsetM), mean + axis * (back + kTowerInsetM)};
+        auto roadDistance = [&road](const QPointF &point) {
+            double nearest = std::numeric_limits<double>::max();
+            for (const QPointF &on : road)
+                nearest = std::min(nearest, std::hypot(on.x() - point.x(), on.y() - point.y()));
+            return nearest;
+        };
+        tower.position = roadDistance(ends[0]) <= roadDistance(ends[1]) ? ends[0] : ends[1];
+        for (const int index : std::as_const(pieces)) {
+            Building &nave = m_buildings[index];
+            nave.pitched = true;
+            nave.heightM = std::min(nave.heightM, kNaveTopM);
+            nave.wallRgb = kStone;
+            nave.roofRgb = kTiles;
+        }
+    }
 }
 
 double Surroundings::sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres)
