@@ -1578,10 +1578,29 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         addQuad(depth, 1, {world(near, -kRoadHalfWidthM, 0.005), world(near, kRoadHalfWidthM, 0.005),
                            world(far, kRoadHalfWidthM, 0.005), world(far, -kRoadHalfWidthM, 0.005)},
                 fade(kRoad, kHaze, haze * 0.6));
-        if (static_cast<int>(near / 6.0) % 2 == 0)
-            addQuad(depth, 3, {world(near, -0.08, 0.015), world(near, 0.08, 0.015), world(far, 0.08, 0.015),
-                               world(far, -0.08, 0.015)},
-                    fade(QColor(235, 235, 235), kRoad, haze));
+        // Centre dashes painted at fixed places on the road (6 m on, 6 m off),
+        // cut to this slice: the slices follow you, and dashes taken from
+        // them crawled along with you in the distance.
+        {
+            constexpr double kDashM = 6.0;
+            auto alongSlice = [&](double distance, double lateralM) {
+                const double t = (distance - near) / (far - near);
+                const QPointF ground = nearStation.ground + (farStation.ground - nearStation.ground) * t;
+                const QPointF right = nearStation.right + (farStation.right - nearStation.right) * t;
+                return toWorld(ground + right * lateralM, nearStation.height + (farStation.height - nearStation.height) * t + 0.015);
+            };
+            const auto firstDash = static_cast<qint64>(std::floor(near / (2 * kDashM)));
+            const auto lastDash = static_cast<qint64>(std::floor(far / (2 * kDashM)));
+            for (qint64 index = firstDash; index <= lastDash; ++index) {
+                const double dash = static_cast<double>(index) * 2 * kDashM;
+                const double from = std::max(near, dash);
+                const double to = std::min(far, dash + kDashM);
+                if (to <= from)
+                    continue;
+                addQuad(depth, 3, {alongSlice(from, -0.08), alongSlice(from, 0.08), alongSlice(to, 0.08), alongSlice(to, -0.08)},
+                        fade(QColor(235, 235, 235), kRoad, haze));
+            }
+        }
         // Guard rails, stone walls and fences along the edge, where the real road has them.
         if (land && far - yourDistance < kBarrierRangeM) {
             const double lapPosition = course.isLoop() ? std::fmod(near, course.lapDistanceM()) : near;

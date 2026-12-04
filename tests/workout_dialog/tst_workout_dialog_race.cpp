@@ -151,7 +151,7 @@ private slots:
     {
         constexpr double kMetresPerDegreeLat = 110540.0;
         constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"}) {
+        for (const char *id : {"longchamp", "central-park", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"}) {
             const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id)));
             QVERIFY2(course && course->surroundings(), id);
             const RaceCourse::Point &origin = course->points().constFirst();
