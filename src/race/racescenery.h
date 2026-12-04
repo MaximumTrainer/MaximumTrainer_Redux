@@ -84,6 +84,10 @@ public:
     /// height grid, carved to the nearest road point, rose over the road on
     /// hillsides and hairpins and hid it (and the riders on it).
     void fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    /// A church from the map is a plain block with its steeple at its middle:
+    /// give it a pitched roof and stand the tower at the end of the nave
+    /// nearest the \a road, as a church's front faces the street.
+    void shapeChurches(const QVector<QPointF> &road);
 
     /// Ground height (m), smoothly between grid points: the fine grid near
     /// the road, the coarse one beyond; the nearest edge value outside both.

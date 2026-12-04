@@ -1,6 +1,7 @@
 #include "racescenery.h"
 
 #include <array>
+#include <limits>
 
 #include <QJsonArray>
 #include <QtEndian>
@@ -282,6 +283,92 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
         landmark.baseM = heightAt(landmark.position);
     for (Lamp &lamp : m_lamps)
         lamp.baseM = heightAt(lamp.position);
+}
+
+void Surroundings::shapeChurches(const QVector<QPointF> &road)
+{
+    constexpr double kNearPieceM = 3.0;
+    constexpr double kNaveTopM = 13.0;
+    constexpr double kTowerInsetM = 3.0;   // the tower's half width: it stands inside the end wall
+    constexpr quint32 kStone = 0xd8ccb0;
+    constexpr quint32 kTiles = 0xa4553a;
+    auto inside = [](const QVector<QPointF> &outline, const QPointF &point) {
+        for (qsizetype index = 0; index < outline.size(); ++index) {
+            const QPointF &a = outline.at(index);
+            const QPointF &b = outline.at((index + 1) % outline.size());
+            if ((b.x() - a.x()) * (point.y() - a.y()) - (b.y() - a.y()) * (point.x() - a.x()) < 0.0)
+                return false;   // anticlockwise: inside is on the left of every edge
+        }
+        return true;
+    };
+    auto distanceToEdge = [](const QVector<QPointF> &outline, const QPointF &point) {
+        double nearest = std::numeric_limits<double>::max();
+        for (qsizetype index = 0; index < outline.size(); ++index) {
+            const QPointF a = outline.at(index);
+            const QPointF ab = outline.at((index + 1) % outline.size()) - a;
+            const double length2 = QPointF::dotProduct(ab, ab);
+            const double t = length2 > 0 ? std::clamp(QPointF::dotProduct(point - a, ab) / length2, 0.0, 1.0) : 0.0;
+            const QPointF offset = point - (a + ab * t);
+            nearest = std::min(nearest, std::hypot(offset.x(), offset.y()));
+        }
+        return nearest;
+    };
+    for (Landmark &tower : m_landmarks) {
+        if (tower.kind != QLatin1String("steeple"))
+            continue;
+        QVector<int> pieces;
+        for (int index = 0; index < m_buildings.size(); ++index) {
+            const Building &building = m_buildings.at(index);
+            if (inside(building.footprint, tower.position) || distanceToEdge(building.footprint, tower.position) < kNearPieceM)
+                pieces.append(index);
+        }
+        if (pieces.isEmpty())
+            continue;
+        // The nave's long axis, from the spread of its corners.
+        QPointF mean;
+        int corners = 0;
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                mean += corner;
+                ++corners;
+            }
+        mean /= corners;
+        double xx = 0.0;
+        double xy = 0.0;
+        double yy = 0.0;
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                const QPointF d = corner - mean;
+                xx += d.x() * d.x();
+                xy += d.x() * d.y();
+                yy += d.y() * d.y();
+            }
+        const double angle = 0.5 * std::atan2(2.0 * xy, xx - yy);
+        const QPointF axis(std::cos(angle), std::sin(angle));
+        double front = -std::numeric_limits<double>::max();
+        double back = std::numeric_limits<double>::max();
+        for (const int index : std::as_const(pieces))
+            for (const QPointF &corner : m_buildings.at(index).footprint) {
+                const double along = QPointF::dotProduct(corner - mean, axis);
+                front = std::max(front, along);
+                back = std::min(back, along);
+            }
+        const QPointF ends[2] = {mean + axis * (front - kTowerInsetM), mean + axis * (back + kTowerInsetM)};
+        auto roadDistance = [&road](const QPointF &point) {
+            double nearest = std::numeric_limits<double>::max();
+            for (const QPointF &on : road)
+                nearest = std::min(nearest, std::hypot(on.x() - point.x(), on.y() - point.y()));
+            return nearest;
+        };
+        tower.position = roadDistance(ends[0]) <= roadDistance(ends[1]) ? ends[0] : ends[1];
+        for (const int index : std::as_const(pieces)) {
+            Building &nave = m_buildings[index];
+            nave.pitched = true;
+            nave.heightM = std::min(nave.heightM, kNaveTopM);
+            nave.wallRgb = kStone;
+            nave.roofRgb = kTiles;
+        }
+    }
 }
 
 double Surroundings::sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres)
