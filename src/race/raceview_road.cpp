@@ -1369,6 +1369,8 @@ void drawSnowChapel(QPainter &painter, const QPointF &foot, double pxPerM, doubl
     box(-15.0, 0.0, 4.5, 4.2, QColor(0xb4, 0xb2, 0xac));
     box(-8.5, 0.0, -4.5, 3.2, QColor(0x7a, 0x52, 0x34));
     box(-3.5, 2.6, 4.0, 3.8, QColor(0x5a, 0x70, 0x84));
+    painter.setBrush(fade(QColor(0x9a, 0x7a, 0x58), kGroundHaze, haze));   // the timbered gable end
+    painter.drawPolygon(QPolygonF({at(-15.0, 4.2), at(-15.0, 4.8), at(-7.0, 8.6), at(4.5, 4.6), at(4.5, 4.2)}));   // up under the roof
     painter.setBrush(fade(QColor(0x5c, 0x4e, 0x46), kGroundHaze, haze));
     painter.drawPolygon(QPolygonF({at(-17.0, 3.6), at(-7.0, 8.2), at(6.0, 3.6), at(6.0, 4.4), at(-7.0, 9.0), at(-17.0, 4.4)}));
     box(-15.0, 3.8, 4.5, 4.4, QColor(0x8a, 0x6a, 0x4c));   // the wooden eaves
