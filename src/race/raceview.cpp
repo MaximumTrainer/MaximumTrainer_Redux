@@ -6,6 +6,8 @@
 #include "racesimulation.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QtDebug>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -178,6 +180,31 @@ QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRe
 }
 
 void RaceView::paintEvent(QPaintEvent *)
+{
+    QElapsedTimer paintTimer;
+    paintTimer.start();
+    paintScene();
+    const double paintMs = static_cast<double>(paintTimer.nsecsElapsed()) / 1.0e6;
+    m_recentPaintMs = m_paintFrames == 0 && m_recentPaintMs == 0.0 ? paintMs : m_recentPaintMs * 0.95 + paintMs * 0.05;
+    ++m_paintFrames;
+    m_paintTotalMs += paintMs;
+    m_paintWorstMs = std::max(m_paintWorstMs, paintMs);
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_paintStatsSinceMs == 0)
+        m_paintStatsSinceMs = nowMs;
+    if (nowMs - m_paintStatsSinceMs >= 60000) {
+        qInfo().noquote() << QStringLiteral("Course view: %1 frames in %2 s, paint %3 ms average, %4 ms worst, %5x%6")
+                                 .arg(m_paintFrames).arg((nowMs - m_paintStatsSinceMs) / 1000)
+                                 .arg(m_paintTotalMs / m_paintFrames, 0, 'f', 1).arg(m_paintWorstMs, 0, 'f', 1)
+                                 .arg(width()).arg(height());
+        m_paintStatsSinceMs = nowMs;
+        m_paintFrames = 0;
+        m_paintTotalMs = 0.0;
+        m_paintWorstMs = 0.0;
+    }
+}
+
+void RaceView::paintScene()
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);

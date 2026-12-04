@@ -3432,8 +3432,12 @@ void WorkoutDialog::showRaceView() {
     updateGearIndicator();
     showVideoPlayer(0);
 
+    // 30 frames a second, each held for exactly two refreshes of a 60 Hz
+    // screen (25 alternated two and three, and the road juddered); precise,
+    // as a coarse timer on Windows snaps to its 15.6 ms tick.
     m_raceTimer = new QTimer(this);
-    m_raceTimer->setInterval(40);   // 25 frames a second, so riders glide
+    m_raceTimer->setTimerType(Qt::PreciseTimer);
+    m_raceTimer->setInterval(kRaceFrameMs);
     connect(m_raceTimer, &QTimer::timeout, this, &WorkoutDialog::stepRace);
     m_raceClock.start();
     m_raceTimer->start();
@@ -3533,6 +3537,15 @@ void WorkoutDialog::stepRace() {
     if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
         m_raceView->update();
         return;
+    }
+    // A PC that cannot paint 30 a second gets an even 20 rather than an uneven mix.
+    const double paintMs = m_raceView->recentPaintMs();
+    const int frameMs = paintMs > kRaceSlowPaintMs ? kRaceSlowFrameMs
+        : paintMs < kRaceFastPaintMs              ? kRaceFrameMs
+                                                  : m_raceTimer->interval();
+    if (m_raceTimer->interval() != frameMs) {
+        qInfo() << "Course view frame time" << frameMs << "ms, painting takes" << paintMs << "ms";
+        m_raceTimer->setInterval(frameMs);
     }
     // Cap a stalled event loop at one second so nobody teleports.
     m_race->step((std::min)(dtSec, 1.0));

@@ -13,6 +13,9 @@
 #include <QLinearGradient>
 #include <QMatrix4x4>
 #include <QPainter>
+#include <QSemaphore>
+#include <QThread>
+#include <QThreadPool>
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTime>
@@ -629,12 +632,13 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
     skyline.reset(area, width, height);
     const QVector<double> &steps = Skyline::distances();
 
-    for (int column = 0; column < width; ++column) {
+    // Each column is its own: split them across the cores.
+    auto drawColumn = [&](int column) {
         const double screenX = area.left() + (column + 0.5) * kTerrainPixel;
         QVector3D ray = inverse.mapVector(QVector3D(static_cast<float>((screenX - centre.x()) / focal), 0.0f, -1.0f));
         ray.setY(0.0f);
         if (ray.lengthSquared() < 1e-6f)
-            continue;
+            return;
         ray.normalize();
         const QVector3D along = view.mapVector(ray);
         int limit = height;   // rows from here down are drawn
@@ -699,7 +703,29 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
         // Past the end of the map, level haze down to the horizon.
         for (int row = horizonRow; row < limit; ++row)
             pixels[row * stride + column] = farHaze;
+    };
+    auto drawColumns = [&](int from, int to) {
+        for (int column = from; column < to; ++column)
+            drawColumn(column);
+    };
+#if QT_CONFIG(thread)
+    const int chunks = std::clamp(QThread::idealThreadCount(), 1, 8);
+    if (chunks > 1) {
+        QSemaphore done;
+        for (int chunk = 1; chunk < chunks; ++chunk) {
+            QThreadPool::globalInstance()->start([&, chunk]() {
+                drawColumns(width * chunk / chunks, width * (chunk + 1) / chunks);
+                done.release();
+            });
+        }
+        drawColumns(0, width / chunks);
+        done.acquire(chunks - 1);
+    } else {
+        drawColumns(0, width);
     }
+#else
+    drawColumns(0, width);
+#endif
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(area.left(), area.top(), width * kTerrainPixel, height * kTerrainPixel), buffer);
