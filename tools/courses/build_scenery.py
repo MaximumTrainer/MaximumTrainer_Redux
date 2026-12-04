@@ -140,6 +140,8 @@ COURSES = {
         "style": "paris", "place_signs": False, "guard_rails": False,
         "landmarks": [
             {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
+            # The Moulin de Longchamp, by the course; it stands in for the mill and the house beside it.
+            {"kind": "windmill", "lat": 48.86379, "lon": 2.23523, "height": 20, "replaces": 18},
         ],
     },
     "mont-royal": {
@@ -150,6 +152,10 @@ COURSES = {
         "style": "montreal", "place_signs": False, "guard_rails": False,
         "landmarks": [
             {"kind": "cross", "lat": 45.50878, "lon": -73.58735, "height": 31},   # Croix du mont Royal
+            # Saint Joseph's Oratory, across the valley; it stands in for its map building.
+            {"kind": "dome", "lat": 45.4922, "lon": -73.6175, "height": 97, "replaces": 1},
+            # The transmitter tower near the top of the mountain.
+            {"kind": "lattice", "lat": 45.505373, "lon": -73.5915072, "height": 100},
         ],
     },
     "alpe-dhuez": {
@@ -160,7 +166,10 @@ COURSES = {
         "style": "alpine", "place_signs": True, "guard_rails": True,
         # The 21 numbered hairpins, counted down from the bottom.
         "hairpins_from": 21,
-        "landmarks": [],
+        "landmarks": [
+            # Notre-Dame des Neiges, above the last kilometre; it stands in for its map building.
+            {"kind": "chapel", "lat": 45.08961, "lon": 6.06878, "height": 27, "replaces": 1},
+        ],
     },
     "milan-sanremo": {
         "regions": ["europe/italy/nord-ovest"],   # Geofabrik extracts
@@ -179,6 +188,8 @@ COURSES = {
         "landmarks": [
             # The red and white TDF mast on the summit station.
             {"kind": "mast", "lat": 44.17376, "lon": 5.27778, "height": 78},
+            # Chalet Reynard, where the forest ends; it stands in for the restaurant's two buildings.
+            {"kind": "chalet", "lat": 44.15246, "lon": 5.31903, "height": 12, "replaces": 16},
         ],
     },
 }
@@ -910,6 +921,28 @@ def place_signs(points, route_geo, proj):
     return signs
 
 
+def make_room(landmarks, footprints):
+    """A landmark drawn in full takes the place of its building on the map
+    (and of any whose middle is within its "replaces" metres), and of the
+    plain steeple that building would get."""
+    def inside(x, y, row):
+        ring = list(zip(row[5::2], row[6::2]))
+        hit = False
+        for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+            if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+                hit = not hit
+        return hit
+    def near(x, y, row, room):
+        xs, ys = row[5::2], row[6::2]
+        return math.hypot(sum(xs) / len(xs) - x, sum(ys) / len(ys) - y) < room
+    full = [(mark, mark.pop("replaces")) for mark in landmarks if mark.get("replaces")]
+    for mark, room in full:
+        footprints[:] = [row for row in footprints
+                         if not inside(mark["x"], mark["y"], row) and not near(mark["x"], mark["y"], row, room)]
+        landmarks[:] = [other for other in landmarks if other["kind"] != "steeple"
+                        or math.hypot(other["x"] - mark["x"], other["y"] - mark["y"]) > 60.0]
+
+
 def churches(route_geo, proj, route_xy):
     worship = lambda t: (re.search("^(church|chapel|cathedral)$", t.get("building", ""))
                          or (t.get("amenity") == "place_of_worship" and "building" in t))
@@ -1126,12 +1159,14 @@ def build(course_id, spec):
     for landmark in spec["landmarks"]:
         x, y = proj.to_map(landmark["lat"], landmark["lon"])
         landmarks.append({"kind": landmark["kind"], "x": round(x, 1), "y": round(y, 1),
-                          "height": landmark["height"], **({"text": landmark["text"]} if "text" in landmark else {})})
+                          "height": landmark["height"], **({"text": landmark["text"]} if "text" in landmark else {}),
+                          **({"replaces": landmark["replaces"]} if landmark.get("replaces") else {})})
     if spec.get("hairpins_from"):
         landmarks += hairpins(points, proj, spec["hairpins_from"])
     if spec["place_signs"]:
         landmarks += place_signs(points, route_geo, proj)
     landmarks += churches(route_geo, proj, route_xy)
+    make_room(landmarks, footprints)
     print(f"[{course_id}] road furniture")
     sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
     trees = mapped_trees(route_geo, proj, route_xy)
