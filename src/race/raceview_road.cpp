@@ -1123,10 +1123,12 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                         face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
                                        {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
                     } else {
-                        const double barU = 0.6 / wallM;
-                        for (double u = fromBalconyU; u <= toBalconyU + 1e-9; u += barU)
+                        const int bars = std::max(1, static_cast<int>((toBalconyU - fromBalconyU) * wallM / 0.6));
+                        for (int bar = 0; bar <= bars; ++bar) {
+                            const double u = fromBalconyU + (toBalconyU - fromBalconyU) * bar / bars;
                             face(railing, {{u - 0.03 / wallM, floorM, depthM}, {u + 0.03 / wallM, floorM, depthM},
                                            {u + 0.03 / wallM, floorM + 1.0, depthM}, {u - 0.03 / wallM, floorM + 1.0, depthM}});
+                        }
                         face(frame, {{fromBalconyU, floorM + 0.92, depthM}, {toBalconyU, floorM + 0.92, depthM},
                                      {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
                     }
