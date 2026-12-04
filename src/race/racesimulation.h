@@ -22,11 +22,18 @@ public:
     static constexpr int kGridAcross = 5;
     static constexpr double kGridFrontM = 3.0;
     static constexpr double kGridRowM = 2.0;
+    static constexpr double kGridLaneM = 1.1;
     static double gridDistanceM(int slot)
     {
         const int row = slot / kGridAcross;
         return -(kGridFrontM + row * kGridRowM);
     }
+    static double gridLateralM(int slot)
+    {
+        return (slot % kGridAcross - (kGridAcross - 1) / 2.0) * kGridLaneM;
+    }
+    /// Riders keep to the road between -kRoadHalfWidthM and +kRoadHalfWidthM.
+    static constexpr double kRoadHalfWidthM = 2.5;
 
     struct Rider {
         QString name;
@@ -36,6 +43,7 @@ public:
         double massKg = 83.0;          // rider plus bike, for the physics
         double cda = 0.30;
         double distanceM = 0.0;
+        double lateralM = 0.0;         // across the road, 0 in the middle, + to the right
         double speedMps = 0.0;
         double powerW = 0.0;           // bots push less while sheltered
         double draftReduction = 0.0;   // share of air drag saved
@@ -120,7 +128,10 @@ public:
 
 private:
     void updateDrafting();
-    double speedAfter(int riderIndex, double watts, double dtSec, double grade) const;
+    double speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
+                      bool *strongEnough) const;
+    void steer(int riderIndex, int heldBehind, double dtSec);
+    bool inLine(int riderIndex, int otherIndex) const;
     void noteYourProgress(double fromM, double toM, double fromSec, double toSec);
     const RaceGhost *activeClimbGhost(double *footM, double *startedAtSec) const;
 
@@ -130,6 +141,9 @@ private:
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
+    QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
+    QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
+    QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
     std::optional<RaceGhost> m_bestRide;

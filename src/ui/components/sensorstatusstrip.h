@@ -29,6 +29,10 @@ public:
     QString chipText(int key) const;
     /// Off: the strip stays visible even once everything is connected.
     void setAutoHide(bool autoHide);
+    /// The ride is on: step aside after a few seconds even if a sensor is
+    /// still missing; a sensor dropping later shows the strip a few seconds,
+    /// at most once a minute per sensor (a flaky controller would never leave).
+    void rideStarted();
     void clear();
 
 signals:
@@ -42,6 +46,8 @@ private:
 
     QTimer                     *m_hideTimer = nullptr;
     bool                        m_autoHide = true;
+    bool                        m_riding = false;
+    QMap<int, qint64>           m_lastShownForMs;
 
     QHBoxLayout                *m_layout = nullptr;
     QMap<int, QToolButton*>     m_chips;

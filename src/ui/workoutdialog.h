@@ -534,6 +534,10 @@ private:
     void writeCourseLap(bool last);
     RaceView *m_raceView = nullptr;
     QTimer *m_raceTimer = nullptr;
+    static constexpr int kRaceFrameMs = 33;
+    static constexpr int kRaceSlowFrameMs = 50;
+    static constexpr double kRaceSlowPaintMs = 28.0;   // over this, 20 frames a second
+    static constexpr double kRaceFastPaintMs = 22.0;   // back to 30 under this
     QElapsedTimer m_raceClock;
     int m_racePowerW = 0;
     int m_raceCadence = 0;

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "stravarelink.h"
 
 #include <QDebug>
 #include <QMessageBox>
@@ -377,22 +378,47 @@ int main(int argc, char *argv[]) {
         RaceView view(&race);
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
-        view.resize(1350, 640);
-        const double power = 3.2 * kRiderKg;
+        if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIZE")) {
+            const QStringList size = qEnvironmentVariable("MT_RACE_VIDEO_SIZE").split(QLatin1Char('x'));
+            view.resize(size.value(0).toInt(), size.value(1).toInt());
+        } else {
+            view.resize(1350, 640);
+        }
+        const double wattsPerKg = qEnvironmentVariableIsSet("MT_RACE_VIDEO_WKG")
+            ? qEnvironmentVariable("MT_RACE_VIDEO_WKG").toDouble() : 3.2;
+        const double power = wattsPerKg * kRiderKg;
         while (race.you().distanceM < course->totalDistanceM() - beforeLineM) {
             race.setYourPower(power);
             race.step(0.25);
             view.addRideTime(0.25);
         }
         int frame = 0;
+        QElapsedTimer grabTimer;
+        double grabWorstMs = 0.0;
+        double grabTotalMs = 0.0;
         auto shoot = [&]() {
-            view.grab().save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));
+            grabTimer.start();
+            const QPixmap shot = view.grab();
+            const double ms = grabTimer.nsecsElapsed() / 1.0e6;
+            grabWorstMs = std::max(grabWorstMs, ms);
+            grabTotalMs += ms;
+            if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING") && frame % 50 == 49)
+                qInfo().noquote() << QStringLiteral("frames to %1 at %2 m: %3 ms average, %4 ms worst")
+                                         .arg(frame + 1).arg(race.you().distanceM, 0, 'f', 0)
+                                         .arg(grabTotalMs / 50, 0, 'f', 1).arg(grabWorstMs, 0, 'f', 1);
+            if (frame % 50 == 49) { grabTotalMs = 0.0; grabWorstMs = 0.0; }
+            if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING")) { ++frame; return; }
+            shot.save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));
         };
+        const int maxFrames = qEnvironmentVariableIsSet("MT_RACE_VIDEO_FRAMES")
+            ? qEnvironmentVariable("MT_RACE_VIDEO_FRAMES").toInt() : -1;
         while (!race.youFinished()) {
             race.setYourPower(power);
             race.step(kFrameSec);
             view.addRideTime(kFrameSec);
             shoot();
+            if (maxFrames > 0 && frame >= maxFrames)
+                return 0;
         }
         for (int held = 0; held < static_cast<int>(kHoldAtLineSec / kFrameSec); ++held) {
             race.step(kFrameSec);
@@ -561,7 +587,10 @@ int main(int argc, char *argv[]) {
     showLogin = [&]() {
         auto *loginDlg = new DialogLogin(nullptr);
         QObject::connect(loginDlg, &QDialog::accepted, loginDlg, [&launchMainWindow, loginDlg]() {
-            launchMainWindow()->startDevices();
+            MainWindow *mainWindow = launchMainWindow();
+            mainWindow->startDevices();
+            if (auto *account = qApp->property("Account").value<Account *>())
+                StravaRelink::showOnceAtStartup(mainWindow, *account);
             loginDlg->deleteLater();
         });
         QObject::connect(loginDlg, &QDialog::rejected, loginDlg, [loginDlg]() {

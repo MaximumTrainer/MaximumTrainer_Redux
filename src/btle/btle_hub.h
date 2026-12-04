@@ -1,6 +1,7 @@
 #ifndef BTLE_HUB_H
 #define BTLE_HUB_H
 
+#include <QHash>
 #include <QObject>
 #include <QBluetoothDeviceInfo>
 #include <QBluetoothUuid>
@@ -200,6 +201,11 @@ private:
     // twice; the dedicated service wins so the workout sees one stream.
     bool    m_cpsPowerSeen          = false;
     bool    m_cscCadenceSeen        = false;
+    // Logs when each source's cadence or power stops (and starts) to show
+    // which one lags when you stop pedalling: the trainer's speed/cadence
+    // service, its FTMS data, its power service.
+    void noteStop(const QString &source, int value);
+    QHash<QString, int> m_lastBySource;
 
     // Latched once this connection has produced a heart-rate reading (via the
     // 0x180D service), so signal_trainerProvidesHr fires only once.

@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QSettings>
 #include <QFileInfo>
 #include <QPushButton>
 #include <QSplitter>
@@ -49,6 +50,7 @@
 #include "trackpoint.h"
 #include "workout.h"
 #include "workoutdialog.h"
+#include "stravarelink.h"
 
 namespace {
 constexpr double kRiderKg = 72.0;
@@ -112,6 +114,27 @@ private slots:
         qApp->setProperty("SoundPlayer", QVariant::fromValue<SoundPlayer *>(new SoundPlayer(qApp)));
         qApp->setProperty("ManagerAchievement",
                           QVariant::fromValue<ManagerAchievement *>(new ManagerAchievement(qApp)));
+    }
+
+    // Riders linked to Strava are asked once, at startup, to link again;
+    // the others never see it.
+    void stravaRelink_asksLinkedRidersOnce()
+    {
+        QSettings().remove(QStringLiteral("account/strava_relink_notice_shown"));
+        Account notLinked;
+        QWidget parent;
+        QVERIFY(!StravaRelink::showOnceAtStartup(&parent, notLinked));
+        QSettings().remove(QStringLiteral("account/strava_relink_notice_shown"));
+
+        Account linked;
+        linked.strava_refresh_token = QStringLiteral("refresh");
+        QVERIFY(StravaRelink::showOnceAtStartup(&parent, linked));
+        auto *box = parent.findChild<QMessageBox *>();
+        QVERIFY(box);
+        QVERIFY(box->informativeText().contains(QString::fromLatin1(StravaRelink::kReportIssueUrl)));
+        QVERIFY(box->informativeText().contains(QStringLiteral("Unlink")));
+        box->close();
+        QVERIFY(!StravaRelink::showOnceAtStartup(&parent, linked));   // once
     }
 
     void bundledCoursesAreInTheApp()

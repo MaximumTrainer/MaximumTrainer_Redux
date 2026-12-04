@@ -261,6 +261,25 @@ private slots:
         QVERIFY(strip.isVisible());                  // back as soon as one drops
     }
 
+    void testSensorStrip_leavesOnceTheRideStarts()
+    {
+        SensorStatusStrip strip;
+        strip.addSensor(1, QStringLiteral("Trainer"));
+        strip.addSensor(2, QStringLiteral("Zwift Click"));
+        strip.setState(1, SensorStatusStrip::State::Connected);
+        strip.setState(2, SensorStatusStrip::State::Lost);
+        strip.show();
+        strip.rideStarted();
+        QTRY_VERIFY_WITH_TIMEOUT(!strip.isVisible(), 7000);   // a missing sensor no longer holds it up
+
+        strip.setState(1, SensorStatusStrip::State::Lost);
+        QVERIFY(strip.isVisible());                  // a drop shows it a moment
+        QTRY_VERIFY_WITH_TIMEOUT(!strip.isVisible(), 7000);
+        strip.setState(1, SensorStatusStrip::State::Connected);
+        strip.setState(1, SensorStatusStrip::State::Lost);
+        QVERIFY(!strip.isVisible());                 // not again within the minute
+    }
+
     void testSimulatedDataNotice_showsAndHides()
     {
         Interval interval;

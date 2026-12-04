@@ -707,6 +707,11 @@ void PostWorkoutPanel::slotPostStravaUploadDone()
         }
         LOG_WARN("PostWorkoutPanel",
                  QStringLiteral("Strava upload failed: ") + reply->errorString());
+        if (httpStatus == 401) {   // refreshed and still refused: the link was ended
+            setStravaPostStatus(tr("✗ Strava refused the link. In Settings > Accounts, unlink Strava and link "
+                                   "it again. This ride's .fit file can be uploaded on strava.com."), false);
+            return;
+        }
         setStravaPostStatus(tr("✗ Strava upload failed (HTTP %1): %2")
                                 .arg(httpStatus).arg(QString::fromUtf8(body).trimmed()), true);
         return;

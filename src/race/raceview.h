@@ -82,6 +82,9 @@ public:
     /// "+0:12" (behind), "−0:12" (ahead).
     static QString gapText(double seconds);
 
+    /// Recent paint cost per frame, smoothed over about a second.
+    double recentPaintMs() const { return m_recentPaintMs; }
+
 signals:
     void gearUpClicked();
     void gearDownClicked();
@@ -123,10 +126,6 @@ private:
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.
     double laneStepSec() const;
-    // Each rider's lane across the road and where they are on the way to it;
-    // kept between frames so riders don't hop sides.
-    mutable QVector<int> m_lanes;
-    mutable QVector<double> m_laneOffsets;
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
@@ -142,6 +141,13 @@ private:
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
     int m_cadenceRpm = 0;
+    void paintScene();
+    // Paint cost, logged once a minute (a slow frame shows as a stutter).
+    qint64 m_paintStatsSinceMs = 0;
+    int m_paintFrames = 0;
+    double m_paintTotalMs = 0.0;
+    double m_paintWorstMs = 0.0;
+    double m_recentPaintMs = 0.0;
     qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;

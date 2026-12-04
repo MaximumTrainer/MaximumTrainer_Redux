@@ -32,6 +32,8 @@ inline constexpr SettingKey<int>    AppTheme                 {"account/app_theme
 inline constexpr SettingKey<bool>   ForcedDarkDefaultApplied {"account/forced_dark_default_applied", false};
 inline constexpr SettingKey<bool>   IntervalsIcuAutoUpload   {"account/intervals_icu_auto_upload",   false};
 inline constexpr SettingKey<qlonglong> StravaTokenExpiresAt  {"account/strava_token_expires_at",     0};
+/// The one-time "unlink and link Strava again" notice was shown.
+inline constexpr SettingKey<bool>   StravaRelinkNoticeShown  {"account/strava_relink_notice_shown",  false};
 /// Retired manual API key (sign-in uses OAuth); removed at load.
 inline const SettingKey<QString>    IntervalsIcuApiKey       {"account/intervals_icu_api_key",       QString()};
 inline const SettingKey<QString>    IntervalsIcuAthleteId    {"account/intervals_icu_athlete_id",    QString()};
@@ -188,8 +190,8 @@ inline const SettingKey<QString> RelayUrl {"group_relay_url", QString()};
 namespace Courses {
 /// The bot field last chosen on the Courses page.
 inline constexpr SettingKey<int>    Bots          {"courses/bots",            20};
-inline constexpr SettingKey<double> MinWattsPerKg {"courses/min_watts_per_kg", 2.2};
-inline constexpr SettingKey<double> MaxWattsPerKg {"courses/max_watts_per_kg", 4.0};
+inline constexpr SettingKey<double> MinWattsPerKg {"courses/min_watts_per_kg", 1.0};
+inline constexpr SettingKey<double> MaxWattsPerKg {"courses/max_watts_per_kg", 3.0};
 } // namespace Courses
 
 namespace Legacy {

@@ -1,5 +1,6 @@
 #include "sensorstatusstrip.h"
 
+#include <QDateTime>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QPainter>
@@ -26,6 +27,15 @@ void SensorStatusStrip::setAutoHide(bool autoHide)
         m_hideTimer->stop();
         show();
     }
+}
+
+void SensorStatusStrip::rideStarted()
+{
+    if (!m_autoHide || m_riding)
+        return;
+    m_riding = true;
+    if (isVisible())
+        m_hideTimer->start();
 }
 
 void SensorStatusStrip::clear()
@@ -79,9 +89,21 @@ void SensorStatusStrip::setState(int key, State state)
 {
     if (!m_chips.contains(key))
         return;
+    const State before = m_states.value(key, State::Searching);
     m_states.insert(key, state);
     refreshChip(key);
-    updateVisibility();
+    if (!m_riding) {
+        updateVisibility();
+        return;
+    }
+    constexpr qint64 kReshowEveryMs = 60000;
+    const bool dropped = before == State::Connected && state != State::Connected;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_autoHide && dropped && nowMs - m_lastShownForMs.value(key, -kReshowEveryMs) >= kReshowEveryMs) {
+        m_lastShownForMs.insert(key, nowMs);
+        show();
+        m_hideTimer->start();
+    }
 }
 
 QString SensorStatusStrip::chipText(int key) const

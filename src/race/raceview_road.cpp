@@ -13,6 +13,9 @@
 #include <QLinearGradient>
 #include <QMatrix4x4>
 #include <QPainter>
+#include <QSemaphore>
+#include <QThread>
+#include <QThreadPool>
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTime>
@@ -59,7 +62,6 @@ constexpr double kSceneryRangeM = 260.0;
 constexpr double kNearM = 0.3;
 constexpr double kFovDeg = 60.0;
 constexpr double kNameRangeM = 30.0;
-constexpr double kMinRiderGapM = 2.4;
 constexpr double kPostSpacingM = 10.0;
 constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
@@ -630,12 +632,13 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
     skyline.reset(area, width, height);
     const QVector<double> &steps = Skyline::distances();
 
-    for (int column = 0; column < width; ++column) {
+    // Each column is its own: split them across the cores.
+    auto drawColumn = [&](int column) {
         const double screenX = area.left() + (column + 0.5) * kTerrainPixel;
         QVector3D ray = inverse.mapVector(QVector3D(static_cast<float>((screenX - centre.x()) / focal), 0.0f, -1.0f));
         ray.setY(0.0f);
         if (ray.lengthSquared() < 1e-6f)
-            continue;
+            return;
         ray.normalize();
         const QVector3D along = view.mapVector(ray);
         int limit = height;   // rows from here down are drawn
@@ -700,7 +703,29 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
         // Past the end of the map, level haze down to the horizon.
         for (int row = horizonRow; row < limit; ++row)
             pixels[row * stride + column] = farHaze;
+    };
+    auto drawColumns = [&](int from, int to) {
+        for (int column = from; column < to; ++column)
+            drawColumn(column);
+    };
+#if QT_CONFIG(thread)
+    const int chunks = std::clamp(QThread::idealThreadCount(), 1, 8);
+    if (chunks > 1) {
+        QSemaphore done;
+        for (int chunk = 1; chunk < chunks; ++chunk) {
+            QThreadPool::globalInstance()->start([&, chunk]() {
+                drawColumns(width * chunk / chunks, width * (chunk + 1) / chunks);
+                done.release();
+            });
+        }
+        drawColumns(0, width / chunks);
+        done.acquire(chunks - 1);
+    } else {
+        drawColumns(0, width);
     }
+#else
+    drawColumns(0, width);
+#endif
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(area.left(), area.top(), width * kTerrainPixel, height * kTerrainPixel), buffer);
@@ -959,6 +984,37 @@ void drawCross(QPainter &painter, const QPointF &foot, double pxPerM, double hei
     painter.drawPolyline(bracing);
 }
 
+// Words laid out once as an outline and scaled to fit \a box: whole-pixel
+// font sizes made sign text pop in late and grow in steps.
+void drawFittedText(QPainter &painter, const QRectF &box, const QString &text, const QFont &baseFont, bool bold,
+                    const QColor &colour)
+{
+    if (box.height() < 2.0 || text.isEmpty())
+        return;
+    static QHash<QString, QPainterPath> outlines;
+    const QString key = (bold ? QStringLiteral("b|") : QStringLiteral("r|")) + text;
+    auto outline = outlines.constFind(key);
+    if (outline == outlines.cend()) {
+        QFont font = baseFont;
+        font.setBold(bold);
+        font.setPixelSize(100);
+        QPainterPath path;
+        path.addText(0.0, 0.0, font, text);
+        outline = outlines.insert(key, path);
+    }
+    const QRectF words = outline->boundingRect();
+    if (words.isEmpty())
+        return;
+    const double scale = std::min(box.height() / words.height(), box.width() / words.width());
+    QTransform fit;
+    fit.translate(box.center().x(), box.center().y());
+    fit.scale(scale, scale);
+    fit.translate(-words.center().x(), -words.center().y());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(colour);
+    painter.drawPath(fit.map(*outline));
+}
+
 // The numbered sign on each of the Alpe's hairpins.
 void drawHairpinSign(QPainter &painter, const QPointF &foot, double pxPerM, int number, int elevationM,
                      const QFont &baseFont)
@@ -972,24 +1028,16 @@ void drawHairpinSign(QPainter &painter, const QPointF &foot, double pxPerM, int 
     painter.setPen(QPen(QColor(0x1f, 0x4e, 0x9c), std::max(1.0, 0.07 * pxPerM)));
     painter.setBrush(Qt::white);
     painter.drawRoundedRect(panel, 0.08 * pxPerM, 0.08 * pxPerM);
-    if (height < 14.0)
+    if (height < 4.0)
         return;
-    QFont font = baseFont;
-    font.setBold(true);
-    painter.setPen(QColor(0x1f, 0x4e, 0x9c));
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.16)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.06, width, height * 0.2), Qt::AlignCenter,
-                     QStringLiteral("VIRAGE"));
-    font.setPixelSize(std::max(7, static_cast<int>(height * 0.46)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.24, width, height * 0.5), Qt::AlignCenter,
-                     QString::number(number));
-    font.setBold(false);
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.15)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.74, width, height * 0.2), Qt::AlignCenter,
-                     QStringLiteral("%1 m").arg(elevationM));
+    const QColor blue(0x1f, 0x4e, 0x9c);
+    const double inset = width * 0.1;
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.08, width - 2 * inset, height * 0.13),
+                   QStringLiteral("VIRAGE"), baseFont, true, blue);
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.29, width - 2 * inset, height * 0.38),
+                   QString::number(number), baseFont, true, blue);
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.77, width - 2 * inset, height * 0.12),
+                   QStringLiteral("%1 m").arg(elevationM), baseFont, false, blue);
 }
 
 
@@ -998,9 +1046,13 @@ void drawPlaceSign(QPainter &painter, const QPointF &foot, double pxPerM, const 
 {
     QFont font = baseFont;
     font.setBold(true);
+    font.setPixelSize(100);
     const double height = 0.75 * pxPerM;
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.5)));
-    const double width = std::max(1.6 * pxPerM, QFontMetricsF(font).horizontalAdvance(name) + height * 0.8);
+    const QString upper = name.toUpper();
+    const double textHeight = height * 0.45;
+    const QRectF ink = QFontMetricsF(font).tightBoundingRect(upper);
+    const double textWidth = ink.height() > 0 ? ink.width() * textHeight / ink.height() : 0.0;
+    const double width = std::max(1.6 * pxPerM, textWidth + height * 0.8);
     const double postTop = 1.3 * pxPerM;
     painter.setPen(QPen(QColor(0x8a, 0x8a, 0x8a), std::max(1.0, 0.07 * pxPerM)));
     for (const double side : {-0.35, 0.35})
@@ -1009,11 +1061,8 @@ void drawPlaceSign(QPainter &painter, const QPointF &foot, double pxPerM, const 
     painter.setPen(QPen(QColor(0xc8, 0x1e, 0x1e), std::max(1.0, 0.07 * pxPerM)));
     painter.setBrush(Qt::white);
     painter.drawRoundedRect(panel, 0.06 * pxPerM, 0.06 * pxPerM);
-    if (height < 9.0)
-        return;
-    painter.setFont(font);
-    painter.setPen(Qt::black);
-    painter.drawText(panel, Qt::AlignCenter, name.toUpper());
+    drawFittedText(painter, QRectF(panel.center().x() - textWidth / 2, panel.center().y() - textHeight / 2, textWidth, textHeight),
+                   upper, baseFont, true, Qt::black);
 }
 
 // A church tower and its spire.
@@ -2010,83 +2059,25 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.setBrush(fade(banner.colour, kHaze, haze * 0.7));
             painter.drawPolygon(cloth);
             const QRectF box = cloth.boundingRect();
-            if (box.height() * 0.62 < 7.0)
-                return;
-            // The words as an outline laid out once, scaled to the cloth: font
-            // sizes come in whole pixels, which made the text grow in steps.
-            static QHash<QString, QPainterPath> outlines;
-            auto outline = outlines.constFind(banner.text);
-            if (outline == outlines.cend()) {
-                QFont bannerFont = font();
-                bannerFont.setBold(true);
-                bannerFont.setPixelSize(100);
-                QPainterPath path;
-                path.addText(0.0, 0.0, bannerFont, banner.text);
-                outline = outlines.insert(banner.text, path);
-            }
-            const QRectF words = outline->boundingRect();
-            const double scale = std::min(box.height() * 0.62 / words.height(), box.width() * 0.92 / words.width());
-            QTransform fit;
-            fit.translate(box.center().x(), box.center().y());
-            fit.scale(scale, scale);
-            fit.translate(-words.center().x(), -words.center().y());
-            painter.setBrush(fade(Qt::white, kHaze, haze));
-            painter.drawPath(fit.map(*outline));
+            const QSizeF words(box.width() * 0.92, box.height() * 0.62);
+            drawFittedText(painter, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
+                           banner.text, font(), true, fade(Qt::white, kHaze, haze));
         }, (leftFoot->first + rightFoot->first) / 2.0});
     }
 
-    // Riders across six lanes: each keeps a lane until a rider just ahead takes
-    // it, then drifts to the nearest free one; you drift in behind the wheel you follow.
+    // Riders where the race puts them across the road (it keeps them from riding
+    // through each other); lanes are only for the climb ghost.
     const int riderCount = static_cast<int>(riders.size());
-    if (m_lanes.size() != riderCount) {
-        m_lanes.resize(riderCount);
-        m_laneOffsets.resize(riderCount);
-        for (int index = 0; index < riderCount; ++index) {
-            m_lanes[index] = (index * 2 + 1) % kLanes;
-            m_laneOffsets[index] = m_lanes.at(index);
-        }
-    }
     auto lateralOf = [](double lane) { return (lane - (kLanes - 1) / 2.0) * kLaneSpacingM; };
-    const int wheel = you.draftingBehind;
     const double laneStep = laneStepSec();
-    QVector<QPointF> placed;   // (distance, lateral) of the riders laid out so far
-    for (const int index : m_displayOrder) {
-        const double distance = riders.at(index).distanceM;
-        auto clearOf = [&](int lane) {
-            return std::none_of(placed.cbegin(), placed.cend(), [&](const QPointF &other) {
-                return std::abs(other.x() - distance) < kMinRiderGapM
-                    && std::abs(other.y() - lateralOf(lane)) < kLaneSpacingM * 0.8;
-            });
-        };
-        int lane = m_lanes.at(index);
-        double target = lane;
-        if (index == 0 && wheel >= 0) {
-            target = m_laneOffsets.at(wheel);
-            lane = static_cast<int>(std::lround(target));
-        } else if (!clearOf(lane)) {
-            for (int step = 1; step < kLanes; ++step) {
-                if (lane - step >= 0 && clearOf(lane - step)) {
-                    lane -= step;
-                    break;
-                }
-                if (lane + step < kLanes && clearOf(lane + step)) {
-                    lane += step;
-                    break;
-                }
-            }
-            target = lane;
-        }
-        m_lanes[index] = lane;
-        m_laneOffsets[index] = glideLane(m_laneOffsets.at(index), target, laneStep);
-        placed.append(QPointF(distance, lateralOf(lane)));
-    }
+    const int wheel = you.draftingBehind;
 
     QVector<int> positionOf(riderCount);
     for (int place = 0; place < m_displayOrder.size(); ++place)
         positionOf[m_displayOrder.at(place)] = place + 1;
 
-    // Your legs turn at your real cadence; without a cadence sensor (and for
-    // the bots) the cranks turn with the distance ridden.
+    // Your legs turn at your real cadence (and stop when you do); without a
+    // cadence sensor (and for the bots) the cranks turn with the distance ridden.
     const double pedalStepSec = m_pedalRaceSec < 0.0 ? 0.0 : std::clamp(raceSec - m_pedalRaceSec, 0.0, 1.0);
     m_pedalRaceSec = raceSec;
     if (m_cadenceRpm > 0)
@@ -2129,7 +2120,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             continue;
         const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
-        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_laneOffsets.at(index));
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * riders.at(index).lateralM;
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);
         if (!groundOnScreen)
@@ -2142,8 +2133,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
-        if (rider.isYou && m_cadenceRpm > 0) {
-            look.pedalPhase = m_yourPedalPhase;
+        if (rider.isYou && (m_cadenceRpm > 0 || m_cadenceReadMs > 0)) {
+            look.pedalPhase = m_yourPedalPhase;   // still at 0 rpm: coasting
         } else {
             const RacePose::Effort effort = look.pose == Pose::Sprinting ? RacePose::Effort::Sprinting
                 : look.pose == Pose::Climbing                          ? RacePose::Effort::Climbing
@@ -2205,7 +2196,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Your best ride up this climb, one lane over from you so the two of you never merge.
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM();
         ghostAt && std::abs(*ghostAt - yourDistance) <= kViewDistanceM) {
-        const double yourLane = m_laneOffsets.isEmpty() ? (kLanes - 1) / 2.0 : m_laneOffsets.constFirst();
+        const double yourLane = you.lateralM / kLaneSpacingM + (kLanes - 1) / 2.0;
         const double target = yourLane < (kLanes - 1) / 2.0 ? yourLane + 1.5 : yourLane - 1.5;
         m_ghostLane = m_ghostLane < 0.0 ? target : glideLane(m_ghostLane, target, laneStep);
         const double distance = std::clamp(*ghostAt, firstDistance, lastDistance);

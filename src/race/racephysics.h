@@ -80,16 +80,25 @@ inline double draftFade(double gapM)
     return gapM <= 1.0 ? 1.0 : 1.0 - (gapM - 1.0) / (kDraftRangeM - 1.0);
 }
 
-/// Air-drag reduction for a rider, given the gaps (m) to the riders ahead.
-/// The closest wheel gives up to 38 % (at 1 m or closer, none at 10 m). Each
-/// further rider ahead adds up to 7 %, scaled the same way by its distance,
-/// so a line of riders right in front shelters you more. Capped at 70 %.
-inline double draftReduction(const QVector<double> &gapsAheadM)
+/// How much of a wheel's draft reaches a rider \a sidewaysM to one side of
+/// it: all of it right behind, none once the two are a shoulder apart. Riders
+/// side by side shelter nobody.
+constexpr double kFullShelterSidewaysM = 0.3;
+constexpr double kNoShelterSidewaysM = 0.9;
+inline double sideFade(double sidewaysM)
 {
-    QVector<double> fades;
-    for (const double gap : gapsAheadM)
-        if (const double fade = draftFade(gap); fade > 0.0)
-            fades.append(fade);
+    const double off = std::abs(sidewaysM);
+    if (off <= kFullShelterSidewaysM)
+        return 1.0;
+    return std::max(0.0, 1.0 - (off - kFullShelterSidewaysM) / (kNoShelterSidewaysM - kFullShelterSidewaysM));
+}
+
+/// Air-drag reduction from the riders ahead, each given as the share of a
+/// full wheel's draft it passes back (draftFade times sideFade). The best
+/// gives up to 38 %, each further one adds up to 7 %; capped at 70 %.
+inline double draftFromShelters(QVector<double> fades)
+{
+    fades.erase(std::remove_if(fades.begin(), fades.end(), [](double fade) { return fade <= 0.0; }), fades.end());
     if (fades.isEmpty())
         return 0.0;
     std::sort(fades.begin(), fades.end(), std::greater<>());
@@ -97,6 +106,17 @@ inline double draftReduction(const QVector<double> &gapsAheadM)
     for (qsizetype index = 1; index < fades.size(); ++index)
         reduction += kExtraRiderBonus * fades.at(index);
     return std::min(kMaxDraftReduction, reduction);
+}
+
+/// Air-drag reduction for a rider right behind riders \a gapsAheadM ahead
+/// (in line): the closest wheel gives up to 38 % (at 1 m or closer, none at
+/// 10 m), each further rider up to 7 %, so a line in front shelters you more.
+inline double draftReduction(const QVector<double> &gapsAheadM)
+{
+    QVector<double> fades;
+    for (const double gap : gapsAheadM)
+        fades.append(draftFade(gap));
+    return draftFromShelters(fades);
 }
 
 /// The power saved by drafting, as a share of the power needed to ride at
