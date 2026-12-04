@@ -1923,6 +1923,142 @@ void drawLamp(QPainter &painter, const QPointF &foot, double pxPerM, double haze
 
 } // namespace
 
+RaceView::CameraPose RaceView::moveCamera() const
+{
+    const RaceCourse &course = m_race->course();
+    const double yourDistance = std::max(-kStartGridM, m_race->riders().constFirst().distanceM);
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const double raceSec = m_race->elapsedSec();
+    const QPointF origin = project(yourDistance);
+    const double originElevation = course.elevationAt(yourDistance);
+    auto height = [&](double distance) {
+        return (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) - originElevation) * kElevationScale;
+    };
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    // The camera faces where the road will be a little further on and turns
+    // towards it smoothly, so it swings round a hairpin instead of snapping.
+    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
+    const QPointF here = heading(yourDistance);
+    const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
+                                                                    : std::atan2(here.y(), here.x());
+    const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
+    const double cameraStepSec = raceSec - m_cameraRaceSec;
+    if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
+        m_cameraYaw = wantedYaw;
+        m_cameraPitch = wantedPitch;
+    } else {
+        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
+        m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
+        m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
+    }
+    m_cameraRaceSec = raceSec;
+    const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
+    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
+        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
+    const QVector3D target = facing * static_cast<float>(kLookAheadM)
+        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
+    return {origin, originElevation, eye, target};
+}
+
+namespace {
+quint32 packColour(const QColor &colour)
+{
+    return static_cast<quint32>(colour.red()) | (static_cast<quint32>(colour.green()) << 8)
+        | (static_cast<quint32>(colour.blue()) << 16) | (static_cast<quint32>(colour.alpha()) << 24);
+}
+} // namespace
+
+RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
+{
+    const RaceCourse &course = m_race->course();
+    const double yourDistance = std::max(-kStartGridM, m_race->riders().constFirst().distanceM);
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const CameraPose pose = moveCamera();
+    const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx));
+    const DayLight daylight = dayLightAt(hourOfDay());
+
+    GpuFrame frame;
+    frame.view = lens.view();
+    frame.originMap = pose.origin;
+    frame.eyeMap = pose.origin + QPointF(pose.eye.x(), -pose.eye.z());
+    frame.originElevationM = pose.originElevation;
+    frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
+    frame.skyTop = daylight.skyTop;
+    frame.skyHorizon = daylight.skyHorizon;
+
+    const RaceScenery::Surroundings *land = course.surroundings();
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    struct Station {
+        double distance;
+        QPointF ground;
+        QPointF right;
+        double height;
+    };
+    QVector<Station> stations;
+    const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
+    double station = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
+    while (station <= roadEnd + 0.01) {
+        const double clamped = std::clamp(station, firstDistance, lastDistance);
+        const QPointF along = heading(clamped);
+        stations.append({station, project(clamped), QPointF(along.y(), -along.x()),
+                         (course.elevationAt(clamped) - pose.originElevation) * kElevationScale});
+        station += 2.0 + std::max(0.0, station - yourDistance) / 25.0;
+    }
+    auto toWorld = [&](const Station &station, double lateralM, double upM) {
+        const QPointF ground = station.ground + station.right * lateralM;
+        return QVector3D(static_cast<float>(ground.x() - pose.origin.x()), static_cast<float>(station.height + upM),
+                         static_cast<float>(-(ground.y() - pose.origin.y())));
+    };
+    auto quad = [&](const Station &near, const Station &far, double fromLateralM, double toLateralM, double upM,
+                    const QColor &colour) {
+        const quint32 rgba = packColour(colour);
+        const QVector3D corners[4] = {toWorld(near, fromLateralM, upM), toWorld(near, toLateralM, upM),
+                                      toWorld(far, toLateralM, upM), toWorld(far, fromLateralM, upM)};
+        for (const int corner : {0, 1, 2, 0, 2, 3})
+            frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+    };
+    for (qsizetype index = 1; index < stations.size(); ++index) {
+        const Station &near = stations.at(index - 1);
+        const Station &far = stations.at(index);
+        const double haze = (far.distance - yourDistance) / kViewDistanceM;
+        for (const int side : {-1, 1}) {
+            QColor verge = kGrassNear;
+            if (land) {
+                const QPointF beside = near.ground + near.right * (side * (kRoadHalfWidthM + 6.0));
+                const Cover cover = land->coverAt(beside);
+                verge = cover == Cover::Town ? QColor(0x9d, 0x99, 0x90)
+                    : cover == Cover::Water ? kGrassNear
+                    : cover == Cover::Forest || cover == Cover::Conifer ? QColor(0x4b, 0x6d, 0x37)
+                    : coverColour(cover);
+                verge = verge.darker(static_cast<int>(100 + 30 * (0.77 - land->lightAt(beside))));
+            }
+            quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
+            quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
+                 fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
+        }
+        quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, fade(kRoad, kHaze, haze * 0.6));
+        // Centre dashes, 6 m on, 6 m off (whole slices: the GPU trial keeps it simple).
+        constexpr double kDashM = 6.0;
+        if (std::fmod(std::max(0.0, near.distance), 2 * kDashM) < kDashM)
+            quad(near, far, -0.08, 0.08, 0.06, fade(QColor(235, 235, 235), kRoad, haze));
+    }
+    return frame;
+}
+
 void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
 {
     const RaceCourse &course = m_race->course();
@@ -1980,29 +2116,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         return clear;
     };
 
-    // The camera faces where the road will be a little further on and turns
-    // towards it smoothly, so it swings round a hairpin instead of snapping.
-    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
-    const QPointF here = heading(yourDistance);
-    const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
-                                                                    : std::atan2(here.y(), here.x());
-    const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
-    const double cameraStepSec = raceSec - m_cameraRaceSec;
-    if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
-        m_cameraYaw = wantedYaw;
-        m_cameraPitch = wantedPitch;
-    } else {
-        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
-        m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
-        m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
-    }
-    m_cameraRaceSec = raceSec;
+    const CameraPose pose = moveCamera();
     const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
-    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
-        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
-    const QVector3D target = facing * static_cast<float>(kLookAheadM)
-        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
-    const Lens lens(eye, target, area);
+    const QVector3D eye = pose.eye;
+    const Lens lens(eye, pose.target, area);
 
     painter.save();
     painter.setClipRect(area);

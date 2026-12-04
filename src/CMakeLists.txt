@@ -118,6 +118,28 @@ else()
     endif()
 endif()
 
+# The course drawn on the graphics card (QRhi), where Qt ships its headers
+# (some distributions keep them in a private-dev package: point
+# MT_QRHI_INCLUDE_DIR at the directory holding rhi/qrhi.h).
+set(MT_QRHI_INCLUDE_DIR "" CACHE PATH "Directory containing rhi/qrhi.h when Qt's include path lacks it")
+include(CheckIncludeFileCXX)
+set(CMAKE_REQUIRED_LIBRARIES Qt6::Gui)
+if(MT_QRHI_INCLUDE_DIR)
+    set(CMAKE_REQUIRED_INCLUDES "${MT_QRHI_INCLUDE_DIR}")
+endif()
+check_include_file_cxx("rhi/qrhi.h" MT_HAVE_QRHI)
+unset(CMAKE_REQUIRED_LIBRARIES)
+unset(CMAKE_REQUIRED_INCLUDES)
+if(MT_HAVE_QRHI)
+    target_sources(mt_core PRIVATE race/coursegpuview.cpp race/courseterrainmesh.cpp race/courseshaders.qrc)
+    target_compile_definitions(mt_core PUBLIC MT_COURSE_GPU)
+    if(MT_QRHI_INCLUDE_DIR)
+        target_include_directories(mt_core SYSTEM PUBLIC "${MT_QRHI_INCLUDE_DIR}")
+    endif()
+else()
+    message(STATUS "QRhi headers not found: the course is drawn on the CPU only")
+endif()
+
 target_include_directories(mt_core PUBLIC ${MT_INCLUDE_DIRS} "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(mt_core PROPERTIES AUTORCC ON AUTOUIC_SEARCH_PATHS "${MT_INCLUDE_DIRS}")
 target_compile_definitions(mt_core PUBLIC

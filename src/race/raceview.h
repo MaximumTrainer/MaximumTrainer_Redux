@@ -1,8 +1,11 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include <QColor>
 #include <QHash>
 #include <QImage>
+#include <QMatrix4x4>
+#include <QVector3D>
 #include <QPointF>
 #include <QVector>
 #include <QPixmap>
@@ -86,6 +89,29 @@ public:
     /// Recent paint cost per frame, smoothed over about a second.
     double recentPaintMs() const { return m_recentPaintMs; }
 
+    /// What the graphics card needs to draw the course for one frame.
+    struct GpuVertex {
+        float x, y, z;   // world metres from you: x east, y up, z south
+        quint32 rgba;    // bytes r, g, b, a in memory
+    };
+    struct GpuFrame {
+        QMatrix4x4 view;
+        QPointF originMap;          // your map point
+        QPointF eyeMap;             // the camera's
+        double originElevationM = 0.0;
+        double horizonShare = 0.5;  // where the level horizon is, down the road view (0..1)
+        QColor skyTop;
+        QColor skyHorizon;
+        QVector<GpuVertex> road;    // triangles
+    };
+    /// Moves the camera on to now, as a CPU frame does. \a areaPx: the road view's size.
+    GpuFrame gpuFrame(const QSizeF &areaPx) const;
+    /// The course is drawn on the graphics card (MT_COURSE_GPU=1 where built with it).
+    bool drawsOnGpu() const { return m_gpuView != nullptr; }
+    /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
+    double gpuRecordMs() const;
+    double gpuDrawMs() const;
+
 signals:
     void gearUpClicked();
     void gearDownClicked();
@@ -96,6 +122,19 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    friend class RaceOverlay;
+    struct CameraPose {
+        QPointF origin;              // your map point
+        double originElevation = 0.0;
+        QVector3D eye;               // world metres from you
+        QVector3D target;
+    };
+    /// Turns the camera smoothly towards where the road goes and returns where it is.
+    CameraPose moveCamera() const;
+    /// The road view, left of the standings and above the profile.
+    QRectF mapRect() const;
+    QWidget *m_gpuView = nullptr;
+    QWidget *m_overlay = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
     void paintProgressPanel(QPainter &painter, const QRectF &mapArea) const;
@@ -143,7 +182,8 @@ private:
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
     int m_cadenceRpm = 0;
-    void paintScene();
+    void paintScene(QPaintDevice *device);
+    void paintTimed(QPaintDevice *device);
     // Paint cost, logged once a minute (a slow frame shows as a stutter).
     qint64 m_paintStatsSinceMs = 0;
     int m_paintFrames = 0;

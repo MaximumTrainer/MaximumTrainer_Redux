@@ -403,9 +403,10 @@ int main(int argc, char *argv[]) {
             grabWorstMs = std::max(grabWorstMs, ms);
             grabTotalMs += ms;
             if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING") && frame % 50 == 49)
-                qInfo().noquote() << QStringLiteral("frames to %1 at %2 m: %3 ms average, %4 ms worst")
+                qInfo().noquote() << QStringLiteral("frames to %1 at %2 m: %3 ms average, %4 ms worst (paint %5 ms, GPU record %6 ms)")
                                          .arg(frame + 1).arg(race.you().distanceM, 0, 'f', 0)
-                                         .arg(grabTotalMs / 50, 0, 'f', 1).arg(grabWorstMs, 0, 'f', 1);
+                                         .arg(grabTotalMs / 50, 0, 'f', 1).arg(grabWorstMs, 0, 'f', 1)
+                                         .arg(view.recentPaintMs(), 0, 'f', 1).arg(view.gpuRecordMs(), 0, 'f', 2);
             if (frame % 50 == 49) { grabTotalMs = 0.0; grabWorstMs = 0.0; }
             if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING")) { ++frame; return; }
             shot.save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));

@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/course/shaders">
+        <file alias="sky.vert.qsb">shaders/sky.vert.qsb</file>
+        <file alias="sky.frag.qsb">shaders/sky.frag.qsb</file>
+        <file alias="terrain.vert.qsb">shaders/terrain.vert.qsb</file>
+        <file alias="terrain.frag.qsb">shaders/terrain.frag.qsb</file>
+        <file alias="world.vert.qsb">shaders/world.vert.qsb</file>
+        <file alias="world.frag.qsb">shaders/world.frag.qsb</file>
+    </qresource>
+</RCC>
