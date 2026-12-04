@@ -567,14 +567,15 @@ public:
         QPainterPath path;
         if (!open)
             return path;
+        // Open all the way up: a pitched roof rises above the walls' box.
         QPolygonF outline;
-        outline.append(QPointF(m_area.left() + first * kTerrainPixel, box.top() - 1.0));
+        outline.append(QPointF(m_area.left() + first * kTerrainPixel, m_area.top()));
         for (int column = first; column <= last; ++column) {
             const double y = m_area.top() + (m_rows.at(column * steps + step) + 1.0) * kTerrainPixel;
             outline.append(QPointF(m_area.left() + column * kTerrainPixel, y));
             outline.append(QPointF(m_area.left() + (column + 1) * kTerrainPixel, y));
         }
-        outline.append(QPointF(m_area.left() + (last + 1) * kTerrainPixel, box.top() - 1.0));
+        outline.append(QPointF(m_area.left() + (last + 1) * kTerrainPixel, m_area.top()));
         path.addPolygon(outline);
         path.closeSubpath();
         return path;
