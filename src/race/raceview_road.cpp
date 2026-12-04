@@ -958,6 +958,37 @@ void drawCross(QPainter &painter, const QPointF &foot, double pxPerM, double hei
     painter.drawPolyline(bracing);
 }
 
+// Words laid out once as an outline and scaled to fit \a box: whole-pixel
+// font sizes made sign text pop in late and grow in steps.
+void drawFittedText(QPainter &painter, const QRectF &box, const QString &text, const QFont &baseFont, bool bold,
+                    const QColor &colour)
+{
+    if (box.height() < 2.0 || text.isEmpty())
+        return;
+    static QHash<QString, QPainterPath> outlines;
+    const QString key = (bold ? QStringLiteral("b|") : QStringLiteral("r|")) + text;
+    auto outline = outlines.constFind(key);
+    if (outline == outlines.cend()) {
+        QFont font = baseFont;
+        font.setBold(bold);
+        font.setPixelSize(100);
+        QPainterPath path;
+        path.addText(0.0, 0.0, font, text);
+        outline = outlines.insert(key, path);
+    }
+    const QRectF words = outline->boundingRect();
+    if (words.isEmpty())
+        return;
+    const double scale = std::min(box.height() / words.height(), box.width() / words.width());
+    QTransform fit;
+    fit.translate(box.center().x(), box.center().y());
+    fit.scale(scale, scale);
+    fit.translate(-words.center().x(), -words.center().y());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(colour);
+    painter.drawPath(fit.map(*outline));
+}
+
 // The numbered sign on each of the Alpe's hairpins.
 void drawHairpinSign(QPainter &painter, const QPointF &foot, double pxPerM, int number, int elevationM,
                      const QFont &baseFont)
@@ -971,24 +1002,16 @@ void drawHairpinSign(QPainter &painter, const QPointF &foot, double pxPerM, int 
     painter.setPen(QPen(QColor(0x1f, 0x4e, 0x9c), std::max(1.0, 0.07 * pxPerM)));
     painter.setBrush(Qt::white);
     painter.drawRoundedRect(panel, 0.08 * pxPerM, 0.08 * pxPerM);
-    if (height < 14.0)
+    if (height < 4.0)
         return;
-    QFont font = baseFont;
-    font.setBold(true);
-    painter.setPen(QColor(0x1f, 0x4e, 0x9c));
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.16)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.06, width, height * 0.2), Qt::AlignCenter,
-                     QStringLiteral("VIRAGE"));
-    font.setPixelSize(std::max(7, static_cast<int>(height * 0.46)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.24, width, height * 0.5), Qt::AlignCenter,
-                     QString::number(number));
-    font.setBold(false);
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.15)));
-    painter.setFont(font);
-    painter.drawText(QRectF(panel.left(), panel.top() + height * 0.74, width, height * 0.2), Qt::AlignCenter,
-                     QStringLiteral("%1 m").arg(elevationM));
+    const QColor blue(0x1f, 0x4e, 0x9c);
+    const double inset = width * 0.1;
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.08, width - 2 * inset, height * 0.13),
+                   QStringLiteral("VIRAGE"), baseFont, true, blue);
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.29, width - 2 * inset, height * 0.38),
+                   QString::number(number), baseFont, true, blue);
+    drawFittedText(painter, QRectF(panel.left() + inset, panel.top() + height * 0.77, width - 2 * inset, height * 0.12),
+                   QStringLiteral("%1 m").arg(elevationM), baseFont, false, blue);
 }
 
 
@@ -997,9 +1020,13 @@ void drawPlaceSign(QPainter &painter, const QPointF &foot, double pxPerM, const 
 {
     QFont font = baseFont;
     font.setBold(true);
+    font.setPixelSize(100);
     const double height = 0.75 * pxPerM;
-    font.setPixelSize(std::max(6, static_cast<int>(height * 0.5)));
-    const double width = std::max(1.6 * pxPerM, QFontMetricsF(font).horizontalAdvance(name) + height * 0.8);
+    const QString upper = name.toUpper();
+    const double textHeight = height * 0.45;
+    const QRectF ink = QFontMetricsF(font).tightBoundingRect(upper);
+    const double textWidth = ink.height() > 0 ? ink.width() * textHeight / ink.height() : 0.0;
+    const double width = std::max(1.6 * pxPerM, textWidth + height * 0.8);
     const double postTop = 1.3 * pxPerM;
     painter.setPen(QPen(QColor(0x8a, 0x8a, 0x8a), std::max(1.0, 0.07 * pxPerM)));
     for (const double side : {-0.35, 0.35})
@@ -1008,11 +1035,8 @@ void drawPlaceSign(QPainter &painter, const QPointF &foot, double pxPerM, const 
     painter.setPen(QPen(QColor(0xc8, 0x1e, 0x1e), std::max(1.0, 0.07 * pxPerM)));
     painter.setBrush(Qt::white);
     painter.drawRoundedRect(panel, 0.06 * pxPerM, 0.06 * pxPerM);
-    if (height < 9.0)
-        return;
-    painter.setFont(font);
-    painter.setPen(Qt::black);
-    painter.drawText(panel, Qt::AlignCenter, name.toUpper());
+    drawFittedText(painter, QRectF(panel.center().x() - textWidth / 2, panel.center().y() - textHeight / 2, textWidth, textHeight),
+                   upper, baseFont, true, Qt::black);
 }
 
 // A church tower and its spire.
@@ -2009,28 +2033,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.setBrush(fade(banner.colour, kHaze, haze * 0.7));
             painter.drawPolygon(cloth);
             const QRectF box = cloth.boundingRect();
-            if (box.height() * 0.62 < 7.0)
-                return;
-            // The words as an outline laid out once, scaled to the cloth: font
-            // sizes come in whole pixels, which made the text grow in steps.
-            static QHash<QString, QPainterPath> outlines;
-            auto outline = outlines.constFind(banner.text);
-            if (outline == outlines.cend()) {
-                QFont bannerFont = font();
-                bannerFont.setBold(true);
-                bannerFont.setPixelSize(100);
-                QPainterPath path;
-                path.addText(0.0, 0.0, bannerFont, banner.text);
-                outline = outlines.insert(banner.text, path);
-            }
-            const QRectF words = outline->boundingRect();
-            const double scale = std::min(box.height() * 0.62 / words.height(), box.width() * 0.92 / words.width());
-            QTransform fit;
-            fit.translate(box.center().x(), box.center().y());
-            fit.scale(scale, scale);
-            fit.translate(-words.center().x(), -words.center().y());
-            painter.setBrush(fade(Qt::white, kHaze, haze));
-            painter.drawPath(fit.map(*outline));
+            const QSizeF words(box.width() * 0.92, box.height() * 0.62);
+            drawFittedText(painter, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
+                           banner.text, font(), true, fade(Qt::white, kHaze, haze));
         }, (leftFoot->first + rightFoot->first) / 2.0});
     }
 

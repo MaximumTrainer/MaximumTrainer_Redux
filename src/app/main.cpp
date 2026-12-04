@@ -390,11 +390,15 @@ int main(int argc, char *argv[]) {
         auto shoot = [&]() {
             view.grab().save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));
         };
+        const int maxFrames = qEnvironmentVariableIsSet("MT_RACE_VIDEO_FRAMES")
+            ? qEnvironmentVariable("MT_RACE_VIDEO_FRAMES").toInt() : -1;
         while (!race.youFinished()) {
             race.setYourPower(power);
             race.step(kFrameSec);
             view.addRideTime(kFrameSec);
             shoot();
+            if (maxFrames > 0 && frame >= maxFrames)
+                return 0;
         }
         for (int held = 0; held < static_cast<int>(kHoldAtLineSec / kFrameSec); ++held) {
             race.step(kFrameSec);
