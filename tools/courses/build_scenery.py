@@ -926,6 +926,41 @@ def churches(route_geo, proj, route_xy):
     return found
 
 
+# Shopfronts: 0 any shop, 1 cafe or bar, 2 restaurant, 3 pharmacy, 4 hotel,
+# 5 bakery, 6 bike shop. Drawn as an awning and an icon, without names: a
+# name would go out of date with the map, and fill the streets with words.
+def shop_type(tags):
+    amenity = tags.get("amenity", "")
+    if amenity in ("cafe", "bar", "pub", "ice_cream"):
+        return 1
+    if amenity in ("restaurant", "fast_food"):
+        return 2
+    if amenity == "pharmacy":
+        return 3
+    if tags.get("tourism") == "hotel":
+        return 4
+    shop = tags.get("shop")
+    if shop in ("bakery", "pastry"):
+        return 5
+    if shop == "bicycle":
+        return 6
+    if shop or amenity == "bank":
+        return 0
+    return None
+
+
+def shopfronts(route_geo, proj):
+    """Shops, cafes and hotels on the street the course rides along."""
+    found = []
+    for element in OSM.select({"node"}, lambda t: shop_type(t) is not None, around=(30, route_points(route_geo))):
+        kind = shop_type(element.get("tags", {}))
+        x, y = proj.to_map(element["lat"], element["lon"])
+        found.append([round(x, 1), round(y, 1), kind])
+    found.sort()
+    print(f"   {len(found)} shopfronts")
+    return found
+
+
 # ---- hairpins ------------------------------------------------------------
 
 def hairpins(points, proj, numbered_from):
@@ -1101,6 +1136,7 @@ def build(course_id, spec):
     sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
     trees = mapped_trees(route_geo, proj, route_xy)
     print(f"   {len(trees)} mapped trees")
+    shops = shopfronts(route_geo, proj)
 
     course["scenery"] = {
         "terrain": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
@@ -1114,6 +1150,7 @@ def build(course_id, spec):
         "landmarks": landmarks,
         "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps},
         "trees": trees,
+        "shops": shops,
     }
     base = course["attribution"].split(" Terrain:")[0]
     course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"

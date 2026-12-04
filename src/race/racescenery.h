@@ -55,6 +55,14 @@ public:
         quint32 roofRgb = 0x606064;
         bool pitched = false;          // a sloping roof rather than a flat one
         QVector<bool> hiddenWalls;     // per footprint edge: against a neighbour as tall, never seen
+        /// A shop, cafe or hotel on the ground floor: an awning and an icon.
+        struct Shopfront {
+            int wall = 0;              // footprint edge
+            double alongU = 0.5;       // its middle, 0..1 along the wall
+            double widthM = 3.0;
+            int kind = 0;              // 0 shop, 1 cafe, 2 restaurant, 3 pharmacy, 4 hotel, 5 bakery, 6 bikes
+        };
+        QVector<Shopfront> shopfronts;
     };
     struct Landmark {
         QString kind;                  // eiffel, mast, hairpin, placesign, steeple, fountain, bowbridge, castle
@@ -92,6 +100,9 @@ public:
     /// Marks the walls of terraced houses that stand against a neighbour at
     /// least as tall: drawn, they showed through at the neighbour's foot.
     void hideSharedWalls();
+    /// Puts each shop from the map on the wall of its building that faces
+    /// the \a road, as its front does.
+    void placeShopfronts(const QVector<QPointF> &road);
 
     /// Ground height (m), smoothly between grid points: the fine grid near
     /// the road, the coarse one beyond; the nearest edge value outside both.
@@ -158,6 +169,7 @@ private:
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;
     QVector<MappedTree> m_mappedTrees;
+    QVector<std::pair<QPointF, int>> m_shops;   // where the map has a shop, and its kind
     QVector<quint32> m_coarseColours;
     QVector<quint32> m_fineColours;
     double m_highestM = 0.0;
