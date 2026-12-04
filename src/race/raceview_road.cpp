@@ -1298,6 +1298,10 @@ void drawBowBridge(QPainter &painter, const QPointF &foot, double pxPerM, double
     painter.drawPath(rail);
 }
 
+// A landmark stands on the highest ground across its width; its walls run on
+// this far below its foot, so on a slope it meets the ground rather than float.
+constexpr double kLandmarkFootingM = 5.0;
+
 // The Moulin de Longchamp: a round stone mill with a pointed roof and its
 // four lattice sails.
 void drawWindmill(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
@@ -1308,7 +1312,7 @@ void drawWindmill(QPainter &painter, const QPointF &foot, double pxPerM, double 
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
     painter.setPen(Qt::NoPen);
     painter.setBrush(stone);
-    painter.drawPolygon(QPolygonF({at(-4.2, 0.0), at(4.2, 0.0), at(3.3, 11.0), at(-3.3, 11.0)}));
+    painter.drawPolygon(QPolygonF({at(-4.4, -kLandmarkFootingM), at(4.4, -kLandmarkFootingM), at(3.3, 11.0), at(-3.3, 11.0)}));
     painter.setBrush(roof);
     painter.drawPolygon(QPolygonF({at(-3.8, 11.0), at(3.8, 11.0), at(0.0, 15.5)}));
     painter.drawRect(QRectF(at(-0.8, 2.2), at(0.8, 0.0)));   // the door
@@ -1335,26 +1339,39 @@ void drawWindmill(QPainter &painter, const QPointF &foot, double pxPerM, double 
     painter.drawEllipse(hub, 0.6 * pxPerM, 0.6 * pxPerM);
 }
 
-// Notre-Dame des Neiges at Alpe d'Huez: low walls under one great tent of a
-// roof, sweeping up to a cross.
+// Notre-Dame des Neiges at Alpe d'Huez: a low entrance under a wide dark
+// gable, a white round tower with a domed top, a slender slate bell tower in
+// front of it, and the dark sweep of the nave's roof behind.
 void drawSnowChapel(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
 {
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
+    auto box = [&](double left, double bottom, double right, double top, const QColor &colour) {
+        painter.setBrush(fade(colour, kGroundHaze, haze));
+        painter.drawRect(QRectF(at(left, top), at(right, bottom > 0.0 ? bottom : -kLandmarkFootingM)));
+    };
+    const QColor slate(0x4e, 0x52, 0x58);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(fade(QColor(0xe4, 0xd8, 0xbe), kGroundHaze, haze));
-    painter.drawRect(QRectF(at(-15.0, 5.0), at(15.0, 0.0)));
-    painter.setBrush(fade(QColor(0x3c, 0x4a, 0x5a), kGroundHaze, haze));   // the band of glass under the eaves
-    painter.drawRect(QRectF(at(-14.0, 4.2), at(14.0, 2.6)));
-    painter.setBrush(fade(QColor(0x4a, 0x4e, 0x56), kGroundHaze, haze));
-    QPainterPath roof;
-    roof.moveTo(at(-17.0, 4.6));
-    roof.cubicTo(at(-12.0, 10.0), at(-2.0, 16.0), at(4.0, 24.0));
-    roof.cubicTo(at(8.0, 16.0), at(13.0, 9.0), at(17.0, 4.6));
-    roof.closeSubpath();
-    painter.drawPath(roof);
-    painter.setBrush(fade(QColor(0xf2, 0xee, 0xe6), kGroundHaze, haze));
-    painter.drawRect(QRectF(at(3.8, 29.5), at(4.2, 23.5)));
-    painter.drawRect(QRectF(at(2.6, 27.8), at(5.4, 27.3)));
+    // The nave's roof, sloping away to the right.
+    painter.setBrush(fade(QColor(0x5a, 0x5e, 0x64), kGroundHaze, haze));
+    painter.drawPolygon(QPolygonF({at(4.0, 3.0), at(4.0, 15.0), at(9.0, 15.5), at(24.0, 3.5), at(24.0, 2.0)}));
+    box(10.0, 0.0, 24.0, 3.0, QColor(0xb8, 0xb6, 0xb0));
+    // The white round tower, shaded on its right.
+    box(3.0, 0.0, 11.0, 22.0, QColor(0xf4, 0xf2, 0xee));
+    box(8.5, 0.0, 11.0, 22.0, QColor(0xd8, 0xd8, 0xd6));
+    painter.setBrush(fade(QColor(0xf4, 0xf2, 0xee), kGroundHaze, haze));
+    painter.drawChord(QRectF(at(3.0, 23.8), at(11.0, 20.2)), 0, 180 * 16);
+    // The slate bell tower in front of it, open at the top for the bells.
+    box(0.0, 0.0, 3.8, 29.0, slate);
+    box(0.9, 24.0, 2.9, 27.6, QColor(0xc8, 0xd4, 0xe0));
+    box(1.4, 24.6, 2.4, 25.8, QColor(0x8a, 0x7a, 0x5a));
+    // The entrance: grey walls, wooden doors and a band of windows under a
+    // wide, shallow gable.
+    box(-15.0, 0.0, 4.5, 4.2, QColor(0xb4, 0xb2, 0xac));
+    box(-8.5, 0.0, -4.5, 3.2, QColor(0x7a, 0x52, 0x34));
+    box(-3.5, 2.6, 4.0, 3.8, QColor(0x5a, 0x70, 0x84));
+    painter.setBrush(fade(QColor(0x5c, 0x4e, 0x46), kGroundHaze, haze));
+    painter.drawPolygon(QPolygonF({at(-17.0, 3.6), at(-7.0, 8.2), at(6.0, 3.6), at(6.0, 4.4), at(-7.0, 9.0), at(-17.0, 4.4)}));
+    box(-15.0, 3.8, 4.5, 4.4, QColor(0x8a, 0x6a, 0x4c));   // the wooden eaves
 }
 
 // Chalet Reynard on Mont Ventoux, where the forest gives way to the white
@@ -1365,7 +1382,7 @@ void drawChalet(QPainter &painter, const QPointF &foot, double pxPerM, double ha
     const QColor timber = fade(QColor(0x8a, 0x5a, 0x34), kGroundHaze, haze);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fade(QColor(0xcf, 0xc6, 0xb2), kGroundHaze, haze));
-    painter.drawRect(QRectF(at(-11.0, 3.4), at(11.0, 0.0)));
+    painter.drawRect(QRectF(at(-11.0, 3.4), at(11.0, -kLandmarkFootingM)));
     painter.setBrush(timber);
     painter.drawRect(QRectF(at(-10.0, 6.6), at(10.0, 3.4)));
     painter.setBrush(fade(QColor(0x6a, 0x42, 0x26), kGroundHaze, haze));
@@ -1377,13 +1394,6 @@ void drawChalet(QPainter &painter, const QPointF &foot, double pxPerM, double ha
     }
     painter.setBrush(fade(QColor(0x7a, 0x3a, 0x2c), kGroundHaze, haze));
     painter.drawPolygon(QPolygonF({at(-13.0, 6.4), at(13.0, 6.4), at(0.0, 11.5)}));
-    // Parasols on the terrace in front.
-    for (const double x : {-15.0, -12.0, 12.5, 15.5}) {
-        painter.setBrush(fade(QColor(0xf2, 0xee, 0xe6), kGroundHaze, haze));
-        painter.drawRect(QRectF(at(x - 0.08, 2.3), at(x + 0.08, 0.0)));
-        painter.setBrush(fade(QColor(0xc0, 0x3a, 0x30), kGroundHaze, haze));
-        painter.drawPolygon(QPolygonF({at(x - 1.4, 2.0), at(x + 1.4, 2.0), at(x, 2.7)}));
-    }
 }
 
 // Saint Joseph's Oratory on the slope of Mount Royal: a columned front under
@@ -1393,7 +1403,7 @@ void drawOratory(QPainter &painter, const QPointF &foot, double pxPerM, double h
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
     auto box = [&](double left, double bottom, double right, double top, const QColor &colour) {
         painter.setBrush(colour);
-        painter.drawRect(QRectF(at(left, top), at(right, bottom)));
+        painter.drawRect(QRectF(at(left, top), at(right, bottom > 0.0 ? bottom : -kLandmarkFootingM)));
     };
     const QColor stone = fade(QColor(0xc8, 0xc4, 0xb8), kGroundHaze, haze);
     const QColor shade = fade(QColor(0xa8, 0xa4, 0x98), kGroundHaze, haze);
