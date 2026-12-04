@@ -167,9 +167,9 @@ QPointF RaceView::project(double raceDistanceM) const
         return length > 0.01 ? ahead * (raceDistanceM / length) : QPointF();
     }
     // The course is points every 20 m, so a turn is one sharp corner: the
-    // road is drawn on a line averaged over 16 m, which rounds a square
+    // road is drawn on a line averaged over 28 m, which rounds a square
     // corner into a curve like a real junction's.
-    constexpr int kSmoothSteps = 4;
+    constexpr int kSmoothSteps = 7;
     constexpr double kSmoothStepM = 2.0;
     const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
     QPointF sum;
