@@ -767,6 +767,28 @@ struct BuildingPart {
     bool roof = true;
 };
 
+// What the local houses add to their walls: shutters on the Riviera and in
+// Provence, iron balconies in Paris, wooden ones in the Alps, a cornice in
+// New York, stacked balconies on Montreal's plexes.
+enum class HouseStyle { Plain, Riviera, Provence, Alpine, Paris, NewYork, Montreal };
+
+HouseStyle houseStyleNamed(const QString &name)
+{
+    if (name == QLatin1String("riviera"))
+        return HouseStyle::Riviera;
+    if (name == QLatin1String("provence"))
+        return HouseStyle::Provence;
+    if (name == QLatin1String("alpine"))
+        return HouseStyle::Alpine;
+    if (name == QLatin1String("paris"))
+        return HouseStyle::Paris;
+    if (name == QLatin1String("newyork"))
+        return HouseStyle::NewYork;
+    if (name == QLatin1String("montreal"))
+        return HouseStyle::Montreal;
+    return HouseStyle::Plain;
+}
+
 struct BuildingLook {
     QColor wall;
     QColor roof;
@@ -775,6 +797,7 @@ struct BuildingLook {
     std::optional<QVector3D> apex;   // the top of a pitched roof
     QVector<bool> hiddenWalls;       // walls against a neighbour, left out
     QVector<RaceScenery::Surroundings::Building::Shopfront> shopfronts;
+    HouseStyle style = HouseStyle::Plain;
 };
 
 // A shop on the ground floor of a wall: its window, an awning over it and,
@@ -991,7 +1014,10 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         if (floors < 1)
             continue;
         // Towers get a band of glass along each floor; houses separate windows.
-        constexpr double kHouseBelowM = 13.0;
+        // Ligurian and Provencal town houses keep their shuttered windows up
+        // to six floors.
+        const bool shuttered = look.style == HouseStyle::Riviera || look.style == HouseStyle::Provence;
+        const double kHouseBelowM = shuttered ? 22.0 : 13.0;
         const double wallM = length;
         const double totalM = heightM + 1.0;   // the wall starts a metre below its base
         const int windows = heightM < kHouseBelowM ? static_cast<int>(wallM / 3.2) : 0;
@@ -1019,9 +1045,24 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
             if (p0 && p1 && p2 && p3 && QLineF(p0->first, p1->first).length() >= minWidthPx)
                 painter.drawPolygon(QPolygonF({p0->first, p1->first, p2->first, p3->first}));
         };
+        const QBrush glassBrush = painter.brush();
+        auto detail = [&](const QColor &colour, double u0, double u1, double v0, double v1) {
+            painter.setBrush(fade(fade(shaded, colour.lighter(static_cast<int>(100 + 15 * sun)), shown), kGroundHaze, haze));
+            pane(std::max(u0, fromU), std::min(u1, toU), v0, v1, 1.0);
+            painter.setBrush(glassBrush);
+        };
+        const int pick = static_cast<int>((look.wall.rgb() >> 3) % 3);
+        const QColor shutter = look.style == HouseStyle::Riviera
+            ? QColor(0x3e, 0x6a, 0x44)
+            : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
+        const bool rowHouse = (look.style == HouseStyle::NewYork || look.style == HouseStyle::Montreal) && heightM < 30.0;
         for (int floor = 0; floor < floors; ++floor) {
             const double low = (floor * kFloorM + 2.0) / totalM;
             const double high = (floor * kFloorM + 3.4) / totalM;
+            const double metre = 1.0 / totalM;
+            // Iron balconies along the second and the top floor of a Paris block.
+            if (look.style == HouseStyle::Paris && floors >= 4 && (floor == 1 || floor == floors - 1))
+                detail(QColor(0x30, 0x33, 0x37), fromU, toU, low - 0.5 * metre, low + 0.35 * metre);
             if (windows == 0) {
                 if (floor > 0 || !shopHere)
                     pane(fromU, toU, low, high, 0.0);
@@ -1031,11 +1072,50 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                 const double middle = (window + 0.5) / windows;
                 const double from = middle - 0.6 / wallM;
                 const double to = middle + 0.6 / wallM;
-                if (middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU
-                    && !(floor == 0 && behindAwning(middle)))
-                    pane(from, to, low, high, 1.5);
+                if (!(middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU
+                      && !(floor == 0 && behindAwning(middle))))
+                    continue;
+                pane(from, to, low, high, 1.5);
+                if (shuttered) {
+                    const double leaf = 0.55 / wallM;
+                    detail(shutter, from - leaf, from - 0.05 / wallM, low - 0.1 * metre, high + 0.1 * metre);
+                    detail(shutter, to + 0.05 / wallM, to + leaf, low - 0.1 * metre, high + 0.1 * metre);
+                    if (look.style == HouseStyle::Riviera && floor > 0 && (floor * 7 + window * 3) % 4 == 0)
+                        detail(QColor(0xb0, 0x4a, 0x3c), from - 0.1 / wallM, to + 0.1 / wallM, low - 0.35 * metre, low);
+                }
+            }
+            // Wooden balconies on an Alpine house, stacked ones on a Montreal plex.
+            if ((look.style == HouseStyle::Alpine && floor > 0)
+                || (look.style == HouseStyle::Montreal && heightM < kHouseBelowM && floor > 0))
+                detail(look.style == HouseStyle::Alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x3a, 0x3a, 0x3e),
+                       fromU + 0.6 / wallM, toU - 0.6 / wallM, low - 0.6 * metre, low + 0.3 * metre);
+        }
+        // A plex's iron staircase, up the front from the pavement to the
+        // first-floor balcony.
+        if (look.style == HouseStyle::Montreal && heightM < kHouseBelowM && floors >= 2 && wallM > 7.0) {
+            constexpr double kRunM = 3.0;
+            const double fromStairU = toU - (kRunM + 0.9) / wallM;
+            const double toStairU = toU - 0.9 / wallM;
+            const double groundV = 1.0 / totalM;
+            const double landingV = (kFloorM + 1.4) / totalM;
+            auto slope = [&](double liftM, double thickM) {
+                const auto p0 = onWall(fromStairU, groundV + liftM / totalM);
+                const auto p1 = onWall(toStairU, landingV + liftM / totalM);
+                const auto p2 = onWall(toStairU, landingV + (liftM + thickM) / totalM);
+                const auto p3 = onWall(fromStairU, groundV + (liftM + thickM) / totalM);
+                if (p0 && p1 && p2 && p3)
+                    painter.drawPolygon(QPolygonF({p0->first, p1->first, p2->first, p3->first}));
+            };
+            if (fromStairU > std::max(fromU, seenFromU)) {
+                painter.setBrush(fade(fade(shaded, QColor(0x3a, 0x3c, 0x40), shown), kGroundHaze, haze));
+                slope(0.0, 0.22);    // the stringer and the steps
+                slope(0.95, 0.08);   // the handrail
+                painter.setBrush(glassBrush);
             }
         }
+        // A brownstone's or a plex's cornice along the top.
+        if (rowHouse)
+            detail(look.wall.darker(170), fromU, toU, (totalM - 0.7) / totalM, 1.0);
     }
     if (!part.roof)
         return;
@@ -1651,7 +1731,43 @@ bool treePictures()
     return pictures;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm };
+
+// The trees of the region, from two rolls of the dice: olives, umbrella pines
+// and cypresses low on the Riviera and in Provence (palms in the Riviera's
+// towns), plane trees along the streets of Paris and New York.
+TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevationM, double roll, double second)
+{
+    const bool mediterranean = (style == HouseStyle::Riviera || style == HouseStyle::Provence) && elevationM < 600.0;
+    if (conifer) {
+        if (mediterranean)
+            return roll < 0.7 ? TreePicture::StonePine : TreePicture::Cypress;
+        return second > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB;
+    }
+    const TreePicture broadleaf = second > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB;
+    if (mediterranean && style == HouseStyle::Riviera) {
+        if (town)
+            return roll < 0.4 ? TreePicture::Palm : roll < 0.55 ? TreePicture::StonePine : roll < 0.65 ? TreePicture::Cypress
+                : roll < 0.75 ? TreePicture::Olive : broadleaf;
+        return roll < 0.35 ? TreePicture::Olive : roll < 0.55 ? TreePicture::StonePine : roll < 0.68 ? TreePicture::Cypress : broadleaf;
+    }
+    if (mediterranean)
+        return roll < 0.15 ? TreePicture::Olive : roll < 0.27 ? TreePicture::Cypress : roll < 0.35 ? TreePicture::StonePine : broadleaf;
+    if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
+        return TreePicture::Plane;
+    return broadleaf;
+}
+
+// How tall a kind of tree stands next to the scatter's height for its ground.
+double treeHeightShare(TreePicture picture)
+{
+    switch (picture) {
+    case TreePicture::Olive: return 0.6;
+    case TreePicture::Cypress: return 1.25;
+    case TreePicture::StonePine: return 1.15;
+    default: return 1.0;
+    }
+}
 
 // A tree picture \a heightPx tall standing on \a foot, hazed with distance.
 // Pictures are prescaled to a few halving sizes (never above the source, so a
@@ -1665,14 +1781,16 @@ void drawTreePicture(QPainter &painter, const QPointF &foot, double heightPx, Tr
         QPixmap tree;
         QHash<QRgb, QPixmap> silhouettes;
     };
-    constexpr int kPictures = 5;
+    constexpr int kPictures = 9;
     constexpr int kLevels = 5;
     static Level levels[kPictures][kLevels];
     static bool loaded = false;
     if (!loaded) {
         static const char *const paths[kPictures] = {":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png",
                                                      ":/trees/plane.png", ":/trees/conifer-a.png",
-                                                     ":/trees/conifer-b.png"};
+                                                     ":/trees/conifer-b.png", ":/trees/olive.png",
+                                                     ":/trees/stone-pine.png", ":/trees/cypress.png",
+                                                     ":/trees/palm.png"};
         for (int pictureIndex = 0; pictureIndex < kPictures; ++pictureIndex) {
             const QImage source = QImage(QString::fromLatin1(paths[pictureIndex]))
                                       .convertToFormat(QImage::Format_ARGB32_Premultiplied);
@@ -1830,6 +1948,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     paintSun(painter, lens, eye, daylight);
     paintClouds(painter, lens, eye, daylight, raceSec);
     const RaceScenery::Surroundings *land = course.surroundings();
+    const HouseStyle houseStyle = land ? houseStyleNamed(land->houseStyle()) : HouseStyle::Plain;
     Skyline skyline;
     const QPointF eyeMap = origin + QPointF(eye.x(), -eye.z());
     if (land) {
@@ -2117,6 +2236,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             look.haze = hazeShare(distance);
             look.hiddenWalls = building.hiddenWalls;
             look.shopfronts = building.shopfronts;
+            look.style = houseStyle;
             if (building.pitched) {
                 // A roof about a third as high as the building is wide.
                 double area = 0.0;
@@ -2361,11 +2481,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             const auto foot = lens.project(toWorld(tree.position, groundRise(tree.position, tree.baseM)));
             if (!foot)
                 continue;
-            const double heightM = tree.heightM > 0.0 ? tree.heightM : 9.0 + scatter(index, 21) * 8.0;
-            const TreePicture picture = tree.conifer ? TreePicture::ConiferA
-                : tree.plane                                   ? TreePicture::Plane
-                : scatter(index, 23) < 0.5                     ? TreePicture::BroadleafA
-                                                               : TreePicture::BroadleafB;
+            const TreePicture picture = tree.plane
+                ? TreePicture::Plane
+                : localTree(houseStyle, tree.conifer, true, tree.baseM, scatter(index, 24), scatter(index, 23));
+            const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
             const QPointF base = foot->first;
             const double pxPerM = lens.pixels(1.0, foot->second);
             const double haze = hazeShare(std::hypot(offset.x(), offset.y()));
@@ -2407,7 +2526,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 constexpr double kMappedTreeReachM = 25.0;
                 if (treePictures() && land && land->nearMappedTree(treeMap, kMappedTreeReachM))
                     continue;
-                const double heightM = kind.minHeightM + scatter(key, 4) * kind.extraHeightM;
+                const bool conifer = scatter(key, 6) < kind.coniferShare;
+                const TreePicture picture = localTree(houseStyle, conifer, land && land->coverAt(treeMap) == Cover::Town,
+                                                      land ? land->heightAt(treeMap) : 0.0, scatter(key, 7), scatter(key, 5));
+                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
                 // On the verge the tree stands at the road's height, beyond it on the real ground.
                 const QVector3D footWorld = land && std::abs(lateral) > kRealVergeWidthM
                     ? toWorld(treeMap, groundRise(treeMap, land->heightAt(treeMap)))
@@ -2419,13 +2541,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 const double haze = land ? hazeShare(std::max(0.0, distance - yourDistance))
                                          : std::max(0.0, distance - yourDistance) / kSceneryRangeM;
                 const QColor hazeColour = land ? kGroundHaze : kHaze;
-                const bool conifer = scatter(key, 6) < kind.coniferShare;
                 const QColor leaves = conifer ? (scatter(key, 5) > 0.5 ? QColor(0x23, 0x4f, 0x2e) : QColor(0x2d, 0x5c, 0x35))
                                               : (scatter(key, 5) > 0.5 ? QColor(0x2f, 0x6b, 0x34) : QColor(0x3d, 0x7d, 0x2e));
                 const QPointF base = foot->first;
                 if (treePictures()) {
-                        const TreePicture picture = conifer ? (scatter(key, 5) > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB)
-                                                            : (scatter(key, 5) > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB);
                         sprites.append({foot->second, [&painter, base, pxPerM, haze, heightM, picture, hazeColour]() {
                             drawTreePicture(painter, base, heightM * pxPerM, picture, haze, hazeColour);
                         }, base, base - QPointF(0.0, heightM * pxPerM)});

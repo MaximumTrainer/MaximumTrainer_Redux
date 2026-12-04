@@ -146,6 +146,10 @@
         <file alias="plane.png">resources/images/trees/plane.png</file>
         <file alias="conifer-a.png">resources/images/trees/conifer-a.png</file>
         <file alias="conifer-b.png">resources/images/trees/conifer-b.png</file>
+        <file alias="olive.png">resources/images/trees/olive.png</file>
+        <file alias="stone-pine.png">resources/images/trees/stone-pine.png</file>
+        <file alias="cypress.png">resources/images/trees/cypress.png</file>
+        <file alias="palm.png">resources/images/trees/palm.png</file>
     </qresource>
     <qresource prefix="/fonts">
         <file>resources/fonts/Inter-Regular.ttf</file>

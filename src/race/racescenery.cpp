@@ -91,6 +91,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         building.centre /= static_cast<double>(building.footprint.size());
         result.m_buildings.append(building);
     }
+    result.m_houseStyle = scenery.value(QStringLiteral("style")).toString();
     for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
         const QJsonObject object = value.toObject();
         Landmark landmark;
