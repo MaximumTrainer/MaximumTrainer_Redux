@@ -509,6 +509,7 @@ jobs:
                  build/tests/workout_dialog_tests \
                  build/tests/join_group_dialog_tests \
                  build/tests/race_dialog_tests \
+                 build/tests/race_perf_tests \
                  build/release/MaximumTrainer
 
     - name: Start Xvfb
@@ -539,6 +540,11 @@ jobs:
 
     - name: Bot race in the workout dialog
       run: QT_QPA_PLATFORM=offscreen ./build/tests/race_dialog_tests -v2
+
+    - name: Course view paint cost
+      # Each busy spot's frame time against a fixed painting workload on the
+      # same runner; fails when a change makes a spot ~30 % heavier.
+      run: QT_QPA_PLATFORM=offscreen ./build/tests/race_perf_tests
 
     - name: UI navigation tests
       # MT_NO_NETWORK=1 disables all outbound network calls in the launched
