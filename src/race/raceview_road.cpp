@@ -1811,6 +1811,10 @@ bool treePictures()
 }
 
 enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm };
+// In TreePicture's order.
+constexpr std::array<const char *, 9> kTreePicturePaths = {
+    ":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png", ":/trees/plane.png", ":/trees/conifer-a.png",
+    ":/trees/conifer-b.png", ":/trees/olive.png", ":/trees/stone-pine.png", ":/trees/cypress.png", ":/trees/palm.png"};
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -1835,6 +1839,36 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
     if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
         return TreePicture::Plane;
     return broadleaf;
+}
+
+// How many trees the ground grows beside the road, how far out and how tall.
+struct TreeKind {
+    int copies = 1;           // tries per slot and side
+    double chance = 0.55;
+    double reachM = 14.0;     // how far from the verge they stand
+    double minHeightM = 5.0;
+    double extraHeightM = 5.0;
+    double coniferShare = 0.0;
+};
+TreeKind treesFor(Cover cover, double elevationM)
+{
+    const double mountain = std::clamp((elevationM - 700.0) / 600.0, 0.0, 1.0);
+    switch (cover) {
+    case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
+    case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
+    case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
+    case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
+    case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
+    case Cover::Farmland:
+    case Cover::Vineyard: return TreeKind{1, 0.06, 30.0, 5.0, 5.0, 0.0};
+    case Cover::Town: return TreeKind{1, 0.2, 6.0, 6.0, 4.0, 0.0};
+    case Cover::Rock:
+    case Cover::Limestone:
+    case Cover::Snow:
+    case Cover::Water: return TreeKind{0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    case Cover::Unknown: break;
+    }
+    return TreeKind{};
 }
 
 // How tall a kind of tree stands next to the scatter's height for its ground.
@@ -1865,13 +1899,8 @@ void drawTreePicture(QPainter &painter, const QPointF &foot, double heightPx, Tr
     static Level levels[kPictures][kLevels];
     static bool loaded = false;
     if (!loaded) {
-        static const char *const paths[kPictures] = {":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png",
-                                                     ":/trees/plane.png", ":/trees/conifer-a.png",
-                                                     ":/trees/conifer-b.png", ":/trees/olive.png",
-                                                     ":/trees/stone-pine.png", ":/trees/cypress.png",
-                                                     ":/trees/palm.png"};
         for (int pictureIndex = 0; pictureIndex < kPictures; ++pictureIndex) {
-            const QImage source = QImage(QString::fromLatin1(paths[pictureIndex]))
+            const QImage source = QImage(QString::fromLatin1(kTreePicturePaths.at(pictureIndex)))
                                       .convertToFormat(QImage::Format_ARGB32_Premultiplied);
             for (int level = 0; level < kLevels; ++level) {
                 const int levelHeight = std::max(1, source.height() >> level);
@@ -1984,6 +2013,375 @@ quint32 packColour(const QColor &colour)
 }
 } // namespace
 
+QStringList RaceView::gpuTreePictures()
+{
+    QStringList paths;
+    for (const char *path : kTreePicturePaths)
+        paths.append(QString::fromLatin1(path));
+    return paths;
+}
+
+const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
+{
+    if (m_gpuBuildingsBuilt)
+        return m_gpuBuildings;
+    m_gpuBuildingsBuilt = true;
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    if (!land)
+        return m_gpuBuildings;
+    const HouseStyle style = houseStyleNamed(land->houseStyle());
+    const bool shuttered = style == HouseStyle::Riviera || style == HouseStyle::Provence;
+    const double houseBelowM = shuttered ? 22.0 : 13.0;
+    constexpr double kFloorM = 3.4;
+    const QVector3D sunDirection = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+    for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
+        const QVector<QPointF> &footprint = building.footprint;
+        const qsizetype count = footprint.size();
+        if (count < 3)
+            continue;
+        const double heightM = building.heightM;
+        const double wallHeightM = heightM + 1.0;
+        const QColor wall = QColor::fromRgb(building.wallRgb);
+        const QColor roof = QColor::fromRgb(building.roofRgb);
+        const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
+        const bool rowHouse = (style == HouseStyle::NewYork || style == HouseStyle::Montreal) && heightM < 30.0;
+        const int pick = static_cast<int>((wall.rgb() >> 3) % 3);
+        const QColor shutter = style == HouseStyle::Riviera
+            ? QColor(0x3e, 0x6a, 0x44)
+            : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
+        const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
+        auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
+                          int wallFloors, double sun) {
+            m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
+                                   rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
+                                   static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(sun),
+                                   rowHouse ? 1.0f : 0.0f, static_cast<float>(wallHeightM), shutterRgba});
+        };
+        for (qsizetype index = 0; index < count; ++index) {
+            if (building.hiddenWalls.value(index, false))
+                continue;
+            const QPointF &from = footprint.at(index);
+            const QPointF &to = footprint.at((index + 1) % count);
+            const QPointF edge = to - from;
+            const double wallM = std::hypot(edge.x(), edge.y());
+            if (wallM < 0.01)
+                continue;
+            const double sun = (edge.y() * -0.6 + -edge.x() * 0.8) / wallM;
+            const quint32 rgba = packColour(wall.lighter(static_cast<int>(100 + 22 * sun)));
+            // Towers get a band of glass along each floor; houses separate windows.
+            const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
+            const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
+            const double windows = across;
+            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, sun);
+
+            // What stands out from the wall: plain coloured faces, given by
+            // (share along the wall, metres above the base, metres out).
+            const QPointF outward(edge.y() / wallM, -edge.x() / wallM);
+            using Spot = std::tuple<double, double, double>;
+            // A railing face (railTopM > 0) is cut into bars by the shader close up.
+            auto face = [&](const QColor &colour, std::initializer_list<Spot> corners, double railTopM = 0.0) {
+                const quint32 faceRgba = packColour(colour);
+                const std::vector<Spot> spots(corners);
+                for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2),
+                                             std::size_t(3)}) {
+                    const auto &[u, upM, outM] = spots.at(at);
+                    corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + 1.0, railTopM + 1.0,
+                           railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0);
+                }
+            };
+            for (const auto &shop : building.shopfronts) {
+                if (shop.wall != index)
+                    continue;
+                const double half = shop.widthM / 2.0 / wallM;
+                static const std::array<QColor, 4> kAny = {QColor(0x2f, 0x6f, 0x8f), QColor(0x8a, 0x3b, 0x3b),
+                                                           QColor(0x3e, 0x6b, 0x3a), QColor(0x6b, 0x4a, 0x8a)};
+                const QColor awning = shop.kind == 1 ? QColor(0xb0, 0x30, 0x30)
+                    : shop.kind == 2                 ? QColor(0x2e, 0x6b, 0x3f)
+                    : shop.kind == 3                 ? QColor(0x2e, 0x8b, 0x57)
+                    : shop.kind == 4                 ? QColor(0x23, 0x39, 0x5b)
+                    : shop.kind == 5                 ? QColor(0xc0, 0x7a, 0x2c)
+                    : shop.kind == 6                 ? QColor(0x2c, 0x5f, 0xa8)
+                                                     : kAny.at(static_cast<std::size_t>(shop.alongU * 1000) % 4);
+                const bool striped = shop.kind == 1 || shop.kind == 5;
+                const double glassFrom = shop.alongU - half * 0.85;
+                const double doorFrom = shop.alongU + half * 0.3;
+                const double doorTo = shop.alongU + half * 0.85;
+                const double windowTo = doorFrom - 0.25 / wallM;
+                constexpr double kProudM = 0.03;   // just in front of the wall, so the two never fight
+                face(QColor(0x45, 0x55, 0x63), {{glassFrom, -1.0, kProudM}, {windowTo, -1.0, kProudM}, {windowTo, 2.2, kProudM},
+                                                {glassFrom, 2.2, kProudM}});
+                face(QColor(0x2c, 0x34, 0x3d), {{doorFrom, -1.0, kProudM}, {doorTo, -1.0, kProudM}, {doorTo, 2.1, kProudM},
+                                                {doorFrom, 2.1, kProudM}});
+                constexpr int kStripes = 6;
+                for (int stripe = 0; stripe < kStripes; ++stripe) {
+                    const double stripeFrom = shop.alongU - half + 2.0 * half * stripe / kStripes;
+                    const double stripeTo = shop.alongU - half + 2.0 * half * (stripe + 1) / kStripes;
+                    const QColor colour = striped && stripe % 2 ? QColor(0xf2, 0xee, 0xe6) : awning;
+                    face(colour, {{stripeFrom, 2.75, 0.0}, {stripeTo, 2.75, 0.0}, {stripeTo, 2.35, 0.9}, {stripeFrom, 2.35, 0.9}});
+                    face(colour.darker(125),
+                         {{stripeFrom, 2.35, 0.9}, {stripeTo, 2.35, 0.9}, {stripeTo, 2.15, 0.9}, {stripeFrom, 2.15, 0.9}});
+                }
+            }
+            // Balconies: wooden ones on an Alpine house, stacked iron ones on
+            // a Montreal plex, with its staircase up from the pavement.
+            const bool alpine = style == HouseStyle::Alpine;
+            const bool plex = style == HouseStyle::Montreal && heightM < houseBelowM;
+            const double fromBalconyU = 0.5 / wallM;
+            const double toBalconyU = 1.0 - 0.5 / wallM;
+            if ((alpine || plex) && floors >= 2 && toBalconyU > fromBalconyU) {
+                const QColor frame = alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x34, 0x36, 0x3a);
+                const QColor railing = alpine ? QColor(0x7a, 0x56, 0x38) : QColor(0x54, 0x56, 0x5a);
+                const double depthM = alpine ? 1.2 : 1.4;
+                for (int floor = 1; floor < floors && (alpine || floor <= 2); ++floor) {
+                    const double floorM = floor * kFloorM + 0.6;
+                    face(frame, {{fromBalconyU, floorM, 0.0}, {toBalconyU, floorM, 0.0}, {toBalconyU, floorM, depthM},
+                                 {fromBalconyU, floorM, depthM}});
+                    face(frame, {{fromBalconyU, floorM - 0.2, depthM}, {toBalconyU, floorM - 0.2, depthM},
+                                 {toBalconyU, floorM, depthM}, {fromBalconyU, floorM, depthM}});
+                    face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
+                                   {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}},
+                         alpine ? 0.0 : floorM + 1.0);
+                    for (const double endU : {fromBalconyU, toBalconyU})
+                        face(railing, {{endU, floorM, 0.0}, {endU, floorM, depthM}, {endU, floorM + 1.0, depthM},
+                                       {endU, floorM + 1.0, 0.0}});
+                }
+                constexpr double kRunM = 3.6;
+                const double stairFromU = toBalconyU - kRunM / wallM;
+                if (plex && wallM > 7.0 && stairFromU > fromBalconyU) {
+                    const double landingM = kFloorM + 0.6;
+                    const double innerM = depthM;
+                    const double outerM = depthM + 1.0;
+                    const double topU = toBalconyU - 1.0 / wallM;
+                    face(frame, {{topU, landingM, innerM}, {toBalconyU, landingM, innerM}, {toBalconyU, landingM, outerM},
+                                 {topU, landingM, outerM}});
+                    face(railing, {{stairFromU, 0.0, innerM}, {topU, landingM, innerM}, {topU, landingM, outerM},
+                                   {stairFromU, 0.0, outerM}});
+                    constexpr int kSteps = 14;
+                    for (int step = 1; step < kSteps; ++step) {
+                        const double share = static_cast<double>(step) / kSteps;
+                        const double u = stairFromU + (topU - stairFromU) * share;
+                        const double upM = landingM * share + 0.02;
+                        face(frame, {{u, upM, innerM}, {u + 0.06 / wallM, upM, innerM}, {u + 0.06 / wallM, upM, outerM},
+                                     {u, upM, outerM}});
+                    }
+                    for (const double sideM : {innerM, outerM}) {
+                        face(frame, {{stairFromU, -0.25, sideM}, {topU, landingM - 0.25, sideM}, {topU, landingM, sideM},
+                                     {stairFromU, 0.0, sideM}});
+                        face(frame, {{stairFromU, 0.9, sideM}, {topU, landingM + 0.9, sideM}, {topU, landingM + 0.98, sideM},
+                                     {stairFromU, 0.98, sideM}});
+                    }
+                    face(frame, {{toBalconyU, landingM + 0.9, outerM}, {topU, landingM + 0.9, outerM},
+                                 {topU, landingM + 0.98, outerM}, {toBalconyU, landingM + 0.98, outerM}});
+                }
+            }
+        }
+        if (building.pitched) {
+            // A roof about a third as high as the building is wide.
+            double area = 0.0;
+            for (qsizetype index = 0; index < count; ++index) {
+                const QPointF &p = footprint.at(index);
+                const QPointF &q = footprint.at((index + 1) % count);
+                area += p.x() * q.y() - q.x() * p.y();
+            }
+            const double roofM = std::clamp(0.3 * std::sqrt(std::abs(area) / 2.0), 1.5, 7.0);
+            const QVector3D apex(static_cast<float>(building.centre.x()), static_cast<float>(wallHeightM + roofM),
+                                 static_cast<float>(-building.centre.y()));
+            for (qsizetype index = 0; index < count; ++index) {
+                const QPointF &from = footprint.at(index);
+                const QPointF &to = footprint.at((index + 1) % count);
+                const QVector3D a(static_cast<float>(from.x()), static_cast<float>(wallHeightM), static_cast<float>(-from.y()));
+                const QVector3D b(static_cast<float>(to.x()), static_cast<float>(wallHeightM), static_cast<float>(-to.y()));
+                QVector3D normal = QVector3D::crossProduct(b - a, apex - a);
+                const QVector3D middle = (a + b) / 2.0f;
+                if (QVector3D::dotProduct(normal, QVector3D(middle.x() - apex.x(), 0.0f, middle.z() - apex.z())) < 0.0f)
+                    normal = -normal;
+                const double sun = QVector3D::dotProduct(normal.normalized(), sunDirection);
+                const quint32 rgba = packColour(roof.lighter(static_cast<int>(85 + 35 * sun)));
+                corner(from, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+                corner(to, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+                corner(building.centre, rgba, 0.0, wallHeightM + roofM, 0.0, -1.0, 0, 0.0);
+            }
+        } else {
+            const quint32 rgba = packColour(roof);
+            for (qsizetype index = 1; index + 1 < count; ++index)
+                for (const qsizetype at : {qsizetype(0), index, index + 1})
+                    corner(footprint.at(at), rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+        }
+    }
+    return m_gpuBuildings;
+}
+
+const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
+{
+    if (m_gpuTreesBuilt)
+        return m_gpuTrees;
+    m_gpuTreesBuilt = true;
+    const RaceCourse &course = m_race->course();
+    const RaceScenery::Surroundings *land = course.surroundings();
+    if (!land)
+        return m_gpuTrees;
+    const HouseStyle houseStyle = houseStyleNamed(land->houseStyle());
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const double lapLength = course.lapDistanceM();
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    auto mapPoint = [&](double distance, double lateralM) {
+        const double clamped = std::clamp(distance, firstDistance, lastDistance);
+        const QPointF along = heading(clamped);
+        return project(clamped) + QPointF(along.y(), -along.x()) * lateralM;
+    };
+    auto onFirstLap = [&](double distance, const QPointF &mapMetres) {
+        return mapMetres - project(distance) + project(std::fmod(distance, lapLength));
+    };
+    // The lap's road by 25 m cells, so "is this clear of every road" looks at
+    // the few pieces nearby rather than the whole course.
+    constexpr double kCellM = 25.0;
+    QHash<qint64, QVector<int>> cells;
+    auto cellKey = [](qint64 x, qint64 y) { return (x << 32) ^ (y & 0xffffffff); };
+    for (qsizetype index = 1; index < m_projected.size(); ++index) {
+        const QPointF a = m_projected.at(index - 1);
+        const QPointF b = m_projected.at(index);
+        const auto x0 = static_cast<qint64>(std::floor(std::min(a.x(), b.x()) / kCellM));
+        const auto x1 = static_cast<qint64>(std::floor(std::max(a.x(), b.x()) / kCellM));
+        const auto y0 = static_cast<qint64>(std::floor(std::min(a.y(), b.y()) / kCellM));
+        const auto y1 = static_cast<qint64>(std::floor(std::max(a.y(), b.y()) / kCellM));
+        for (qint64 x = x0; x <= x1; ++x)
+            for (qint64 y = y0; y <= y1; ++y)
+                cells[cellKey(x, y)].append(static_cast<int>(index));
+    }
+    auto clearOfRoad = [&](const QPointF &point, double clearanceM) {
+        const auto x0 = static_cast<qint64>(std::floor((point.x() - clearanceM) / kCellM));
+        const auto x1 = static_cast<qint64>(std::floor((point.x() + clearanceM) / kCellM));
+        const auto y0 = static_cast<qint64>(std::floor((point.y() - clearanceM) / kCellM));
+        const auto y1 = static_cast<qint64>(std::floor((point.y() + clearanceM) / kCellM));
+        for (qint64 x = x0; x <= x1; ++x)
+            for (qint64 y = y0; y <= y1; ++y) {
+                const auto found = cells.constFind(cellKey(x, y));
+                if (found == cells.cend())
+                    continue;
+                for (const int index : *found) {
+                    const QPointF a = m_projected.at(index - 1);
+                    const QPointF ab = m_projected.at(index) - a;
+                    const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+                    const double t = lengthSq > 0.0
+                        ? std::clamp(((point.x() - a.x()) * ab.x() + (point.y() - a.y()) * ab.y()) / lengthSq, 0.0, 1.0)
+                        : 0.0;
+                    const QPointF nearest = a + ab * t;
+                    if (std::hypot(point.x() - nearest.x(), point.y() - nearest.y()) < clearanceM)
+                        return false;
+                }
+            }
+        return true;
+    };
+
+    const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
+    for (qsizetype index = 0; index < mapped.size(); ++index) {
+        const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
+        if (land->nearBuilding(tree.position, 1.5))
+            continue;
+        const TreePicture picture = tree.plane
+            ? TreePicture::Plane
+            : localTree(houseStyle, tree.conifer, true, tree.baseM, scatter(index, 24), scatter(index, 23));
+        const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
+        m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
+                           static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
+    }
+    const double fromDistance = course.isLoop() ? 0.0 : firstDistance;
+    const double toDistance = course.isLoop() ? lapLength : lastDistance;
+    const auto firstSlot = static_cast<qint64>(std::floor(fromDistance / kTreeSlotM));
+    const auto lastSlot = static_cast<qint64>(toDistance / kTreeSlotM);
+    for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
+        for (const int side : {-1, 1}) {
+            const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
+            const double lapSlot = slotDistance < 0.0 && !course.isLoop()
+                ? 1.0e7 - slotDistance
+                : std::fmod(std::fmod(slotDistance, lapLength) + lapLength, lapLength);
+            const qint64 slotKey = static_cast<qint64>(lapSlot / kTreeSlotM) * 2 + (side > 0 ? 1 : 0);
+            const QPointF beside = mapPoint(slotDistance, side * (kRoadHalfWidthM + 10.0));
+            const TreeKind kind = treesFor(land->coverAt(beside), land->heightAt(beside));
+            for (int copy = 0; copy < kind.copies; ++copy) {
+                const qint64 key = slotKey * 4 + copy;
+                if (scatter(key, 1) > kind.chance)
+                    continue;
+                const double distance = slotDistance + scatter(key, 2) * kTreeSlotM;
+                const double lateral = side * (kRoadHalfWidthM + 3.0 + scatter(key, 3) * kind.reachM);
+                const QPointF treeMap = mapPoint(distance, lateral);
+                if (!clearOfRoad(onFirstLap(distance, treeMap), kTreeClearanceM))
+                    continue;
+                if (std::abs(lateral) > kRealVergeWidthM && treesFor(land->coverAt(treeMap), 0.0).copies == 0)
+                    continue;
+                constexpr double kCrownClearM = 3.5;
+                if (land->nearBuilding(treeMap, kCrownClearM))
+                    continue;
+                constexpr double kMappedTreeReachM = 25.0;
+                if (land->nearMappedTree(treeMap, kMappedTreeReachM))
+                    continue;
+                const bool conifer = scatter(key, 6) < kind.coniferShare;
+                const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
+                                                      land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
+                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
+                // On the verge the tree stands at the road's height, beyond it on the real ground.
+                const double elevationM = std::abs(lateral) > kRealVergeWidthM
+                    ? land->heightAt(treeMap)
+                    : course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+                m_gpuTrees.append({static_cast<float>(treeMap.x()), static_cast<float>(treeMap.y()),
+                                   static_cast<float>(elevationM), static_cast<float>(heightM),
+                                   static_cast<float>(picture)});
+            }
+        }
+    // Marker posts every 10 m on both verges, and the mapped street lamps.
+    const auto firstPost = static_cast<qint64>(std::ceil(fromDistance / kPostSpacingM));
+    const auto lastPost = static_cast<qint64>(toDistance / kPostSpacingM);
+    for (qint64 post = firstPost; post <= lastPost; ++post)
+        for (const int side : {-1, 1}) {
+            const double distance = static_cast<double>(post) * kPostSpacingM;
+            const QPointF postMap = mapPoint(distance, side * (kRoadHalfWidthM + 0.6));
+            if (!clearOfRoad(onFirstLap(distance, postMap), kPostClearanceM))
+                continue;
+            m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
+                               static_cast<float>(course.elevationAt(std::clamp(distance, firstDistance, lastDistance))),
+                               0.0f});
+        }
+    for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
+        m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
+                           static_cast<float>(lamp.baseM), 1.0f});
+    return m_gpuTrees;
+}
+
+const QVector<RaceView::GpuProp> &RaceView::gpuProps() const
+{
+    gpuTrees();
+    return m_gpuProps;
+}
+
+double RaceView::gpuTreeRangeM()
+{
+    return kSceneryRangeM;
+}
+
+double RaceView::gpuPropRangeM()
+{
+    return kLampRangeM;
+}
+
+void RaceView::paintGpuSprites(QPainter &layer, const QSizeF &areaPx, QVector<GpuSprite> &sprites) const
+{
+    m_gpuSpriteSink = &sprites;
+    const auto done = qScopeGuard([this]() { m_gpuSpriteSink = nullptr; });
+    paintRoad(layer, QRectF(QPointF(0, 0), areaPx));
+}
+
 RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
 {
     const RaceCourse &course = m_race->course();
@@ -2002,6 +2400,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
+    frame.tint = daylight.tint;
 
     const RaceScenery::Surroundings *land = course.surroundings();
     auto heading = [&](double distance) {
@@ -2408,6 +2807,27 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         sprite.draw();
         painter.restore();
     };
+    // Where a rider (and its name tag) can land on screen.
+    auto riderBounds = [](const QPointF &base, double pxPerM) {
+        const double half = std::max(1.8 * pxPerM, 70.0);
+        return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 3.0 * pxPerM + 30.0);
+    };
+    // The sprite pass for the graphics card: painted onto its layer, plainly
+    // (the card's depth test does what the skyline clip does), and noted
+    // with where it lands and how deep.
+    auto gpuSprite = [&](const Sprite &sprite) {
+        QRectF bounds = sprite.bounds;
+        if (bounds.isEmpty() && sprite.anchor)
+            bounds = QRectF(*sprite.anchor - QPointF(150.0, 300.0), QSizeF(300.0, 330.0));
+        bounds = bounds.intersected(area);
+        if (bounds.isEmpty())
+            return;
+        if (sprite.drawOn)
+            sprite.drawOn(painter);
+        else
+            sprite.draw();
+        m_gpuSpriteSink->append({bounds, sprite.depth});
+    };
     constexpr qsizetype kFarSliceMinimum = 48;
     auto paintFarSlices = [](QPainter &screen, auto from, auto to) {
 #if QT_CONFIG(thread)
@@ -2494,6 +2914,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     if (land) {
         const QVector<RaceScenery::Surroundings::Building> &buildings = land->buildings();
         for (const RaceScenery::Surroundings::Building &building : buildings) {
+            if (groundOnGpu)
+                break;
             const QPointF offset = building.centre - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
             if (distance > kBuildingRangeM)
@@ -2669,10 +3091,14 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 sprite.drawOn = drawMark;
                 sprite.bounds = QRectF(QPointF(base.x() - halfM * pxPerM, base.y() - tallM * pxPerM),
                                        QPointF(base.x() + halfM * pxPerM, base.y() + (kLandmarkFootingM + 1.0) * pxPerM));
+            } else {
+                sprite.bounds = QRectF(base.x() - 3.5 * pxPerM, base.y() - 5.0 * pxPerM, 7.0 * pxPerM, 5.5 * pxPerM);
             }
             sprites.append(sprite);
         }
         for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps()) {
+            if (groundOnGpu)
+                break;
             const QPointF offset = lamp.position - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
             if (distance > kLampRangeM || !inView(lamp.position, 10.0))
@@ -2689,7 +3115,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const auto firstNear = std::find_if(sprites.cbegin(), sprites.cend(),
                                             [](const Sprite &sprite) { return sprite.depth <= kViewDistanceM; });
         painter.setRenderHint(QPainter::Antialiasing);
-        for (auto sprite = sprites.cbegin(); sprite != firstNear;) {
+        for (auto sprite = sprites.cbegin(); sprite != firstNear && groundOnGpu; ++sprite)
+            if (m_gpuSpriteSink)
+                gpuSprite(*sprite);
+        for (auto sprite = sprites.cbegin(); sprite != firstNear && !groundOnGpu;) {
             // A long run of far buildings is cut into slices, far to near:
             // the first is painted here while the others are painted on
             // other cores into small images of their own, laid down after
@@ -2732,7 +3161,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // give the speed away.
     const auto firstPost = static_cast<qint64>(std::ceil((yourDistance - kCameraBackM) / kPostSpacingM));
     const auto lastPost = static_cast<qint64>(sceneryEnd / kPostSpacingM);
-    for (qint64 post = firstPost; post <= lastPost; ++post)
+    for (qint64 post = firstPost; post <= lastPost && !groundOnGpu; ++post)
         for (const int side : {-1, 1}) {
             const double distance = static_cast<double>(post) * kPostSpacingM;
             const double lateral = side * (kRoadHalfWidthM + 0.6);
@@ -2760,34 +3189,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Trees off the verges, scattered the same way every lap and never on any
     // stretch of road: as many as the real ground there has (a forest is
     // thick with them, bare rock has none), else a few everywhere.
-    struct TreeKind {
-        int copies = 1;           // tries per slot and side
-        double chance = 0.55;
-        double reachM = 14.0;     // how far from the verge they stand
-        double minHeightM = 5.0;
-        double extraHeightM = 5.0;
-        double coniferShare = 0.0;
-    };
-    auto treesFor = [&](Cover cover, double elevationM) {
-        const double mountain = std::clamp((elevationM - 700.0) / 600.0, 0.0, 1.0);
-        switch (cover) {
-        case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
-        case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
-        case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
-        case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
-        case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
-        case Cover::Farmland:
-        case Cover::Vineyard: return TreeKind{1, 0.06, 30.0, 5.0, 5.0, 0.0};
-        case Cover::Town: return TreeKind{1, 0.2, 6.0, 6.0, 4.0, 0.0};
-        case Cover::Rock:
-        case Cover::Limestone:
-        case Cover::Snow:
-        case Cover::Water: return TreeKind{0, 0.0, 0.0, 0.0, 0.0, 0.0};
-        case Cover::Unknown: break;
-        }
-        return TreeKind{};
-    };
-    if (treePictures() && land) {
+    if (treePictures() && land && !groundOnGpu) {
         const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
         for (qsizetype index = 0; index < mapped.size(); ++index) {
             const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
@@ -2813,7 +3215,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     }
     const auto firstSlot = static_cast<qint64>(std::floor((yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
     const auto lastSlot = static_cast<qint64>(sceneryEnd / kTreeSlotM);
-    for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
+    for (qint64 slot = firstSlot; slot <= lastSlot && !groundOnGpu; ++slot)
         for (const int side : {-1, 1}) {
             const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
             // Before the start of a course that is not a loop, slots get their own keys.
@@ -2947,7 +3349,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             const QSizeF words(box.width() * 0.92, box.height() * 0.62);
             drawFittedText(painter, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
                            banner.text, font(), true, fade(Qt::white, kHaze, haze));
-        }, (leftFoot->first + rightFoot->first) / 2.0});
+        }, (leftFoot->first + rightFoot->first) / 2.0, std::nullopt, {},
+                        cloth.boundingRect().united(QRectF(leftPost.p1(), leftPost.p2()).normalized())
+                            .united(QRectF(rightPost.p1(), rightPost.p2()).normalized()).adjusted(-4, -4, 4, 4)});
     }
 
     // Riders where the race puts them across the road (it keeps them from riding
@@ -3084,7 +3488,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.drawRoundedRect(tag, 4, 4);
             painter.setPen(Qt::white);
             painter.drawText(tag, Qt::AlignCenter, name);
-        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base)});
+        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base), std::nullopt, {}, riderBounds(base, pxPerM)});
     }
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
@@ -3135,14 +3539,25 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 painter.drawRoundedRect(tag, 9, 9);
                 painter.setPen(RaceColours::kGhost.lighter(115));
                 painter.drawText(tag, Qt::AlignCenter, label);
-            }, base});
+            }, base, std::nullopt, {}, riderBounds(base, pxPerM)});
         }
     }
 
     std::sort(sprites.begin(), sprites.end(), [](const Sprite &a, const Sprite &b) { return a.depth > b.depth; });
+    if (groundOnGpu) {
+        // The graphics card draws them at their depths, so what stands in
+        // front hides them: painted only in its sprite pass, never on top.
+        if (m_gpuSpriteSink) {
+            for (const Sprite &sprite : std::as_const(sprites))
+                gpuSprite(sprite);
+            painter.restore();
+            return;
+        }
+        sprites.clear();
+    }
     for (const Sprite &sprite : std::as_const(sprites))
         drawSprite(sprite);
-    if (daylight.tint != QColor(Qt::white)) {
+    if (daylight.tint != QColor(Qt::white) && !groundOnGpu) {
         painter.setCompositionMode(QPainter::CompositionMode_Multiply);
         painter.fillRect(area, daylight.tint);
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);

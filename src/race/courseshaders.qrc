@@ -6,5 +6,14 @@
         <file alias="terrain.frag.qsb">shaders/terrain.frag.qsb</file>
         <file alias="world.vert.qsb">shaders/world.vert.qsb</file>
         <file alias="world.frag.qsb">shaders/world.frag.qsb</file>
+        <file alias="building.vert.qsb">shaders/building.vert.qsb</file>
+        <file alias="building.frag.qsb">shaders/building.frag.qsb</file>
+        <file alias="prop.vert.qsb">shaders/prop.vert.qsb</file>
+        <file alias="prop.frag.qsb">shaders/prop.frag.qsb</file>
+        <file alias="sprite.vert.qsb">shaders/sprite.vert.qsb</file>
+        <file alias="sprite.frag.qsb">shaders/sprite.frag.qsb</file>
+        <file alias="tint.frag.qsb">shaders/tint.frag.qsb</file>
+        <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
+        <file alias="tree.frag.qsb">shaders/tree.frag.qsb</file>
     </qresource>
 </RCC>

@@ -10,6 +10,7 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QtDebug>
 #include <QMouseEvent>
 #include <QPainter>
@@ -152,15 +153,52 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     }
 }
 
+bool RaceView::gpuWanted()
+{
+#ifdef MT_COURSE_GPU
+    bool given = false;
+    const int asked = qEnvironmentVariableIntValue("MT_COURSE_GPU", &given);
+    if (given)
+        return asked == 1;
+#ifdef Q_OS_WASM
+    return false;
+#else
+    // Headless test runs have no graphics card to draw with.
+    const QString platform = QGuiApplication::platformName();
+    return platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
+#endif
+#else
+    return false;
+#endif
+}
+
+void RaceView::leaveGpu(const QString &why)
+{
+    if (!m_gpuView)
+        return;
+    qWarning().noquote() << QStringLiteral("Course view on the CPU: %1").arg(why);
+    m_gpuFailed = true;
+    m_gpuView->hide();
+    m_gpuView->deleteLater();
+    m_gpuView = nullptr;
+    m_overlay->hide();
+    m_overlay->deleteLater();
+    m_overlay = nullptr;
+    update();
+}
+
 void RaceView::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
 #ifdef MT_COURSE_GPU
-    // A trial: the road view drawn by the graphics card. Only once shown: a
-    // view rendered without a window (a test, a screenshot) stays on the CPU.
-    if (!m_gpuView && qEnvironmentVariableIntValue("MT_COURSE_GPU") == 1 && m_race->course().surroundings()) {
-        m_gpuView = new CourseGpuView(this);
+    // The road view drawn by the graphics card. Only once shown: a view
+    // rendered without a window (a test, a screenshot) stays on the CPU.
+    if (!m_gpuView && !m_gpuFailed && gpuWanted() && m_race->course().surroundings()) {
+        auto *gpuView = new CourseGpuView(this);
+        m_gpuView = gpuView;
         m_gpuView->setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(gpuView, &QRhiWidget::renderFailed, this,
+                [this]() { leaveGpu(QStringLiteral("the graphics card cannot draw it")); });
         m_overlay = new RaceOverlay(this);
         m_gpuView->setGeometry(mapRect().toAlignedRect());
         m_overlay->setGeometry(rect());

@@ -392,8 +392,8 @@ int main(int argc, char *argv[]) {
             race.step(0.25);
             view.addRideTime(0.25);
         }
-        // The GPU course view needs a window: show it (MT_COURSE_GPU=1).
-        if (qEnvironmentVariableIntValue("MT_COURSE_GPU") == 1) {
+        // The GPU course view needs a window: show it (MT_COURSE_GPU=0 keeps the CPU, unshown).
+        if (RaceView::gpuWanted()) {
             view.show();
             QCoreApplication::processEvents();
         }

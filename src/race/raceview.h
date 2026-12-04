@@ -102,12 +102,58 @@ public:
         double horizonShare = 0.5;  // where the level horizon is, down the road view (0..1)
         QColor skyTop;
         QColor skyHorizon;
+        QColor tint = Qt::white;    // the whole view is multiplied by it
         QVector<GpuVertex> road;    // triangles
     };
+    /// A tree for the graphics card: where it stands (map metres, the
+    /// ground's real height) and which picture.
+    struct GpuTree {
+        float eastM, northM, elevationM, heightM;
+        float picture;
+    };
+    /// Every tree along the course, worked out once, by the same rules (and
+    /// the same dice) as the trees the CPU draws near you.
+    const QVector<GpuTree> &gpuTrees() const;
+    /// A corner of a building's wall or roof for the graphics card; the
+    /// windows are drawn by the shader from the wall's own coordinates.
+    struct GpuBuildingVertex {
+        float eastM, northM, baseM;
+        quint32 rgba;
+        float alongM, upM, wallM, windows;   // windows across the wall: 0 a band of glass, -1 none (a roof)
+        float floors, sun, cornice, wallHeightM;
+        quint32 shutterRgba;                 // 0: no shutters
+    };
+    /// Every building on the course as triangles, worked out once.
+    const QVector<GpuBuildingVertex> &gpuBuildings() const;
+    /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
+    struct GpuProp {
+        float eastM, northM, elevationM, kind;
+    };
+    /// Every post and lamp along the course, worked out with the trees.
+    const QVector<GpuProp> &gpuProps() const;
+    /// How far trees and props are drawn.
+    static double gpuTreeRangeM();
+    static double gpuPropRangeM();
+    /// A CPU-drawn sprite (a rider, a landmark, a banner) on the graphics
+    /// card's layer: where it is (in the view's pixels) and how deep.
+    struct GpuSprite {
+        QRectF bounds;
+        double depthM;
+    };
+    /// Paints the riders, landmarks and banners for the view's camera now
+    /// onto \a layer (transparent where nothing is) and lists them.
+    void paintGpuSprites(QPainter &layer, const QSizeF &areaPx, QVector<GpuSprite> &sprites) const;
+    /// The tree pictures, by GpuTree::picture.
+    static QStringList gpuTreePictures();
     /// Moves the camera on to now, as a CPU frame does. \a areaPx: the road view's size.
     GpuFrame gpuFrame(const QSizeF &areaPx) const;
-    /// The course is drawn on the graphics card (MT_COURSE_GPU=1 where built with it).
+    /// The course is drawn on the graphics card: by default where built with
+    /// it, on the CPU with MT_COURSE_GPU=0 or when the card cannot draw.
     bool drawsOnGpu() const { return m_gpuView != nullptr; }
+    /// Whether a shown course view will try the graphics card.
+    static bool gpuWanted();
+    /// Back to drawing on the CPU for good (no graphics card, or only a software one).
+    void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
     double gpuRecordMs() const;
     double gpuDrawMs() const;
@@ -135,6 +181,13 @@ private:
     /// The road view, left of the standings and above the profile.
     QRectF mapRect() const;
     QWidget *m_gpuView = nullptr;
+    bool m_gpuFailed = false;
+    mutable QVector<GpuTree> m_gpuTrees;
+    mutable bool m_gpuTreesBuilt = false;
+    mutable QVector<GpuProp> m_gpuProps;
+    mutable QVector<GpuSprite> *m_gpuSpriteSink = nullptr;   // set during the sprite pass
+    mutable QVector<GpuBuildingVertex> m_gpuBuildings;
+    mutable bool m_gpuBuildingsBuilt = false;
     QWidget *m_overlay = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;

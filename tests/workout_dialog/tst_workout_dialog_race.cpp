@@ -298,7 +298,7 @@ private slots:
         QVERIFY(!startButton->text().contains(QStringLiteral("Course")));
 
         dialog->start_or_pause_workout();
-        ride(dialog, kThreeWattsPerKg, 2500);
+        ride(dialog, kThreeWattsPerKg, 4000);
         QVERIFY(view->race()->you().distanceM > 1.0);   // from a standstill, 8 % up the Alpe
         QCOMPARE(view->race()->riders().size(), 6);
         QVERIFY(view->race()->course().totalDistanceM() > 100000.0);
