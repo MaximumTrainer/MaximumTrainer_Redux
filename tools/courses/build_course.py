@@ -39,7 +39,7 @@ ROUTERS = {
 COURSES = {
     "central-park": {
         "name": "Central Park loop",
-        "place": "New York, USA",
+        "place": "Central Park, New York, USA",
         "laps": 2,
         "loop": True,
         "router": "bike",
@@ -68,7 +68,7 @@ COURSES = {
     },
     "mont-royal": {
         "name": "Mont-Royal circuit",
-        "place": "Montréal, Canada",
+        "place": "Mont Royal, Montréal, Canada",
         "laps": 3,
         "climbs": [{"name": "Camillien-Houde", "atM": 1200, "fromM": 400, "toM": 2200},
                    {"name": "Côte de la Polytechnique", "atM": 6200, "fromM": 5800, "toM": 6600},

@@ -599,7 +599,7 @@ private slots:
         const QDateTime when(QDate(2026, 12, 1), QTime(9, 0));
         CourseRecords records = CourseRecords::load(course->id());
         const RaceCourse::NamedClimb &houde = course->climbs().constFirst();
-        QCOMPARE(houde.key, QStringLiteral("Camillien-Houde"));
+        QCOMPARE(houde.name, QStringLiteral("Camillien-Houde"));
         QVERIFY(records.offerRide({4000.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 9.0f, 17.0f}}));
         QVERIFY(records.offerClimb(houde.key, {500.0, when, houde.lengthM, {0.0f, 3.0f, 7.0f}}));
         QVERIFY(records.save());

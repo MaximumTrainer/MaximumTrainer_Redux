@@ -121,7 +121,9 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
         });
         if (named != names.cend()) {
             climb.name = named->name;
-            climb.key = named->name;
+            // Its foot and top too: a best only counts on the same stretch
+            // of road, so moving either starts the climb's records afresh.
+            climb.key = QStringLiteral("%1@%2-%3").arg(named->name).arg(qRound(climb.startM)).arg(qRound(climb.endM()));
         } else {
             climb.name = QCoreApplication::translate("RaceCourse", "Climb at %1 km").arg(climb.startM / 1000.0, 0, 'f', 1);
             climb.key = QStringLiteral("at-%1").arg(qRound(climb.startM / 100.0) * 100);

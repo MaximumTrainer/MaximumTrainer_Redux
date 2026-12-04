@@ -1229,7 +1229,10 @@ void TstRace::climbs_areFoundOncePerLapAndNamed()
     QCOMPARE(montRoyal.climbs().size(), 3 * montRoyal.laps());
     const RaceCourse::NamedClimb &third = montRoyal.climbs().at(6);
     QCOMPARE(third.lap, 3);
-    QCOMPARE(third.key, QStringLiteral("Camillien-Houde"));
+    // The same key every lap, and it names the stretch of road: moving the
+    // foot or the top makes a new key, so an old best cannot match.
+    QCOMPARE(third.key, montRoyal.climbs().at(0).key);
+    QCOMPARE(third.key, QStringLiteral("Camillien-Houde@400-2200"));
     QVERIFY(qAbs(third.startM - montRoyal.climbs().at(0).startM - 2 * montRoyal.lapDistanceM()) < 0.01);
 
     const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));
