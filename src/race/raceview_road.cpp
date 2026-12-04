@@ -1084,34 +1084,88 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                         detail(QColor(0xb0, 0x4a, 0x3c), from - 0.1 / wallM, to + 0.1 / wallM, low - 0.35 * metre, low);
                 }
             }
-            // Wooden balconies on an Alpine house, stacked ones on a Montreal plex.
-            if ((look.style == HouseStyle::Alpine && floor > 0)
-                || (look.style == HouseStyle::Montreal && heightM < kHouseBelowM && floor > 0))
-                detail(look.style == HouseStyle::Alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x3a, 0x3a, 0x3e),
-                       fromU + 0.6 / wallM, toU - 0.6 / wallM, low - 0.6 * metre, low + 0.3 * metre);
         }
-        // A plex's iron staircase, up the front from the pavement to the
-        // first-floor balcony.
-        if (look.style == HouseStyle::Montreal && heightM < kHouseBelowM && floors >= 2 && wallM > 7.0) {
-            constexpr double kRunM = 3.0;
-            const double fromStairU = toU - (kRunM + 0.9) / wallM;
-            const double toStairU = toU - 0.9 / wallM;
-            const double groundV = 1.0 / totalM;
-            const double landingV = (kFloorM + 1.4) / totalM;
-            auto slope = [&](double liftM, double thickM) {
-                const auto p0 = onWall(fromStairU, groundV + liftM / totalM);
-                const auto p1 = onWall(toStairU, landingV + liftM / totalM);
-                const auto p2 = onWall(toStairU, landingV + (liftM + thickM) / totalM);
-                const auto p3 = onWall(fromStairU, groundV + (liftM + thickM) / totalM);
-                if (p0 && p1 && p2 && p3)
-                    painter.drawPolygon(QPolygonF({p0->first, p1->first, p2->first, p3->first}));
+        // Balconies standing out from the wall: wooden ones on an Alpine
+        // house, stacked iron ones on a Montreal plex, with its staircase
+        // running up the front from the pavement to the first of them.
+        const bool alpine = look.style == HouseStyle::Alpine;
+        const bool plex = look.style == HouseStyle::Montreal && heightM < kHouseBelowM;
+        if ((alpine || plex) && floors >= 2) {
+            auto out = [&](double u, double upM, double outM) {
+                return lens.project(origin + along * static_cast<float>(u) + rise * static_cast<float>((upM + 1.0) / totalM)
+                                    + outward3d * static_cast<float>(outM));
             };
-            if (fromStairU > std::max(fromU, seenFromU)) {
-                painter.setBrush(fade(fade(shaded, QColor(0x3a, 0x3c, 0x40), shown), kGroundHaze, haze));
-                slope(0.0, 0.22);    // the stringer and the steps
-                slope(0.95, 0.08);   // the handrail
-                painter.setBrush(glassBrush);
+            auto face = [&](const QColor &colour, std::initializer_list<std::tuple<double, double, double>> corners) {
+                QPolygonF polygon;
+                for (const auto &[u, upM, outM] : corners) {
+                    const auto projected = out(u, upM, outM);
+                    if (!projected)
+                        return;
+                    polygon.append(projected->first);
+                }
+                painter.setBrush(fade(fade(shaded, colour, shown), kGroundHaze, haze));
+                painter.drawPolygon(polygon);
+            };
+            const QColor frame = alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x34, 0x36, 0x3a);
+            const QColor railing = alpine ? QColor(0x7a, 0x56, 0x38) : QColor(0x54, 0x56, 0x5a);
+            const double depthM = alpine ? 1.2 : 1.4;
+            const double fromBalconyU = std::max(fromU, seenFromU) + 0.5 / wallM;
+            const double toBalconyU = std::min(toU, seenToU) - 0.5 / wallM;
+            if (toBalconyU > fromBalconyU) {
+                for (int floor = 1; floor < floors && (alpine || floor <= 2); ++floor) {
+                    const double floorM = floor * kFloorM + 0.6;
+                    // The floor slab, its edge, then the railing along the front and at the ends.
+                    face(frame, {{fromBalconyU, floorM, 0.0}, {toBalconyU, floorM, 0.0}, {toBalconyU, floorM, depthM},
+                                 {fromBalconyU, floorM, depthM}});
+                    face(frame, {{fromBalconyU, floorM - 0.2, depthM}, {toBalconyU, floorM - 0.2, depthM},
+                                 {toBalconyU, floorM, depthM}, {fromBalconyU, floorM, depthM}});
+                    if (alpine) {
+                        face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
+                                       {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
+                    } else {
+                        const double barU = 0.6 / wallM;
+                        for (double u = fromBalconyU; u <= toBalconyU + 1e-9; u += barU)
+                            face(railing, {{u - 0.03 / wallM, floorM, depthM}, {u + 0.03 / wallM, floorM, depthM},
+                                           {u + 0.03 / wallM, floorM + 1.0, depthM}, {u - 0.03 / wallM, floorM + 1.0, depthM}});
+                        face(frame, {{fromBalconyU, floorM + 0.92, depthM}, {toBalconyU, floorM + 0.92, depthM},
+                                     {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
+                    }
+                    for (const double endU : {fromBalconyU, toBalconyU})
+                        face(railing, {{endU, floorM + 0.92, 0.0}, {endU, floorM + 0.92, depthM},
+                                       {endU, floorM + 1.0, depthM}, {endU, floorM + 1.0, 0.0}});
+                }
+                constexpr double kRunM = 3.6;
+                const double stairFromU = toBalconyU - kRunM / wallM;
+                if (plex && wallM > 7.0 && stairFromU > fromBalconyU) {
+                    // A metre wide, out in front of the balcony over the
+                    // pavement, rising to a landing at its end.
+                    const double landingM = kFloorM + 0.6;
+                    const double innerM = depthM;
+                    const double outerM = depthM + 1.0;
+                    const double topU = toBalconyU - 1.0 / wallM;
+                    face(frame, {{topU, landingM, innerM}, {toBalconyU, landingM, innerM}, {toBalconyU, landingM, outerM},
+                                 {topU, landingM, outerM}});
+                    face(railing, {{stairFromU, 0.0, innerM}, {topU, landingM, innerM}, {topU, landingM, outerM},
+                                   {stairFromU, 0.0, outerM}});
+                    constexpr int kSteps = 14;
+                    for (int step = 1; step < kSteps; ++step) {
+                        const double share = static_cast<double>(step) / kSteps;
+                        const double u = stairFromU + (topU - stairFromU) * share;
+                        const double upM = landingM * share;
+                        face(frame, {{u, upM, innerM}, {u + 0.06 / wallM, upM, innerM}, {u + 0.06 / wallM, upM, outerM},
+                                     {u, upM, outerM}});
+                    }
+                    for (const double sideM : {innerM, outerM}) {
+                        face(frame, {{stairFromU, -0.25, sideM}, {topU, landingM - 0.25, sideM}, {topU, landingM, sideM},
+                                     {stairFromU, 0.0, sideM}});
+                        face(frame, {{stairFromU, 0.9, sideM}, {topU, landingM + 0.9, sideM}, {topU, landingM + 0.98, sideM},
+                                     {stairFromU, 0.98, sideM}});
+                    }
+                    face(frame, {{toBalconyU, landingM + 0.9, outerM}, {topU, landingM + 0.9, outerM},
+                                 {topU, landingM + 0.98, outerM}, {toBalconyU, landingM + 0.98, outerM}});
+                }
             }
+            painter.setBrush(glassBrush);
         }
         // A brownstone's or a plex's cornice along the top.
         if (rowHouse)
