@@ -162,6 +162,17 @@ bool Surroundings::nearMappedTree(const QPointF &mapMetres, double radiusM) cons
 
 bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
 {
+    // A landmark drawn in full keeps the ground around it clear, as its map
+    // building did.
+    for (const Landmark &landmark : m_landmarks) {
+        const double clearM = landmark.kind == QLatin1String("chalet") ? 30.0
+            : landmark.kind == QLatin1String("dome")                    ? 45.0
+            : landmark.kind == QLatin1String("chapel")                  ? 22.0
+            : landmark.kind == QLatin1String("windmill")                ? 14.0
+                                                                       : 0.0;
+        if (clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < clearM + marginM)
+            return true;
+    }
     for (int x = cellOf(mapMetres.x() - marginM); x <= cellOf(mapMetres.x() + marginM); ++x)
         for (int y = cellOf(mapMetres.y() - marginM); y <= cellOf(mapMetres.y() + marginM); ++y) {
             const auto cell = m_buildingCells.constFind(cellKey(x, y));

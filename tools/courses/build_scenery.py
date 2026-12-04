@@ -140,8 +140,8 @@ COURSES = {
         "style": "paris", "place_signs": False, "guard_rails": False,
         "landmarks": [
             {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
-            # The Moulin de Longchamp, by the course; it stands in for its map building.
-            {"kind": "windmill", "lat": 48.86379, "lon": 2.23523, "height": 20, "replaces": 1},
+            # The Moulin de Longchamp, by the course; it stands in for the mill and the house beside it.
+            {"kind": "windmill", "lat": 48.86379, "lon": 2.23523, "height": 20, "replaces": 18},
         ],
     },
     "mont-royal": {
