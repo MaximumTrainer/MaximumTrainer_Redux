@@ -1029,6 +1029,9 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         const double acrossPx = std::max(QLineF(a->first, b->first).length(), QLineF(d->first, c->first).length())
             / std::max(0.05, toU - fromU);
         const double floorPx = wallPx / floors;
+        // Small details only once they are big enough to see: drawn far off
+        // they cost as much and show nothing.
+        const double metrePx = floorPx / kFloorM;
         const double tall = windows > 0 ? std::clamp((floorPx - 4.0) / 6.0, 0.0, 1.0) : std::clamp((floorPx - 3.0) / 4.0, 0.0, 1.0);
         const double wide = windows > 0 ? std::clamp((acrossPx / windows - 4.0) / 8.0, 0.0, 1.0) : 1.0;
         const double shown = std::min(tall, wide);
@@ -1076,7 +1079,7 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                       && !(floor == 0 && behindAwning(middle))))
                     continue;
                 pane(from, to, low, high, 1.5);
-                if (shuttered) {
+                if (shuttered && metrePx >= 1.5) {
                     const double leaf = 0.55 / wallM;
                     detail(shutter, from - leaf, from - 0.05 / wallM, low - 0.1 * metre, high + 0.1 * metre);
                     detail(shutter, to + 0.05 / wallM, to + leaf, low - 0.1 * metre, high + 0.1 * metre);
@@ -1090,7 +1093,13 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         // running up the front from the pavement to the first of them.
         const bool alpine = look.style == HouseStyle::Alpine;
         const bool plex = look.style == HouseStyle::Montreal && heightM < kHouseBelowM;
-        if ((alpine || plex) && floors >= 2) {
+        constexpr double kBalconyPx = 2.5;   // a metre on screen before balconies stand out
+        if ((alpine || plex) && floors >= 2 && metrePx < kBalconyPx) {
+            // Further off, a flat band where each balcony is.
+            const QColor band = alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x3a, 0x3a, 0x3e);
+            for (int floor = 1; floor < floors && (alpine || floor <= 2); ++floor)
+                detail(band, fromU + 0.5 / wallM, toU - 0.5 / wallM, (floor * kFloorM + 1.4) / totalM, (floor * kFloorM + 2.6) / totalM);
+        } else if ((alpine || plex) && floors >= 2) {
             auto out = [&](double u, double upM, double outM) {
                 return lens.project(origin + along * static_cast<float>(u) + rise * static_cast<float>((upM + 1.0) / totalM)
                                     + outward3d * static_cast<float>(outM));
@@ -1122,6 +1131,10 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                     if (alpine) {
                         face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
                                        {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
+                    } else if (metrePx < 7.0) {
+                        // Bars too close together to tell apart: the railing as one.
+                        face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
+                                       {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}});
                     } else {
                         const int bars = std::max(1, static_cast<int>((toBalconyU - fromBalconyU) * wallM / 0.6));
                         for (int bar = 0; bar <= bars; ++bar) {
@@ -1136,9 +1149,10 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                         face(railing, {{endU, floorM + 0.92, 0.0}, {endU, floorM + 0.92, depthM},
                                        {endU, floorM + 1.0, depthM}, {endU, floorM + 1.0, 0.0}});
                 }
+                // One staircase, at the end of the wall (a near wall is drawn in pieces).
                 constexpr double kRunM = 3.6;
                 const double stairFromU = toBalconyU - kRunM / wallM;
-                if (plex && wallM > 7.0 && stairFromU > fromBalconyU) {
+                if (plex && wallM > 7.0 && stairFromU > fromBalconyU && part.toU >= 1.0 && seenToU >= 1.0) {
                     // A metre wide, out in front of the balcony over the
                     // pavement, rising to a landing at its end.
                     const double landingM = kFloorM + 0.6;
@@ -1150,7 +1164,7 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
                     face(railing, {{stairFromU, 0.0, innerM}, {topU, landingM, innerM}, {topU, landingM, outerM},
                                    {stairFromU, 0.0, outerM}});
                     constexpr int kSteps = 14;
-                    for (int step = 1; step < kSteps; ++step) {
+                    for (int step = 1; step < kSteps && metrePx >= 7.0; ++step) {
                         const double share = static_cast<double>(step) / kSteps;
                         const double u = stairFromU + (topU - stairFromU) * share;
                         const double upM = landingM * share;
