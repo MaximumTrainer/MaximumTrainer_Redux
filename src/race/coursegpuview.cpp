@@ -107,6 +107,9 @@ void CourseGpuView::releaseResources()
     m_skyPipeline.reset();
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
+    m_riderPipeline.reset();
+    m_riderVertices.reset();
+    m_riderCapacity = 0;
     m_bindings.reset();
     m_frameUniforms.reset();
     m_skyVertices.reset();
@@ -290,6 +293,25 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
                               {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
     m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true);
     m_roadPipeline = pipeline(QStringLiteral("world"), meshLayout, true);
+    // The riders: solid, premultiplied, some of them see-through.
+    m_riderPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_riderPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},
+                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("world.frag"))}});
+    m_riderPipeline->setVertexInputLayout(meshLayout);
+    m_riderPipeline->setShaderResourceBindings(m_bindings.get());
+    m_riderPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_riderPipeline->setSampleCount(sampleCount());
+    m_riderPipeline->setDepthTest(true);
+    m_riderPipeline->setDepthWrite(true);
+    m_riderPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    QRhiGraphicsPipeline::TargetBlend riderBlend;
+    riderBlend.enable = true;
+    riderBlend.srcColor = QRhiGraphicsPipeline::One;
+    riderBlend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    riderBlend.srcAlpha = QRhiGraphicsPipeline::One;
+    riderBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    m_riderPipeline->setTargetBlends({riderBlend});
+    m_riderPipeline->create();
 
     QRhiVertexInputLayout buildingLayout;
     buildingLayout.setBindings({{sizeof(RaceView::GpuBuildingVertex)}});
@@ -494,6 +516,17 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             updates->uploadTexture(m_spriteTexture.get(), QRhiTextureUploadDescription({0, 0, part}));
         }
     }
+    const QVector<RaceView::GpuVertex> riders = m_view->gpuRiders();
+    const auto riderCount = static_cast<quint32>(riders.size());
+    if (riderCount > m_riderCapacity) {
+        m_riderCapacity = riderCount + riderCount / 2;
+        m_riderVertices.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+                                               static_cast<quint32>(sizeof(RaceView::GpuVertex) * m_riderCapacity)));
+        m_riderVertices->create();
+    }
+    if (riderCount > 0)
+        updates->updateDynamicBuffer(m_riderVertices.get(), 0, static_cast<quint32>(sizeof(RaceView::GpuVertex) * riderCount),
+                                     riders.constData());
     const auto spriteCount = static_cast<quint32>(spriteCorners.size() / kSpriteFloats);
     if (spriteCount > m_spriteCapacity) {
         m_spriteCapacity = spriteCount + spriteCount / 2;
@@ -547,6 +580,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput road(m_roadVertices.get(), 0);
         commands->setVertexInput(0, 1, &road);
         commands->draw(roadCount);
+    }
+    if (riderCount > 0) {
+        commands->setGraphicsPipeline(m_riderPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
+        commands->setVertexInput(0, 1, &riderInput);
+        commands->draw(riderCount);
     }
     if (spriteCount > 0) {
         commands->setGraphicsPipeline(m_spritePipeline.get());

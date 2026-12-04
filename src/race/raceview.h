@@ -146,6 +146,8 @@ public:
     /// where nothing is), and lists them. One that does not fit is left out.
     void paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
                          QVector<GpuSprite> &sprites) const;
+    /// The riders as solid shapes, built by the last sprite pass: the see-through ones last.
+    QVector<GpuVertex> gpuRiders() const { return m_gpuRiders + m_gpuRidersSeeThrough; }
     /// The last sprite pass left a sprite out: the atlas is too small.
     bool gpuAtlasFull() const { return m_gpuAtlas.full; }
     /// The tree pictures, by GpuTree::picture.
@@ -227,6 +229,8 @@ private:
         }
     };
     mutable GpuAtlasShelves m_gpuAtlas;
+    mutable QVector<GpuVertex> m_gpuRiders;              // built during the sprite pass
+    mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
     QWidget *m_overlay = nullptr;

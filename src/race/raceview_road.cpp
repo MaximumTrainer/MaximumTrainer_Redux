@@ -166,10 +166,11 @@ struct RiderLook {
 // through the frame (tilted when leaning). Out of the saddle the bike rocks
 // from side to side with each stroke while the rider stays over it. Returns
 // the screen y of the top of the helmet (for the name tag), or nothing when
-// off screen.
+// off screen. Without \a bodyToo only the race number is painted: the
+// graphics card draws the rest (buildRider).
 std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVector3D &ground, const QVector3D &forward,
                                 const QVector3D &right, const QVector3D &up, const QVector3D &cameraForward,
-                                const RiderLook &look)
+                                const RiderLook &look, bool bodyToo = true)
 {
     const auto groundOnScreen = lens.project(ground);
     if (!groundOnScreen)
@@ -209,6 +210,8 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         return outline;
     };
     auto stroke = [&](const QColor &colour, double widthM, std::initializer_list<std::optional<QPointF>> points) {
+        if (!bodyToo)
+            return;
         QPolygonF line;
         for (const auto &projected : points) {
             if (!projected)
@@ -221,11 +224,11 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     };
 
     painter.setPen(Qt::NoPen);
-    if (!look.ghost) {
+    if (!look.ghost && bodyToo) {
         painter.setBrush(QColor(0, 0, 0, 70));
         painter.drawPolygon(ring(0.75, 0.3));
     }
-    if (look.drafting) {
+    if (look.drafting && bodyToo) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(kDraft, std::max(1.5, 0.06 * pxPerM)));
         painter.drawPolygon(ring(0.95, 0.5));
@@ -234,10 +237,12 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         const auto body = at(0.0, 0.0, 0.8);
         if (!body)
             return std::nullopt;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(look.jersey);
         const double radius = std::max(1.5, 0.35 * pxPerM);
-        painter.drawEllipse(*body, radius, radius * 1.5);
+        if (bodyToo) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(look.jersey);
+            painter.drawEllipse(*body, radius, radius * 1.5);
+        }
         return body->y() - radius * 1.5;
     }
 
@@ -245,6 +250,8 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     constexpr double kWheelR = 0.34;
     constexpr double kHubM = 0.5;
     for (const double hub : {-kHubM, kHubM}) {
+        if (!bodyToo)
+            break;
         QPolygonF wheel;
         for (int step = 0; step <= 16; ++step) {
             const double angle = step * M_PI / 8.0;
@@ -330,8 +337,10 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         return std::nullopt;
     const double headR = lens.pixels(0.12, head->second);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(look.jersey.darker(140));
-    painter.drawEllipse(head->first, headR, headR);
+    if (bodyToo) {
+        painter.setBrush(look.jersey.darker(140));
+        painter.drawEllipse(head->first, headR, headR);
+    }
 
     // The race number on the back, while you see the rider's back.
     const double fromBehind = QVector3D::dotProduct(forward, cameraForward);
@@ -2011,6 +2020,242 @@ quint32 packColour(const QColor &colour)
     return static_cast<quint32>(colour.red()) | (static_cast<quint32>(colour.green()) << 8)
         | (static_cast<quint32>(colour.blue()) << 16) | (static_cast<quint32>(colour.alpha()) << 24);
 }
+
+// Triangles for the graphics card, each face lit by the sun.
+class RiderMesh
+{
+public:
+    explicit RiderMesh(QVector<RaceView::GpuVertex> &out, double opacity) : m_out(out), m_opacity(opacity) {}
+
+    /// A face of a shape around \a inside, lit on its outer side.
+    void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
+                  const QColor &colour)
+    {
+        QVector3D normal = QVector3D::crossProduct(b - a, c - a);
+        if (normal.lengthSquared() < 1e-12f)
+            return;
+        normal.normalize();
+        if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
+            normal = -normal;
+        const double sun = std::max(0.0f, QVector3D::dotProduct(normal, kSun));
+        const double sky = 0.5 + 0.5 * normal.y();
+        add(a, b, c, colour, 0.42 + 0.18 * sky + 0.5 * sun);
+    }
+    /// A flat shape on the ground, unlit.
+    void flat(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour) { add(a, b, c, colour, 1.0); }
+    /// A tube from \a from to \a to, \a sides round, \a radius at each end.
+    void tube(const QVector3D &from, const QVector3D &to, double fromRadius, double toRadius, const QColor &colour, int sides = 6)
+    {
+        const QVector3D axis = to - from;
+        if (axis.lengthSquared() < 1e-8f)
+            return;
+        const QVector3D along = axis.normalized();
+        const QVector3D helper = std::abs(along.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
+        const QVector3D first = QVector3D::crossProduct(along, helper).normalized();
+        const QVector3D second = QVector3D::crossProduct(along, first);
+        auto rim = [&](const QVector3D &centre, double radius, int step) {
+            const double angle = 2.0 * M_PI * step / sides;
+            return centre + (first * static_cast<float>(std::cos(angle)) + second * static_cast<float>(std::sin(angle)))
+                * static_cast<float>(radius);
+        };
+        const QVector3D middle = (from + to) / 2.0f;
+        for (int step = 0; step < sides; ++step) {
+            const QVector3D a = rim(from, fromRadius, step), b = rim(from, fromRadius, step + 1);
+            const QVector3D c = rim(to, toRadius, step + 1), d = rim(to, toRadius, step);
+            triangle(a, b, c, middle, colour);
+            triangle(a, c, d, middle, colour);
+            triangle(from, b, a, middle, colour);
+            triangle(to, d, c, middle, colour);
+        }
+    }
+    /// A ball, a little squashed along \a up by \a squash.
+    void ball(const QVector3D &centre, double radius, const QColor &colour, const QVector3D &up = {0, 1, 0}, double squash = 1.0)
+    {
+        constexpr int kRings = 5;
+        constexpr int kSegments = 8;
+        const QVector3D helper = std::abs(up.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
+        const QVector3D first = QVector3D::crossProduct(up, helper).normalized();
+        const QVector3D second = QVector3D::crossProduct(up, first);
+        auto at = [&](int ring, int segment) {
+            const double polar = M_PI * ring / kRings;
+            const double around = 2.0 * M_PI * segment / kSegments;
+            return centre + (up * static_cast<float>(std::cos(polar) * squash)
+                             + (first * static_cast<float>(std::cos(around)) + second * static_cast<float>(std::sin(around)))
+                                 * static_cast<float>(std::sin(polar)))
+                * static_cast<float>(radius);
+        };
+        for (int ring = 0; ring < kRings; ++ring)
+            for (int segment = 0; segment < kSegments; ++segment) {
+                triangle(at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1), centre, colour);
+                triangle(at(ring, segment), at(ring + 1, segment + 1), at(ring, segment + 1), centre, colour);
+            }
+    }
+
+private:
+    static inline const QVector3D kSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+    void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour, double light)
+    {
+        const double alpha = colour.alphaF() * m_opacity;
+        // Premultiplied, as the pipeline blends.
+        auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * light * alpha)), 0, 255); };
+        const QColor lit(channel(colour.red()), channel(colour.green()), channel(colour.blue()),
+                         std::clamp(static_cast<int>(std::lround(255.0 * alpha)), 0, 255));
+        const quint32 rgba = packColour(lit);
+        for (const QVector3D *corner : {&a, &b, &c})
+            m_out.append({corner->x(), corner->y(), corner->z(), rgba});
+    }
+    QVector<RaceView::GpuVertex> &m_out;
+    double m_opacity;
+};
+
+// The rider drawRider paints, as solid shapes for the graphics card: the same
+// skeleton, poses and pedalling, seen from any side and lit by the sun.
+void buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground, const QVector3D &forward,
+                const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near)
+{
+    RiderMesh mesh(out, opacity);
+    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
+    const bool sprint = look.pose == Pose::Sprinting;
+    const double drive = -std::cos(look.pedalPhase);
+    const double rock = sprint ? -rockAmplitude * drive : rockAmplitude * std::sin(look.pedalPhase);
+    auto tilted = [&](double angle) {
+        return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
+    };
+    const QVector3D bikeUp = tilted(rock);
+    const QVector3D bodyUp = tilted((sprint ? -0.15 : -0.25) * rock);
+    auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
+        const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
+        return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
+            + upAxis * static_cast<float>(upM);
+    };
+    const QVector3D level(0, 1, 0);
+    auto at = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bikeUp); };
+    auto body = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bodyUp); };
+    const int sides = near ? 6 : 4;
+
+    // The shadow and, under you while drafting, the draft ring: flat on the road.
+    auto ring = [&](double alongR, double acrossR, double lift, int step) {
+        const double angle = step * M_PI / 12.0;
+        return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
+    };
+    constexpr double kOverRoadM = 0.08;   // the road's paint is 6 cm up
+    if (!look.ghost)
+        for (int step = 0; step < 24; ++step)
+            mesh.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step), ring(0.75, 0.3, kOverRoadM, step + 1),
+                      QColor(0, 0, 0, 70));
+    if (look.drafting)
+        for (int step = 0; step < 24; ++step) {
+            const double lift = kOverRoadM + 0.005;
+            const QVector3D a = ring(0.9, 0.46, lift, step), b = ring(0.9, 0.46, lift, step + 1);
+            const QVector3D c = ring(1.0, 0.54, lift, step + 1), d = ring(1.0, 0.54, lift, step);
+            mesh.flat(a, b, c, kDraft);
+            mesh.flat(a, c, d, kDraft);
+        }
+
+    // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
+    constexpr double kWheelR = 0.34;
+    constexpr double kHubM = 0.5;
+    const int wheelSteps = near ? 16 : 10;
+    const QColor rim(0x6a, 0x6e, 0x76);
+    for (const double hub : {-kHubM, kHubM}) {
+        auto onWheel = [&](double radius, int step) {
+            const double angle = 2.0 * M_PI * step / wheelSteps;
+            return at(hub + radius * std::cos(angle), 0.0, kWheelR + radius * std::sin(angle));
+        };
+        for (int step = 0; step < wheelSteps; ++step) {
+            mesh.tube(onWheel(kWheelR - 0.012, step), onWheel(kWheelR - 0.012, step + 1), 0.016, 0.016, kTyre, 4);
+            if (near)
+                mesh.tube(onWheel(kWheelR - 0.05, step), onWheel(kWheelR - 0.05, step + 1), 0.012, 0.012, rim, 4);
+        }
+        if (near)
+            for (int spoke = 0; spoke < 4; ++spoke)
+                mesh.tube(at(hub, 0, kWheelR), onWheel(kWheelR - 0.05, spoke * wheelSteps / 4), 0.004, 0.004, rim, 3);
+        mesh.tube(at(hub, -0.05, kWheelR), at(hub, 0.05, kWheelR), 0.02, 0.02, kTyre, 4);
+    }
+    // Frame, fork, seat post and saddle, bars.
+    const QColor frame(0x3a, 0x3d, 0x44);
+    const QColor tape(0x22, 0x23, 0x27);
+    const QVector3D bottomBracket = at(-0.05, 0, 0.3);
+    const QVector3D seatTop = at(-0.2, 0, 0.85);
+    const QVector3D headTop = at(0.42, 0, 0.92);
+    for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
+             {at(-kHubM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
+             {bottomBracket, headTop}, {headTop, at(kHubM, 0, kWheelR)}, {at(-kHubM, 0, kWheelR), seatTop},
+             {headTop, at(0.48, 0, 0.95)}})
+        mesh.tube(from, to, 0.02, 0.02, frame, sides);
+    mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
+    mesh.tube(at(0.48, -0.2, 0.95), at(0.48, 0.2, 0.95), 0.016, 0.016, tape, sides);
+    for (const int side : {-1, 1}) {
+        const QVector3D drop[] = {at(0.48, side * 0.2, 0.95), at(0.54, side * 0.2, 0.97), at(0.57, side * 0.2, 0.9),
+                                  at(0.54, side * 0.2, 0.83), at(0.47, side * 0.2, 0.84)};
+        for (int piece = 0; piece + 1 < 5; ++piece)
+            mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
+    }
+
+    struct Stance {
+        double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
+    };
+    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.12, 1.1, 0.46, 1.28, 0.16, 0.13}
+        : look.pose == Pose::Climbing                  ? Stance{0.04, 1.12, 0.3, 1.42, 0.13, 0.16}
+                                                       : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
+    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : 0.0;
+    const double roll = sprint ? drive : 0.0;
+    const double hipAlong = stance.hipAlong;
+    const double hipUp = stance.hipUp - bob;
+    const double shoulderAlong = stance.shoulderAlong;
+    const double shoulderUp = stance.shoulderUp - bob * 0.8;
+
+    // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
+    constexpr double kCrankM = 0.17;
+    const QColor skin(0xd9, 0xa8, 0x82);
+    for (const int side : {-1, 1}) {
+        const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
+        const double footAlong = -0.05 + kCrankM * std::cos(angle);
+        const double footUp = 0.3 + kCrankM * std::sin(angle);
+        const double kneeAlong = (hipAlong + footAlong) / 2.0 + (look.pose == Pose::Seated ? 0.2 : 0.14);
+        const double kneeUp = (hipUp + footUp) / 2.0 + 0.1;
+        const QVector3D hip = body(hipAlong, side * 0.1, hipUp);
+        const QVector3D knee = body(kneeAlong, side * 0.12, kneeUp);
+        const QVector3D foot = at(footAlong, side * 0.12, footUp);
+        mesh.tube(hip, knee, 0.08, 0.055, kShorts, sides);
+        mesh.tube(knee, foot, 0.05, 0.035, near ? skin : kShorts.lighter(130), sides);
+        mesh.tube(at(footAlong - 0.05, side * 0.12, footUp), at(footAlong + 0.08, side * 0.12, footUp), 0.035, 0.03,
+                  Qt::white, 4);
+        mesh.tube(at(-0.05, side * 0.08, 0.3), at(footAlong, side * 0.1, footUp), 0.012, 0.012, frame, 4);
+    }
+
+    // The back, shoulders, arms to the bars (in the drops for a sprint), the helmet.
+    const QColor jersey = look.sprintFlash ? kSprint : look.jersey;
+    const QVector3D hipCentre = body(hipAlong + 0.02, 0, hipUp + 0.04);
+    const QVector3D shoulderCentre = body(shoulderAlong, 0, shoulderUp);
+    mesh.tube(hipCentre, shoulderCentre, 0.15, 0.17, jersey, near ? 8 : 5);
+    auto shoulderOn = [&](int side) {
+        const double pull = side * roll;
+        return body(shoulderAlong + 0.05 * pull, side * 0.17, shoulderUp - 0.01 - 0.06 * pull);
+    };
+    mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
+    for (const int side : {-1, 1}) {
+        const QVector3D shoulder = shoulderOn(side);
+        const QVector3D hand = sprint ? at(0.53, side * 0.2, 0.86) : at(0.52, side * 0.2, 0.97);
+        const QColor sleeve = jersey.darker(115);
+        if (sprint) {
+            const double pull = side * roll;
+            const QVector3D elbow = body(0.38 - 0.04 * pull, side * (0.3 + 0.07 * pull), 0.98 - 0.05 * pull);
+            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
+            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
+        } else {
+            const QVector3D elbow = (shoulder + hand) / 2.0f - bodyUp * 0.04f;
+            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
+            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
+        }
+    }
+    const QVector3D head = point(shoulderAlong + stance.headAlong, sprint ? 0.02 * roll : 0.0,
+                                 shoulderUp + stance.headUp + bob * 0.5, bodyUp);
+    mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
+    mesh.ball(head, 0.11, skin, bodyUp);
+    // The helmet: a shell over the top of the head, stretched back.
+    mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, look.jersey.darker(140), bodyUp, 0.8);
+}
 } // namespace
 
 QStringList RaceView::gpuTreePictures()
@@ -2380,6 +2625,8 @@ void RaceView::paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const Q
 {
     m_gpuSpriteSink = &sprites;
     m_gpuAtlas = GpuAtlasShelves{atlasSize};
+    m_gpuRiders.clear();
+    m_gpuRidersSeeThrough.clear();
     QPainter &layer = atlas;
     const auto done = qScopeGuard([this]() { m_gpuSpriteSink = nullptr; });
     paintRoad(layer, QRectF(QPointF(0, 0), areaPx));
@@ -2817,6 +3064,11 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     auto riderBounds = [](const QPointF &base, double pxPerM) {
         const double half = std::max(1.8 * pxPerM, 70.0);
         return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 3.0 * pxPerM + 30.0);
+    };
+    // Where a solid rider's race number and name tag can land.
+    auto tagBounds = [](const QPointF &base, double pxPerM) {
+        const double half = std::max(0.6 * pxPerM, 70.0);
+        return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 2.0 * pxPerM + 30.0);
     };
     // The sprite pass for the graphics card: painted onto its layer, plainly
     // (the card's depth test does what the skyline clip does), and noted
@@ -3488,10 +3740,15 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
         const QString name = rider.name;
         const QPointF base = groundOnScreen->first;
+        // On the graphics card the rider is solid: the sprite keeps only its race number and name.
+        const bool solid = m_gpuSpriteSink != nullptr;
+        if (solid)
+            buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward, right, up, look, opacity,
+                       pxPerM > 25.0);
         sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, up, facing, base,
-                                                 pxPerM, look, opacity, tagged, name]() {
+                                                 pxPerM, look, opacity, tagged, name, solid]() {
             painter.setOpacity(opacity);
-            const std::optional<double> top = drawRider(painter, lens, ground, forward, right, up, facing, look);
+            const std::optional<double> top = drawRider(painter, lens, ground, forward, right, up, facing, look, !solid);
             painter.setOpacity(1.0);
             if (!top || !tagged || pxPerM < 6.0)
                 return;
@@ -3508,7 +3765,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.drawRoundedRect(tag, 4, 4);
             painter.setPen(Qt::white);
             painter.drawText(tag, Qt::AlignCenter, name);
-        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base), std::nullopt, {}, riderBounds(base, pxPerM)});
+        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base), std::nullopt, {},
+                        solid ? tagBounds(base, pxPerM) : riderBounds(base, pxPerM)});
+        if (solid)   // the number on its back, just in front of the solid rider
+            sprites.last().gpuForwardM = 0.4;
     }
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.

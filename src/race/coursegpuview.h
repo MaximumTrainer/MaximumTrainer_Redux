@@ -73,6 +73,9 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> m_spriteBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_spritePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_riderPipeline;
+    std::unique_ptr<QRhiBuffer> m_riderVertices;
+    quint32 m_riderCapacity = 0;   // vertices
     std::unique_ptr<QRhiTexture> m_spriteTexture;
     std::unique_ptr<QRhiSampler> m_spriteSampler;
     std::unique_ptr<QRhiBuffer> m_spriteVertices;
