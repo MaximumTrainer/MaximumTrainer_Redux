@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QPointF>
 #include <QVector>
+#include <QPixmap>
 #include <QWidget>
 
 #include <optional>
@@ -148,6 +149,11 @@ private:
     double m_paintTotalMs = 0.0;
     double m_paintWorstMs = 0.0;
     double m_recentPaintMs = 0.0;
+    // The overview's panel and route, drawn once per size and lap.
+    mutable QPixmap m_overviewBase;
+    mutable QRectF m_overviewBox;
+    mutable int m_overviewLeg = -1;
+    mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
     qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
