@@ -301,6 +301,11 @@ mt_add_test(race_dialog_tests
     QT Gui Widgets
     LIBS mt_core)
 
+mt_add_test(race_perf_tests
+    SOURCES race_perf/tst_race_perf.cpp
+    QT Gui Widgets
+    LIBS mt_core)
+
 mt_add_test(join_group_dialog_tests
     SOURCES join_group_dialog/tst_join_group_dialog.cpp
     QT Gui Widgets
