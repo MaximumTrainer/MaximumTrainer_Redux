@@ -257,6 +257,13 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     const QColor frame(0x3a, 0x3d, 0x44);
     stroke(frame, 0.035, {at(-kHubM, 0, kWheelR), at(-0.05, 0, 0.3), at(-0.2, 0, 0.85), at(0.42, 0, 0.92), at(kHubM, 0, kWheelR)});
     stroke(frame, 0.035, {at(-0.05, 0, 0.3), at(0.42, 0, 0.92)});
+    // A drop bar: stem, the bar across, hoods forward, drops curling down and back.
+    const QColor tape(0x22, 0x23, 0x27);
+    stroke(frame, 0.03, {at(0.42, 0, 0.92), at(0.48, 0, 0.95)});
+    stroke(tape, 0.028, {at(0.48, -0.2, 0.95), at(0.48, 0.2, 0.95)});
+    for (const int side : {-1, 1})
+        stroke(tape, 0.028, {at(0.48, side * 0.2, 0.95), at(0.54, side * 0.2, 0.97), at(0.57, side * 0.2, 0.9),
+                             at(0.54, side * 0.2, 0.83), at(0.47, side * 0.2, 0.84)});
 
     // Seated; climbing out of the saddle, standing on the pedals with the
     // hips well above the saddle, so the head rises over the seated riders;
@@ -305,7 +312,8 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         stroke(look.jersey, 0.16, {shoulderOn(-1), shoulderOn(1)});
     for (const int side : {-1, 1}) {
         const auto shoulder = shoulderOn(side);
-        const auto hand = at(0.44, side * 0.2, sprint ? 0.88 : 0.95);
+        // On the hoods; in the drops for a sprint.
+        const auto hand = sprint ? at(0.53, side * 0.2, 0.86) : at(0.52, side * 0.2, 0.97);
         if (sprint) {
             const double pull = side * roll;
             stroke(look.jersey.darker(115), 0.08,
