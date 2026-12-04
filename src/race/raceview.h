@@ -123,10 +123,6 @@ private:
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.
     double laneStepSec() const;
-    // Each rider's lane across the road and where they are on the way to it;
-    // kept between frames so riders don't hop sides.
-    mutable QVector<int> m_lanes;
-    mutable QVector<double> m_laneOffsets;
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading

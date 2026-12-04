@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -13,12 +14,26 @@ constexpr double kMinGapSpeedMps = 1.0;
 // near a wheel a rider may only ease off (soft-pedal, or feather the brakes) to
 // stay behind it instead of running past. Nobody is ever pushed along, so too
 // few watts means slipping back.
-constexpr double kWheelGapM = 1.5;
+constexpr double kWheelGapM = 2.0;        // front to front: a bike length and a little
+constexpr double kBikeLengthM = 1.8;
+constexpr double kSideBySideM = 1.0;      // closer than this along the road: beside, not behind
+constexpr double kInLineM = 0.75;         // closer than this sideways and you ride into each other
+constexpr double kAbreastM = 0.9;         // side by side, a shoulder apart
+constexpr double kBridgeRangeM = 40.0;    // a bot this close behind riders digs in to get back on
+constexpr double kBridgeEffort = 1.15;
+constexpr double kBridgeBelowDraft = 0.2;  // ...while it gets less shelter than this
+constexpr double kSteerMps = 0.7;         // how fast a rider moves across the road
+constexpr double kSteerEaseSec = 0.8;
+constexpr double kPassRoomM = 6.0;        // clear road needed ahead to pull out and pass
+constexpr double kShelterSeekM = 12.0;    // a wheel this close ahead is worth moving over for
+constexpr double kPassAfterSec = 3.0;     // a bot; you go as soon as your watts say so
+constexpr double kYouPassAfterSec = 0.0;   // your watts are already smoothed over 3 s
+constexpr int kMaxAbreast = 3;            // more side by side than this and the back one tucks in
+constexpr double kTuckEase = 0.3;         // m/s^2 a bot eases off to drop onto a wheel
 constexpr double kOnWheelGapM = 1.0;      // where a wheel gives its full draft
 constexpr double kPowerSmoothingSec = 3.0;
 constexpr double kHoldRangeM = 15.0;      // ease off early enough to arrive smoothly
-constexpr double kEnoughToPass = 1.08;    // of the watts their speed takes without draft
-constexpr double kMinHoldWatts = 20.0;    // nearly coasting downhill: plain physics
+constexpr double kEnoughToPass = 1.15;    // of the watts their speed takes without draft: clearly stronger
 constexpr double kLettingGoMps = 0.15;    // a wheel this much slower than one further up is losing it
 constexpr double kLostWheelM = 3.0;        // ...and it has really opened a gap
 constexpr double kLetGoM = 6.0;           // a gap that wide is let go, however slowly it opened
@@ -38,6 +53,7 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     you.massKg = yourRiderKg + yourBikeKg;
     you.cda = RacePhysics::cdaForWeight(referenceCda, yourRiderKg);
     you.distanceM = gridDistanceM(0);
+    you.lateralM = gridLateralM(0);
     m_riders.append(you);
 }
 
@@ -53,6 +69,9 @@ void RaceSimulation::rideOn(RaceCourse road)
     m_riders = {you};
     m_bots.clear();
     m_smoothedPowerW.resize(1);
+    m_smoothedSpeedMps.resize(1);
+    m_strongForSec.resize(1);
+    m_tuckingIn.resize(1);
     m_bestRide.reset();
     m_climbGhosts.clear();
     m_climbStartSec.clear();
@@ -76,7 +95,10 @@ void RaceSimulation::addBot(const RaceBot &bot)
     rider.powerW = bot.wattsPerKg() * bot.massKg();   // on the start line, before the first step
     const int slot = static_cast<int>(m_bots.size());
     rider.distanceM = gridDistanceM(slot);
-    m_riders.first().distanceM = gridDistanceM((slot / kGridAcross + 1) * kGridAcross);
+    rider.lateralM = gridLateralM(slot);
+    const int yourSlot = (slot / kGridAcross + 1) * kGridAcross;
+    m_riders.first().distanceM = gridDistanceM(yourSlot);
+    m_riders.first().lateralM = gridLateralM(yourSlot);
     m_riders.append(rider);
     m_bots.append(bot);
 }
@@ -86,46 +108,69 @@ void RaceSimulation::lineUp(int yourSlot)
     const int riders = static_cast<int>(m_riders.size());
     yourSlot = std::clamp(yourSlot, 0, riders - 1);
     m_riders.first().distanceM = gridDistanceM(yourSlot);
+    m_riders.first().lateralM = gridLateralM(yourSlot);
     for (int bot = 1; bot < riders; ++bot) {
-        const int slot = bot - 1;
-        m_riders[bot].distanceM = gridDistanceM(slot < yourSlot ? slot : slot + 1);
+        const int slot = bot - 1 < yourSlot ? bot - 1 : bot;
+        m_riders[bot].distanceM = gridDistanceM(slot);
+        m_riders[bot].lateralM = gridLateralM(slot);
     }
 }
 
+bool RaceSimulation::inLine(int riderIndex, int otherIndex) const
+{
+    return std::abs(m_riders.at(riderIndex).lateralM - m_riders.at(otherIndex).lateralM) < kInLineM;
+}
+
+// A wheel shelters you when it is in front of you on the road, not beside you:
+// its draft fades with the gap behind it (measured from a bike length back)
+// and with how far to one side of it you ride.
 void RaceSimulation::updateDrafting()
 {
     for (Rider &rider : m_riders) {
-        QVector<double> gaps;
-        double nearestGap = RacePhysics::kDraftRangeM + 1.0;
+        QVector<double> shelters;
+        double bestShelter = 0.0;
         rider.draftingBehind = -1;
+        rider.ridersSheltering = 0;
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
             if (&ahead == &rider || ahead.finishTimeSec)
                 continue;
             const double gap = ahead.distanceM - rider.distanceM;
-            if (gap <= 0.0 || gap > RacePhysics::kDraftRangeM)
+            if (gap <= 0.0)
                 continue;
-            gaps.append(gap);
-            if (gap < nearestGap) {
-                nearestGap = gap;
+            // Wheels overlapping (beside, not behind): no shelter, so two riders
+            // side by side never pull each other along.
+            const double behind = std::clamp((gap - kSideBySideM) / (kBikeLengthM - kSideBySideM), 0.0, 1.0);
+            const double shelter = behind * RacePhysics::draftFade(std::max(0.01, gap - (kWheelGapM - 1.0)))
+                * RacePhysics::sideFade(ahead.lateralM - rider.lateralM);
+            if (shelter <= 0.0)
+                continue;
+            shelters.append(shelter);
+            ++rider.ridersSheltering;
+            if (shelter > bestShelter) {
+                bestShelter = shelter;
                 rider.draftingBehind = other;
             }
         }
-        rider.draftReduction = RacePhysics::draftReduction(gaps);
-        rider.ridersSheltering = static_cast<int>(gaps.size());
+        rider.draftReduction = RacePhysics::draftFromShelters(shelters);
     }
 }
 
-double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, double grade) const
+double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
+                                  bool *strongEnough) const
 {
+    *heldBehind = -1;
+    *strongEnough = false;
     const Rider &me = m_riders.at(riderIndex);
     const double smoothedW = m_smoothedPowerW.at(riderIndex);
     const double plain = RacePhysics::stepSpeed(me.speedMps, watts, me.massKg, me.cda, grade,
                                                 me.draftReduction, dtSec);
+    // Only riders in your line are in your way; one beside the line you ride past.
     QVector<int> wheelsAhead;
     for (int index = 0; index < m_riders.size(); ++index) {
         const double gapAhead = m_riders.at(index).distanceM - me.distanceM;
-        if (index != riderIndex && gapAhead > 0.0 && gapAhead <= kHoldRangeM && !m_riders.at(index).finishTimeSec)
+        if (index != riderIndex && gapAhead > 0.0 && gapAhead <= kHoldRangeM && !m_riders.at(index).finishTimeSec
+            && inLine(riderIndex, index))
             wheelsAhead.append(index);
     }
     if (wheelsAhead.isEmpty())
@@ -136,7 +181,7 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     const auto wattsAtSpeedOf = [&](const Rider &rider, double draft) {
         return RacePhysics::steadyPower(rider.speedMps, me.massKg, me.cda, grade, draft);
     };
-    // On that wheel you are sheltered by everyone ahead of it too.
+    // On that wheel you are sheltered by everyone ahead of it in the line too.
     const auto wattsOnWheelOf = [&](const Rider &rider) {
         QVector<double> gaps;
         for (const int index : std::as_const(wheelsAhead))
@@ -146,22 +191,154 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     };
     // The nearest wheel, unless it is letting a faster one go whose draft these
     // watts fully cover (a wheel you would lose again is not worth leaving this one for).
+    // A gap opening in the line: the rider just in front of it is losing the wheel.
     int chosen = wheelsAhead.constFirst();
-    for (const int candidate : std::as_const(wheelsAhead)) {
-        const double openedM = m_riders.at(candidate).distanceM - m_riders.at(chosen).distanceM;
-        const bool lettingGo = (m_riders.at(candidate).speedMps > m_riders.at(chosen).speedMps + kLettingGoMps
-                                && openedM > kLostWheelM)
+    for (qsizetype place = 1; place < wheelsAhead.size(); ++place) {
+        const Rider &candidate = m_riders.at(wheelsAhead.at(place));
+        const Rider &losing = m_riders.at(wheelsAhead.at(place - 1));
+        const double openedM = candidate.distanceM - losing.distanceM;
+        const bool lettingGo = (candidate.speedMps > losing.speedMps + kLettingGoMps && openedM > kLostWheelM)
                                || openedM > kLetGoM;
-        if (lettingGo && smoothedW >= wattsOnWheelOf(m_riders.at(candidate)))
-            chosen = candidate;
+        if (lettingGo && smoothedW >= wattsOnWheelOf(candidate))
+            chosen = wheelsAhead.at(place);
     }
     const Rider &wheel = m_riders.at(chosen);
-    if (wattsOnWheelOf(wheel) < kMinHoldWatts || smoothedW > kEnoughToPass * wattsAtSpeedOf(wheel, 0.0))
-        return plain;
     const double gap = wheel.distanceM - me.distanceM;
+    // Strong enough to ride at the front at this speed: pull out and pass (steer()
+    // finds the room). Boxed in, or not that strong: sit on the wheel.
+    // Side by side in one line (steer() moves the two apart): no faster than it,
+    // and no braking either, or the two would hold each other back in turn.
+    if (gap < kSideBySideM)
+        return std::min(plain, wheel.speedMps);
+    // Strong enough to ride at the front at this speed, for a few seconds (not
+    // just while the wheel eases for a moment): pull out and pass.
+    *strongEnough = smoothedW > kEnoughToPass * RacePhysics::steadyPower(m_smoothedSpeedMps.at(chosen), me.massKg,
+                                                                         me.cda, grade, 0.0);
+    if (*strongEnough && m_strongForSec.at(riderIndex) >= (me.isYou ? kYouPassAfterSec : kPassAfterSec))
+        return plain;
+    *heldBehind = chosen;
     const double accel = std::max(kGapPull * (gap - kWheelGapM) + kSpeedPull * (wheel.speedMps - me.speedMps),
                                   -kMaxEaseOff);
     return std::clamp(me.speedMps + accel * dtSec, 0.0, plain);
+}
+
+// Across the road: tuck in behind the wheel you sit on; pull out to pass one
+// you are faster than; otherwise move over behind a rider just ahead for the
+// shelter, if nobody sits there already. Never sideways into a rider beside you.
+void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
+{
+    Rider &me = m_riders[riderIndex];
+    const auto isFree = [&](double lateral, double fromGapM, double toGapM) {
+        for (int other = 0; other < m_riders.size(); ++other) {
+            const Rider &rider = m_riders.at(other);
+            if (other == riderIndex || rider.finishTimeSec)
+                continue;
+            const double gap = rider.distanceM - me.distanceM;
+            if (gap >= fromGapM && gap <= toGapM && std::abs(rider.lateralM - lateral) < kInLineM)
+                return false;
+        }
+        return true;
+    };
+    const auto nearestFree = [&](double fromGapM, double toGapM) -> std::optional<double> {
+        constexpr double kStepM = 0.25;
+        constexpr int kSteps = static_cast<int>(2.0 * kRoadHalfWidthM / kStepM);
+        for (int step = 0; step <= kSteps; ++step)
+            for (const double lateral : {me.lateralM - step * kStepM, me.lateralM + step * kStepM})
+                if (std::abs(lateral) <= kRoadHalfWidthM && isFree(lateral, fromGapM, toGapM))
+                    return lateral;
+        return std::nullopt;
+    };
+
+    double target = me.lateralM;
+    // Wheels overlapping in one line: move apart, to whichever side has room.
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const Rider &rider = m_riders.at(other);
+        if (other == riderIndex || rider.finishTimeSec || std::abs(rider.distanceM - me.distanceM) >= kSideBySideM
+            || !inLine(riderIndex, other))
+            continue;
+        const double away = me.lateralM > rider.lateralM || (me.lateralM == rider.lateralM && riderIndex > other) ? 1.0 : -1.0;
+        double side = rider.lateralM + away * kAbreastM;
+        if (std::abs(side) > kRoadHalfWidthM)
+            side = rider.lateralM - away * kAbreastM;
+        target = side;
+        me.lateralM += std::clamp(target - me.lateralM, -kSteerMps * dtSec, kSteerMps * dtSec);
+        me.lateralM = std::clamp(me.lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
+        return;
+    }
+    // Too many side by side: the back one (a bot) eases off to slot in behind one of them.
+    int abreast = 1;
+    bool backOfTheRow = true;
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const Rider &rider = m_riders.at(other);
+        if (other == riderIndex || rider.finishTimeSec || std::abs(rider.distanceM - me.distanceM) >= kBikeLengthM)
+            continue;
+        ++abreast;
+        if (rider.distanceM < me.distanceM || (rider.distanceM == me.distanceM && other > riderIndex))
+            backOfTheRow = false;
+    }
+    m_tuckingIn[riderIndex] = !me.isYou && heldBehind < 0 && abreast > kMaxAbreast && backOfTheRow;
+    if (m_tuckingIn.at(riderIndex)) {
+        double bestSideways = 1e9;
+        for (int other = 0; other < m_riders.size(); ++other) {
+            const Rider &rider = m_riders.at(other);
+            const double gap = rider.distanceM - me.distanceM;
+            if (other == riderIndex || rider.finishTimeSec || gap < 0.0 || gap >= kBikeLengthM
+                || !isFree(rider.lateralM, gap - kWheelGapM - kBikeLengthM, gap - 0.1))
+                continue;
+            if (const double sideways = std::abs(rider.lateralM - me.lateralM); sideways < bestSideways) {
+                bestSideways = sideways;
+                target = rider.lateralM;
+            }
+        }
+    }
+    int blocking = -1;
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const double gap = m_riders.at(other).distanceM - me.distanceM;
+        if (other != riderIndex && !m_riders.at(other).finishTimeSec && gap > 0.0 && gap <= kHoldRangeM
+            && inLine(riderIndex, other) && (blocking < 0 || gap < m_riders.at(blocking).distanceM - me.distanceM))
+            blocking = other;
+    }
+    if (heldBehind >= 0) {
+        target = m_riders.at(heldBehind).lateralM;
+    } else if (m_tuckingIn.at(riderIndex)) {
+        // target set above
+    } else if (blocking >= 0) {
+        if (const std::optional<double> room = nearestFree(-kBikeLengthM, kPassRoomM))
+            target = *room;
+    } else {
+        // Nobody in front in your line: the nearest rider ahead with an empty wheel.
+        double bestGap = kShelterSeekM;
+        for (int other = 0; other < m_riders.size(); ++other) {
+            const Rider &ahead = m_riders.at(other);
+            const double gap = ahead.distanceM - me.distanceM;
+            if (other == riderIndex || ahead.finishTimeSec || gap <= kBikeLengthM || gap >= bestGap)
+                continue;
+            if (!isFree(ahead.lateralM, 0.0, gap - 0.1))
+                continue;
+            bestGap = gap;
+            target = ahead.lateralM;
+        }
+    }
+    target = std::clamp(target, -kRoadHalfWidthM, kRoadHalfWidthM);
+
+    const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / kSteerEaseSec));
+    double next = me.lateralM + std::clamp(eased, -kSteerMps * dtSec, kSteerMps * dtSec);
+    // Riders beside you (overlapping wheels) block the way across; a bot drops
+    // back a little to get round behind them.
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const Rider &beside = m_riders.at(other);
+        if (other == riderIndex || beside.finishTimeSec || std::abs(beside.distanceM - me.distanceM) >= kBikeLengthM)
+            continue;
+        const double before = me.lateralM - beside.lateralM;
+        const double after = next - beside.lateralM;
+        const bool crossing = std::abs(before) >= kAbreastM && std::abs(after) < kAbreastM;
+        if (crossing || (std::abs(before) < kAbreastM && std::abs(after) < std::abs(before))) {
+            next = crossing ? beside.lateralM + std::copysign(kAbreastM, before) : me.lateralM;
+            if (!me.isYou && beside.distanceM >= me.distanceM && std::abs(target - beside.lateralM) > kAbreastM)
+                m_tuckingIn[riderIndex] = true;
+        }
+    }
+    me.lateralM = std::clamp(next, -kRoadHalfWidthM, kRoadHalfWidthM);
 }
 
 void RaceSimulation::step(double dtSec)
@@ -170,21 +347,51 @@ void RaceSimulation::step(double dtSec)
         return;
     updateDrafting();
     m_smoothedPowerW.resize(m_riders.size());
+    m_tuckingIn.resize(m_riders.size());
+    m_strongForSec.resize(m_riders.size());
+    if (m_smoothedSpeedMps.size() != m_riders.size()) {
+        m_smoothedSpeedMps.resize(m_riders.size());
+        for (int index = 0; index < m_riders.size(); ++index)
+            m_smoothedSpeedMps[index] = m_riders.at(index).speedMps;
+    }
     const double total = m_course.totalDistanceM();
     for (int index = 0; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
         if (rider.finishTimeSec)
             continue;
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
-        const double watts = rider.isYou ? m_yourPowerW
-                                         : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM);
+        double watts = rider.isYou ? m_yourPowerW : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM);
+        // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        const double nextSpeed = speedAfter(index, watts, dtSec, grade);
+        if (!rider.isYou && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+            // Just off the back of a group, on its own: a bot digs in to get back on.
+            // (Not while others ride with it or on its wheel: that is a group of its own.)
+            bool alone = true;
+            bool groupAhead = false;
+            for (const Rider &other : std::as_const(m_riders)) {
+                const double gap = other.distanceM - rider.distanceM;
+                if (&other == &rider || other.finishTimeSec)
+                    continue;
+                if (gap > -RacePhysics::kDraftRangeM && gap <= kBikeLengthM)
+                    alone = false;
+                else if (gap > kBikeLengthM && gap < kBridgeRangeM && other.speedMps < rider.speedMps + 1.0)
+                    groupAhead = true;
+            }
+            if (alone && groupAhead)
+                watts *= kBridgeEffort;
+        }
+        int heldBehind = -1;
+        bool strongEnough = false;
+        double nextSpeed = speedAfter(index, watts, dtSec, grade, &heldBehind, &strongEnough);
+        m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
+        if (m_tuckingIn.at(index) && heldBehind < 0)
+            nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
         rider.powerW = rider.isYou
             ? watts
             : std::min(watts, RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade,
                                                         rider.draftReduction, dtSec));
         rider.speedMps = nextSpeed;
+        m_smoothedSpeedMps[index] += (nextSpeed - m_smoothedSpeedMps.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
         rider.powerSaving = RacePhysics::powerSaving(rider.speedMps, rider.massKg, rider.cda,
                                                      grade, rider.draftReduction);
         const double before = rider.distanceM;
@@ -200,6 +407,8 @@ void RaceSimulation::step(double dtSec)
         }
         if (rider.isYou)
             noteYourProgress(before, after, m_elapsedSec, endSec);
+        if (!rider.finishTimeSec)
+            steer(index, heldBehind, dtSec);
     }
     m_elapsedSec += dtSec;
 }

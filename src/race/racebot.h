@@ -25,8 +25,8 @@ public:
 
     struct FieldSettings {
         int count = 20;
-        double minWattsPerKg = 2.2;
-        double maxWattsPerKg = 4.0;
+        double minWattsPerKg = 1.0;
+        double maxWattsPerKg = 3.0;
     };
     static constexpr double kPaceWattsPerKg = 3.0;
     static constexpr int kMaxBots = 50;
@@ -37,7 +37,7 @@ public:
     /// Bots weigh about what you do (\a riderKg): at equal W/kg a heavier rider
     /// is faster on the flat, so a "3.0 W/kg" bot would not be one you can follow.
     static QVector<RaceBot> field(const FieldSettings &settings, quint32 seed, double riderKg = 72.0);
-    /// The standard field: 20 bots, 2.2 to 4.0 W/kg, six of them at 3.0.
+    /// The standard field: 20 bots, 1.0 to 3.0 W/kg, six of them at 3.0.
     static QVector<RaceBot> defaultField(quint32 seed) { return field(FieldSettings(), seed); }
 
 private:

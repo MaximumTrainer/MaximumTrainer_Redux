@@ -59,7 +59,6 @@ constexpr double kSceneryRangeM = 260.0;
 constexpr double kNearM = 0.3;
 constexpr double kFovDeg = 60.0;
 constexpr double kNameRangeM = 30.0;
-constexpr double kMinRiderGapM = 2.4;
 constexpr double kPostSpacingM = 10.0;
 constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
@@ -2035,51 +2034,12 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         }, (leftFoot->first + rightFoot->first) / 2.0});
     }
 
-    // Riders across six lanes: each keeps a lane until a rider just ahead takes
-    // it, then drifts to the nearest free one; you drift in behind the wheel you follow.
+    // Riders where the race puts them across the road (it keeps them from riding
+    // through each other); lanes are only for the climb ghost.
     const int riderCount = static_cast<int>(riders.size());
-    if (m_lanes.size() != riderCount) {
-        m_lanes.resize(riderCount);
-        m_laneOffsets.resize(riderCount);
-        for (int index = 0; index < riderCount; ++index) {
-            m_lanes[index] = (index * 2 + 1) % kLanes;
-            m_laneOffsets[index] = m_lanes.at(index);
-        }
-    }
     auto lateralOf = [](double lane) { return (lane - (kLanes - 1) / 2.0) * kLaneSpacingM; };
-    const int wheel = you.draftingBehind;
     const double laneStep = laneStepSec();
-    QVector<QPointF> placed;   // (distance, lateral) of the riders laid out so far
-    for (const int index : m_displayOrder) {
-        const double distance = riders.at(index).distanceM;
-        auto clearOf = [&](int lane) {
-            return std::none_of(placed.cbegin(), placed.cend(), [&](const QPointF &other) {
-                return std::abs(other.x() - distance) < kMinRiderGapM
-                    && std::abs(other.y() - lateralOf(lane)) < kLaneSpacingM * 0.8;
-            });
-        };
-        int lane = m_lanes.at(index);
-        double target = lane;
-        if (index == 0 && wheel >= 0) {
-            target = m_laneOffsets.at(wheel);
-            lane = static_cast<int>(std::lround(target));
-        } else if (!clearOf(lane)) {
-            for (int step = 1; step < kLanes; ++step) {
-                if (lane - step >= 0 && clearOf(lane - step)) {
-                    lane -= step;
-                    break;
-                }
-                if (lane + step < kLanes && clearOf(lane + step)) {
-                    lane += step;
-                    break;
-                }
-            }
-            target = lane;
-        }
-        m_lanes[index] = lane;
-        m_laneOffsets[index] = glideLane(m_laneOffsets.at(index), target, laneStep);
-        placed.append(QPointF(distance, lateralOf(lane)));
-    }
+    const int wheel = you.draftingBehind;
 
     QVector<int> positionOf(riderCount);
     for (int place = 0; place < m_displayOrder.size(); ++place)
@@ -2129,7 +2089,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             continue;
         const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
-        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_laneOffsets.at(index));
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * riders.at(index).lateralM;
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);
         if (!groundOnScreen)
@@ -2205,7 +2165,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Your best ride up this climb, one lane over from you so the two of you never merge.
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM();
         ghostAt && std::abs(*ghostAt - yourDistance) <= kViewDistanceM) {
-        const double yourLane = m_laneOffsets.isEmpty() ? (kLanes - 1) / 2.0 : m_laneOffsets.constFirst();
+        const double yourLane = you.lateralM / kLaneSpacingM + (kLanes - 1) / 2.0;
         const double target = yourLane < (kLanes - 1) / 2.0 ? yourLane + 1.5 : yourLane - 1.5;
         m_ghostLane = m_ghostLane < 0.0 ? target : glideLane(m_ghostLane, target, laneStep);
         const double distance = std::clamp(*ghostAt, firstDistance, lastDistance);

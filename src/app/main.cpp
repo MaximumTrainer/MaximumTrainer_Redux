@@ -378,7 +378,9 @@ int main(int argc, char *argv[]) {
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
         view.resize(1350, 640);
-        const double power = 3.2 * kRiderKg;
+        const double wattsPerKg = qEnvironmentVariableIsSet("MT_RACE_VIDEO_WKG")
+            ? qEnvironmentVariable("MT_RACE_VIDEO_WKG").toDouble() : 3.2;
+        const double power = wattsPerKg * kRiderKg;
         while (race.you().distanceM < course->totalDistanceM() - beforeLineM) {
             race.setYourPower(power);
             race.step(0.25);

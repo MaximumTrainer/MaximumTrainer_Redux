@@ -26,6 +26,14 @@ RaceCourse loadCourse(const QString &id)
     return *course;
 }
 
+double steadySpeedKphFor(double watts, double massKg, double cda)
+{
+    double speed = 0.0;
+    for (int tick = 0; tick < 4000; ++tick)
+        speed = RacePhysics::stepSpeed(speed, watts, massKg, cda, 0.0, 0.0, 0.1);
+    return speed * 3.6;
+}
+
 double steadySpeedKph(double watts, double massKg, double grade, double draft = 0.0)
 {
     double speed = 0.0;
@@ -73,6 +81,8 @@ private slots:
     void nobodyIsGivenMoreThanTheirWatts();
     void shelteredBots_pushLess();
     void bots_atTheSameStrengthStayInOneBunch();
+    void bunch_isNoFasterThanItsFrontRow();
+    void ridersSideBySide_shelterNobody();
     void strongBots_rideAwayFromTheBunch();
     void fasterWheelLeaving_isFollowedPastASlowerOne();
     void bunch_shelterCountsForHoldingItsWheels();
@@ -360,9 +370,9 @@ void TstRace::defaultField_hasAPaceGroupAndASpread()
         highest = std::max(highest, bot.wattsPerKg());
         QVERIFY(bot.massKg() >= 62.0 && bot.massKg() <= 82.0);
     }
-    QCOMPARE(paceGroup, 6);
-    QCOMPARE(lowest, 2.2);
-    QCOMPARE(highest, 4.0);
+    QVERIFY(paceGroup >= 6);   // the top of the spread rides at 3.0 too
+    QCOMPARE(lowest, 1.0);
+    QCOMPARE(highest, 3.0);
 }
 
 void TstRace::customField_followsCountAndRange()
@@ -523,12 +533,17 @@ void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
         race.setYourPower(wattsPerKg * 74);
         int ticks = 0;
         int drafting = 0;
+        // Downhill the bots soft-pedal: at a steady 3 W/kg you ride past them there.
+        // At their pace you also share the front row of the bunch, where nobody
+        // is sheltered, so you are on a wheel for a good part of the time, not all of it.
         while (!race.youFinished() && race.elapsedSec() < 3600) {
             race.step(0.04);
+            if (race.course().gradeAt(race.you().distanceM) < -0.01)
+                continue;
             ++ticks;
             drafting += race.you().draftingBehind >= 0 ? 1 : 0;
         }
-        QVERIFY2(drafting > 0.6 * ticks, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * drafting / ticks)));
+        QVERIFY2(drafting > 0.35 * ticks, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * drafting / ticks)));
     }
 }
 
@@ -544,6 +559,7 @@ void lineUp(RaceSimulation &race, double yourWatts, const QVector<double> &gapsB
     const RaceSimulation::Rider front = riders.constLast();
     for (int index = 0; index < gapsBehindM.size(); ++index) {
         riders[index].distanceM = front.distanceM - gapsBehindM.at(index);
+        riders[index].lateralM = 0.0;   // in one line
         riders[index].speedMps = front.speedMps;
     }
 }
@@ -637,6 +653,42 @@ void TstRace::bots_atTheSameStrengthStayInOneBunch()
         const double spread = race.riders().at(order.at(0)).distanceM - race.riders().at(order.at(5)).distanceM;
         QVERIFY2(spread < 25.0, qPrintable(QString::number(spread)));
     }
+}
+
+// Someone rides at the front in the wind: a bunch of equal riders goes about as
+// fast as one of them alone, not the speed of a rider fully sheltered (the old
+// blob where everyone drafted everyone rode 45 km/h at 2.7 W/kg).
+void TstRace::bunch_isNoFasterThanItsFrontRow()
+{
+    RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+    for (quint32 seed = 1; seed <= 20; ++seed)
+        race.addBot(RaceBot(QStringLiteral("Bot"), 2.7, 74, seed));
+    while (race.elapsedSec() < 600)
+        race.step(0.04);
+    double front = 0.0;
+    for (int index = 1; index < race.riders().size(); ++index)
+        front = std::max(front, race.riders().at(index).distanceM);
+    const double aloneKph = steadySpeedKphFor(2.7 * 74, 74 + 9, RacePhysics::cdaForWeight(0.35, 74));
+    const double bunchKph = front / 600.0 * 3.6;
+    QVERIFY2(bunchKph < aloneKph * 1.05, qPrintable(QStringLiteral("bunch %1 km/h, alone %2 km/h").arg(bunchKph).arg(aloneKph)));
+}
+
+void TstRace::ridersSideBySide_shelterNobody()
+{
+    RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+    race.addBot(RaceBot(QStringLiteral("Ana"), 3.0, 74, 1));
+    race.setYourPower(3.0 * 74);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    riders[0].distanceM = 100.0;
+    riders[1].distanceM = 100.3;
+    riders[0].lateralM = -0.5;
+    riders[1].lateralM = 0.5;
+    race.step(0.04);
+    QCOMPARE(race.you().draftReduction, 0.0);
+    riders[1].distanceM = race.you().distanceM + 2.0;
+    riders[1].lateralM = race.you().lateralM;
+    race.step(0.04);
+    QVERIFY(race.you().draftReduction > 0.3);
 }
 
 void TstRace::strongBots_rideAwayFromTheBunch()
@@ -1067,7 +1119,7 @@ double cdaOf(double riderKg)
     return RacePhysics::cdaForWeight(kCda, riderKg);
 }
 
-// You ride \a yourWatts 1.5 m behind a line of \a botCount bots (1.5 m apart);
+// You ride \a yourWatts 2 m behind a line of \a botCount bots (2 m apart: on the wheel);
 // how many of 10 seeds still have a wheel within 10 m after five minutes.
 int seedsHoldingTheWheel(double grade, double yourKg, double yourWatts, double botKg, double botWattsPerKg,
                          int botCount = 1)
@@ -1077,9 +1129,9 @@ int seedsHoldingTheWheel(double grade, double yourKg, double yourWatts, double b
         RaceSimulation race(steadyRoad(grade), QStringLiteral("You"), yourKg, kBikeKg, kCda);
         for (int bot = 0; bot < botCount; ++bot)
             race.addBot(RaceBot(QStringLiteral("Bot"), botWattsPerKg, botKg, seed * 10 + static_cast<quint32>(bot)));
-        QVector<double> gapsBehindM{1.5 * botCount};
+        QVector<double> gapsBehindM{2.0 * botCount};
         for (int bot = 0; bot < botCount; ++bot)
-            gapsBehindM.append(1.5 * (botCount - 1 - bot));
+            gapsBehindM.append(2.0 * (botCount - 1 - bot));
         lineUp(race, yourWatts, gapsBehindM);
         const double startSec = race.elapsedSec();
         while (race.elapsedSec() < startSec + 300)
@@ -1111,7 +1163,7 @@ void TstRace::wheel_holdsUpToTheDraftSavingOnTheFlat()
 
 void TstRace::bunch_holdsWeakerRidersThanOneWheelDoes()
 {
-    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.0 * 74, 74, 3.0, 6), 10);
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.1 * 74, 74, 3.0, 6), 10);
     QCOMPARE(seedsHoldingTheWheel(0.0, 74, 1.6 * 74, 74, 3.0, 6), 0);
 }
 
@@ -1146,7 +1198,7 @@ void TstRace::mixedWeights_holdingAWheelCostsWhatThePhysicsSays()
     constexpr double kBotWattsPerKg = 3.0;
     const double wheelMps = soloSpeedMps(kBotWattsPerKg * botKg, botKg, grade);
     const double neededW = RacePhysics::steadyPower(wheelMps, yourKg + kBikeKg, cdaOf(yourKg), grade,
-                                                    RacePhysics::draftReduction({1.5}));
+                                                    RacePhysics::draftReduction({1.0}));
     const QString context = QStringLiteral("needs %1 W").arg(neededW, 0, 'f', 0);
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 1.1 * neededW, botKg, kBotWattsPerKg) == 10, qPrintable(context));
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 0.9 * neededW, botKg, kBotWattsPerKg) == 0, qPrintable(context));
