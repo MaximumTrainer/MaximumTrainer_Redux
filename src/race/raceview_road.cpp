@@ -1302,41 +1302,22 @@ void drawBowBridge(QPainter &painter, const QPointF &foot, double pxPerM, double
 // this far below its foot, so on a slope it meets the ground rather than float.
 constexpr double kLandmarkFootingM = 5.0;
 
-// The Moulin de Longchamp: a round stone mill with a pointed roof and its
-// four lattice sails.
+// The Moulin de Longchamp: a round tower of grey stone under a slate cone;
+// it lost its sails long ago.
 void drawWindmill(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
 {
-    const QColor stone = fade(QColor(0xd8, 0xcf, 0xbd), kGroundHaze, haze);
-    const QColor roof = fade(QColor(0x5a, 0x4a, 0x40), kGroundHaze, haze);
-    const QColor wood = fade(QColor(0x6e, 0x5a, 0x44), kGroundHaze, haze);
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
     painter.setPen(Qt::NoPen);
-    painter.setBrush(stone);
-    painter.drawPolygon(QPolygonF({at(-4.4, -kLandmarkFootingM), at(4.4, -kLandmarkFootingM), at(3.3, 11.0), at(-3.3, 11.0)}));
-    painter.setBrush(roof);
-    painter.drawPolygon(QPolygonF({at(-3.8, 11.0), at(3.8, 11.0), at(0.0, 15.5)}));
-    painter.drawRect(QRectF(at(-0.8, 2.2), at(0.8, 0.0)));   // the door
-    painter.drawRect(QRectF(at(-0.5, 7.5), at(0.5, 6.2)));   // a window
-    // The sails turn about the hub, high on the cap.
-    const QPointF hub = at(0.0, 11.5);
-    const double sailM = 8.5;
-    const double widthM = 1.6;
-    painter.setPen(QPen(wood, std::max(1.0, 0.22 * pxPerM)));
-    for (int sail = 0; sail < 4; ++sail) {
-        const double angle = M_PI / 4.0 + sail * M_PI / 2.0;
-        const QPointF along(std::cos(angle) * pxPerM, -std::sin(angle) * pxPerM);
-        const QPointF across(-along.y(), along.x());
-        painter.drawLine(hub, hub + along * sailM);
-        for (int bar = 1; bar <= 5; ++bar) {
-            const QPointF onArm = hub + along * (sailM * (0.2 + 0.16 * bar));
-            painter.drawLine(onArm, onArm + across * widthM);
-        }
-        painter.drawLine(hub + along * (sailM * 0.36), hub + along * sailM + across * widthM);
-        painter.drawLine(hub + along * (sailM * 0.36) + across * widthM, hub + along * sailM + across * widthM);
-    }
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(wood);
-    painter.drawEllipse(hub, 0.6 * pxPerM, 0.6 * pxPerM);
+    painter.setBrush(fade(QColor(0xc6, 0xbe, 0xa8), kGroundHaze, haze));
+    painter.drawRect(QRectF(at(-4.4, 10.0), at(4.4, -kLandmarkFootingM)));
+    painter.setBrush(fade(QColor(0xa8, 0xa0, 0x8c), kGroundHaze, haze));   // the round tower's shaded side
+    painter.drawRect(QRectF(at(2.0, 10.0), at(4.4, -kLandmarkFootingM)));
+    painter.setBrush(fade(QColor(0x6a, 0x6e, 0x74), kGroundHaze, haze));
+    painter.drawPolygon(QPolygonF({at(-5.0, 9.8), at(5.0, 9.8), at(0.0, 17.5)}));
+    painter.drawRect(QRectF(at(-0.12, 19.0), at(0.12, 17.3)));   // the finial
+    painter.setBrush(fade(QColor(0x4a, 0x42, 0x3a), kGroundHaze, haze));
+    painter.drawRect(QRectF(at(-0.5, 7.6), at(0.5, 6.2)));   // a window
+    painter.drawRect(QRectF(at(-0.5, 3.8), at(0.5, 2.6)));
 }
 
 // Notre-Dame des Neiges at Alpe d'Huez: a low entrance under a wide dark
@@ -1377,25 +1358,26 @@ void drawSnowChapel(QPainter &painter, const QPointF &foot, double pxPerM, doubl
 }
 
 // Chalet Reynard on Mont Ventoux, where the forest gives way to the white
-// stones: a stone ground floor, a timber floor above and a wide gable roof.
+// stones: a white house under a red-brown roof, and the long low restaurant
+// beside it, glass under a grey awning.
 void drawChalet(QPainter &painter, const QPointF &foot, double pxPerM, double haze)
 {
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
-    const QColor timber = fade(QColor(0x8a, 0x5a, 0x34), kGroundHaze, haze);
+    auto box = [&](double left, double bottom, double right, double top, const QColor &colour) {
+        painter.setBrush(fade(colour, kGroundHaze, haze));
+        painter.drawRect(QRectF(at(left, top), at(right, bottom > 0.0 ? bottom : -kLandmarkFootingM)));
+    };
     painter.setPen(Qt::NoPen);
-    painter.setBrush(fade(QColor(0xcf, 0xc6, 0xb2), kGroundHaze, haze));
-    painter.drawRect(QRectF(at(-11.0, 3.4), at(11.0, -kLandmarkFootingM)));
-    painter.setBrush(timber);
-    painter.drawRect(QRectF(at(-10.0, 6.6), at(10.0, 3.4)));
-    painter.setBrush(fade(QColor(0x6a, 0x42, 0x26), kGroundHaze, haze));
-    painter.drawRect(QRectF(at(-10.5, 4.2), at(10.5, 3.4)));   // the balcony
-    painter.setBrush(fade(QColor(0x3a, 0x40, 0x48), kGroundHaze, haze));
-    for (const double x : {-7.0, -2.5, 2.5, 7.0}) {
-        painter.drawRect(QRectF(at(x - 1.0, 2.6), at(x + 1.0, 0.8)));
-        painter.drawRect(QRectF(at(x - 0.8, 5.9), at(x + 0.8, 4.6)));
-    }
-    painter.setBrush(fade(QColor(0x7a, 0x3a, 0x2c), kGroundHaze, haze));
-    painter.drawPolygon(QPolygonF({at(-13.0, 6.4), at(13.0, 6.4), at(0.0, 11.5)}));
+    // The house, two floors.
+    box(-18.0, 0.0, -4.0, 7.0, QColor(0xf2, 0xf0, 0xea));
+    painter.setBrush(fade(QColor(0x8a, 0x3e, 0x30), kGroundHaze, haze));
+    painter.drawPolygon(QPolygonF({at(-19.0, 6.8), at(-3.0, 6.8), at(-5.0, 8.6), at(-17.0, 8.6)}));
+    for (const double x : {-15.5, -12.5, -9.5, -6.5})
+        box(x - 0.7, 4.0, x + 0.7, 5.8, QColor(0x3a, 0x40, 0x48));
+    // The restaurant: a glass front under the awning, the length of the terrace.
+    box(-18.0, 0.0, 22.0, 3.2, QColor(0xe8, 0xe4, 0xdc));
+    box(-16.0, 0.4, 21.0, 2.6, QColor(0x4a, 0x58, 0x66));
+    box(-18.5, 2.8, 22.5, 3.6, QColor(0x70, 0x74, 0x7a));
 }
 
 // Saint Joseph's Oratory on the slope of Mount Royal: a columned front under
@@ -1426,6 +1408,13 @@ void drawOratory(QPainter &painter, const QPointF &foot, double pxPerM, double h
     painter.drawEllipse(at(0.0, 90.0), 2.8 * pxPerM, 1.6 * pxPerM);
     box(-0.3, 90.0, 0.3, 97.0, copper);
     box(-1.8, 94.2, 1.8, 94.8, copper);
+    // The two small turrets beside the dome, capped in green.
+    for (const double x : {-25.0, 25.0}) {
+        box(x - 2.2, 32.0, x + 2.2, 42.0, stone);
+        painter.setBrush(copper);
+        painter.drawChord(QRectF(at(x - 2.4, 44.6), at(x + 2.4, 39.4)), 0, 180 * 16);
+        box(x - 0.15, 44.4, x + 0.15, 46.0, copper);
+    }
     // The body and the front: columns under a pediment.
     box(-32.0, 0.0, 32.0, 32.0, stone);
     box(-16.0, 0.0, 16.0, 30.0, shade);
@@ -1436,40 +1425,53 @@ void drawOratory(QPainter &painter, const QPointF &foot, double pxPerM, double h
     box(-17.0, 26.0, 17.0, 30.0, stone);
     painter.setBrush(stone);
     painter.drawPolygon(QPolygonF({at(-17.5, 30.0), at(17.5, 30.0), at(0.0, 38.0)}));
-    painter.setBrush(copper);
-    painter.drawRect(QRectF(at(-33.0, 33.5), at(33.0, 32.0)));   // the roofs either side, copper too
 }
 
-// The transmitter on top of Mount Royal: a tapering steel lattice with the
-// aerials gathered on short arms near the top.
+// The transmitter on top of Mount Royal: a slim lattice painted red and
+// white, a platform near the top, and above it a candelabra of thin masts
+// carrying the aerials.
 void drawLatticeTower(QPainter &painter, const QPointF &foot, double pxPerM, double heightM, double haze)
 {
     auto at = [&](double x, double y) { return QPointF(foot.x() + x * pxPerM, foot.y() - y * pxPerM); };
-    const QColor steel = fade(QColor(0x80, 0x86, 0x8c), kGroundHaze, haze);
-    const double bodyM = heightM * 0.8;
-    auto halfAt = [&](double y) { return 5.0 - 3.6 * y / bodyM; };
-    painter.setPen(QPen(steel, std::max(1.0, 0.35 * pxPerM)));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawLine(at(-halfAt(0.0), 0.0), at(-halfAt(bodyM), bodyM));
-    painter.drawLine(at(halfAt(0.0), 0.0), at(halfAt(bodyM), bodyM));
-    if (pxPerM * heightM > 60.0) {
-        constexpr int kBays = 9;
-        painter.setPen(QPen(steel, std::max(1.0, 0.18 * pxPerM)));
-        for (int bay = 0; bay < kBays; ++bay) {
-            const double low = bodyM * bay / kBays;
-            const double high = bodyM * (bay + 1) / kBays;
-            painter.drawLine(at(-halfAt(low), low), at(halfAt(high), high));
-            painter.drawLine(at(halfAt(low), low), at(-halfAt(high), high));
-            painter.drawLine(at(-halfAt(high), high), at(halfAt(high), high));
-        }
-    }
+    const QColor red = fade(QColor(0xc8, 0x3a, 0x2c), kGroundHaze, haze);
+    const QColor white = fade(QColor(0xec, 0xec, 0xe8), kGroundHaze, haze);
+    const double platformM = heightM * 0.68;
+    constexpr int kBands = 7;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(steel);
-    for (const double y : {bodyM * 0.82, bodyM * 0.94})
-        painter.drawRect(QRectF(at(-4.0, y + 0.8), at(4.0, y)));   // the arms the aerials hang on
-    painter.drawRect(QRectF(at(-0.7, heightM), at(0.7, bodyM)));   // the mast on top
-    painter.setBrush(fade(QColor(0xd0, 0x2a, 0x22), kGroundHaze, haze));
-    painter.drawEllipse(at(0.0, heightM), 0.9 * pxPerM, 0.9 * pxPerM);   // the warning light
+    for (int band = 0; band < kBands; ++band) {
+        const double low = platformM * band / kBands;
+        const double high = platformM * (band + 1) / kBands;
+        painter.setBrush(band % 2 ? white : red);
+        painter.drawRect(QRectF(at(-1.6, high), at(1.6, low)));
+    }
+    if (pxPerM * heightM > 80.0) {   // the bracing, once it can be seen
+        constexpr int kBays = 14;
+        painter.setPen(QPen(fade(QColor(0x6a, 0x6e, 0x74), kGroundHaze, haze), std::max(1.0, 0.12 * pxPerM)));
+        for (int bay = 0; bay < kBays; ++bay) {
+            const double low = platformM * bay / kBays;
+            const double high = platformM * (bay + 1) / kBays;
+            painter.drawLine(at(-1.6, low), at(1.6, high));
+            painter.drawLine(at(1.6, low), at(-1.6, high));
+        }
+        painter.setPen(Qt::NoPen);
+    }
+    painter.setBrush(red);
+    painter.drawRect(QRectF(at(-3.4, platformM + 1.4), at(3.4, platformM)));   // the platform
+    struct Arm {
+        double x;
+        double topShare;
+    };
+    static const Arm kArms[] = {{-3.0, 0.86}, {-1.6, 0.94}, {0.0, 1.0}, {1.6, 0.9}, {3.0, 0.83}};
+    for (const Arm &arm : kArms) {
+        const double fromM = platformM + 1.4;
+        const double span = heightM * arm.topShare - fromM;
+        for (int band = 0; band < 4; ++band) {
+            painter.setBrush(band % 2 ? white : red);
+            painter.drawRect(QRectF(at(arm.x - 0.25, fromM + span * (band + 1) / 4.0), at(arm.x + 0.25, fromM + span * band / 4.0)));
+        }
+        painter.setBrush(fade(QColor(0x8a, 0x8e, 0x94), kGroundHaze, haze));   // the aerial panels
+        painter.drawRect(QRectF(at(arm.x - 0.6, fromM + span * 0.7), at(arm.x + 0.6, fromM + span * 0.5)));
+    }
 }
 
 // Belvedere Castle: a stone tower with battlements and a flag.
