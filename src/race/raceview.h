@@ -66,6 +66,9 @@ public:
     /// distance, the profile of the lap you are on, no finish), and the power
     /// shows the workout's target.
     void setWorkoutMode(bool workoutMode) { m_workoutMode = workoutMode; update(); }
+    /// The race moved on to its endless road (RaceSimulation::rideOn): no
+    /// finish, no standings, the profile follows you.
+    void rideOn();
     /// The workout's power target (ERG); 0 for none.
     void setTargetWatts(int watts) { m_targetWatts = watts; }
     /// You topped \a climbName in \a seconds; \a previousBest is what your

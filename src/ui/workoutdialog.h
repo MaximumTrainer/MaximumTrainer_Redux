@@ -519,6 +519,9 @@ private:
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
     bool m_workoutOnCourse = false;
+    bool m_courseRidingOn = false;   // "Keep riding" after a course's finish
+    void rideOnAfterCourse();
+    void followRoadSlope();
     bool m_workoutCourseSplitDone = false;
     bool isCourseRide() const { return m_race && !m_workoutOnCourse; }
     void showRaceView();

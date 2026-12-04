@@ -41,6 +41,23 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     m_riders.append(you);
 }
 
+void RaceSimulation::rideOn(RaceCourse road)
+{
+    m_course = std::move(road);
+    Rider you = m_riders.constFirst();
+    you.finishTimeSec.reset();
+    you.draftingBehind = -1;
+    you.draftReduction = 0.0;
+    you.powerSaving = 0.0;
+    you.ridersSheltering = 0;
+    m_riders = {you};
+    m_bots.clear();
+    m_smoothedPowerW.resize(1);
+    m_bestRide.reset();
+    m_climbGhosts.clear();
+    m_climbStartSec.clear();
+}
+
 void RaceSimulation::setYourPower(double watts)
 {
     m_yourPowerW = watts;

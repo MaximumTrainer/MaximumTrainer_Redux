@@ -120,6 +120,14 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     }
 }
 
+void RaceView::rideOn()
+{
+    m_finishPreviousBest.reset();
+    m_climbResult.reset();
+    m_displayOrder.clear();
+    setWorkoutMode(true);
+}
+
 void RaceView::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
