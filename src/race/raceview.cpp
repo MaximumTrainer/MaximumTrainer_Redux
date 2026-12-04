@@ -476,7 +476,9 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
         const RaceCourse::NamedClimb &climb = climbs.at(on->climb);
         name = climb.name;
         const double done = std::clamp(m_race->you().distanceM - climb.startM, 0.0, climb.lengthM);
-        right = tr("%1 km to the top").arg((climb.lengthM - done) / 1000.0, 0, 'f', 1);
+        const double leftM = climb.lengthM - done;
+        right = leftM >= 1000.0 ? tr("%1 km to the top").arg(leftM / 1000.0, 0, 'f', 1)
+                                : tr("%1 m to the top").arg(std::max(10, static_cast<int>(std::ceil(leftM / 10.0)) * 10));
         seconds = m_race->elapsedSec() - on->startedAtSec;
         if (const std::optional<double> behind = m_race->climbGhostGapSec()) {
             verdict = tr("%1 on your best").arg(gapText(*behind));

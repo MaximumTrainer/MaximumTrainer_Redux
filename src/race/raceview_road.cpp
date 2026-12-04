@@ -2045,8 +2045,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     for (int place = 0; place < m_displayOrder.size(); ++place)
         positionOf[m_displayOrder.at(place)] = place + 1;
 
-    // Your legs turn at your real cadence; without a cadence sensor (and for
-    // the bots) the cranks turn with the distance ridden.
+    // Your legs turn at your real cadence (and stop when you do); without a
+    // cadence sensor (and for the bots) the cranks turn with the distance ridden.
     const double pedalStepSec = m_pedalRaceSec < 0.0 ? 0.0 : std::clamp(raceSec - m_pedalRaceSec, 0.0, 1.0);
     m_pedalRaceSec = raceSec;
     if (m_cadenceRpm > 0)
@@ -2102,8 +2102,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
-        if (rider.isYou && m_cadenceRpm > 0) {
-            look.pedalPhase = m_yourPedalPhase;
+        if (rider.isYou && (m_cadenceRpm > 0 || m_cadenceReadMs > 0)) {
+            look.pedalPhase = m_yourPedalPhase;   // still at 0 rpm: coasting
         } else {
             const RacePose::Effort effort = look.pose == Pose::Sprinting ? RacePose::Effort::Sprinting
                 : look.pose == Pose::Climbing                          ? RacePose::Effort::Climbing

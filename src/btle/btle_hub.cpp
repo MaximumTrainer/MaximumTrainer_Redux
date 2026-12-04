@@ -663,12 +663,15 @@ void BtleHub::parseCscMeasurement(const QByteArray &data)
             const quint64 numerator = static_cast<quint64>(deltaCrankRevs) * 60ULL * 1024ULL;
             const quint64 raw = numerator / static_cast<quint64>(deltaCrankTime);
             const int cadence = static_cast<int>(qMin(raw, static_cast<quint64>(std::numeric_limits<int>::max())));
-            if (cadence <= MAX_PLAUSIBLE_CADENCE_RPM)
+            if (cadence <= MAX_PLAUSIBLE_CADENCE_RPM) {
+                noteStop(QStringLiteral("CSC cadence"), cadence);
                 emit signal_cadence(m_userID, cadence);
+            }
             else
                 LOG_WARN("BtleHub", QStringLiteral("Implausible cadence %1 rpm ignored (%2 revs in %3/1024 s)")
                                         .arg(cadence).arg(deltaCrankRevs).arg(deltaCrankTime));
         } else if (deltaCrankRevs == 0) {
+            noteStop(QStringLiteral("CSC cadence"), 0);
             emit signal_cadence(m_userID, 0);
         }
     }
@@ -721,6 +724,7 @@ void BtleHub::parsePowerMeasurement(const QByteArray &data)
         static_cast<quint8>(data[2]) | (static_cast<quint8>(data[3]) << 8));
 
     m_cpsPowerSeen = true;
+    noteStop(QStringLiteral("Power service power"), power);
     emit signal_power(m_userID, static_cast<int>(power));
 
     // Flag bit 0: Pedal Power Balance present. Value is uint8 at byte 4 with
@@ -783,6 +787,7 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     if (flags & 0x0004) {
         if (!hasU16()) return;
         const int cadence = static_cast<int>(readU16() * 0.5);
+        noteStop(QStringLiteral("FTMS cadence"), cadence);
         if (!m_cscCadenceSeen)
             emit signal_cadence(m_userID, cadence);
     }
@@ -800,6 +805,7 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     if (flags & 0x0040) {
         if (!hasU16()) return;
         qint16 power = static_cast<qint16>(readU16());
+        noteStop(QStringLiteral("FTMS power"), power);
         if (!m_cpsPowerSeen)
             emit signal_power(m_userID, static_cast<int>(power));
     }
@@ -861,6 +867,17 @@ void BtleHub::parseFtmsRowerData(const QByteArray &data)
         qint16 power = static_cast<qint16>(readU16());
         emit signal_power(m_userID, static_cast<int>(power));
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+void BtleHub::noteStop(const QString &source, int value)
+{
+    const int before = m_lastBySource.value(source, -1);
+    m_lastBySource.insert(source, value);
+    if (before > 0 && value == 0)
+        LOG_INFO("BtleHub", source + QStringLiteral(" stopped (was %1)").arg(before));
+    else if (before == 0 && value > 0)
+        LOG_INFO("BtleHub", source + QStringLiteral(" started (%1)").arg(value));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
