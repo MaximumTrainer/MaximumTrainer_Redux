@@ -20,10 +20,11 @@ import numpy as np
 
 GEOFABRIK = "https://download.geofabrik.de"
 # Bump when the read-out changes, so cached areas are read again.
-FORMAT = 1
+FORMAT = 2
 
 # Tags any query of the builder looks at; everything else is left out.
-NODE_KEYS = ("natural", "highway", "place")
+NODE_KEYS = ("natural", "highway", "place", "shop")
+SHOP_AMENITIES = {"cafe", "bar", "pub", "restaurant", "fast_food", "ice_cream", "pharmacy", "bank"}
 WAY_KEYS = ("building", "landuse", "natural", "leisure", "waterway", "barrier", "amenity")
 RELATION_COVER = re.compile(r"^(park|garden|golf_course|nature_reserve)$")
 
@@ -79,7 +80,8 @@ def read_area(pbf, south, west, north, east):
                  .with_filter(osmium.filter.EmptyTagFilter()))
     for obj in processor:
         if obj.is_node():
-            if not any(key in obj.tags for key in NODE_KEYS):
+            if not (any(key in obj.tags for key in NODE_KEYS) or obj.tags.get("amenity") in SHOP_AMENITIES
+                    or obj.tags.get("tourism") == "hotel"):
                 continue
             location = obj.location
             if location.valid() and inside(location.lat, location.lon):

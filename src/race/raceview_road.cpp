@@ -774,7 +774,120 @@ struct BuildingLook {
     double haze = 0.0;
     std::optional<QVector3D> apex;   // the top of a pitched roof
     QVector<bool> hiddenWalls;       // walls against a neighbour, left out
+    QVector<RaceScenery::Surroundings::Building::Shopfront> shopfronts;
 };
+
+// A shop on the ground floor of a wall: its window, an awning over it and,
+// close enough, a small sign with what it is. No names: they go out of date,
+// and words everywhere would crowd the street. \a at gives a point on the
+// wall: along it (0..1), metres above the street, metres out from it.
+void drawShopfront(QPainter &painter, const RaceScenery::Surroundings::Building::Shopfront &shop, double wallM,
+                   double haze, const std::function<std::optional<QPointF>(double, double, double)> &at)
+{
+    const double half = shop.widthM / 2.0 / wallM;
+    const auto left = at(shop.alongU - half, 1.0, 0.0);
+    const auto right = at(shop.alongU + half, 1.0, 0.0);
+    if (!left || !right)
+        return;
+    const double widthPx = QLineF(*left, *right).length();
+    if (widthPx < 8.0)
+        return;
+    auto quad = [&](std::initializer_list<std::optional<QPointF>> corners, const QColor &colour) {
+        QPolygonF shape;
+        for (const auto &corner : corners) {
+            if (!corner)
+                return;
+            shape.append(*corner);
+        }
+        painter.setBrush(fade(colour, kGroundHaze, haze));
+        painter.drawPolygon(shape);
+    };
+    static const QColor kAny[] = {QColor(0x2f, 0x6f, 0x8f), QColor(0x8a, 0x3b, 0x3b), QColor(0x3e, 0x6b, 0x3a),
+                                  QColor(0x6b, 0x4a, 0x8a)};
+    const QColor awning = shop.kind == 1 ? QColor(0xb0, 0x30, 0x30)
+        : shop.kind == 2                 ? QColor(0x2e, 0x6b, 0x3f)
+        : shop.kind == 3                 ? QColor(0x2e, 0x8b, 0x57)
+        : shop.kind == 4                 ? QColor(0x23, 0x39, 0x5b)
+        : shop.kind == 5                 ? QColor(0xc0, 0x7a, 0x2c)
+        : shop.kind == 6                 ? QColor(0x2c, 0x5f, 0xa8)
+                                         : kAny[static_cast<int>(shop.alongU * 1000) % 4];
+    const bool striped = shop.kind == 1 || shop.kind == 5;
+    painter.setPen(Qt::NoPen);
+    // A window and a door, down to the pavement (the wall goes on below it).
+    const double glassFrom = shop.alongU - half * 0.85;
+    const double doorFrom = shop.alongU + half * 0.3;
+    const double doorTo = shop.alongU + half * 0.85;
+    const double windowTo = doorFrom - 0.25 / wallM;
+    quad({at(glassFrom, -1.0, 0.0), at(windowTo, -1.0, 0.0), at(windowTo, 2.2, 0.0), at(glassFrom, 2.2, 0.0)},
+         QColor(0x45, 0x55, 0x63));
+    quad({at(doorFrom, -1.0, 0.0), at(doorTo, -1.0, 0.0), at(doorTo, 2.1, 0.0), at(doorFrom, 2.1, 0.0)},
+         QColor(0x2c, 0x34, 0x3d));
+    // The awning sloping out over the pavement, in stripes for a cafe or a bakery.
+    constexpr int kStripes = 6;
+    for (int stripe = 0; stripe < kStripes; ++stripe) {
+        const double from = shop.alongU - half + 2.0 * half * stripe / kStripes;
+        const double to = shop.alongU - half + 2.0 * half * (stripe + 1) / kStripes;
+        const QColor colour = striped && stripe % 2 ? QColor(0xf2, 0xee, 0xe6) : awning;
+        quad({at(from, 2.75, 0.0), at(to, 2.75, 0.0), at(to, 2.35, 0.9), at(from, 2.35, 0.9)}, colour);
+        quad({at(from, 2.35, 0.9), at(to, 2.35, 0.9), at(to, 2.15, 0.9), at(from, 2.15, 0.9)}, colour.darker(125));
+    }
+    // The sign above, once it is big enough to read.
+    const auto sign = at(shop.alongU, 3.25, 0.05);
+    const double radius = widthPx / shop.widthM * 0.36;
+    if (shop.kind == 0 || !sign || radius < 5.0)
+        return;
+    const QPointF centre = *sign;
+    painter.setBrush(fade(QColor(0xfa, 0xf8, 0xf2), kGroundHaze, haze));
+    painter.drawEllipse(centre, radius, radius);
+    const QColor ink = fade(shop.kind == 3 ? QColor(0x1f, 0x9d, 0x55) : QColor(0x33, 0x33, 0x38), kGroundHaze, haze);
+    const double r = radius;
+    painter.setBrush(ink);
+    QPen line(ink, std::max(1.0, r * 0.14), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    switch (shop.kind) {
+    case 1:   // a cup
+        painter.drawRoundedRect(QRectF(centre.x() - r * 0.42, centre.y() - r * 0.3, r * 0.62, r * 0.62), r * 0.12, r * 0.12);
+        painter.setPen(line);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF(centre.x() + r * 0.26, centre.y() - r * 0.02), r * 0.16, r * 0.16);
+        break;
+    case 2:   // a fork and a knife
+        painter.setPen(line);
+        painter.drawLine(QPointF(centre.x() - r * 0.25, centre.y() - r * 0.5), QPointF(centre.x() - r * 0.25, centre.y() + r * 0.55));
+        painter.drawLine(QPointF(centre.x() - r * 0.42, centre.y() - r * 0.5), QPointF(centre.x() - r * 0.42, centre.y() - r * 0.1));
+        painter.drawLine(QPointF(centre.x() - r * 0.08, centre.y() - r * 0.5), QPointF(centre.x() - r * 0.08, centre.y() - r * 0.1));
+        painter.drawLine(QPointF(centre.x() + r * 0.3, centre.y() - r * 0.5), QPointF(centre.x() + r * 0.3, centre.y() + r * 0.55));
+        break;
+    case 3:   // a green cross
+        painter.drawRect(QRectF(centre.x() - r * 0.18, centre.y() - r * 0.55, r * 0.36, r * 1.1));
+        painter.drawRect(QRectF(centre.x() - r * 0.55, centre.y() - r * 0.18, r * 1.1, r * 0.36));
+        break;
+    case 4:   // H
+        painter.setPen(line);
+        painter.drawLine(QPointF(centre.x() - r * 0.3, centre.y() - r * 0.45), QPointF(centre.x() - r * 0.3, centre.y() + r * 0.45));
+        painter.drawLine(QPointF(centre.x() + r * 0.3, centre.y() - r * 0.45), QPointF(centre.x() + r * 0.3, centre.y() + r * 0.45));
+        painter.drawLine(QPointF(centre.x() - r * 0.3, centre.y()), QPointF(centre.x() + r * 0.3, centre.y()));
+        break;
+    case 5:   // a loaf
+        painter.setBrush(fade(QColor(0xb8, 0x7a, 0x3c), kGroundHaze, haze));
+        painter.drawEllipse(centre, r * 0.55, r * 0.32);
+        painter.setPen(QPen(fade(QColor(0xf2, 0xe0, 0xc0), kGroundHaze, haze), std::max(1.0, r * 0.08)));
+        for (const double x : {-0.25, 0.0, 0.25})
+            painter.drawLine(QPointF(centre.x() + r * (x - 0.08), centre.y() + r * 0.15),
+                             QPointF(centre.x() + r * (x + 0.08), centre.y() - r * 0.15));
+        break;
+    case 6:   // a bike
+        painter.setPen(QPen(ink, std::max(1.0, r * 0.1)));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF(centre.x() - r * 0.33, centre.y() + r * 0.15), r * 0.24, r * 0.24);
+        painter.drawEllipse(QPointF(centre.x() + r * 0.33, centre.y() + r * 0.15), r * 0.24, r * 0.24);
+        painter.drawPolyline(QPolygonF({QPointF(centre.x() - r * 0.33, centre.y() + r * 0.15), QPointF(centre.x() - r * 0.05, centre.y() - r * 0.25),
+                                        QPointF(centre.x() + r * 0.33, centre.y() + r * 0.15)}));
+        break;
+    default:
+        break;
+    }
+    painter.setPen(Qt::NoPen);
+}
 
 // A building's walls facing you and its roof: a flat one from above, the
 // slopes of a pitched one that face you.
@@ -844,6 +957,27 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
         const QColor shaded = wall.lighter(static_cast<int>(100 + 22 * sun));
         painter.setBrush(fade(shaded, kGroundHaze, haze));
         painter.drawPolygon(QPolygonF({a->first, b->first, c->first, d->first}));
+        const double totalHeightM = heightM + 1.0;   // the wall starts a metre below its base
+        const QVector3D outward3d = QVector3D(static_cast<float>(outward.x() / length), 0.0f,
+                                              static_cast<float>(-outward.y() / length));
+        bool shopHere = false;
+        for (const auto &shop : look.shopfronts) {
+            if (shop.wall != index || shop.alongU < part.fromU || shop.alongU >= part.toU || shop.alongU < seenFromU
+                || shop.alongU > seenToU)
+                continue;
+            shopHere = true;
+            drawShopfront(painter, shop, length, haze, [&](double u, double upM, double outM) -> std::optional<QPointF> {
+                const auto projected = lens.project(origin + along * static_cast<float>(u)
+                                                    + rise * static_cast<float>((upM + 1.0) / totalHeightM)
+                                                    + outward3d * static_cast<float>(outM));
+                return projected ? std::optional<QPointF>(projected->first) : std::nullopt;
+            });
+        }
+        auto behindAwning = [&](double u) {
+            return std::any_of(look.shopfronts.cbegin(), look.shopfronts.cend(), [&](const auto &shop) {
+                return shop.wall == index && std::abs(u - shop.alongU) * length < shop.widthM / 2.0 + 0.4;
+            });
+        };
         constexpr double kFloorM = 3.4;
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const double wallPx = std::max(QLineF(a->first, d->first).length(), QLineF(b->first, c->first).length());
@@ -882,14 +1016,16 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
             const double low = (floor * kFloorM + 2.0) / totalM;
             const double high = (floor * kFloorM + 3.4) / totalM;
             if (windows == 0) {
-                pane(fromU, toU, low, high, 0.0);
+                if (floor > 0 || !shopHere)
+                    pane(fromU, toU, low, high, 0.0);
                 continue;
             }
             for (int window = 0; window < windows; ++window) {
                 const double middle = (window + 0.5) / windows;
                 const double from = middle - 0.6 / wallM;
                 const double to = middle + 0.6 / wallM;
-                if (middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU)
+                if (middle >= part.fromU && middle < part.toU && from >= seenFromU && to <= seenToU
+                    && !(floor == 0 && behindAwning(middle)))
                     pane(from, to, low, high, 1.5);
             }
         }
@@ -1756,6 +1892,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             look.heightM = building.heightM;
             look.haze = hazeShare(distance);
             look.hiddenWalls = building.hiddenWalls;
+            look.shopfronts = building.shopfronts;
             if (building.pitched) {
                 // A roof about a third as high as the building is wide.
                 double area = 0.0;

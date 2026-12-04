@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QJsonArray>
+#include <QLineF>
 #include <QtEndian>
 
 namespace RaceScenery {
@@ -110,6 +111,12 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         const QJsonArray pair = value.toArray();
         const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
         result.m_lamps.append({position, result.heightAt(position)});
+    }
+    for (const auto &value : scenery.value(QStringLiteral("shops")).toArray()) {
+        // [x, y, kind]
+        const QJsonArray row = value.toArray();
+        if (row.size() >= 3)
+            result.m_shops.append({QPointF(row.at(0).toDouble(), row.at(1).toDouble()), row.at(2).toInt()});
     }
     for (const auto &value : scenery.value(QStringLiteral("trees")).toArray()) {
         // [x, y, height or 0, kind: 0 broadleaf, 1 conifer, 2 plane tree]
@@ -339,6 +346,63 @@ void Surroundings::hideSharedWalls()
             }
             building.hiddenWalls[edge] = covered == 3;
         }
+    }
+}
+
+void Surroundings::placeShopfronts(const QVector<QPointF> &road)
+{
+    constexpr double kFrontM = 3.0;
+    constexpr double kReachM = 25.0;       // from the map's shop point to its wall
+    constexpr double kStreetM = 22.0;      // the wall's middle to the road
+    if (road.isEmpty())
+        return;
+    for (const auto &[point, kind] : std::as_const(m_shops)) {
+        const QPointF street = *std::min_element(road.cbegin(), road.cend(), [&](const QPointF &a, const QPointF &b) {
+            return QLineF(a, point).length() < QLineF(b, point).length();
+        });
+        int bestBuilding = -1;
+        int bestWall = 0;
+        double bestU = 0.5;
+        double bestScore = kReachM;
+        for (int cellX = cellOf(point.x() - kReachM); cellX <= cellOf(point.x() + kReachM); ++cellX)
+            for (int cellY = cellOf(point.y() - kReachM); cellY <= cellOf(point.y() + kReachM); ++cellY)
+                for (const int index : m_buildingCells.value(cellKey(cellX, cellY))) {
+                    const Building &building = m_buildings.at(index);
+                    const QVector<QPointF> &footprint = building.footprint;
+                    for (qsizetype wall = 0; wall < footprint.size(); ++wall) {
+                        const QPointF a = footprint.at(wall);
+                        const QPointF edge = footprint.at((wall + 1) % footprint.size()) - a;
+                        const double length = std::hypot(edge.x(), edge.y());
+                        if (length < kFrontM + 0.5 || building.hiddenWalls.value(wall, false))
+                            continue;
+                        const QPointF outward = QPointF(edge.y(), -edge.x()) / length;
+                        const QPointF middle = a + edge / 2.0;
+                        const QPointF toStreet = street - middle;
+                        const double streetM = std::hypot(toStreet.x(), toStreet.y());
+                        if (streetM > kStreetM || QPointF::dotProduct(outward, toStreet) < 0.6 * streetM)
+                            continue;
+                        const double margin = (kFrontM / 2.0 + 0.3) / length;
+                        const double u = std::clamp(QPointF::dotProduct(point - a, edge) / (length * length), margin, 1.0 - margin);
+                        const double score = QLineF(a + edge * u, point).length();
+                        if (score < bestScore) {
+                            bestScore = score;
+                            bestBuilding = index;
+                            bestWall = static_cast<int>(wall);
+                            bestU = u;
+                        }
+                    }
+                }
+        if (bestBuilding < 0)
+            continue;
+        Building &building = m_buildings[bestBuilding];
+        const QPointF edge = building.footprint.at((bestWall + 1) % building.footprint.size()) - building.footprint.at(bestWall);
+        const double length = std::hypot(edge.x(), edge.y());
+        // Two shops on one stretch of wall stand side by side, not on top of each other.
+        const bool crowded = std::any_of(building.shopfronts.cbegin(), building.shopfronts.cend(), [&](const auto &other) {
+            return other.wall == bestWall && std::abs(other.alongU - bestU) * length < kFrontM + 0.4;
+        });
+        if (!crowded)
+            building.shopfronts.append({bestWall, bestU, kFrontM, kind});
     }
 }
 

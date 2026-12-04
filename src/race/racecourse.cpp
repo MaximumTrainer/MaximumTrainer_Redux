@@ -65,6 +65,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         }
         surroundings->shapeChurches(road);
         surroundings->hideSharedWalls();
+        surroundings->placeShopfronts(road);
         surroundings->fitToRoad(road, roadHeights);
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }
