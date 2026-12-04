@@ -101,6 +101,20 @@ def ventoux_rule(elevation, slope):
     return FOREST if slope > 0.08 else SCRUB
 
 
+def riviera_rule(elevation, slope):
+    # The Ligurian coast: the sea, towns along the shore, olive terraces
+    # (scrub) on the hills behind, woods higher up.
+    if elevation < 1.0:
+        return WATER
+    if elevation < 60 and slope < 0.15:
+        return TOWN
+    if slope > 0.9:
+        return ROCK
+    if elevation < 450:
+        return SCRUB
+    return FOREST
+
+
 def city_rule(elevation, slope):
     return TOWN
 
@@ -146,6 +160,14 @@ COURSES = {
         "style": "alpine", "place_signs": True, "guard_rails": True,
         # The 21 numbered hairpins, counted down from the bottom.
         "hairpins_from": 21,
+        "landmarks": [],
+    },
+    "milan-sanremo": {
+        "regions": ["europe/italy/nord-ovest"],   # Geofabrik extracts
+        "rule": riviera_rule,
+        "margin_m": 12000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 180, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "riviera", "place_signs": True, "guard_rails": True,
         "landmarks": [],
     },
     "mont-ventoux": {
@@ -575,6 +597,8 @@ STYLES = {
                "pitched_below_m": 16, "tower_walls": [0xece6da]},
     "montreal": {"walls": [0x9a5a42, 0xa86a4e, 0x7a4a3a, 0x8c8478, 0xb0a48e, 0xc9b79c],
                  "roofs": [0x5a5a5e], "pitched_below_m": 0, "tower_walls": [0x8a9fb4, 0x9fb3c4, 0xb8bcc0, 0x6f7f8f]},
+    "riviera": {"walls": [0xe8c48a, 0xe0a882, 0xd98f6e, 0xf0dcb0, 0xe6b8a0, 0xd8cfbd], "roofs": [0xb55a3c, 0xa8533a, 0x9a6a50],
+                "pitched_below_m": 14, "tower_walls": [0xe8c48a]},
     "provence": {"walls": [0xe3cfa6, 0xd9bf93, 0xeadcc0, 0xcfae84], "roofs": [0xb55a3c, 0xa8533a, 0xc06a48],
                  "pitched_below_m": 13, "tower_walls": [0xe3cfa6]},
 }

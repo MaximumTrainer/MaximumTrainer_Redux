@@ -119,6 +119,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << false << 13.0 << 16.0;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << false << 20.5 << 22.5;
     QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
+    QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -699,6 +700,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << 300;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
     QTest::newRow("mont-royal") << "mont-royal" << 500;
+    QTest::newRow("milan-sanremo") << "milan-sanremo" << 300;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -858,7 +860,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -985,7 +987,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 

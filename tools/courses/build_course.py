@@ -108,6 +108,31 @@ COURSES = {
         "router": "car",
         "waypoints": [(45.05570, 6.03130), (45.07280, 6.04760), (45.09130, 6.06950)],
     },
+    "milan-sanremo": {
+        "name": "Milan-San Remo finale",
+        "place": "Imperia → Sanremo, Italy",
+        "laps": 1,
+        "climbs": [{"name": "Cipressa", "atM": 9500}, {"name": "Poggio", "atM": 26000}],
+        "loop": False,
+        "router": "car",
+        # Along the cliffs the DEM cells beside the coast road catch the sea or
+        # the rock face, a fake 8 % bump every few hundred metres; the real
+        # road is near flat there, and both climbs are long enough to keep
+        # their shape over this window.
+        "smooth_m": 1000,
+        # The race's finale: along the Via Aurelia from Imperia, up the
+        # Cipressa (SP47) from San Lorenzo al Mare through Costarainera and
+        # down the SP77 to Aregai, then the Poggio from the Aurelia and down into Sanremo to
+        # the line on Via Roma.
+        "waypoints": [
+            (43.87620, 8.01570), (43.85310, 7.96300), (43.85560, 7.95940),
+            (43.85270, 7.95480), (43.85460, 7.94590), (43.85580, 7.94170),
+            (43.85160, 7.93170), (43.85050, 7.93000), (43.84310, 7.91570),
+            (43.81860, 7.82560), (43.81835, 7.82885), (43.81894, 7.83120),
+            (43.82409, 7.82340), (43.82830, 7.81490), (43.83100, 7.81390),
+            (43.81580, 7.77570),
+        ],
+    },
     "mont-ventoux": {
         "name": "Mont Ventoux",
         "place": "Bédoin → summit, France",
@@ -281,7 +306,7 @@ def build(course_id, spec):
     distances = [s[0] for s in samples]
     wrap = spec["loop"]
     despiked = median_filter(raw, int(MEDIAN_WINDOW_M / STEP_M), wrap)
-    smoothed = limit_grades(distances, smooth(despiked, int(SMOOTH_WINDOW_M / STEP_M), wrap))
+    smoothed = limit_grades(distances, smooth(despiked, int(spec.get("smooth_m", SMOOTH_WINDOW_M) / STEP_M), wrap))
     if spec["loop"]:
         # A lap has to end where it started, or every lap would climb or drop.
         drift = smoothed[-1] - smoothed[0]
