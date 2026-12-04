@@ -17,6 +17,7 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QPainterPath>
+#include <QRegion>
 #include <QRadialGradient>
 #include <QTime>
 #include <QPolygonF>
@@ -550,8 +551,9 @@ public:
 
     /// Where nearer ground covers part of \a box (on screen), something
     /// whose nearest point is \a distanceM away: nothing when it is all in
-    /// the open, an empty path when it is all hidden, else the open part.
-    std::optional<QPainterPath> coverOver(const QRectF &box, double distanceM) const
+    /// the open, an empty region when it is all hidden, else the open part.
+    /// Whole terrain pixels, so a region: much cheaper to clip to than a path.
+    std::optional<QRegion> coverOver(const QRectF &box, double distanceM) const
     {
         const qsizetype step = stepAt(distanceM - 4.0);
         if (step < 0)
@@ -572,21 +574,24 @@ public:
         }
         if (!covered)
             return std::nullopt;
-        QPainterPath path;
+        QRegion region;
         if (!open)
-            return path;
+            return region;
         // Open all the way up: a pitched roof rises above the walls' box.
-        QPolygonF outline;
-        outline.append(QPointF(m_area.left() + first * kTerrainPixel, m_area.top()));
+        const int left = qRound(m_area.left());
+        const int top = qRound(m_area.top());
+        int runStart = first;
         for (int column = first; column <= last; ++column) {
-            const double y = m_area.top() + (m_rows.at(column * steps + step) + 1.0) * kTerrainPixel;
-            outline.append(QPointF(m_area.left() + column * kTerrainPixel, y));
-            outline.append(QPointF(m_area.left() + (column + 1) * kTerrainPixel, y));
+            const int row = m_rows.at(column * steps + step);
+            if (column < last && m_rows.at((column + 1) * steps + step) == row)
+                continue;
+            const int bottom = top + (row + 1) * kTerrainPixel;
+            if (bottom > top)
+                region += QRect(QPoint(left + runStart * kTerrainPixel, top),
+                                QPoint(left + (column + 1) * kTerrainPixel - 1, bottom - 1));
+            runStart = column + 1;
         }
-        outline.append(QPointF(m_area.left() + (last + 1) * kTerrainPixel, m_area.top()));
-        path.addPolygon(outline);
-        path.closeSubpath();
-        return path;
+        return region;
     }
 
 private:
@@ -1740,7 +1745,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                                            : box.united(QRectF(onScreen->first, QSizeF(0.01, 0.01)));
                 }
             }
-            std::optional<QPainterPath> openPart;
+            std::optional<QRegion> openPart;
             if (everyCornerSeen) {
                 openPart = skyline.coverOver(box, nearestM);
                 if (openPart && openPart->isEmpty())
@@ -1749,7 +1754,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             auto paint = [&painter, &lens, bottom, top, &footprint, eyeMap, eye, look, openPart](const BuildingPart &part) {
                 if (openPart) {
                     painter.save();
-                    painter.setClipPath(*openPart, Qt::IntersectClip);
+                    painter.setClipRegion(*openPart, Qt::IntersectClip);
                 }
                 drawBuilding(painter, lens, bottom, top, footprint, eyeMap, eye, look, part);
                 if (openPart)
