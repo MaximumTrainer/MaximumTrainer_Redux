@@ -48,6 +48,7 @@ private slots:
     void climbs_areFoundOncePerLapAndNamed();
     void endless_loopAddsLapsAndClimbsUpAndBack();
     void rideSummary_survivesASaveAndSitsBesideTheRide();
+    void climbs_aLongSteadyClimbIsMarkedFootToTop();
     void ghost_replaysARideAndGivesTheGap();
     void records_keepOnlyTheBestAndSurviveAReload();
     void race_recordsYourTrackAndClimbTimes();
@@ -119,6 +120,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << false << 13.0 << 16.0;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << false << 20.5 << 22.5;
     QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
+    QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -171,6 +173,39 @@ void TstRace::endless_loopAddsLapsAndClimbsUpAndBack()
     // Only the way up is a climb, once a lap, with its name.
     QCOMPARE(upAndBack.climbs().size(), upAndBack.laps());
     QCOMPARE(upAndBack.climbs().constFirst().name, alpe.climbs().constFirst().name);
+}
+
+// The Cipressa and the Poggio stay under 5 %, the grade the scan looks for:
+// the course gives each climb's foot and top, so each is one whole climb.
+void TstRace::climbs_aLongSteadyClimbIsMarkedFootToTop()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("milan-sanremo"));
+    QCOMPARE(course.climbs().size(), 2);
+    const RaceCourse::NamedClimb &cipressa = course.climbs().at(0);
+    const RaceCourse::NamedClimb &poggio = course.climbs().at(1);
+    QCOMPARE(cipressa.name, QStringLiteral("Cipressa"));
+    QVERIFY2(cipressa.lengthM > 5000.0 && cipressa.lengthM < 5800.0, qPrintable(QString::number(cipressa.lengthM)));
+    QVERIFY(cipressa.grade > 0.035 && cipressa.grade < 0.045);
+    QCOMPARE(poggio.name, QStringLiteral("Poggio"));
+    QVERIFY2(poggio.lengthM > 3400.0 && poggio.lengthM < 4000.0, qPrintable(QString::number(poggio.lengthM)));
+    QVERIFY(poggio.grade > 0.03 && poggio.grade < 0.045);
+
+    // The other courses' climbs, foot to top, against the real roads.
+    struct Real { const char *course; int index; double minKm, maxKm, minGrade, maxGrade; };
+    for (const Real &real : {Real{"alpe-dhuez", 0, 12.5, 14.0, 0.075, 0.09},
+                             Real{"mont-ventoux", 0, 20.5, 22.0, 0.07, 0.08},
+                             Real{"mont-royal", 0, 1.6, 2.0, 0.065, 0.085},
+                             Real{"mont-royal", 1, 0.6, 1.0, 0.04, 0.07},
+                             Real{"mont-royal", 2, 0.4, 0.8, 0.045, 0.08}}) {
+        const RaceCourse other = loadCourse(QString::fromLatin1(real.course));
+        QVERIFY(real.index < other.climbs().size());
+        const RaceCourse::NamedClimb &climb = other.climbs().at(real.index);
+        const QString what = QStringLiteral("%1: %2 km at %3 %").arg(climb.name).arg(climb.lengthM / 1000.0).arg(climb.grade * 100.0);
+        QVERIFY2(climb.lengthM >= real.minKm * 1000.0 && climb.lengthM <= real.maxKm * 1000.0, qPrintable(what));
+        QVERIFY2(climb.grade >= real.minGrade && climb.grade <= real.maxGrade, qPrintable(what));
+        QVERIFY2(!climb.name.startsWith(QStringLiteral("Climb at")), qPrintable(what));
+    }
+    QCOMPARE(loadCourse(QStringLiteral("mont-ventoux")).climbs().size(), 1);
 }
 
 void TstRace::rideSummary_survivesASaveAndSitsBesideTheRide()
@@ -699,6 +734,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("alpe-dhuez") << "alpe-dhuez" << 300;
     QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
     QTest::newRow("mont-royal") << "mont-royal" << 500;
+    QTest::newRow("milan-sanremo") << "milan-sanremo" << 300;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -858,7 +894,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -985,7 +1021,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -1193,7 +1229,10 @@ void TstRace::climbs_areFoundOncePerLapAndNamed()
     QCOMPARE(montRoyal.climbs().size(), 3 * montRoyal.laps());
     const RaceCourse::NamedClimb &third = montRoyal.climbs().at(6);
     QCOMPARE(third.lap, 3);
-    QCOMPARE(third.key, QStringLiteral("Camillien-Houde"));
+    // The same key every lap, and it names the stretch of road: moving the
+    // foot or the top makes a new key, so an old best cannot match.
+    QCOMPARE(third.key, montRoyal.climbs().at(0).key);
+    QCOMPARE(third.key, QStringLiteral("Camillien-Houde@400-2200"));
     QVERIFY(qAbs(third.startM - montRoyal.climbs().at(0).startM - 2 * montRoyal.lapDistanceM()) < 0.01);
 
     const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));

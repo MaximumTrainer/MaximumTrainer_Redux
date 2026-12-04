@@ -61,6 +61,11 @@ public:
     /// only moves you when the race steps.
     void setYourPower(double watts);
 
+    /// After the finish: you ride on, alone, along \a road (the course's
+    /// endless road: more laps, or back the way you came), from where you
+    /// stopped. The bots and every ghost stay behind.
+    void rideOn(RaceCourse road);
+
     /// Advance the race by \a dtSec of riding.
     void step(double dtSec);
 

@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QFileInfo>
 #include <QPushButton>
 #include <QSplitter>
 #include <QSignalSpy>
@@ -115,7 +116,7 @@ private slots:
 
     void bundledCoursesAreInTheApp()
     {
-        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal"})
+        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
     }
 
@@ -342,6 +343,58 @@ private slots:
         QTRY_VERIFY(dialog->findChild<CourseSummaryWidget *>() != nullptr);
         if (const QByteArray shot = qgetenv("MT_COURSE_SPLITS_SHOT"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));
+        delete dialog;
+    }
+
+    // Past the finish of a point-to-point road, "Keep riding" turns you round:
+    // you roll back the way you came, alone, and nothing more is recorded.
+    void courseFinish_keepRidingTurnsYouRound()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        // 80 m up a street, gently uphill.
+        const QByteArray json = R"({"id": "test-street", "name": "Test street", "place": "A -> B", "loop": false,
+            "points": [[0, 45.50000, -73.60000, 50], [40, 45.50036, -73.60000, 51], [80, 45.50072, -73.60000, 52]]})";
+        const auto course = RaceCourse::fromJson(json);
+        QVERIFY(course.has_value());
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings{3, 1.0, 1.0});
+        QSignalSpy fitReady(dialog, SIGNAL(fitFileReady(QString,QString,QString)));
+        dialog->show();
+        dialog->start_or_pause_workout();
+        QElapsedTimer clock;
+        clock.start();
+        while (fitReady.isEmpty() && clock.elapsed() < 60000) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        QVERIFY2(!fitReady.isEmpty(), "the ride never reached the finish");
+        const QString fitPath = fitReady.first().at(0).toString();
+        auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+        const qint64 fitSize = QFileInfo(fitPath).size();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")) != nullptr);
+        const double finishM = dialog->race()->you().distanceM;
+        QVERIFY(dialog->race()->riders().size() > 1);
+
+        dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding"))->click();
+        QCOMPARE(dialog->race()->riders().size(), 1);
+        QVERIFY(!dialog->race()->youFinished());
+        clock.restart();
+        while (dialog->race()->you().distanceM < finishM + 30.0 && clock.elapsed() < 30000) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        const double rodeOnM = dialog->race()->you().distanceM;
+        QVERIFY2(rodeOnM >= finishM + 30.0, qPrintable(QString::number(rodeOnM - finishM)));
+        // Back down the street, south of the line and downhill.
+        QVERIFY(dialog->race()->course().pointAt(rodeOnM).latitude < course->points().constLast().latitude - 0.0002);
+        QVERIFY(dialog->race()->course().gradeAt(rodeOnM) < 0.0);
+        QCOMPARE(fitReady.size(), 1);
+        QCOMPARE(QFileInfo(fitPath).size(), fitSize);
         delete dialog;
     }
 
@@ -599,7 +652,7 @@ private slots:
         const QDateTime when(QDate(2026, 12, 1), QTime(9, 0));
         CourseRecords records = CourseRecords::load(course->id());
         const RaceCourse::NamedClimb &houde = course->climbs().constFirst();
-        QCOMPARE(houde.key, QStringLiteral("Camillien-Houde"));
+        QCOMPARE(houde.name, QStringLiteral("Camillien-Houde"));
         QVERIFY(records.offerRide({4000.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 9.0f, 17.0f}}));
         QVERIFY(records.offerClimb(houde.key, {500.0, when, houde.lengthM, {0.0f, 3.0f, 7.0f}}));
         QVERIFY(records.save());

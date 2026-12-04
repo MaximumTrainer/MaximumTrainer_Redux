@@ -34,6 +34,13 @@ constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
 constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
 
+// Up and back, the road's lap is out and back: each way is a leg of its own,
+// with its own colour on the map, its own stretch of profile and its name.
+double legDistanceM(const RaceCourse &course)
+{
+    return course.isUpAndBack() ? course.lapDistanceM() / 2.0 : course.lapDistanceM();
+}
+
 // The ridden part of the mini map, a new colour each lap.
 QColor lapColour(int lap)
 {
@@ -118,6 +125,14 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
         m_projectedBounds = m_projectedBounds.isNull() ? QRectF(projected, QSizeF(0.001, 0.001))
                                                        : m_projectedBounds.united(QRectF(projected, QSizeF(0.001, 0.001)));
     }
+}
+
+void RaceView::rideOn()
+{
+    m_finishPreviousBest.reset();
+    m_climbResult.reset();
+    m_displayOrder.clear();
+    setWorkoutMode(true);
 }
 
 void RaceView::resizeEvent(QResizeEvent *event)
@@ -248,10 +263,13 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
     painter.setFont(big);
     const QRectF top(panel.left() + 12, nameRow.bottom() + 2, panel.width() - 24, 26);
     if (m_workoutMode) {
-        // An endless road: the lap and the distance, no share of a finish.
-        const int lap = static_cast<int>(done / course.lapDistanceM()) + 1;
-        painter.setPen(lapColour(lap));
-        painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, tr("Lap %1").arg(lap));
+        // An endless road: the lap (or the way, up and back) and the
+        // distance, no share of a finish.
+        const int leg = static_cast<int>(done / legDistanceM(course)) + 1;
+        painter.setPen(lapColour(leg));
+        const QString where = !course.isUpAndBack() ? tr("Lap %1").arg(leg)
+                                                    : (leg % 2 == 1 ? tr("Way out") : tr("Way back"));
+        painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, where);
         painter.setPen(palette().color(QPalette::Text));
         painter.drawText(top, Qt::AlignRight | Qt::AlignVCenter, tr("%1 km").arg(done / 1000.0, 0, 'f', 1));
         return;
@@ -363,32 +381,34 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     painter.drawRoundedRect(box, 8, 8);
 
     const QVector<RaceCourse::Point> &points = course.points();
-    auto routeUpTo = [&](double lapM) {
+    auto routeBetween = [&](double fromM, double toM) {
         QPainterPath path;
-        bool first = true;
+        path.moveTo(routePoint(fromM, box, m_projectedBounds, 10.0));
         for (const RaceCourse::Point &point : points) {
-            const double distance = std::min(point.distanceM, lapM);
-            const QPointF at = routePoint(distance, box, m_projectedBounds, 10.0);
-            first ? path.moveTo(at) : path.lineTo(at);
-            first = false;
-            if (point.distanceM >= lapM)
+            if (point.distanceM >= toM)
                 break;
+            if (point.distanceM > fromM)
+                path.lineTo(routePoint(point.distanceM, box, m_projectedBounds, 10.0));
         }
+        path.lineTo(routePoint(toM, box, m_projectedBounds, 10.0));
         return path;
     };
-    const QPainterPath road = routeUpTo(course.lapDistanceM());
+    // Up and back, the way back runs over the way out: one leg draws the road.
+    const double legM = legDistanceM(course);
+    const QPainterPath road = routeBetween(0.0, legM);
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(QColor(0, 0, 0, 170), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.drawPath(road);
     const double done = std::clamp(m_race->you().distanceM, 0.0, course.totalDistanceM());
-    const int lap = course.isLoop() ? std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1) : 1;
-    // Laps already ridden show under this one in their own colour.
-    painter.setPen(QPen(lap > 1 ? lapColour(lap - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    const int legs = course.isLoop() ? static_cast<int>(std::lround(course.totalDistanceM() / legM)) : 1;
+    const int leg = std::min(legs, static_cast<int>(done / legM) + 1);
+    // Laps (or ways) already ridden show under this one in their own colour.
+    painter.setPen(QPen(leg > 1 ? lapColour(leg - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.drawPath(road);
-    const double intoLap = done - (lap - 1) * course.lapDistanceM();
-    if (intoLap > 0.0) {
-        painter.setPen(QPen(lapColour(lap), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPath(routeUpTo(intoLap));
+    const double legStartM = (leg - 1) * legM;
+    if (done > legStartM) {
+        painter.setPen(QPen(lapColour(leg), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPath(routeBetween(legStartM, done));
     }
     const QPointF start = routePoint(0.0, box, m_projectedBounds, 10.0);
     painter.setPen(QPen(Qt::white, 2));
@@ -920,12 +940,13 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     const double span = std::max(60.0, high - low);
     // The top strip is kept for the grade label, so it never covers the hill.
     const QRectF plot = area.adjusted(14, 36, -14, -10);
-    // The whole course; on a workout's endless road, the lap you are on.
+    // The whole course; on an endless road, the lap (or the way) you are on.
     double from = 0.0;
     double to = course.totalDistanceM();
     if (m_workoutMode) {
-        from = std::floor(std::max(0.0, you.distanceM) / course.lapDistanceM()) * course.lapDistanceM();
-        to = from + course.lapDistanceM();
+        const double legM = legDistanceM(course);
+        from = std::floor(std::max(0.0, you.distanceM) / legM) * legM;
+        to = from + legM;
     }
     const double total = to - from;
     auto toX = [&](double distance) { return plot.left() + plot.width() * std::clamp((distance - from) / total, 0.0, 1.0); };

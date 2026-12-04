@@ -2049,15 +2049,36 @@ void WorkoutDialog::startFreeRideAfterWorkout() {
         connect(m_freeRideGearTimer, &QTimer::timeout, this, &WorkoutDialog::sendGearLoad);
         m_freeRideGearTimer->start(1000);
     } else if (m_workoutOnCourse) {
-        // The road's slope, as on a course ride, re-sent as you move along it.
-        sendSlopes(raceTrainerSlopePercent());
-        m_freeRideGearTimer = new QTimer(this);
-        connect(m_freeRideGearTimer, &QTimer::timeout, this, [this]() { sendSlopes(raceTrainerSlopePercent()); });
-        m_freeRideGearTimer->start(1000);
+        followRoadSlope();
     } else {
         sendSlopes(0);
     }
     updateGearIndicator();
+}
+
+// The road's slope, as on a course ride, re-sent as you move along it.
+void WorkoutDialog::followRoadSlope() {
+    sendSlopes(raceTrainerSlopePercent());
+    if (m_freeRideGearTimer)
+        return;
+    m_freeRideGearTimer = new QTimer(this);
+    connect(m_freeRideGearTimer, &QTimer::timeout, this, [this]() { sendSlopes(raceTrainerSlopePercent()); });
+    m_freeRideGearTimer->start(1000);
+}
+
+// Past a course's finish the road goes on: more laps of a loop, or back the
+// way you came on a point-to-point road. Nothing more is recorded.
+void WorkoutDialog::rideOnAfterCourse() {
+    constexpr double kRideOnRoadM = 250000.0;
+    if (!isCourseRide() || m_courseRidingOn || !m_race->youFinished())
+        return;
+    m_courseRidingOn = true;
+    m_race->rideOn(m_race->course().endless(kRideOnRoadM));
+    m_raceView->rideOn();
+    m_raceClock.restart();
+    if (trainerControlUserId != -1 && !virtualShiftingActive())
+        followRoadSlope();
+    qInfo() << "Riding on past the finish of" << m_race->course().id();
 }
 
 int WorkoutDialog::gearTargetWatts(int gear, double cadence) const {
@@ -2979,7 +3000,8 @@ void WorkoutDialog::showPostWorkoutPanel()
     connect(widgetPostWorkout, &PostWorkoutPanel::ftpUpdated, this, &WorkoutDialog::ftp_lthr_changed);
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
         minimizePostWorkoutPanel();
-        if (m_freeRideAfterWorkout)
+        rideOnAfterCourse();
+        if (m_freeRideAfterWorkout && !m_race)   // on a road, the road says it all
             ui->widget_workoutPlot->setDisplayIntervalMessage(
                 true, virtualShiftingActive() ? tr("Free ride - shift gears with ▲ / ▼")
                                               : tr("Free ride - flat road"), 6000);
@@ -3505,7 +3527,7 @@ void WorkoutDialog::stepRace() {
     const bool fresh = QDateTime::currentMSecsSinceEpoch() - m_racePowerAtMs <= kPowerStaleMs;
     m_race->setYourPower(fresh ? m_racePowerW : 0);
     // After a workout on a course you ride on along the road.
-    const bool ridingOn = m_workoutOnCourse && isWorkoutOver;
+    const bool ridingOn = (m_workoutOnCourse || m_courseRidingOn) && isWorkoutOver;
     if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
         m_raceView->update();
         return;
@@ -3513,7 +3535,7 @@ void WorkoutDialog::stepRace() {
     // Cap a stalled event loop at one second so nobody teleports.
     m_race->step((std::min)(dtSec, 1.0));
     m_raceView->addRideTime((std::min)(dtSec, 1.0));
-    if (m_workoutOnCourse) {   // the workout ends the ride, not the road
+    if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
         m_raceView->update();
         return;
     }

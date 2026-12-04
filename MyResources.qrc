@@ -138,6 +138,7 @@
         <file alias="alpe-dhuez.json">resources/courses/alpe-dhuez.json</file>
         <file alias="mont-ventoux.json">resources/courses/mont-ventoux.json</file>
         <file alias="mont-royal.json">resources/courses/mont-royal.json</file>
+        <file alias="milan-sanremo.json">resources/courses/milan-sanremo.json</file>
     </qresource>
     <qresource prefix="/trees">
         <file alias="broadleaf-a.png">resources/images/trees/broadleaf-a.png</file>
