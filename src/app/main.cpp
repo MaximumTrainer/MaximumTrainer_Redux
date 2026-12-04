@@ -355,6 +355,60 @@ int main(int argc, char *argv[]) {
         return view.grab().save(outPath) ? 0 : 1;
     }
 
+    // --race-video DIR [course] [metres]: the end of a course without riding
+    // it - a bot race fast-forwarded to \a metres before the line, then one
+    // frame every 0.08 s (twice real time at 25 fps) through the finish, Keep
+    // riding, and 40 s riding on. Frames land in DIR as frame-00000.png.
+    if (cliArgs.contains(QLatin1String("--race-video"))) {
+        splash.hide();
+        const int idx = cliArgs.indexOf(QLatin1String("--race-video"));
+        const QString outDir = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("race-video");
+        const QString courseId = idx + 2 < cliArgs.size() ? cliArgs.at(idx + 2) : QStringLiteral("alpe-dhuez");
+        const double beforeLineM = idx + 3 < cliArgs.size() ? cliArgs.at(idx + 3).toDouble() : 250.0;
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        if (!course || !QDir().mkpath(outDir)) return 1;
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
+        constexpr double kRiderKg = 72.0;
+        constexpr double kFrameSec = 0.08;
+        constexpr double kRideOnSec = 40.0;
+        constexpr double kHoldAtLineSec = 4.0;
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        for (const RaceBot &bot : RaceBot::defaultField(42)) race.addBot(bot);
+        RaceView view(&race);
+        view.setZones(250, PowerZones::boundsPct({}));
+        view.setFtpWattsPerKg(250 / kRiderKg);
+        view.resize(1350, 640);
+        const double power = 3.2 * kRiderKg;
+        while (race.you().distanceM < course->totalDistanceM() - beforeLineM) {
+            race.setYourPower(power);
+            race.step(0.25);
+            view.addRideTime(0.25);
+        }
+        int frame = 0;
+        auto shoot = [&]() {
+            view.grab().save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));
+        };
+        while (!race.youFinished()) {
+            race.setYourPower(power);
+            race.step(kFrameSec);
+            view.addRideTime(kFrameSec);
+            shoot();
+        }
+        for (int held = 0; held < static_cast<int>(kHoldAtLineSec / kFrameSec); ++held) {
+            race.step(kFrameSec);
+            shoot();
+        }
+        race.rideOn(course->endless(250000.0));
+        view.rideOn();
+        for (int rode = 0; rode < static_cast<int>(kRideOnSec / kFrameSec); ++rode) {
+            race.setYourPower(power);
+            race.step(kFrameSec);
+            view.addRideTime(kFrameSec);
+            shoot();
+        }
+        return 0;
+    }
+
     // --group-sim [riders] [seconds] [--relay URL] [--join CODE]: headless
     // group-workout room check (default relay: a local `wrangler dev` on port
     // 8787). With --join, the simulated riders join a room hosted in the app.
