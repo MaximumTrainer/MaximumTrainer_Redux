@@ -392,6 +392,11 @@ int main(int argc, char *argv[]) {
             race.step(0.25);
             view.addRideTime(0.25);
         }
+        // The GPU course view needs a window: show it (MT_COURSE_GPU=1).
+        if (qEnvironmentVariableIntValue("MT_COURSE_GPU") == 1) {
+            view.show();
+            QCoreApplication::processEvents();
+        }
         int frame = 0;
         QElapsedTimer grabTimer;
         double grabWorstMs = 0.0;
@@ -527,6 +532,19 @@ int main(int argc, char *argv[]) {
         if (idx >= 0 && idx + 1 < cliArgs.size() && !cliArgs.at(idx + 1).startsWith(QLatin1Char('-')))
             outDir = cliArgs.at(idx + 1);
         QMetaObject::invokeMethod(w, "runDeviceSessionCheck", Qt::QueuedConnection, Q_ARG(QString, outDir));
+        return app.exec();
+    }
+
+    if (cliArgs.contains(QLatin1String("--ride-course"), Qt::CaseInsensitive)) {
+        splash.hide();
+        MainWindow *w = launchMainWindow();
+        const int idx = cliArgs.indexOf(QLatin1String("--ride-course"));
+        const QString courseId = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("mont-ventoux");
+        const QString outDir = idx + 2 < cliArgs.size() ? cliArgs.at(idx + 2)
+                                                        : QCoreApplication::applicationDirPath() + QLatin1String("/ride-course");
+        const int seconds = idx + 3 < cliArgs.size() ? cliArgs.at(idx + 3).toInt() : 30;
+        QMetaObject::invokeMethod(w, "runCourseCheck", Qt::QueuedConnection, Q_ARG(QString, courseId),
+                                  Q_ARG(QString, outDir), Q_ARG(int, std::max(5, seconds)));
         return app.exec();
     }
 

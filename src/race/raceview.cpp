@@ -150,12 +150,26 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
         m_projectedBounds = m_projectedBounds.isNull() ? QRectF(projected, QSizeF(0.001, 0.001))
                                                        : m_projectedBounds.united(QRectF(projected, QSizeF(0.001, 0.001)));
     }
+}
+
+void RaceView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
 #ifdef MT_COURSE_GPU
-    // A trial: the road view drawn by the graphics card.
-    if (qEnvironmentVariableIntValue("MT_COURSE_GPU") == 1 && m_race->course().surroundings()) {
+    // A trial: the road view drawn by the graphics card. Only once shown: a
+    // view rendered without a window (a test, a screenshot) stays on the CPU.
+    if (!m_gpuView && qEnvironmentVariableIntValue("MT_COURSE_GPU") == 1 && m_race->course().surroundings()) {
         m_gpuView = new CourseGpuView(this);
         m_gpuView->setAttribute(Qt::WA_TransparentForMouseEvents);
         m_overlay = new RaceOverlay(this);
+        m_gpuView->setGeometry(mapRect().toAlignedRect());
+        m_overlay->setGeometry(rect());
+        m_gpuView->show();
+        m_overlay->show();
+        // The sensor chips stay on top.
+        for (QWidget *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+            if (child != m_gpuView && child != m_overlay)
+                child->raise();
     }
 #endif
 }
@@ -317,10 +331,7 @@ void RaceView::paintScene(QPaintDevice *device)
     const QRectF map(all.left(), middleTop, all.width() - standingsWidth, middleHeight);
     const QRectF standings(map.right(), middleTop, standingsWidth, middleHeight);
 
-    if (m_gpuView)
-        paintOverview(painter, map);
-    else
-        paintRoad(painter, map);
+    paintRoad(painter, map);
     paintProgressPanel(painter, map);
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);

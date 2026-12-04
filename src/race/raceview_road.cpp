@@ -626,7 +626,7 @@ private:
 // rises above all that is nearer. Cheap enough to redo every frame.
 void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRectF &area, const Lens &lens,
                   const QVector3D &eye, const RaceScenery::Surroundings &land, const QPointF &origin,
-                  double originElevation)
+                  double originElevation, bool skylineOnly = false)
 {
     const int width = static_cast<int>(std::ceil(area.width() / kTerrainPixel));
     const int height = static_cast<int>(std::ceil(area.height() / kTerrainPixel));
@@ -686,6 +686,11 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
             const int top = std::max(0, static_cast<int>(std::ceil(topExact)));
             if (top >= limit)
                 continue;
+            if (skylineOnly) {
+                limit = top;
+                skyline.reach(column, step, limit);
+                continue;
+            }
             const quint32 rgb = distance < 1500.0 ? land.smoothColourAt(map) : land.colourAt(map);
             double light = 1.0;
             if (distance < 3000.0) {
@@ -724,6 +729,8 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
             skyline.reach(column, step, limit);
         }
         skyline.reach(column, step, limit, true);
+        if (skylineOnly)
+            return;
         // Past the end of the map, level haze down to the horizon.
         for (int row = horizonRow; row < limit; ++row)
             pixels[row * stride + column] = farHaze;
@@ -750,6 +757,8 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
 #else
     drawColumns(0, width);
 #endif
+    if (skylineOnly)
+        return;
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(area.left(), area.top(), width * kTerrainPixel, height * kTerrainPixel), buffer);
@@ -2127,20 +2136,28 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Sky, the hills or mountains on the horizon, then the plain below it.
     const double horizon = std::clamp(lens.horizonY(), area.top(), area.bottom());
     const DayLight daylight = dayLightAt(hourOfDay());
-    QLinearGradient sky(0, area.top(), 0, horizon);
-    sky.setColorAt(0, daylight.skyTop);
-    sky.setColorAt(1, daylight.skyHorizon);
-    painter.fillRect(QRectF(area.left(), area.top(), area.width(), horizon - area.top()), sky);
+    // On the GPU path the sky, the ground and the road are drawn underneath;
+    // only what stands up is painted here, hidden behind hills as before.
+    const bool groundOnGpu = m_gpuView != nullptr;
+    if (!groundOnGpu) {
+        QLinearGradient sky(0, area.top(), 0, horizon);
+        sky.setColorAt(0, daylight.skyTop);
+        sky.setColorAt(1, daylight.skyHorizon);
+        painter.fillRect(QRectF(area.left(), area.top(), area.width(), horizon - area.top()), sky);
+    }
     painter.setRenderHint(QPainter::Antialiasing);
-    paintSun(painter, lens, eye, daylight);
-    paintClouds(painter, lens, eye, daylight, raceSec);
+    if (!groundOnGpu) {
+        paintSun(painter, lens, eye, daylight);
+        paintClouds(painter, lens, eye, daylight, raceSec);
+    }
     const RaceScenery::Surroundings *land = course.surroundings();
     const HouseStyle houseStyle = land ? houseStyleNamed(land->houseStyle()) : HouseStyle::Plain;
     Skyline skyline;
     const QPointF eyeMap = origin + QPointF(eye.x(), -eye.z());
     if (land) {
-        painter.fillRect(QRectF(area.left(), horizon, area.width(), area.bottom() - horizon), kGroundHaze);
-        paintTerrain(painter, m_terrainImage, skyline, area, lens, eye, *land, origin, originElevation);
+        if (!groundOnGpu)
+            painter.fillRect(QRectF(area.left(), horizon, area.width(), area.bottom() - horizon), kGroundHaze);
+        paintTerrain(painter, m_terrainImage, skyline, area, lens, eye, *land, origin, originElevation, groundOnGpu);
     } else {
         const bool mountains = m_reliefM > 300.0;
         paintRidge(painter, area, horizon, lens.focalPx(), m_cameraYaw, mountains ? 9.0 : 2.5, 1.3, kFarRidge);
@@ -2691,6 +2708,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         sprites.erase(sprites.cbegin(), firstNear);
     }
     for (const Quad &quad : std::as_const(quads)) {
+        if (groundOnGpu)
+            break;
         // Grass lies on grass and is drawn plain, which is much cheaper. The
         // rest is outlined in its own colour: anti-aliased pieces side by side
         // otherwise leave a hairline between them.
