@@ -770,6 +770,7 @@ struct BuildingLook {
     double heightM = 0.0;
     double haze = 0.0;
     std::optional<QVector3D> apex;   // the top of a pitched roof
+    QVector<bool> hiddenWalls;       // walls against a neighbour, left out
 };
 
 // A building's walls facing you and its roof: a flat one from above, the
@@ -788,7 +789,7 @@ void drawBuilding(QPainter &painter, const Lens &lens, const QVector<QVector3D> 
     const auto restore = qScopeGuard([&painter]() { painter.restore(); });
     painter.setPen(Qt::NoPen);
     for (qsizetype index = 0; index < count; ++index) {
-        if (!part.walls || (part.wall >= 0 && index != part.wall))
+        if (!part.walls || (part.wall >= 0 && index != part.wall) || look.hiddenWalls.value(index, false))
             continue;
         const qsizetype next = (index + 1) % count;
         const QPointF edge = footprint.at(next) - footprint.at(index);
@@ -1621,17 +1622,39 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         addQuad(depth, 1, {world(near, -kRoadHalfWidthM, 0.005), world(near, kRoadHalfWidthM, 0.005),
                            world(far, kRoadHalfWidthM, 0.005), world(far, -kRoadHalfWidthM, 0.005)},
                 fade(kRoad, kHaze, haze * 0.6));
-        // Centre dashes painted at fixed places on the road (6 m on, 6 m off),
-        // cut to this slice: the slices follow you, and dashes taken from
-        // them crawled along with you in the distance.
+        // Marks painted at fixed places on the road, cut to this slice: the
+        // slices follow you, and marks drawn on their own were covered by a
+        // slice now and then, or crawled along with you in the distance.
+        auto alongSlice = [&](double distance, double lateralM) {
+            const double t = (distance - near) / (far - near);
+            const QPointF ground = nearStation.ground + (farStation.ground - nearStation.ground) * t;
+            const QPointF right = nearStation.right + (farStation.right - nearStation.right) * t;
+            return toWorld(ground + right * lateralM, nearStation.height + (farStation.height - nearStation.height) * t + 0.015);
+        };
+        auto paintMark = [&](double from, double to, double left, double right, const QColor &colour) {
+            from = std::max(near, from);
+            to = std::min(far, to);
+            if (to > from)
+                addQuad(depth, 4, {alongSlice(from, left), alongSlice(from, right), alongSlice(to, right), alongSlice(to, left)},
+                        colour);
+        };
+        // The start: a white line across the road, under the START banner.
+        paintMark(-0.25, 0.25, -kRoadHalfWidthM, kRoadHalfWidthM, QColor(0xf2, 0xf2, 0xf2));
+        // The finish: a chequered band across the road.
+        if (!course.isLoop()) {
+            constexpr int kSquares = 8;
+            const double finish = course.totalDistanceM();
+            for (int row = 0; row < 2; ++row)
+                for (int square = 0; square < kSquares; ++square) {
+                    const double left = -kRoadHalfWidthM + 2 * kRoadHalfWidthM * square / kSquares;
+                    const double from = finish - 1.0 + row * 0.5;
+                    paintMark(from, from + 0.5, left, left + 2 * kRoadHalfWidthM / kSquares,
+                              (row + square) % 2 ? Qt::black : Qt::white);
+                }
+        }
+        // Centre dashes, 6 m on, 6 m off.
         {
             constexpr double kDashM = 6.0;
-            auto alongSlice = [&](double distance, double lateralM) {
-                const double t = (distance - near) / (far - near);
-                const QPointF ground = nearStation.ground + (farStation.ground - nearStation.ground) * t;
-                const QPointF right = nearStation.right + (farStation.right - nearStation.right) * t;
-                return toWorld(ground + right * lateralM, nearStation.height + (farStation.height - nearStation.height) * t + 0.015);
-            };
             const auto firstDash = static_cast<qint64>(std::floor(near / (2 * kDashM)));
             const auto lastDash = static_cast<qint64>(std::floor(far / (2 * kDashM)));
             for (qint64 index = firstDash; index <= lastDash; ++index) {
@@ -1663,28 +1686,6 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                         fade(colour, kGroundHaze, hazeShare(depth)));
             }
         }
-    }
-    // The start: a white line across the road, under the START banner.
-    if (yourDistance < kViewDistanceM) {
-        addQuad(lens.project(world(0.0, 0.0)) ? lens.project(world(0.0, 0.0))->second : 0.0, 4,
-                {world(-0.25, -kRoadHalfWidthM, 0.02), world(-0.25, kRoadHalfWidthM, 0.02),
-                 world(0.25, kRoadHalfWidthM, 0.02), world(0.25, -kRoadHalfWidthM, 0.02)},
-                QColor(0xf2, 0xf2, 0xf2));
-    }
-    // The finish: a chequered band across the road.
-    if (!course.isLoop() && course.totalDistanceM() - yourDistance < kViewDistanceM) {
-        constexpr int kSquares = 8;
-        const double finish = course.totalDistanceM();
-        if (const auto line = lens.project(world(finish, 0.0)))
-            for (int row = 0; row < 2; ++row)
-                for (int square = 0; square < kSquares; ++square) {
-                    const double left = -kRoadHalfWidthM + 2 * kRoadHalfWidthM * square / kSquares;
-                    const double right = left + 2 * kRoadHalfWidthM / kSquares;
-                    const double from = finish - 1.0 + row * 0.5;
-                    addQuad(line->second, 4, {world(from, left, 0.02), world(from, right, 0.02),
-                                              world(from + 0.5, right, 0.02), world(from + 0.5, left, 0.02)},
-                            (row + square) % 2 ? Qt::black : Qt::white);
-                }
     }
     std::sort(quads.begin(), quads.end(), [](const Quad &a, const Quad &b) {
         return a.depth != b.depth ? a.depth > b.depth : a.layer < b.layer;
@@ -1751,6 +1752,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             look.roof = QColor::fromRgb(building.roofRgb);
             look.heightM = building.heightM;
             look.haze = hazeShare(distance);
+            look.hiddenWalls = building.hiddenWalls;
             if (building.pitched) {
                 // A roof about a third as high as the building is wide.
                 double area = 0.0;
@@ -1810,7 +1812,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 const qsizetype next = (index + 1) % footprint.size();
                 const QPointF edge = footprint.at(next) - footprint.at(index);
                 const QPointF middle = (footprint.at(index) + footprint.at(next)) / 2.0;
-                if (QPointF::dotProduct(QPointF(edge.y(), -edge.x()), eyeMap - middle) <= 0.0)
+                if (QPointF::dotProduct(QPointF(edge.y(), -edge.x()), eyeMap - middle) <= 0.0
+                    || building.hiddenWalls.value(index, false))
                     continue;
                 const int stretches = std::max(1, static_cast<int>(std::ceil(std::hypot(edge.x(), edge.y()) / kStretchM)));
                 for (int stretch = 0; stretch < stretches; ++stretch) {
@@ -2155,6 +2158,15 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         m_yourPedalPhase = std::fmod(m_yourPedalPhase - m_cadenceRpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
     if (m_pedalPhases.size() != riders.size())
         m_pedalPhases = QVector<double>(riders.size(), 0.0);
+    if (m_shownLateralM.size() != riders.size()) {
+        m_shownLateralM.resize(riders.size());
+        for (qsizetype index = 0; index < riders.size(); ++index)
+            m_shownLateralM[index] = riders.at(index).lateralM;
+    }
+    constexpr double kLateralEaseSec = 0.25;
+    const double lateralShare = 1.0 - std::exp(-pedalStepSec / kLateralEaseSec);
+    for (qsizetype index = 0; index < riders.size(); ++index)
+        m_shownLateralM[index] += (riders.at(index).lateralM - m_shownLateralM.at(index)) * lateralShare;
 
     // Riders follow the road's line averaged over 16 m: the course is straight
     // pieces every ~20 m, and a sharper sample would swing them at each joint.
@@ -2191,7 +2203,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             continue;
         const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
-        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * riders.at(index).lateralM;
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);
         if (!groundOnScreen)

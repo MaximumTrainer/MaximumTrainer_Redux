@@ -130,6 +130,7 @@ private:
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
+    mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     mutable double m_reliefM = -1.0;                  // highest minus lowest point
     mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road

@@ -260,6 +260,16 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
         double side = rider.lateralM + away * kAbreastM;
         if (std::abs(side) > kRoadHalfWidthM)
             side = rider.lateralM - away * kAbreastM;
+        // Squeezed between two: moving away from one only rides into the
+        // other, and back again the next step. Hold the line.
+        for (int third = 0; third < m_riders.size(); ++third) {
+            const Rider &squeezing = m_riders.at(third);
+            if (third != riderIndex && third != other && !squeezing.finishTimeSec
+                && std::abs(squeezing.distanceM - me.distanceM) < kSideBySideM
+                && std::abs(squeezing.lateralM - side) < kInLineM) {
+                return;
+            }
+        }
         target = side;
         me.lateralM += std::clamp(target - me.lateralM, -kSteerMps * dtSec, kSteerMps * dtSec);
         me.lateralM = std::clamp(me.lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
