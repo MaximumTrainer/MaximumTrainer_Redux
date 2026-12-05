@@ -940,9 +940,17 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                     normal = -normal;
                 const double sun = QVector3D::dotProduct(normal.normalized(), sunDirection);
                 const quint32 rgba = packColour(roof.lighter(static_cast<int>(85 + 35 * sun)));
-                corner(from, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
-                corner(to, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
-                corner(building.centre, rgba, 0.0, wallHeightM + roofM, 0.0, -1.0, 0, 0.0);
+                // Tiles: metres along the eave and up the slope (in the sun's slot); wall length -1 marks a tiled roof.
+                const QPointF eave = to - from;
+                const double eaveM = std::hypot(eave.x(), eave.y());
+                const QPointF eaveDirection = eaveM > 0.0 ? eave / eaveM : QPointF(1.0, 0.0);
+                const QPointF toApex = building.centre - from;
+                const double apexAlongM = toApex.x() * eaveDirection.x() + toApex.y() * eaveDirection.y();
+                const double slopeM = std::hypot(std::hypot(toApex.x() - eaveDirection.x() * apexAlongM,
+                                                            toApex.y() - eaveDirection.y() * apexAlongM), roofM);
+                corner(from, rgba, 0.0, wallHeightM, -1.0, -1.0, 0, 0.0);
+                corner(to, rgba, eaveM, wallHeightM, -1.0, -1.0, 0, 0.0);
+                corner(building.centre, rgba, apexAlongM, wallHeightM + roofM, -1.0, -1.0, 0, slopeM);
             }
         } else {
             const quint32 rgba = packColour(roof);

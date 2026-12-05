@@ -21,6 +21,7 @@ void main()
     // Derivatives before any branch: a face's neighbour may take another one.
     float alongPx = max(fwidth(vWall.x), 1e-4);
     float upPx = max(fwidth(vWall.y), 1e-4);
+    float slopePx = max(fwidth(vLook.y), 1e-4);
     vec3 colour = vColour.rgb;
     float windows = vWall.w;
     // An iron railing: bars 0.6 m apart under a top rail, once a metre is 7 pixels.
@@ -30,6 +31,18 @@ void main()
             discard;
         if (vWall.y >= vWall.z - 0.08)
             colour = vec3(0.204, 0.212, 0.227);
+    }
+    // A tiled roof: rounded tiles in rows up the slope, each row's lower
+    // edge in shadow; it all fades to the roof's mean colour with distance.
+    if (vWall.z < -0.5) {
+        float tilePx = 0.5 / max(alongPx, slopePx);
+        float shown = smoothstep(2.0, 5.0, tilePx);
+        float across = fract(vWall.x / 0.5);
+        float rounded = 0.86 + 0.24 * sin(across * 3.14159);
+        float row = fract(vLook.y / 0.6);
+        float lip = 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.18, row));
+        float mean = 0.86 + 0.24 * 0.6366 - 0.28 * 0.09;
+        colour *= mix(mean, rounded * lip, shown);
     }
     // Plaster: a few broad stains and a fine grain on the walls, fading
     // out where a pixel spans more than they do; darker at the foot, with a
