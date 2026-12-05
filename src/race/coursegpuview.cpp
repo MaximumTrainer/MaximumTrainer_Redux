@@ -159,6 +159,7 @@ void CourseGpuView::releaseResources()
     m_roadVertices.reset();
     m_roadCapacity = 0;
     m_treePipeline.reset();
+    m_treeOutlinePipeline.reset();
     m_treeShadowPipeline.reset();
     m_treeShadowDisc.reset();
     m_treeShadowVertexCount = 0;
@@ -582,6 +583,17 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_treePipeline->setDepthWrite(true);
     m_treePipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_treePipeline->create();
+    m_treeOutlinePipeline.reset(m_rhi->newGraphicsPipeline());
+    m_treeOutlinePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeoutline.vert"))},
+                                            {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_treeOutlinePipeline->setVertexInputLayout(treeLayout);
+    m_treeOutlinePipeline->setShaderResourceBindings(m_bindings.get());
+    m_treeOutlinePipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_treeOutlinePipeline->setSampleCount(sampleCount());
+    m_treeOutlinePipeline->setDepthTest(true);
+    m_treeOutlinePipeline->setDepthWrite(true);
+    m_treeOutlinePipeline->setCullMode(QRhiGraphicsPipeline::Front);
+    m_treeOutlinePipeline->create();
 
     QRhiVertexInputLayout grassLayout;
     grassLayout.setBindings({{sizeof(GpuShapes::Vertex)}, {sizeof(RaceView::GpuGrass), QRhiVertexInputBinding::PerInstance}});
@@ -771,8 +783,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->draw(draw.vertexCount, draw.instanceCount);
         }
     }
-    if (m_treeCount > 0) {
-        commands->setGraphicsPipeline(m_treePipeline.get());
+    for (QRhiGraphicsPipeline *treePipeline : {m_treePipeline.get(), m_treeOutlinePipeline.get()}) {
+        if (m_treeCount == 0)
+            break;
+        commands->setGraphicsPipeline(treePipeline);
         commands->setShaderResources();
         for (const TreeKindDraw &draw : m_treeKinds) {
             if (draw.instanceCount == 0)

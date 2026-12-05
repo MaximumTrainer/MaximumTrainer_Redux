@@ -439,6 +439,14 @@ public:
         m_roadUp = roadUp;
         m_shadowRgba = packColour(shade);
     }
+    /// Draws an ink line \a inkM wide round the shapes as seen from \a eye:
+    /// each face turned away from the eye again, pushed out and dark, so
+    /// only its rim shows past the shape.
+    void ink(const QVector3D &eye, float inkM)
+    {
+        m_eye = eye;
+        m_inkM = inkM;
+    }
 
     /// A face of a shape around \a inside, lit on its outer side.
     void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
@@ -459,6 +467,15 @@ public:
             }
         }
         add(a, b, c, toonLit(colour, normal), 1.0);
+        if (m_inkM > 0.0f && QVector3D::dotProduct(normal, m_eye - (a + b + c) / 3.0f) < 0.0f) {
+            // Each corner pushed out from the shape's middle, so neighbouring faces' rims meet.
+            auto out = [&](const QVector3D &corner) {
+                const QVector3D away = corner - inside;
+                return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : normal) * m_inkM;
+            };
+            const QColor dark = QColor::fromRgbF(colour.redF() * 0.22f, colour.greenF() * 0.22f, colour.blueF() * 0.25f);
+            add(out(a), out(b), out(c), dark, 1.0);
+        }
     }
     /// A flat shape on the ground, unlit.
     void flat(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour) { add(a, b, c, colour, 1.0); }
@@ -531,6 +548,8 @@ private:
     QVector<RaceView::GpuVertex> *m_shadows = nullptr;
     QVector3D m_toSun, m_shadowGround, m_roadUp;
     quint32 m_shadowRgba = 0;
+    QVector3D m_eye;
+    float m_inkM = 0.0f;
 };
 
 // Where a solid rider's race number and name tag go.
@@ -547,12 +566,15 @@ struct RiderMarks {
 // ghost is a glow of light in its colour.
 RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
                       const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near,
-                      QVector<RaceView::GpuVertex> *shadows = nullptr, const QVector3D &toSun = {})
+                      QVector<RaceView::GpuVertex> *shadows = nullptr, const QVector3D &toSun = {},
+                      const QVector3D &eye = {}, float inkM = 0.0f)
 {
     // The tyres roll on the road's surface, which lies a few centimetres over the ground.
     constexpr float kRoadSurfaceM = 0.05f;
     const QVector3D ground = groundUnderRoad + QVector3D(0, kRoadSurfaceM, 0);
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
+    if (!look.ghost && opacity >= 1.0)
+        mesh.ink(eye, inkM);
     const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
     const bool sprint = look.pose == Pose::Sprinting;
     const double drive = -std::cos(look.pedalPhase);
@@ -1896,7 +1918,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
         const QString name = rider.name;
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
-                                            right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, toSun);
+                                            right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, toSun, eye,
+                                            pxPerM > 12.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
             constexpr float kHalfHeightM = 0.08f;

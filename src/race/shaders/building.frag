@@ -81,7 +81,13 @@ void main()
         float glassShare = band(fromMiddle, -1.0, 0.6, alongPx) * band(inFloor, 0.0, 1.4, upPx);
         float shutterShare = shutters
             ? band(fromMiddle, 0.65, 1.15, alongPx) * band(inFloor, -0.1, 1.5, upPx) : 0.0;
-        vec3 sharp = mix(mix(colour, shutterColour, shutterShare), glass, glassShare);
+        // A painted frame round each window and a stone sill under it, its underside in shadow.
+        vec3 frameColour = min(vec3(0.93, 0.91, 0.86) * (0.92 + 0.14 * sun), vec3(1.0));
+        float frameShare = windows > 0.0 ? band(fromMiddle, -1.0, 0.72, alongPx) * band(inFloor, -0.1, 1.5, upPx) : 0.0;
+        float sillShare = windows > 0.0 ? band(fromMiddle, -1.0, 0.82, alongPx) * band(inFloor, -0.24, -0.1, upPx) : 0.0;
+        float sillShadow = windows > 0.0 ? band(fromMiddle, -1.0, 0.82, alongPx) * band(inFloor, -0.34, -0.24, upPx) : 0.0;
+        vec3 framed = mix(colour * (1.0 - 0.35 * sillShadow), frameColour, max(frameShare, sillShare));
+        vec3 sharp = mix(mix(framed, shutterColour, shutterShare * (1.0 - frameShare)), glass, glassShare);
         // The mean of a whole cell: 1.2 m of glass and 1 m of shutters in each, 1.4 m (1.6 m) of every 3.4 m floor.
         float meanGlass = (windows > 0.0 ? min(1.2 / cellM, 1.0) : 1.0) * (1.4 / kFloorM);
         float meanShutter = shutters && windows > 0.0 ? min(1.0 / cellM, 1.0) * (1.6 / kFloorM) : 0.0;
@@ -90,6 +96,17 @@ void main()
         // A brownstone's or a plex's cornice along the top.
         if (vLook.z > 0.5 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;
+    }
+    // Ink along a wall's corners and under its eaves, about a pixel wide.
+    if (windows > -1.5 && vWall.z > 0.0) {
+        float corner = 1.0 - band(vWall.x, 1.2 * alongPx, vWall.z - 1.2 * alongPx, alongPx);
+        float eave = clamp((vWall.y - (vLook.w - 1.2 * upPx)) / upPx + 0.5, 0.0, 1.0);
+        colour = mix(colour, vColour.rgb * 0.3, 0.75 * max(corner, eave) * (1.0 - smoothstep(150.0, 300.0, vDistance)));
+    }
+    // A roof's lower edge in a dark line too, its slope coordinate starting at the eave.
+    if (vWall.z < -0.5) {
+        float edge = 1.0 - clamp((vLook.y - 1.4 * slopePx) / slopePx + 0.5, 0.0, 1.0);
+        colour = mix(colour, vColour.rgb * 0.35, 0.7 * edge * (1.0 - smoothstep(150.0, 300.0, vDistance)));
     }
     float haze = 1.0 - exp(-vDistance / frame.params.w);
     fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);

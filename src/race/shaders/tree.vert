@@ -9,43 +9,4 @@ layout(location = 1) out float vDistance;
 #include "frame.glsl"
 #include "toon.glsl"
 
-const float kDetailM = 260.0;   // the near shape this close
-
-float hash(vec2 point)
-{
-    return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
-}
-
-void main()
-{
-    vec2 fromEye = tree.xy - frame.originEye.zw;
-    float distance = length(fromEye);
-    bool nearShape = colour.a > 0.5;
-    if (distance > frame.cameraRight.w || nearShape != (distance < kDetailM)) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        vColour = vec3(0.0);
-        vDistance = 0.0;
-        return;
-    }
-    // Every tree turned its own way, a little wider or slimmer, lighter or darker.
-    float yaw = hash(tree.xy) * 6.2832;
-    float wide = 0.85 + 0.3 * hash(tree.yx + 3.1);
-    float tone = 0.88 + 0.24 * hash(tree.xy + 7.7);
-    mat2 turn = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw));
-    vec2 across = turn * position.xz * wide;
-    vec2 flatNormal = turn * normal.xz;
-    float up = (tree.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
-    vec3 foot = vec3(tree.x - frame.originEye.x, up, -(tree.y - frame.originEye.y));
-    vec3 world = foot + vec3(across.x, position.y, across.y) * tree.w;
-    // Crowns sway a little in the wind; the trunk stays put.
-    float sway = position.y * position.y * tree.w * frame.wind.w
-        * (0.012 + 0.01 * sin(frame.wind.x * 0.9 + yaw * 5.0 + dot(tree.xy, vec2(0.03, 0.02))));
-    world.xz += frame.wind.yz * sway;
-    gl_Position = frame.viewProjection * vec4(world, 1.0);
-    vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
-    vec3 light = toonLight(turned);
-    // Crowns lighter towards the top, where the sky reaches them.
-    float crownTop = clamp(position.y, 0.0, 1.0);
-    vColour = toonColour(colour.rgb) * light * tone * (0.9 + 0.2 * crownTop);
-    vDistance = distance;
-}
+#include "treebody.glsl"

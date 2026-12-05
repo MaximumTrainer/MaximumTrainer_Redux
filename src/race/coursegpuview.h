@@ -60,6 +60,7 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_treePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_grassPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_treeOutlinePipeline;
     std::unique_ptr<QRhiBuffer> m_grassShape;
     std::unique_ptr<QRhiBuffer> m_grassInstances;   // in order along the road
     quint32 m_grassVertexCount = 0;
