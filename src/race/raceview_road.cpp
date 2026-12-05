@@ -1419,7 +1419,18 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             // so it neither seams with the land nor swims as the slices move.
             if (land && land->coverAt(near.ground + near.right * (side * (kRoadHalfWidthM + 6.0))) != Cover::Water)
                 verge.setAlpha(1);
-            quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
+            // On a tight bend the inside verge would reach past the bend's
+            // middle and fold back over the road: there it stops short.
+            double vergeM = kRealVergeWidthM;
+            const QPointF along = far.ground - near.ground;
+            const QPointF towardsFar = along / std::max(1e-6, std::hypot(along.x(), along.y()));
+            const QPointF turn = far.right - near.right;
+            const double closing = -side * (turn.x() * towardsFar.x() + turn.y() * towardsFar.y());
+            if (closing > 1e-6) {
+                const double ahead = along.x() * towardsFar.x() + along.y() * towardsFar.y();
+                vergeM = std::clamp(0.7 * ahead / closing, kRoadHalfWidthM + 0.3, kRealVergeWidthM);
+            }
+            quad(near, far, side * kRoadHalfWidthM, side * vergeM, 0.02, verge);
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
                  fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
         }
