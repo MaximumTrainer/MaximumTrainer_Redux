@@ -31,11 +31,11 @@ void main()
         colour *= (0.94 + 0.12 * hash12(floor(flag)) * shown) * (1.0 - 0.22 * joint);
     } else if (kind < 254.5) {
         // Asphalt: crisp darker patches where it was mended, and fine grain close by.
-        float mended = paintedStep(0.7, valueNoise(vMap / vec2(3.2, 7.5) + 1.7)) * (1.0 - smoothstep(1.0, 4.0, pixelM));
-        float worn = paintedStep(0.62, valueNoise(vMap / 11.0 + 6.1)) * (1.0 - smoothstep(2.0, 6.0, pixelM));
+        float mended = paintedStep(0.74, valueNoise(vMap / vec2(1.3, 2.9) + 1.7)) * (1.0 - smoothstep(0.4, 2.0, pixelM));
+        float worn = paintedStep(0.66, valueNoise(vMap / 5.0 + 6.1)) * (1.0 - smoothstep(1.0, 4.0, pixelM));
         float grain = 0.5 * valueNoise(vMap / 0.21) + 0.5 * valueNoise(vMap / 0.09 + 4.4);
         float grainShown = 1.0 - smoothstep(0.03, 0.2, pixelM);
-        colour *= (1.0 - 0.1 * mended) * (1.0 + 0.06 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
+        colour *= (1.0 - 0.07 * mended) * (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
     fragColour = vec4(colour, 1.0);
 }

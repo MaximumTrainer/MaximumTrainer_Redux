@@ -67,6 +67,7 @@ constexpr double kRealVergeWidthM = 14.0;   // with real ground around the road,
 constexpr double kGrassBucketM = 10.0;       // grass is looked up along the road this finely
 constexpr int kGrassTuftsPerMetre = 10;       // each side of the road
 constexpr double kGrassReachM = 22.0;        // out from the road's edge
+const QPointF kAround[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7, 0.7}, {-0.7, 0.7}, {0.7, -0.7}, {-0.7, -0.7}};
 constexpr double kEarthRadiusM = 6371000.0;
 constexpr double kHairpinSignRangeM = 350.0;
 constexpr double kLeadInM = 80.0;     // road drawn behind the start grid
@@ -1169,6 +1170,15 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 case Cover::Rock: case Cover::Water: case Cover::Town: case Cover::Snow: break;
                 }
                 if (tallM <= 0.0 || scatter(key, 63) > thin)
+                    continue;
+                // Not on a shore: the ground's colour blends into the water a few metres out.
+                constexpr double kShoreM = 6.0;
+                if (std::any_of(std::begin(kAround), std::end(kAround), [&](const QPointF &step) {
+                        return land->coverAt(tuftMap + step * kShoreM) == Cover::Water;
+                    }))
+                    continue;
+                const QColor groundThere = QColor::fromRgb(land->smoothColourAt(tuftMap));
+                if (groundThere.blue() > std::max(groundThere.red(), groundThere.green()) - 12)
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
