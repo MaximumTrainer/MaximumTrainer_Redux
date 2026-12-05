@@ -66,9 +66,11 @@ for src in "$SHOTS"/out/*.png; do
 done
 
 # The course view is rendered on its own: Milan-San Remo coming down the
-# Poggio into Sanremo, 3250 m before the line, the town and the sea below.
+# Poggio into Sanremo, 3250 m before the line, the town and the sea below,
+# drawn on the graphics card (it needs a display) in the afternoon light
+# whatever the time the script runs.
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
-  MT_PREVIEW_DARK=1 MT_RACE_VIDEO_WKG=2.4 MT_RACE_VIDEO_SIZE=1350x640 MT_RACE_VIDEO_FRAMES=1 \
+  MT_COURSE_GPU=1 MT_RACE_HOUR=15 MT_PREVIEW_DARK=1 MT_RACE_VIDEO_WKG=2.4 MT_RACE_VIDEO_SIZE=1350x640 MT_RACE_VIDEO_FRAMES=1 \
     "${RUN[@]}" --race-video "$SHOTS/race" milan-sanremo 3250
   cp "$SHOTS/race/frame-00000.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
