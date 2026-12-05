@@ -166,16 +166,3 @@ QNetworkReply* StravaService::refreshToken(const QString &refreshToken)
 
     return mgr->post(buildTokenWorkerRequest(URL_TOKEN_STRAVA), body.toString(QUrl::FullyEncoded).toUtf8());
 }
-
-QNetworkReply* StravaService::revoke(const QString &token, bool isRefreshToken)
-{
-    auto *mgr = networkManager();
-    if (!mgr) return nullptr;
-
-    QUrlQuery body;
-    body.addQueryItem(QStringLiteral("token"), token);
-    body.addQueryItem(QStringLiteral("token_type_hint"),
-                      isRefreshToken ? QStringLiteral("refresh_token") : QStringLiteral("access_token"));
-
-    return mgr->post(buildTokenWorkerRequest(URL_REVOKE_STRAVA), body.toString(QUrl::FullyEncoded).toUtf8());
-}

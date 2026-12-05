@@ -64,12 +64,6 @@ public:
     /// @param refreshToken  Refresh token stored from the previous OAuth exchange.
     static QNetworkReply* refreshToken(const QString &refreshToken);
 
-    /// Unlink the athlete: revoke a token through the Strava Worker
-    /// (POST /oauth/revoke needs the client_secret). Revoking the refresh
-    /// token also revokes its access tokens; pass the access token only when
-    /// no refresh token is stored.
-    static QNetworkReply* revoke(const QString &token, bool isRefreshToken);
-
 private:
     QString m_accessToken;
 

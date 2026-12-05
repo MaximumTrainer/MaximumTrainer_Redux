@@ -104,7 +104,6 @@ const static QString CLIENT_ID_STRAVA = QStringLiteral("7252");
 const static QString STRAVA_TOKEN_PROXY_BASE =
     QStringLiteral("https://mt-strava-token.intervals-login.workers.dev");
 const static QString URL_TOKEN_STRAVA = STRAVA_TOKEN_PROXY_BASE + "/strava/oauth/token";
-const static QString URL_REVOKE_STRAVA = STRAVA_TOKEN_PROXY_BASE + "/strava/oauth/revoke";
 
 
 

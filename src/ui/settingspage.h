@@ -70,7 +70,6 @@ private slots:
 
     void stravaLabelClicked();
     void unlinkStravaClicked();
-    void stravaUnlinkFinished();
 
 
     /// Logging settings page slots
@@ -114,7 +113,6 @@ private:
     Settings *settings;
     Account *account;
 
-    QNetworkReply *replyStravaRevoke = nullptr;
 
 
 
