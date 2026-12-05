@@ -1,6 +1,7 @@
 #ifndef COURSEGPUVIEW_H
 #define COURSEGPUVIEW_H
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QRect>
@@ -58,6 +59,11 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_treePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_grassPipeline;
+    std::unique_ptr<QRhiBuffer> m_grassShape;
+    std::unique_ptr<QRhiBuffer> m_grassInstances;   // in order along the road
+    quint32 m_grassVertexCount = 0;
+    QElapsedTimer m_windClock;
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
     std::unique_ptr<QRhiBuffer> m_treeInstances;   // sorted by kind
     struct TreeKindDraw {

@@ -162,6 +162,19 @@ public:
     };
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
+    /// A tuft of grass beside the road: where it stands, how tall, its colour.
+    struct GpuGrass {
+        float eastM, northM, elevationM, heightM;
+        quint32 rgba;
+    };
+    /// Every tuft along the course (one lap of a loop), in order along the
+    /// road, worked out with the trees.
+    const QVector<GpuGrass> &gpuGrass() const;
+    /// How far along the road you are (from the start line; behind it on the grid).
+    double yourDistanceM() const;
+    /// The tufts beside the road from \a fromM to \a toM along it, as
+    /// (first, count) runs of gpuGrass(): two where a loop's lap wraps.
+    QVector<QPair<quint32, quint32>> gpuGrassRuns(double fromM, double toM) const;
     /// Builds the riders, their shadows, numbers and name tags, the signs
     /// and the banners for the view's camera now (\a areaPx: the road view's size).
     void buildGpuScene(const QSizeF &areaPx) const;
@@ -222,6 +235,9 @@ private:
     mutable QVector<GpuTree> m_gpuTrees;
     mutable bool m_gpuTreesBuilt = false;
     mutable QVector<GpuProp> m_gpuProps;
+    mutable QVector<GpuGrass> m_gpuGrass;
+    mutable QVector<quint32> m_grassBuckets;   // the first tuft of each kGrassBucketM along the road
+    mutable double m_grassFromM = 0.0;
     mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene
     mutable std::optional<QPointF> m_draftFeet;          // where your wheels are on the road view, for the draft readout
     mutable double m_draftPxPerM = 0.0;

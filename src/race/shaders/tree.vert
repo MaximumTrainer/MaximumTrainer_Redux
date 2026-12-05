@@ -37,6 +37,10 @@ void main()
     float up = (tree.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(tree.x - frame.originEye.x, up, -(tree.y - frame.originEye.y));
     vec3 world = foot + vec3(across.x, position.y, across.y) * tree.w;
+    // Crowns sway a little in the wind; the trunk stays put.
+    float sway = position.y * position.y * tree.w * frame.wind.w
+        * (0.012 + 0.01 * sin(frame.wind.x * 0.9 + yaw * 5.0 + dot(tree.xy, vec2(0.03, 0.02))));
+    world.xz += frame.wind.yz * sway;
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
     vec3 light = toonLight(turned);

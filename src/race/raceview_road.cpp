@@ -64,6 +64,9 @@ constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
 constexpr double kPostClearanceM = kRoadHalfWidthM + 0.3;
 constexpr double kRealVergeWidthM = 14.0;   // with real ground around the road, less made-up grass
+constexpr double kGrassBucketM = 10.0;       // grass is looked up along the road this finely
+constexpr int kGrassTuftsPerMetre = 10;       // each side of the road
+constexpr double kGrassReachM = 22.0;        // out from the road's edge
 constexpr double kEarthRadiusM = 6371000.0;
 constexpr double kHairpinSignRangeM = 350.0;
 constexpr double kLeadInM = 80.0;     // road drawn behind the start grid
@@ -1135,7 +1138,95 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
                            static_cast<float>(lamp.baseM), 1.0f});
+
+    // Tufts of grass along the road, thicker close to it, on open ground:
+    // none in town, on water, rock or snow. On the verge they stand at the
+    // road's height, beyond it on the real ground.
+    m_grassFromM = fromDistance;
+    const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
+    m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
+    for (qint64 metre = 0; metre < grassMetres; ++metre) {
+        if (metre % static_cast<qint64>(kGrassBucketM) == 0)
+            m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
+        const double along = fromDistance + static_cast<double>(metre);
+        for (const int side : {-1, 1})
+            for (int tuft = 0; tuft < kGrassTuftsPerMetre; ++tuft) {
+                const qint64 key = (metre * 2 + (side > 0 ? 1 : 0)) * kGrassTuftsPerMetre + tuft;
+                const double distance = along + scatter(key, 61);
+                const double out = kGrassReachM * std::pow(scatter(key, 62), 1.8);
+                const double lateral = side * (kRoadHalfWidthM + 0.5 + out);
+                const QPointF tuftMap = mapPoint(distance, lateral);
+                const Cover cover = land->coverAt(tuftMap);
+                double tallM = 0.0;
+                double thin = 1.0;
+                switch (cover) {
+                case Cover::Meadow: case Cover::Unknown: tallM = 0.45; break;
+                case Cover::Farmland: tallM = 0.6; break;
+                case Cover::Scrub: case Cover::Vineyard: tallM = 0.5; thin = 0.6; break;
+                case Cover::Park: tallM = 0.25; break;
+                case Cover::Forest: case Cover::Conifer: tallM = 0.35; thin = 0.4; break;
+                case Cover::Limestone: tallM = 0.3; thin = 0.3; break;
+                case Cover::Rock: case Cover::Water: case Cover::Town: case Cover::Snow: break;
+                }
+                if (tallM <= 0.0 || scatter(key, 63) > thin)
+                    continue;
+                if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
+                    continue;
+                const double elevationM = std::abs(lateral) > kRealVergeWidthM
+                    ? land->heightAt(tuftMap)
+                    : course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+                // Now and then wildflowers in a meadow: the colour's alpha picks which (255 plain grass).
+                QColor colour = QColor::fromRgb(land->smoothColourAt(tuftMap));
+                if ((cover == Cover::Meadow || cover == Cover::Park || cover == Cover::Unknown) && scatter(key, 65) < 0.05)
+                    colour.setAlpha(static_cast<int>(scatter(key, 66) * 3.0) * 60 + 20);
+                m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                                   static_cast<float>(elevationM),
+                                   static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
+            }
+    }
+    m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
     return m_gpuTrees;
+}
+
+double RaceView::yourDistanceM() const
+{
+    return m_race->riders().constFirst().distanceM;
+}
+
+const QVector<RaceView::GpuGrass> &RaceView::gpuGrass() const
+{
+    gpuTrees();
+    return m_gpuGrass;
+}
+
+QVector<QPair<quint32, quint32>> RaceView::gpuGrassRuns(double fromM, double toM) const
+{
+    QVector<QPair<quint32, quint32>> runs;
+    if (m_grassBuckets.size() < 2 || toM <= fromM)
+        return runs;
+    const auto buckets = static_cast<qint64>(m_grassBuckets.size() - 1);
+    auto run = [&](double from, double to) {
+        const qint64 first = std::clamp(static_cast<qint64>(std::floor((from - m_grassFromM) / kGrassBucketM)), qint64(0), buckets);
+        const qint64 last = std::clamp(static_cast<qint64>(std::ceil((to - m_grassFromM) / kGrassBucketM)), qint64(0), buckets);
+        const quint32 start = m_grassBuckets.at(first);
+        const quint32 end = m_grassBuckets.at(last);
+        if (end > start)
+            runs.append({start, end - start});
+    };
+    const RaceCourse &course = m_race->course();
+    if (!course.isLoop()) {
+        run(fromM, toM);
+        return runs;
+    }
+    const double lap = course.lapDistanceM();
+    const double from = std::fmod(std::fmod(fromM, lap) + lap, lap);
+    const double to = from + (toM - fromM);
+    run(from, std::min(to, lap));
+    if (to > lap)
+        run(0.0, to - lap);
+    else if (from < 0.0)
+        run(lap + from, lap);
+    return runs;
 }
 
 const QVector<RaceView::GpuProp> &RaceView::gpuProps() const
@@ -1173,7 +1264,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     const double raceSec = m_race->elapsedSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
-        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + raceSec * 0.02, 360.0);
+        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + raceSec * 0.05, 360.0);
         const double elevation = 2.0 + scatter(seed, 32) * 12.0;
         const double width = (5.0 + scatter(seed, 33) * 11.0) * (1.0 - elevation / 40.0);
         const double height = width * 0.22;

@@ -1,0 +1,57 @@
+#version 440
+layout(location = 0) in vec3 position;   // the tuft's own metres across; y 0 at the foot, 1 at the tips
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 colour;
+layout(location = 3) in vec4 grass;      // map metres east, north; ground elevation; height in metres
+layout(location = 4) in vec4 ground;     // the ground's colour there
+layout(location = 0) out vec3 vColour;
+layout(location = 1) out float vDistance;
+#include "frame.glsl"
+#include "toon.glsl"
+
+const float kGrassFarM = 105.0;   // tufts shrink away towards this
+
+float hash(vec2 point)
+{
+    return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+void main()
+{
+    vec2 fromEye = grass.xy - frame.originEye.zw;
+    float distance = length(fromEye);
+    float shown = 1.0 - smoothstep(0.65 * kGrassFarM, kGrassFarM, distance);
+    if (shown <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        vColour = vec3(0.0);
+        vDistance = 0.0;
+        return;
+    }
+    float seed = hash(grass.xy);
+    float yaw = seed * 6.2832;
+    mat2 turn = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw));
+    // Never thinner than about a pixel, so far blades do not flicker.
+    float widen = max(1.0, 1.1 * max(distance, 1.0) * frame.props.y / 0.05);
+    vec2 across = turn * position.xz * min(widen, 3.0);
+    float tall = grass.w * shown * position.y;
+    // The wind: slow waves rolling across the field, and each tuft's own flutter.
+    vec2 windWay = frame.wind.yz;
+    float wave = sin(dot(grass.xy, vec2(windWay.x, -windWay.y)) * 0.18 - frame.wind.x * 1.7);
+    float flutter = sin(frame.wind.x * 4.3 + seed * 31.0) * 0.25;
+    float lean = position.y * position.y * grass.w * frame.wind.w * (0.35 + 0.3 * wave + flutter * 0.4);
+    float up = (grass.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
+    vec3 foot = vec3(grass.x - frame.originEye.x, up, -(grass.y - frame.originEye.y));
+    vec3 world = foot + vec3(across.x + windWay.x * lean, tall, across.y + windWay.y * lean);
+    gl_Position = frame.viewProjection * vec4(world, 1.0);
+    // Dark at the root, sunlit and a little golden at the tips, as painted grass.
+    vec3 base = toonColour(ground.rgb);
+    vec3 tip = base * vec3(1.22, 1.2, 0.95) + vec3(0.03, 0.03, 0.0);
+    // A flowering tuft (its colour's alpha under 1): white, yellow or violet petals at the tips.
+    if (ground.a < 0.99) {
+        int kind = int(ground.a * 255.0 / 60.0);
+        vec3 petals = kind == 0 ? vec3(0.98, 0.96, 0.9) : kind == 1 ? vec3(1.0, 0.84, 0.25) : vec3(0.72, 0.55, 0.92);
+        tip = mix(tip, petals, smoothstep(0.7, 0.95, position.y));
+    }
+    vColour = mix(base * 0.62, tip, position.y) * (0.92 + 0.16 * hash(grass.yx)) * (0.95 + 0.1 * wave * position.y);
+    vDistance = distance;
+}
