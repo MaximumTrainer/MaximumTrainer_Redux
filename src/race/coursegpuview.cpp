@@ -8,6 +8,7 @@
 #include "raceview.h"
 
 #include <QElapsedTimer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QFile>
 #include <QImage>
 #include <QPainter>
@@ -54,6 +55,7 @@ struct FrameUniforms {
     std::array<std::array<float, 4>, RaceView::GpuFrame::kClouds * 6> puffs;
     std::array<float, 4> roadside;
     std::array<float, 4> wind;
+    std::array<float, 4> birds;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -88,7 +90,11 @@ CourseGpuView::CourseGpuView(RaceView *view) : QRhiWidget(view), m_view(view)
     setSampleCount(4);
 }
 
-CourseGpuView::~CourseGpuView() = default;
+CourseGpuView::~CourseGpuView()
+{
+    if (m_prepared.isValid())
+        m_prepared.waitForFinished();
+}
 
 QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
 {
@@ -206,9 +212,38 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
             return;
         }
     }
-    if (m_skyPipeline)
+    if (m_skyPipeline || m_prepared.isValid())
         return;
+    // The course's geometry takes a few hundred milliseconds: worked out off
+    // the GUI thread while the view says it is loading, then sent to the card.
+    m_view->setCourseLoading(true);
+    m_prepared = QtConcurrent::run([view = m_view]() {
+        PreparedScene prepared;
+        const RaceScenery::Surroundings *land = view->race()->course().surroundings();
+        if (land)
+            prepared.mesh = CourseTerrainMesh::build(*land);
+        prepared.trees = view->gpuTrees();
+        std::stable_sort(prepared.trees.begin(), prepared.trees.end(),
+                         [](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return a.picture < b.picture; });
+        view->gpuGrass();
+        view->gpuBuildings();
+        view->gpuLandmarks();
+        view->gpuProps();
+        return prepared;
+    });
+}
 
+void CourseGpuView::buildScene(PreparedScene prepared)
+{
+    // Gulls over the sea; elsewhere a few small birds, fewest over a city.
+    const RaceScenery::Surroundings *birdLand = m_view->race()->course().surroundings();
+    const QString style = birdLand ? birdLand->houseStyle() : QString();
+    if (style == QLatin1String("riviera"))
+        m_birds = {0.4f, 0.0f, 0.0f, 0.0f};
+    else if (style == QLatin1String("paris") || style == QLatin1String("newyork") || style == QLatin1String("montreal"))
+        m_birds = {0.15f, 1.0f, 0.0f, 0.0f};
+    else
+        m_birds = {0.25f, 1.0f, 0.0f, 0.0f};
     QElapsedTimer buildTimer;
     buildTimer.start();
     m_frameUniforms.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(FrameUniforms)));
@@ -218,7 +253,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_skyVertices->create();
 
     const RaceScenery::Surroundings *land = m_view->race()->course().surroundings();
-    const CourseTerrainMesh mesh = land ? CourseTerrainMesh::build(*land) : CourseTerrainMesh();
+    const CourseTerrainMesh &mesh = prepared.mesh;
     m_terrainIndexCount = static_cast<quint32>(mesh.indices.size());
     m_terrainVertices.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                              static_cast<quint32>(std::max<qsizetype>(1, mesh.vertices.size()) * sizeof(CourseTerrainMesh::Vertex))));
@@ -238,9 +273,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
 
     // Trees: every one along the course, as solid trees of their kind, one
     // draw per kind; a near shape and a far one, the shader shows one.
-    QVector<RaceView::GpuTree> trees = m_view->gpuTrees();
-    std::stable_sort(trees.begin(), trees.end(),
-                     [](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return a.picture < b.picture; });
+    const QVector<RaceView::GpuTree> &trees = prepared.trees;
     m_treeCount = static_cast<quint32>(trees.size());
     QVector<GpuShapes::Vertex> treeShapes;
     for (int kind = 0; kind < GpuShapes::kTreeKinds; ++kind) {
@@ -686,9 +719,15 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
 
 void CourseGpuView::render(QRhiCommandBuffer *commands)
 {
-    if (!m_skyPipeline) {   // given up on this card
+    if (!m_skyPipeline && m_prepared.isValid() && m_prepared.isFinished()) {
+        buildScene(m_prepared.takeResult());
+        m_view->setCourseLoading(false);
+    }
+    if (!m_skyPipeline) {   // still loading, or given up on this card
         commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0});
         commands->endPass();
+        if (m_prepared.isValid())
+            update();
         return;
     }
     ++m_frames;
@@ -735,6 +774,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.roadside = m_roadside;
     // A steady breeze from the west-south-west, by the wall clock: the grass moves while you stand still too.
     const QVector2D windWay = QVector2D(0.85f, -0.53f).normalized();
+    uniforms.birds = m_birds;
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);

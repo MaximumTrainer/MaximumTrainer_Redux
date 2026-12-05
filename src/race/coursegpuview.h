@@ -2,6 +2,7 @@
 #define COURSEGPUVIEW_H
 
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QHash>
 #include <QImage>
 #include <QRect>
@@ -11,6 +12,7 @@
 #include <array>
 #include <memory>
 
+#include "courseterrainmesh.h"
 #include "raceview.h"
 class QRhiBuffer;
 class QRhiResourceUpdateBatch;
@@ -41,8 +43,15 @@ protected:
     void releaseResources() override;
 
 private:
+    // What the worker thread works out for the card: the ground mesh and the trees in kind order.
+    struct PreparedScene {
+        CourseTerrainMesh mesh;
+        QVector<RaceView::GpuTree> trees;
+    };
+    void buildScene(PreparedScene prepared);
 
     RaceView *m_view;
+    QFuture<PreparedScene> m_prepared;
     QRhi *m_rhi = nullptr;
     std::unique_ptr<QRhiBuffer> m_frameUniforms;
     std::unique_ptr<QRhiBuffer> m_skyVertices;
@@ -68,6 +77,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_grassInstances;   // in order along the road
     quint32 m_grassVertexCount = 0;
     QElapsedTimer m_windClock;
+    std::array<float, 4> m_birds{};   // frame.glsl birds
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
     std::unique_ptr<QRhiBuffer> m_treeInstances;   // sorted by kind
     struct TreeKindDraw {

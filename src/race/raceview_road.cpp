@@ -2055,6 +2055,34 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         painter.drawText(area.adjusted(300, area.height() * 0.68, -40, -20), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
                          tr("Courses need a graphics card. Ride your workout with the graph instead."));
     }
+    if (m_gpuView && m_courseLoading) {
+        // A spinner and a word on a card in the middle of the view.
+        const double radius = std::clamp(area.height() / 32.0, 11.0, 20.0);
+        QFont noteFont = font();
+        noteFont.setPixelSize(std::clamp(static_cast<int>(area.height() / 34.0), 13, 18));
+        painter.setFont(noteFont);
+        const QString note = tr("Loading course");
+        const double textWidth = painter.fontMetrics().horizontalAdvance(note);
+        const QSizeF cardSize(textWidth + radius * 2.0 + 56.0, radius * 2.0 + 28.0);
+        const QRectF card(area.center() - QPointF(cardSize.width() / 2.0, cardSize.height() / 2.0), cardSize);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0x1f, 0x22, 0x28, 215));
+        painter.drawRoundedRect(card, 10, 10);
+        const QRectF ring(card.left() + 18.0, card.center().y() - radius, radius * 2.0, radius * 2.0);
+        const double penWidth = std::max(3.0, radius * 0.26);
+        painter.setPen(QPen(QColor(255, 255, 255, 50), penWidth));
+        painter.drawEllipse(ring);
+        const int turnDeg = static_cast<int>((m_loadingClock.elapsed() * 360 / 900) % 360);
+        painter.setPen(QPen(QColor(0xf5, 0xf5, 0xf5), penWidth, Qt::SolidLine, Qt::RoundCap));
+        painter.drawArc(ring, -turnDeg * 16, 100 * 16);
+        painter.setPen(QColor(0xf0, 0xf0, 0xf0));
+        painter.drawText(QRectF(ring.right() + 14.0, card.top(), textWidth + 8.0, card.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                         note);
+        painter.restore();
+        paintOverview(painter, area);
+        return;
+    }
     const RaceSimulation::Rider &you = m_race->riders().constFirst();
     const int wheel = you.draftingBehind;
     const double yourPxPerM = m_draftPxPerM;
