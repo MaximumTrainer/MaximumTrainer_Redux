@@ -1228,23 +1228,6 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             if (land && land->coverAt(near.ground + near.right * (side * (kRoadHalfWidthM + 6.0))) != Cover::Water)
                 verge.setAlpha(1);
             quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
-            // In town a pavement runs along the road, behind a kerb: in 20 m
-            // stretches with houses beside them, so it never comes and goes in scraps.
-            if (pavementAt(near.distance, side)) {
-                constexpr double kKerbM = 0.13;
-                constexpr double kPavementM = 2.6;
-                QColor paving = fade(QColor(0xc4, 0xbd, 0xae), kHaze, haze * 0.6);
-                paving.setAlpha(253);
-                quad(near, far, side * (kRoadHalfWidthM + 0.15), side * (kRoadHalfWidthM + kPavementM), kKerbM, paving);
-                const QColor kerbColour = fade(QColor(0xd8, 0xd3, 0xc8), kHaze, haze * 0.6);
-                quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM + 0.15), kKerbM + 0.005, kerbColour);
-                const double edge = side * kRoadHalfWidthM;
-                const quint32 rgba = packColour(fade(kerbColour, QColor(0x55, 0x55, 0x55), 0.35));
-                const QVector3D corners[4] = {toWorld(near, edge, 0.04), toWorld(far, edge, 0.04),
-                                              toWorld(far, edge, kKerbM), toWorld(near, edge, kKerbM)};
-                for (const int corner : {0, 1, 2, 0, 2, 3})
-                    frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
-            }
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
                  fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
         }
@@ -1262,6 +1245,39 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             return Station{distance, near.ground + (far.ground - near.ground) * share,
                            near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share};
         };
+        // The slice cut where fixed \a stepM stretches of the road begin, so
+        // things that start and stop along it (pavements, barriers) do so at
+        // the same spot every frame, not at whichever slice edge is nearest.
+        auto inStretches = [&](double stepM, const auto &draw) {
+            double from = near.distance;
+            while (from < far.distance - 1e-6) {
+                const double to = std::min(far.distance, (std::floor(from / stepM + 1e-9) + 1.0) * stepM);
+                draw(between(from), between(to), (from + to) / 2.0);
+                from = to;
+            }
+        };
+        // In town a pavement runs along the road, behind a kerb: in 20 m
+        // stretches with houses beside them, so it never comes and goes in scraps.
+        constexpr double kPavementStretchM = 20.0;
+        inStretches(kPavementStretchM, [&](const Station &from, const Station &to, double middle) {
+            for (const int side : {-1, 1}) {
+                if (!pavementAt(middle, side))
+                    continue;
+                constexpr double kKerbM = 0.13;
+                constexpr double kPavementM = 2.6;
+                QColor paving = fade(QColor(0xc4, 0xbd, 0xae), kHaze, haze * 0.6);
+                paving.setAlpha(253);
+                quad(from, to, side * (kRoadHalfWidthM + 0.15), side * (kRoadHalfWidthM + kPavementM), kKerbM, paving);
+                const QColor kerbColour = fade(QColor(0xd8, 0xd3, 0xc8), kHaze, haze * 0.6);
+                quad(from, to, side * kRoadHalfWidthM, side * (kRoadHalfWidthM + 0.15), kKerbM + 0.005, kerbColour);
+                const double edge = side * kRoadHalfWidthM;
+                const quint32 rgba = packColour(fade(kerbColour, QColor(0x55, 0x55, 0x55), 0.35));
+                const QVector3D corners[4] = {toWorld(from, edge, 0.04), toWorld(to, edge, 0.04),
+                                              toWorld(to, edge, kKerbM), toWorld(from, edge, kKerbM)};
+                for (const int corner : {0, 1, 2, 0, 2, 3})
+                    frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+            }
+        });
         const QColor dashColour = fade(QColor(235, 235, 235), kRoad, haze);
         const auto firstDash = static_cast<qint64>(std::floor(near.distance / (2 * kDashM)));
         const auto lastDash = static_cast<qint64>(std::floor(far.distance / (2 * kDashM)));
@@ -1295,7 +1311,6 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         constexpr double kBarrierRangeM = 220.0;
         if (land && far.distance - yourDistance < kBarrierRangeM) {
             using Barrier = RaceScenery::Surroundings::Barrier;
-            const double lapPosition = course.isLoop() ? std::fmod(near.distance, course.lapDistanceM()) : near.distance;
             // A wall between two stations: from \a lateral, \a low to \a high metres up.
             auto face = [&](const Station &from, const Station &to, double lateral, double low, double high,
                             const QColor &colour) {
@@ -1313,10 +1328,11 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 for (const int corner : {0, 1, 2, 0, 2, 3})
                     frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
             };
-            // Upright posts every \a spacing metres of this slice: lit face to the road, darker sides.
-            auto posts = [&](double spacing, double lateral, double halfWidth, double high, const QColor &colour) {
-                const auto first = static_cast<qint64>(std::ceil(near.distance / spacing));
-                const auto last = static_cast<qint64>(std::floor((far.distance - 1e-6) / spacing));
+            // Upright posts every \a spacing metres from \a start to \a end: lit face to the road, darker sides.
+            auto posts = [&](double start, double end, double spacing, double lateral, double halfWidth, double high,
+                             const QColor &colour) {
+                const auto first = static_cast<qint64>(std::ceil(start / spacing));
+                const auto last = static_cast<qint64>(std::floor((end - 1e-6) / spacing));
                 for (qint64 post = first; post <= last; ++post) {
                     const double at = static_cast<double>(post) * spacing;
                     const Station from = between(at - halfWidth);
@@ -1335,45 +1351,49 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                     flat(from, to, inner, outer, high, colour.lighter(115));
                 }
             };
-            for (const int side : {-1, 1}) {
-                const Barrier barrier = land->barrierAt(lapPosition, side > 0);
-                if (barrier == Barrier::None)
-                    continue;
-                const double edge = side * (kRoadHalfWidthM + 0.7);
-                const double out = side;   // away from the road
-                switch (barrier) {
-                case Barrier::GuardRail: {
-                    // A galvanised W-beam on dark posts: the beam's face, a lit top lip and its shaded underside.
-                    const QColor steel(0xb4, 0xba, 0xbf);
-                    posts(4.0, edge + out * 0.2, 0.06, 0.72, QColor(0x5a, 0x5e, 0x62));
-                    face(near, far, edge, 0.5, 0.74, steel);
-                    face(near, far, edge, 0.58, 0.66, steel.darker(118));   // the groove
-                    face(near, far, edge, 0.45, 0.5, steel.darker(150));
-                    flat(near, far, edge, edge + out * 0.12, 0.74, steel.lighter(118));
-                    break;
+            constexpr double kBarrierStretchM = 10.0;
+            inStretches(kBarrierStretchM, [&](const Station &from, const Station &to, double middle) {
+                const double lapPosition = course.isLoop() ? std::fmod(middle, course.lapDistanceM()) : middle;
+                for (const int side : {-1, 1}) {
+                    const Barrier barrier = land->barrierAt(lapPosition, side > 0);
+                    if (barrier == Barrier::None)
+                        continue;
+                    const double edge = side * (kRoadHalfWidthM + 0.7);
+                    const double out = side;   // away from the road
+                    switch (barrier) {
+                    case Barrier::GuardRail: {
+                        // A galvanised W-beam on dark posts: the beam's face, a lit top lip and its shaded underside.
+                        const QColor steel(0xb4, 0xba, 0xbf);
+                        posts(from.distance, to.distance, 4.0, edge + out * 0.2, 0.06, 0.72, QColor(0x5a, 0x5e, 0x62));
+                        face(from, to, edge, 0.5, 0.74, steel);
+                        face(from, to, edge, 0.58, 0.66, steel.darker(118));   // the groove
+                        face(from, to, edge, 0.45, 0.5, steel.darker(150));
+                        flat(from, to, edge, edge + out * 0.12, 0.74, steel.lighter(118));
+                        break;
+                    }
+                    case Barrier::StoneWall: {
+                        // Dry stone: textured face, a lighter capping.
+                        QColor stone(0x9c, 0x92, 0x82);
+                        stone.setAlpha(253);
+                        face(from, to, edge, 0.0, 0.85, stone);
+                        QColor cap = QColor(0xb4, 0xab, 0x9b);
+                        cap.setAlpha(253);
+                        flat(from, to, edge, edge + out * 0.45, 0.9, cap);
+                        face(from, to, edge, 0.85, 0.9, cap.darker(110));
+                        break;
+                    }
+                    case Barrier::Fence:
+                    case Barrier::None: {
+                        // A post-and-rail wooden fence.
+                        const QColor wood(0x7a, 0x62, 0x48);
+                        posts(from.distance, to.distance, 2.5, edge, 0.06, 1.1, wood);
+                        face(from, to, edge - out * 0.07, 0.45, 0.57, wood.lighter(108));
+                        face(from, to, edge - out * 0.07, 0.88, 1.0, wood.lighter(108));
+                        break;
+                    }
+                    }
                 }
-                case Barrier::StoneWall: {
-                    // Dry stone: textured face, a lighter capping.
-                    QColor stone(0x9c, 0x92, 0x82);
-                    stone.setAlpha(253);
-                    face(near, far, edge, 0.0, 0.85, stone);
-                    QColor cap = QColor(0xb4, 0xab, 0x9b);
-                    cap.setAlpha(253);
-                    flat(near, far, edge, edge + out * 0.45, 0.9, cap);
-                    face(near, far, edge, 0.85, 0.9, cap.darker(110));
-                    break;
-                }
-                case Barrier::Fence:
-                case Barrier::None: {
-                    // A post-and-rail wooden fence.
-                    const QColor wood(0x7a, 0x62, 0x48);
-                    posts(2.5, edge, 0.06, 1.1, wood);
-                    face(near, far, edge - out * 0.07, 0.45, 0.57, wood.lighter(108));
-                    face(near, far, edge - out * 0.07, 0.88, 1.0, wood.lighter(108));
-                    break;
-                }
-                }
-            }
+            });
         }
     }
     return frame;
