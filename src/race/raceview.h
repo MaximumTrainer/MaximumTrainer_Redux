@@ -249,6 +249,16 @@ private:
     mutable QVector<quint32> m_grassBuckets;   // the first tuft of each kGrassBucketM along the road
     mutable double m_grassFromM = 0.0;
     mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene
+    // Each roadside fan's body (all but the arms), by fan and detail, in metres
+    // from a fixed spot rather than from you, so it is built once.
+    mutable QHash<qint64, QVector<GpuVertex>> m_fanBodies;
+    struct FanSpot {
+        bool there = false;
+        QVector3D feet;     // metres from the same fixed spot
+        QVector3D facing;
+        double along = 0.0;
+    };
+    mutable QHash<qint64, FanSpot> m_fanSpots;   // where each roadside fan stands, if anywhere
     mutable std::optional<QPointF> m_draftFeet;          // where your wheels are on the road view, for the draft readout
     mutable double m_draftPxPerM = 0.0;
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
