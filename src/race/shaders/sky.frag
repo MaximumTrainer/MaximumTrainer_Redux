@@ -21,7 +21,8 @@ void main()
         return;
     }
     float t = clamp((vScreenY - frame.skyBand.y) / max(frame.skyBand.x - frame.skyBand.y, 0.0001), 0.0, 1.0);
-    vec3 colour = mix(frame.skyTop.rgb, frame.skyHorizon.rgb, t);
+    // Painted sky: the deep blue holds most of the way down, then a quick bright band at the horizon.
+    vec3 colour = mix(frame.skyTop.rgb, frame.skyHorizon.rgb, t * t * (1.6 - 0.6 * t));
 
     vec2 ndc = vec2(2.0 * vScreen.x - 1.0, 1.0 - 2.0 * vScreen.y);
     vec3 right = normalize(cross(frame.cameraForward.xyz, frame.cameraUp.xyz));
@@ -46,10 +47,22 @@ void main()
         if (abs(point.x) > box.z || abs(point.y) > box.w)
             continue;
         colour = mix(colour, frame.cloudUnder.rgb, 0.8 * cover(point, frame.puffs[cloud * 6], pixelDeg));
+        // Cartoon puffs: each lit on its upper side, a cooler shade under it, a hard edge between.
         float puff = 0.0;
-        for (int part = 1; part < 6; ++part)
-            puff = max(puff, cover(point, frame.puffs[cloud * 6 + part], pixelDeg));
-        colour = mix(colour, frame.cloudTop.rgb, 0.88 * puff);
+        float lit = 0.0;
+        for (int part = 1; part < 6; ++part) {
+            vec4 ellipse = frame.puffs[cloud * 6 + part];
+            float inside = cover(point, ellipse, pixelDeg);
+            float up = (point.y - ellipse.y) / max(ellipse.w, 0.001);
+            float soft = pixelDeg / max(ellipse.w, 0.001);
+            float sunny = smoothstep(-0.25 - soft, -0.25 + soft, up);
+            if (inside > puff - 0.001) {
+                lit = mix(lit, sunny, inside);
+                puff = max(puff, inside);
+            }
+        }
+        vec3 shaded = mix(frame.cloudUnder.rgb, frame.cloudTop.rgb, 0.45);
+        colour = mix(colour, mix(shaded, frame.cloudTop.rgb, lit), 0.92 * puff);
     }
     fragColour = vec4(colour, 1.0);
 }
