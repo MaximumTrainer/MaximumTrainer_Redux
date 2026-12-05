@@ -15,5 +15,9 @@
         <file alias="tint.frag.qsb">shaders/tint.frag.qsb</file>
         <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
         <file alias="tree.frag.qsb">shaders/tree.frag.qsb</file>
+        <file alias="shape.vert.qsb">shaders/shape.vert.qsb</file>
+        <file alias="shape.frag.qsb">shaders/shape.frag.qsb</file>
+        <file alias="panel.vert.qsb">shaders/panel.vert.qsb</file>
+        <file alias="panel.frag.qsb">shaders/panel.frag.qsb</file>
     </qresource>
 </RCC>

@@ -12,6 +12,8 @@
 #include <QWidget>
 
 #include <optional>
+#include <functional>
+#include <array>
 
 class CourseRecords;
 class RaceSimulation;
@@ -125,6 +127,24 @@ public:
     };
     /// Every building on the course as triangles, worked out once.
     const QVector<GpuBuildingVertex> &gpuBuildings() const;
+    /// A corner of a solid landmark for the graphics card: on the map, at the
+    /// ground's real height, some metres up from it; its normal in world axes.
+    struct GpuShapeVertex {
+        float eastM, northM, baseM, upM;
+        float nx, ny, nz;
+        quint32 rgba;
+    };
+    /// Every landmark along the course, as solid shapes facing the road, worked out once.
+    const QVector<GpuShapeVertex> &gpuLandmarks() const;
+    /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
+    struct GpuPanel {
+        std::array<QVector3D, 4> corners;   // world: bottom left, bottom right, top right, top left, seen from the front
+        QString key;                        // the same picture, the same key
+        QSizeF sizeM;
+        std::function<void(QPainter &, const QRectF &)> paintFace;
+    };
+    /// The panels built by the last sprite pass.
+    const QVector<GpuPanel> &gpuPanels() const { return m_gpuPanels; }
     /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
     struct GpuProp {
         float eastM, northM, elevationM, kind;
@@ -233,6 +253,11 @@ private:
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
+    mutable QVector<GpuShapeVertex> m_gpuLandmarks;
+    mutable bool m_gpuLandmarksBuilt = false;
+    mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
+    mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<GpuPanel> m_gpuPanels;          // built during the sprite pass
     QWidget *m_overlay = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;

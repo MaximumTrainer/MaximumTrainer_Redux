@@ -1,4 +1,5 @@
 #include "coursegpuview.h"
+#include "gpushapes.h"
 
 #include "courseterrainmesh.h"
 #include "racecourse.h"
@@ -41,15 +42,12 @@ struct FrameUniforms {
     std::array<float, 4> skyHorizon;
     std::array<float, 4> skyBand;
     std::array<float, 4> cameraRight;
-    std::array<std::array<float, 4>, 9> treeRect;
-    std::array<std::array<float, 4>, 9> treeShape;
     std::array<float, 4> props;
     std::array<float, 4> tint;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
 constexpr float kPropRangeM = 600.0f;
-constexpr int kAtlasPadPx = 8;
 
 std::array<float, 16> columns(const QMatrix4x4 &matrix)
 {
@@ -95,6 +93,46 @@ void CourseGpuView::resizeSpriteAtlas()
     m_spriteUsedRows = atlasPixels.height();
 }
 
+QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
+{
+    if (const auto known = m_facePlaces.constFind(panel.key); known != m_facePlaces.cend())
+        return *known;
+    // Sharp enough to read close up: about 160 pixels a metre, a kilopixel at most across.
+    constexpr double kPxPerM = 160.0;
+    constexpr double kMaxWidthPx = 1024.0;
+    constexpr double kGapPx = 4.0;
+    const double perM = std::min(kPxPerM, kMaxWidthPx / std::max(0.1, panel.sizeM.width()));
+    const QSizeF size(std::ceil(panel.sizeM.width() * perM), std::ceil(panel.sizeM.height() * perM));
+    auto room = [&]() {
+        if (m_faceShelf.x() + size.width() > m_faces.width()) {
+            m_faceShelf = {0.0, m_faceShelf.y() + m_faceShelfHeight + kGapPx};
+            m_faceShelfHeight = 0.0;
+        }
+        return m_faceShelf.y() + size.height() <= m_faces.height();
+    };
+    if (!room()) {   // full: start again with the faces in view now
+        m_faces.fill(Qt::transparent);
+        m_facePlaces.clear();
+        m_faceShelf = {};
+        m_faceShelfHeight = 0.0;
+        if (!room())
+            return {};
+    }
+    const QRectF place(m_faceShelf, size);
+    m_faceShelf.rx() += size.width() + kGapPx;
+    m_faceShelfHeight = std::max(m_faceShelfHeight, size.height());
+    {
+        QPainter face(&m_faces);
+        face.setRenderHint(QPainter::Antialiasing);
+        face.setClipRect(place);
+        if (panel.paintFace)
+            panel.paintFace(face, place);
+    }
+    m_facePlaces.insert(panel.key, place);
+    changed = true;
+    return place;
+}
+
 QSize CourseGpuView::spriteAtlasPixels() const
 {
     const QSize view = renderTarget() ? renderTarget()->pixelSize() : QSize(1, 1);
@@ -108,6 +146,15 @@ void CourseGpuView::releaseResources()
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
     m_riderPipeline.reset();
+    m_landmarkPipeline.reset();
+    m_landmarkVertices.reset();
+    m_landmarkVertexCount = 0;
+    m_panelPipeline.reset();
+    m_panelBindings.reset();
+    m_faceTexture.reset();
+    m_faceSampler.reset();
+    m_panelVertices.reset();
+    m_panelCapacity = 0;
     m_riderVertices.reset();
     m_riderCapacity = 0;
     m_bindings.reset();
@@ -132,9 +179,7 @@ void CourseGpuView::releaseResources()
     m_spriteVertices.reset();
     m_spriteCapacity = 0;
     m_spriteLayer = QImage();
-    m_treeBindings.reset();
-    m_treeAtlas.reset();
-    m_treeSampler.reset();
+    m_treeShapes.reset();
     m_treeCorners.reset();
     m_treeInstances.reset();
     m_treeCount = 0;
@@ -193,46 +238,32 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     // Sent with the first frame.
     m_pendingUploads = uploads;
 
-    // Trees: every one along the course, drawn as pictures facing you.
-    const QVector<RaceView::GpuTree> &trees = m_view->gpuTrees();
+    // Trees: every one along the course, as solid trees of their kind, one
+    // draw per kind; a near shape and a far one, the shader shows one.
+    QVector<RaceView::GpuTree> trees = m_view->gpuTrees();
+    std::stable_sort(trees.begin(), trees.end(),
+                     [](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return a.picture < b.picture; });
     m_treeCount = static_cast<quint32>(trees.size());
-    const QStringList pictures = RaceView::gpuTreePictures();
-    QVector<QImage> images;
-    int atlasWidth = 0;
-    int atlasHeight = 1;
-    for (const QString &path : pictures) {
-        images.append(QImage(path).convertToFormat(QImage::Format_RGBA8888_Premultiplied));
-        atlasWidth += images.constLast().width() + 2 * kAtlasPadPx;
-        atlasHeight = std::max(atlasHeight, images.constLast().height() + 2 * kAtlasPadPx);
+    QVector<GpuShapes::Vertex> treeShapes;
+    for (int kind = 0; kind < GpuShapes::kTreeKinds; ++kind) {
+        TreeKindDraw &draw = m_treeKinds.at(static_cast<std::size_t>(kind));
+        draw.firstVertex = static_cast<quint32>(treeShapes.size());
+        treeShapes += GpuShapes::tree(kind, true);
+        treeShapes += GpuShapes::tree(kind, false);
+        draw.vertexCount = static_cast<quint32>(treeShapes.size()) - draw.firstVertex;
+        const auto first = std::find_if(trees.cbegin(), trees.cend(), [&](const RaceView::GpuTree &tree) {
+            return static_cast<int>(std::lround(tree.picture)) >= kind;
+        });
+        const auto last = std::find_if(first, trees.cend(), [&](const RaceView::GpuTree &tree) {
+            return static_cast<int>(std::lround(tree.picture)) > kind;
+        });
+        draw.firstInstance = static_cast<quint32>(first - trees.cbegin());
+        draw.instanceCount = static_cast<quint32>(last - first);
     }
-    QImage atlas(std::max(1, atlasWidth), atlasHeight, QImage::Format_RGBA8888_Premultiplied);
-    atlas.fill(Qt::transparent);
-    {
-        QPainter paint(&atlas);
-        paint.setCompositionMode(QPainter::CompositionMode_Source);
-        int x = 0;
-        for (qsizetype index = 0; index < images.size() && index < static_cast<qsizetype>(m_treeRect.size()); ++index) {
-            const QImage &image = images.at(index);
-            // The edge pixels repeated into the padding, so smaller mips do not bleed in the neighbours.
-            paint.drawImage(QRect(x, 0, image.width() + 2 * kAtlasPadPx, image.height() + 2 * kAtlasPadPx), image);
-            paint.drawImage(QPoint(x + kAtlasPadPx, kAtlasPadPx), image);
-            m_treeRect.at(index) = {static_cast<float>(x + kAtlasPadPx) / static_cast<float>(atlas.width()),
-                                    static_cast<float>(kAtlasPadPx) / static_cast<float>(atlas.height()),
-                                    static_cast<float>(x + kAtlasPadPx + image.width()) / static_cast<float>(atlas.width()),
-                                    static_cast<float>(kAtlasPadPx + image.height()) / static_cast<float>(atlas.height())};
-            m_treeShape.at(index) = {image.height() > 0 ? static_cast<float>(image.width()) / static_cast<float>(image.height()) : 1.0f,
-                                     0.0f, 0.0f, 0.0f};
-            x += image.width() + 2 * kAtlasPadPx;
-        }
-    }
-    m_treeAtlas.reset(m_rhi->newTexture(QRhiTexture::RGBA8, atlas.size(), 1,
-                                        QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
-    m_treeAtlas->create();
-    m_treeSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear,
-                                          QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-    m_treeSampler->create();
-    uploads->uploadTexture(m_treeAtlas.get(), atlas);
-    uploads->generateMips(m_treeAtlas.get());
+    m_treeShapes.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                        static_cast<quint32>(treeShapes.size() * sizeof(GpuShapes::Vertex))));
+    m_treeShapes->create();
+    uploads->uploadStaticBuffer(m_treeShapes.get(), treeShapes.constData());
     const std::array<float, 12> treeCorners = {-0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 1.0f, -0.5f, 0.0f, 0.5f, 1.0f, -0.5f, 1.0f};
     m_treeCorners.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(treeCorners)));
     m_treeCorners->create();
@@ -242,6 +273,9 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_treeInstances->create();
     if (!trees.isEmpty())
         uploads->uploadStaticBuffer(m_treeInstances.get(), trees.constData());
+    m_treeTriangles = 0;
+    for (const TreeKindDraw &draw : m_treeKinds)
+        m_treeTriangles += static_cast<quint64>(draw.vertexCount) / 3 * draw.instanceCount;
 
     const QVector<RaceView::GpuBuildingVertex> &buildings = m_view->gpuBuildings();
     m_buildingVertexCount = static_cast<quint32>(buildings.size());
@@ -252,11 +286,20 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     if (!buildings.isEmpty())
         uploads->uploadStaticBuffer(m_buildingVertices.get(), buildings.constData());
 
+    const QVector<RaceView::GpuShapeVertex> &landmarks = m_view->gpuLandmarks();
+    m_landmarkVertexCount = static_cast<quint32>(landmarks.size());
+    m_landmarkVertices.reset(m_rhi->newBuffer(
+        QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+        static_cast<quint32>(std::max<qsizetype>(1, landmarks.size()) * sizeof(RaceView::GpuShapeVertex))));
+    m_landmarkVertices->create();
+    if (!landmarks.isEmpty())
+        uploads->uploadStaticBuffer(m_landmarkVertices.get(), landmarks.constData());
+
     const QVector<RaceView::GpuProp> &props = m_view->gpuProps();
     m_propCount = static_cast<quint32>(props.size());
-    qInfo().noquote() << QStringLiteral("Course on the GPU: %1 ground triangles, %2 building triangles, %3 trees, %4 posts and lamps, built in %5 ms")
+    qInfo().noquote() << QStringLiteral("Course on the GPU: %1 ground triangles, %2 building triangles, %3 trees (%6 triangles), %4 posts and lamps, built in %5 ms")
                              .arg(m_terrainIndexCount / 3).arg(m_buildingVertexCount / 3).arg(m_treeCount).arg(m_propCount)
-                             .arg(buildTimer.elapsed());
+                             .arg(buildTimer.elapsed()).arg(m_treeTriangles);
     m_propInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                            static_cast<quint32>(std::max<qsizetype>(1, props.size()) * sizeof(RaceView::GpuProp))));
     m_propInstances->create();
@@ -312,6 +355,50 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     riderBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
     m_riderPipeline->setTargetBlends({riderBlend});
     m_riderPipeline->create();
+
+    QRhiVertexInputLayout landmarkLayout;
+    landmarkLayout.setBindings({{sizeof(RaceView::GpuShapeVertex)}});
+    landmarkLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuShapeVertex, eastM)},
+                                  {0, 1, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuShapeVertex, nx)},
+                                  {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuShapeVertex, rgba)}});
+    m_landmarkPipeline = pipeline(QStringLiteral("shape"), landmarkLayout, true);
+
+    // The faces of signs and banners, painted as they first come into view.
+    constexpr int kFaceAtlasPx = 2048;
+    m_faces = QImage(kFaceAtlasPx, kFaceAtlasPx, QImage::Format_RGBA8888_Premultiplied);
+    m_faces.fill(Qt::transparent);
+    m_facePlaces.clear();
+    m_faceShelf = {};
+    m_faceShelfHeight = 0.0;
+    m_faceTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, m_faces.size(), 1,
+                                          QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+    m_faceTexture->create();
+    m_faceSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear,
+                                          QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_faceSampler->create();
+    m_panelBindings.reset(m_rhi->newShaderResourceBindings());
+    m_panelBindings->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(
+             0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
+         QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_faceTexture.get(),
+                                                   m_faceSampler.get())});
+    m_panelBindings->create();
+    QRhiVertexInputLayout panelLayout;
+    panelLayout.setBindings({{7 * sizeof(float)}});
+    panelLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
+                               {0, 1, QRhiVertexInputAttribute::Float2, 3 * sizeof(float)},
+                               {0, 2, QRhiVertexInputAttribute::Float2, 5 * sizeof(float)}});
+    m_panelPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_panelPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("panel.vert"))},
+                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("panel.frag"))}});
+    m_panelPipeline->setVertexInputLayout(panelLayout);
+    m_panelPipeline->setShaderResourceBindings(m_panelBindings.get());
+    m_panelPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_panelPipeline->setSampleCount(sampleCount());
+    m_panelPipeline->setDepthTest(true);
+    m_panelPipeline->setDepthWrite(true);
+    m_panelPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_panelPipeline->create();
 
     QRhiVertexInputLayout buildingLayout;
     buildingLayout.setBindings({{sizeof(RaceView::GpuBuildingVertex)}});
@@ -385,23 +472,18 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_tintPipeline->setTargetBlends({multiply});
     m_tintPipeline->create();
 
-    m_treeBindings.reset(m_rhi->newShaderResourceBindings());
-    m_treeBindings->setBindings(
-        {QRhiShaderResourceBinding::uniformBuffer(
-             0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
-         QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_treeAtlas.get(),
-                                                   m_treeSampler.get())});
-    m_treeBindings->create();
     QRhiVertexInputLayout treeLayout;
-    treeLayout.setBindings({{2 * sizeof(float)}, {sizeof(RaceView::GpuTree), QRhiVertexInputBinding::PerInstance}});
-    treeLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
-                              {1, 1, QRhiVertexInputAttribute::Float4, 0},
-                              {1, 2, QRhiVertexInputAttribute::Float, 4 * sizeof(float)}});
+    treeLayout.setBindings({{sizeof(GpuShapes::Vertex)}, {sizeof(RaceView::GpuTree), QRhiVertexInputBinding::PerInstance}});
+    treeLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
+                              {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
+                              {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
+                              {1, 3, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuTree, eastM)},
+                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuTree, picture)}});
     m_treePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("tree.vert"))},
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_treePipeline->setVertexInputLayout(treeLayout);
-    m_treePipeline->setShaderResourceBindings(m_treeBindings.get());
+    m_treePipeline->setShaderResourceBindings(m_bindings.get());
     m_treePipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
     m_treePipeline->setSampleCount(sampleCount());
     m_treePipeline->setDepthTest(true);
@@ -445,8 +527,6 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     QVector3D right(frame.view(0, 0), 0.0f, frame.view(0, 2));
     right.normalize();
     uniforms.cameraRight = {right.x(), right.y(), right.z(), kTreeRangeM};
-    uniforms.treeRect = m_treeRect;
-    uniforms.treeShape = m_treeShape;
     const int heightPx = renderTarget()->pixelSize().height();
     const float pixelM = heightPx > 0 ? 2.0f * std::tan(qDegreesToRadians(kFovDeg) / 2.0f) / static_cast<float>(heightPx) : 0.0f;
     uniforms.props = {kPropRangeM, pixelM, 0.0f, 0.0f};
@@ -527,6 +607,36 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (riderCount > 0)
         updates->updateDynamicBuffer(m_riderVertices.get(), 0, static_cast<quint32>(sizeof(RaceView::GpuVertex) * riderCount),
                                      riders.constData());
+    QVector<float> panelCorners;
+    bool facesChanged = false;
+    for (const RaceView::GpuPanel &panel : m_view->gpuPanels()) {
+        const QRectF place = placeFace(panel, facesChanged);
+        if (place.isEmpty())
+            continue;
+        const auto u0 = static_cast<float>(place.left() / m_faces.width());
+        const auto u1 = static_cast<float>(place.right() / m_faces.width());
+        const auto v0 = static_cast<float>(place.top() / m_faces.height());
+        const auto v1 = static_cast<float>(place.bottom() / m_faces.height());
+        const QVector3D front = QVector3D::crossProduct(panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]);
+        const std::array<std::array<float, 2>, 4> uvs = {{{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}}};
+        for (const int corner : {0, 1, 2, 0, 2, 3})
+            panelCorners.append({panel.corners.at(corner).x(), panel.corners.at(corner).y(), panel.corners.at(corner).z(),
+                                 uvs.at(corner)[0], uvs.at(corner)[1], front.x(), front.z()});
+    }
+    if (facesChanged) {
+        updates->uploadTexture(m_faceTexture.get(), m_faces);
+        updates->generateMips(m_faceTexture.get());
+    }
+    const auto panelCount = static_cast<quint32>(panelCorners.size() / 7);
+    if (panelCount > m_panelCapacity) {
+        m_panelCapacity = panelCount + panelCount / 2;
+        m_panelVertices.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+                                               static_cast<quint32>(sizeof(float) * 7 * m_panelCapacity)));
+        m_panelVertices->create();
+    }
+    if (panelCount > 0)
+        updates->updateDynamicBuffer(m_panelVertices.get(), 0, static_cast<quint32>(sizeof(float) * 7 * panelCount),
+                                     panelCorners.constData());
     const auto spriteCount = static_cast<quint32>(spriteCorners.size() / kSpriteFloats);
     if (spriteCount > m_spriteCapacity) {
         m_spriteCapacity = spriteCount + spriteCount / 2;
@@ -570,9 +680,15 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (m_treeCount > 0) {
         commands->setGraphicsPipeline(m_treePipeline.get());
         commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput trees[] = {{m_treeCorners.get(), 0}, {m_treeInstances.get(), 0}};
-        commands->setVertexInput(0, 2, trees);
-        commands->draw(6, m_treeCount);
+        for (const TreeKindDraw &draw : m_treeKinds) {
+            if (draw.instanceCount == 0)
+                continue;
+            const QRhiCommandBuffer::VertexInput trees[] = {
+                {m_treeShapes.get(), draw.firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
+                {m_treeInstances.get(), draw.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuTree))}};
+            commands->setVertexInput(0, 2, trees);
+            commands->draw(draw.vertexCount, draw.instanceCount);
+        }
     }
     if (roadCount > 0) {
         commands->setGraphicsPipeline(m_roadPipeline.get());
@@ -580,6 +696,20 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput road(m_roadVertices.get(), 0);
         commands->setVertexInput(0, 1, &road);
         commands->draw(roadCount);
+    }
+    if (m_landmarkVertexCount > 0) {
+        commands->setGraphicsPipeline(m_landmarkPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput landmarkInput(m_landmarkVertices.get(), 0);
+        commands->setVertexInput(0, 1, &landmarkInput);
+        commands->draw(m_landmarkVertexCount);
+    }
+    if (panelCount > 0) {
+        commands->setGraphicsPipeline(m_panelPipeline.get());
+        commands->setShaderResources(m_panelBindings.get());
+        const QRhiCommandBuffer::VertexInput panelInput(m_panelVertices.get(), 0);
+        commands->setVertexInput(0, 1, &panelInput);
+        commands->draw(panelCount);
     }
     if (riderCount > 0) {
         commands->setGraphicsPipeline(m_riderPipeline.get());

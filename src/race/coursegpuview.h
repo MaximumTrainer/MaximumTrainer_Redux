@@ -1,6 +1,7 @@
 #ifndef COURSEGPUVIEW_H
 #define COURSEGPUVIEW_H
 
+#include <QHash>
 #include <QImage>
 #include <QRect>
 #include <QVector>
@@ -9,7 +10,7 @@
 #include <array>
 #include <memory>
 
-class RaceView;
+#include "raceview.h"
 class QRhiBuffer;
 class QRhiResourceUpdateBatch;
 class QRhiGraphicsPipeline;
@@ -55,15 +56,16 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;
-    std::unique_ptr<QRhiShaderResourceBindings> m_treeBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_treePipeline;
-    std::unique_ptr<QRhiTexture> m_treeAtlas;
-    std::unique_ptr<QRhiSampler> m_treeSampler;
-    std::unique_ptr<QRhiBuffer> m_treeCorners;
-    std::unique_ptr<QRhiBuffer> m_treeInstances;
-    std::array<std::array<float, 4>, 9> m_treeRect{};
-    std::array<std::array<float, 4>, 9> m_treeShape{};
+    std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
+    std::unique_ptr<QRhiBuffer> m_treeCorners;     // a quad, for the posts and lamps
+    std::unique_ptr<QRhiBuffer> m_treeInstances;   // sorted by kind
+    struct TreeKindDraw {
+        quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
+    };
+    std::array<TreeKindDraw, 9> m_treeKinds{};
     quint32 m_treeCount = 0;
+    quint64 m_treeTriangles = 0;   // drawn (near and far shapes both counted)
     std::unique_ptr<QRhiGraphicsPipeline> m_buildingPipeline;
     std::unique_ptr<QRhiBuffer> m_buildingVertices;
     quint32 m_buildingVertexCount = 0;
@@ -73,6 +75,23 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> m_spriteBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_spritePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
+    std::unique_ptr<QRhiBuffer> m_landmarkVertices;
+    quint32 m_landmarkVertexCount = 0;
+    // Signs and banners: flat panels, their faces painted once onto an atlas.
+    std::unique_ptr<QRhiGraphicsPipeline> m_panelPipeline;
+    std::unique_ptr<QRhiShaderResourceBindings> m_panelBindings;
+    std::unique_ptr<QRhiTexture> m_faceTexture;
+    std::unique_ptr<QRhiSampler> m_faceSampler;
+    std::unique_ptr<QRhiBuffer> m_panelVertices;
+    quint32 m_panelCapacity = 0;   // vertices
+    QImage m_faces;
+    QHash<QString, QRectF> m_facePlaces;   // in atlas pixels
+    QPointF m_faceShelf;                   // where the next face goes
+    double m_faceShelfHeight = 0.0;
+    /// The face's place on the atlas, painting it there first if it is new;
+    /// \a changed is set when the atlas has to be sent again.
+    QRectF placeFace(const RaceView::GpuPanel &panel, bool &changed);
     std::unique_ptr<QRhiGraphicsPipeline> m_riderPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
