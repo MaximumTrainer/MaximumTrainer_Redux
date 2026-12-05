@@ -40,7 +40,7 @@ public:
     QSize sizeHint() const override { return {960, 520}; }
 
     /// Your FTP over your weight. A rider at 1.5 times their own FTP (a bot's:
-    /// its steady W/kg) is sprinting: the W/kg turns red and the rider stands and flashes red.
+    /// its steady W/kg) is sprinting: the W/kg turns red and the rider gets out of the saddle and sprints.
     void setFtpWattsPerKg(double wattsPerKg);
 
     /// The virtual gear, drawn top left of the map with ▼/▲ buttons.

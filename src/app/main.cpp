@@ -370,7 +370,9 @@ int main(int argc, char *argv[]) {
         if (!course || !QDir().mkpath(outDir)) return 1;
         if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
         constexpr double kRiderKg = 72.0;
-        constexpr double kFrameSec = 0.08;
+        // MT_RACE_VIDEO_FPS: frames per second of ride (12.5 by default).
+        const double kFrameSec = qEnvironmentVariableIntValue("MT_RACE_VIDEO_FPS") > 0
+            ? 1.0 / qEnvironmentVariableIntValue("MT_RACE_VIDEO_FPS") : 0.08;
         constexpr double kRideOnSec = 40.0;
         constexpr double kHoldAtLineSec = 4.0;
         RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);

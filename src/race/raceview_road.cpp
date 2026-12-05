@@ -148,7 +148,6 @@ struct RiderLook {
     QColor jersey;
     int number = 0;
     double pedalPhase = 0.0;   // radians
-    bool sprintFlash = false;
     Pose pose = Pose::Seated;
     bool drafting = false;
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
@@ -624,7 +623,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
     };
     const QVector3D bikeUp = tilted(rock);
-    const QVector3D bodyUp = tilted((sprint ? -0.15 : -0.25) * rock);
+    // A sprinter's torso stays almost still over the road while the bike swings under it.
+    const QVector3D bodyUp = tilted((sprint ? -0.08 : -0.25) * rock);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
         const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
         return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
@@ -712,7 +712,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     struct Stance {
         double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
     };
-    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.12, 1.1, 0.46, 1.28, 0.16, 0.13}
+    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.0, 1.06, 0.44, 1.22, 0.2, 0.1}
         : look.pose == Pose::Climbing                  ? Stance{0.04, 1.12, 0.3, 1.42, 0.13, 0.16}
                                                        : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
     const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : 0.0;
@@ -720,7 +720,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const double hipAlong = stance.hipAlong;
     const double hipUp = stance.hipUp - bob;
     const double shoulderAlong = stance.shoulderAlong;
-    const double shoulderUp = stance.shoulderUp - bob * 0.8;
+    const double shoulderUp = stance.shoulderUp - bob * 0.4;
 
     // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
     constexpr double kCrankM = 0.17;
@@ -742,13 +742,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     }
 
     // The back, shoulders, arms to the bars (in the drops for a sprint), the helmet.
-    const QColor jersey = look.sprintFlash ? kSprint : look.jersey;
+    const QColor jersey = look.jersey;
     const QVector3D hipCentre = body(hipAlong + 0.02, 0, hipUp + 0.04);
     const QVector3D shoulderCentre = body(shoulderAlong, 0, shoulderUp);
     mesh.tube(hipCentre, shoulderCentre, 0.15, 0.17, jersey, near ? 12 : 5);
     auto shoulderOn = [&](int side) {
         const double pull = side * roll;
-        return body(shoulderAlong + 0.05 * pull, side * 0.17, shoulderUp - 0.01 - 0.06 * pull);
+        return body(shoulderAlong - 0.03 * pull, side * 0.17, shoulderUp - 0.01 + 0.03 * pull);
     };
     mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
     for (const int side : {-1, 1}) {
@@ -757,7 +757,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const QColor sleeve = jersey.darker(115);
         if (sprint) {
             const double pull = side * roll;
-            const QVector3D elbow = body(0.38 - 0.04 * pull, side * (0.3 + 0.07 * pull), 0.98 - 0.05 * pull);
+            // The arm on the pushing leg's side hauls the bar up, elbow flaring out.
+            const QVector3D elbow = body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull);
             mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
             mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
         } else {
@@ -767,7 +768,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         }
     }
     const QVector3D head = point(shoulderAlong + stance.headAlong, sprint ? 0.02 * roll : 0.0,
-                                 shoulderUp + stance.headUp + bob * 0.5, bodyUp);
+                                 shoulderUp + stance.headUp + bob * 0.4, bodyUp);
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
     // The helmet: a shell over the top of the head, stretched back.
@@ -1915,7 +1916,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double length = std::hypot(direction.x(), direction.y());
         return length > 0.01 ? direction / length : heading(distance);
     };
-    const bool flashOn = (QDateTime::currentMSecsSinceEpoch() / 250) % 2 == 0;
     // You stand up to climb below 65 rpm (and sit again above 70); bots stand
     // now and then on the steep bits, a few seconds at a time.
     const double cadenceAgeSec = m_cadenceReadMs > 0 ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceReadMs) / 1000.0
@@ -2019,7 +2019,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             : levelPedals(phase + offset) - offset;
             look.pedalPhase = phase + offset;
         }
-        look.sprintFlash = look.pose == Pose::Sprinting && flashOn;
         look.drafting = rider.isYou && drafting;
         // Lean into the bend as a real rider does (tan lean = v^2 / g r); a
         // sprinter also rocks the bike from side to side with each stroke.
