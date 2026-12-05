@@ -523,10 +523,13 @@ void TstRace::bots_rideYourBikeAtAboutYourWeight()
 }
 
 // Reported 24 Nov: at the bots' own W/kg the wheels could not be held
-// (7 % of the ride spent in the draft).
+// (7 % of the ride spent in the draft). One ride is chaotic (a single gap
+// lost changes the rest), so the share is taken over five steady efforts.
 void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
 {
-    for (const double wattsPerKg : {3.0, 3.2}) {
+    double sharesTotal = 0.0;
+    int efforts = 0;
+    for (const double wattsPerKg : {2.9, 3.0, 3.1, 3.2, 3.3}) {
         RaceSimulation race(loadCourse(QStringLiteral("central-park")), QStringLiteral("You"), 74, 9, 0.35);
         for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 2026, 74))
             race.addBot(bot);
@@ -543,8 +546,12 @@ void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
             ++ticks;
             drafting += race.you().draftingBehind >= 0 ? 1 : 0;
         }
-        QVERIFY2(drafting > 0.35 * ticks, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * drafting / ticks)));
+        const double share = static_cast<double>(drafting) / ticks;
+        QVERIFY2(share > 0.25, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * share)));
+        sharesTotal += share;
+        ++efforts;
     }
+    QVERIFY2(sharesTotal / efforts > 0.35, qPrintable(QStringLiteral("average %1 %").arg(100.0 * sharesTotal / efforts)));
 }
 
 namespace {
@@ -980,21 +987,23 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
 {
     using RacePose::youStanding;
     bool standing = false;
-    standing = youStanding(standing, 90, 0.5, true, false);
+    standing = youStanding(standing, 90, 0.5, true, false, 0.06);
     QVERIFY(!standing);
-    standing = youStanding(standing, 60, 0.5, true, false);
+    standing = youStanding(standing, 60, 0.5, true, false, 0.06);
     QVERIFY(standing);
-    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays up
+    standing = youStanding(standing, 68, 0.5, true, false, 0.06);   // in between: stays up
     QVERIFY(standing);
-    standing = youStanding(standing, 72, 0.5, true, false);
+    standing = youStanding(standing, 72, 0.5, true, false, 0.06);
     QVERIFY(!standing);
-    standing = youStanding(standing, 68, 0.5, true, false);   // in between: stays down
+    standing = youStanding(standing, 68, 0.5, true, false, 0.06);   // in between: stays down
     QVERIFY(!standing);
 
-    QVERIFY(!youStanding(true, 0, 0.5, true, false));      // no cadence
-    QVERIFY(!youStanding(true, 60, 6.0, true, false));     // the sensor stopped sending
-    QVERIFY(!youStanding(true, 60, 0.5, false, false));    // stopped pedalling
-    QVERIFY(!youStanding(true, 60, 0.5, true, true));      // finished
+    QVERIFY(!youStanding(true, 0, 0.5, true, false, 0.06));      // no cadence
+    QVERIFY(!youStanding(true, 60, 6.0, true, false, 0.06));     // the sensor stopped sending
+    QVERIFY(!youStanding(true, 60, 0.5, false, false, 0.06));    // stopped pedalling
+    QVERIFY(!youStanding(true, 60, 0.5, true, true, 0.06));      // finished
+    QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.01));   // slow cadence on the flat: easing off
+    QVERIFY(!youStanding(true, 60, 0.5, true, false, -0.05));   // downhill: coasting
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.

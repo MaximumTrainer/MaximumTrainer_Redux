@@ -7,13 +7,18 @@ constexpr int kStandBelowRpm = 65;
 constexpr int kSitAboveRpm = 70;
 /// No cadence reading for this long: the sensor stopped sending.
 constexpr double kStaleCadenceSec = 5.0;
+/// Out of the saddle only on a climb this steep: a slow cadence on the flat
+/// or downhill is easing off or coasting (a trainer's cadence winds down).
+constexpr double kStandFromGrade = 0.03;
 
-/// Whether you ride out of the saddle this frame: you stand up below
-/// 65 rpm and sit again above 70 rpm; you always sit once the cadence is
-/// gone or stale, you stop pedalling, or you have finished.
-inline bool youStanding(bool standingNow, int cadenceRpm, double cadenceAgeSec, bool pedalling, bool finished)
+/// Whether you ride out of the saddle this frame: on a climb you stand up
+/// below 65 rpm and sit again above 70 rpm; you always sit once the cadence
+/// is gone or stale, you stop pedalling, the road is not climbing, or you
+/// have finished.
+inline bool youStanding(bool standingNow, int cadenceRpm, double cadenceAgeSec, bool pedalling, bool finished,
+                        double grade)
 {
-    if (finished || !pedalling || cadenceRpm <= 0 || cadenceAgeSec > kStaleCadenceSec)
+    if (finished || !pedalling || cadenceRpm <= 0 || cadenceAgeSec > kStaleCadenceSec || grade < kStandFromGrade)
         return false;
     if (cadenceRpm < kStandBelowRpm)
         return true;

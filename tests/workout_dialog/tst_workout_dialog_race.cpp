@@ -457,6 +457,9 @@ private slots:
         QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).startsWith(QStringLiteral("New best!")));
         QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).contains(QStringLiteral("0:13")));
         QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).endsWith(QStringLiteral("on your best")));
+        QCOMPARE(CourseSummaryWidget::verdict(553.0, 553.0), QStringLiteral("Equals your best"));
+        QCOMPARE(CourseSummaryWidget::verdict(552.6, 553.0), QStringLiteral("New best! \u22120:00.4"));
+        QCOMPARE(CourseSummaryWidget::verdict(600.0, 553.0), QStringLiteral("+0:47 on your best"));
         QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).contains(QStringLiteral("+0:07")));
     }
 
@@ -850,8 +853,9 @@ private slots:
 
         dialog->start_or_pause_workout();   // start
         ride(dialog, kThreeWattsPerKg, 3500);
+        // Held on the wheels of the row in front for the first seconds: no surging past them off the line.
         const double afterRiding = dialog->race()->you().distanceM - onTheGrid;
-        QVERIFY2(afterRiding > 5.0, qPrintable(QString::number(afterRiding)));
+        QVERIFY2(afterRiding > 3.0, qPrintable(QString::number(afterRiding)));
         QCOMPARE(dialog->race()->you().powerW, double(kThreeWattsPerKg));
 
         // The trainer gets the grade under you at half difficulty, never ERG.

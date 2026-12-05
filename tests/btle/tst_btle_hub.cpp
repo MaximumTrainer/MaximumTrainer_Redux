@@ -20,6 +20,7 @@
  *                  control lost/refused/reset recovery, re-send at ride start
  */
 
+#include "crank_stall.h"
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 
@@ -111,6 +112,8 @@ private slots:
     void testPowerBalance_flagClear_noBalance();
     void testPowerBalance_truncated_powerOnly();
     void testPowerBalance_outOfRange_ignored();
+    void testCrankStall_stopsAfterNoRevolutions();
+    void testPowerWithCrankData_powerStillRead();
 
     // ── FTMS Indoor Bike Data parsing ────────────────────────────────────────
     void testFtms_speedOnly();
@@ -429,6 +432,33 @@ void TstBtleHub::testPower_tooShort_ignored()
     hub->simulateNotification(BTLE_UUID_POWER_MEASUREMENT,
                               QByteArray::fromHex("0000FF")); // only 3 bytes
     QCOMPARE(spy.count(), 0);
+}
+
+// A trainer's cadence and power wind down with its flywheel; the crank count stops at once.
+void TstBtleHub::testCrankStall_stopsAfterNoRevolutions()
+{
+    CrankStall crank;
+    QVERIFY(!crank.stopped(0));                    // nothing heard yet
+    crank.update(10, 0);
+    crank.update(11, 700);
+    QVERIFY(!crank.stopped(1000));
+    crank.update(11, 2000);
+    QVERIFY(!crank.stopped(2000));                 // 1.3 s without a revolution: a slow pedal stroke
+    crank.update(11, 3300);
+    QVERIFY(crank.stopped(3300));                  // 2.6 s: stopped
+    crank.update(12, 4000);
+    QVERIFY(!crank.stopped(4000));                 // pedalling again
+    crank.update(12, 7000);
+    QVERIFY(!crank.stopped(13000));                // the sensor went quiet: no opinion
+}
+
+// Flags 0x0020 (crank data): power, then crank revolutions and last crank event time.
+void TstBtleHub::testPowerWithCrankData_powerStillRead()
+{
+    QSignalSpy power(hub, &BtleHub::signal_power);
+    hub->simulateNotification(BTLE_UUID_POWER_MEASUREMENT, QByteArray::fromHex("2000C8000A000004"));
+    QCOMPARE(power.count(), 1);
+    QCOMPARE(power.at(0).at(1).toInt(), 200);
 }
 
 // Cycling Power Measurement (0x2A63) pedal power balance. Packet layout:

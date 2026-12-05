@@ -297,7 +297,7 @@ def build(course_id, spec):
     if spec["router"] == "osm":
         import osm_local
         cache = Path(__file__).resolve().parent / ".cache"
-        route = osm_local.road_route(cache, spec["regions"], spec["waypoints"])
+        route = prune_detours(osm_local.road_route(cache, spec["regions"], spec["waypoints"]))
     else:
         route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
     if spec["loop"]:
