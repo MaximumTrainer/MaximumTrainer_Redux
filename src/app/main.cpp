@@ -409,6 +409,13 @@ int main(int argc, char *argv[]) {
             view.prepareGpu();
             view.show();
             QCoreApplication::processEvents();
+            // The world is built on another thread: shoot once it is on the card.
+            QElapsedTimer loading;
+            loading.start();
+            while (view.courseLoading() && loading.elapsed() < 30000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            for (int settle = 0; settle < 3; ++settle)
+                QCoreApplication::processEvents();
         }
         // MT_RACE_VIDEO_CADENCE: a cadence sensor reading every frame (0 = coasting).
         const bool cadenceGiven = qEnvironmentVariableIsSet("MT_RACE_VIDEO_CADENCE");

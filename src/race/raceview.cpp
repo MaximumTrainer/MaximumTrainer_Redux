@@ -180,6 +180,35 @@ bool RaceView::gpuWanted()
 #endif
 }
 
+RaceView::~RaceView()
+{
+    // The 3D view may still be building the world from this view's caches on another thread: it waits for that first.
+    delete m_gpuView;
+}
+
+void RaceView::setCourseLoading(bool loading)
+{
+    if (loading == m_courseLoading)
+        return;
+    m_courseLoading = loading;
+    if (loading) {
+        m_loadingClock.start();
+        if (!m_loadingTicks) {
+            m_loadingTicks = new QTimer(this);
+            m_loadingTicks->setInterval(30);
+            connect(m_loadingTicks, &QTimer::timeout, this, [this]() {
+                update();
+                if (m_overlay)
+                    m_overlay->update();
+            });
+        }
+        m_loadingTicks->start();
+    } else if (m_loadingTicks) {
+        m_loadingTicks->stop();
+    }
+    update();
+}
+
 void RaceView::nextFrame()
 {
     update();
@@ -199,6 +228,7 @@ void RaceView::leaveGpu(const QString &why)
     m_overlay->hide();
     m_overlay->deleteLater();
     m_overlay = nullptr;
+    setCourseLoading(false);
     update();
 }
 
@@ -230,6 +260,7 @@ void RaceView::prepareGpu()
     m_gpuView->setGeometry(mapRect().toAlignedRect());
     m_overlay->setGeometry(rect());
     m_gpuView->show();
+    setCourseLoading(true);
     m_overlay->show();
     // The sensor chips stay on top.
     for (QWidget *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))

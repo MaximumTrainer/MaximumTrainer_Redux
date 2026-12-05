@@ -2,6 +2,8 @@
 #define RACEVIEW_H
 
 #include <QColor>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QHash>
 #include <QImage>
 #include <QMatrix4x4>
@@ -29,6 +31,10 @@ class RaceView : public QWidget
 
 public:
     explicit RaceView(const RaceSimulation *race, QWidget *parent = nullptr);
+    ~RaceView() override;
+    /// While the course's 3D world is being built: a loading spinner over the road view.
+    void setCourseLoading(bool loading);
+    bool courseLoading() const { return m_courseLoading; }
     const RaceSimulation *race() const { return m_race; }
 
     QSize sizeHint() const override { return {960, 520}; }
@@ -251,6 +257,9 @@ private:
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
+    bool m_courseLoading = false;
+    QElapsedTimer m_loadingClock;
+    QTimer *m_loadingTicks = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
     void paintProgressPanel(QPainter &painter, const QRectF &mapArea) const;

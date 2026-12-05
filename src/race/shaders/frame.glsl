@@ -20,4 +20,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 puffs[108];       // six to a cloud, the shade under it first: offset azimuth, elevation, radii, in degrees
     vec4 roadside;         // the fine ground grid: its south-west corner (map metres), a cell's size, the most light (w)
     vec4 wind;             // seconds (wrapping), the way it blows (world x, z), how hard (0..1)
+    vec4 birds;            // the share of squares with a flock, the kind (0 gulls, 1 small birds)
 } frame;
