@@ -10,4 +10,12 @@ layout(std140, binding = 0) uniform Frame {
     vec4 cameraRight;      // across the view, level (xyz); how far trees are drawn (w)
     vec4 props;            // how far posts and lamps are drawn, metres a pixel spans 1 m away
     vec4 tint;             // the whole view is multiplied by it: dawn, dusk, night
+    vec4 cameraUp;         // the camera's up (xyz), tan of half the view's height (w)
+    vec4 cameraForward;    // where it looks (xyz), the view's width over its height (w)
+    vec4 sun;              // towards the sun (xyz), 1 when it is up (w)
+    vec4 sunColour;
+    vec4 cloudTop;
+    vec4 cloudUnder;
+    vec4 clouds[18];       // degrees: azimuth, elevation, half the width and height around it
+    vec4 puffs[108];       // six to a cloud, the shade under it first: offset azimuth, elevation, radii, in degrees
 } frame;

@@ -646,4 +646,20 @@ QVector<Vertex> tree(int kind, bool near)
     return shapes.vertices;
 }
 
+QVector<Vertex> prop(int kind)
+{
+    Builder shapes;
+    if (kind == 0) {
+        shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
+        shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
+    } else {
+        const QColor iron(0x2e, 0x31, 0x36);
+        shapes.tube({0, 0, 0}, {0, 4.25f, 0}, 0.09f, 0.06f, iron, 8);
+        shapes.box({0, 4.2f, 0}, {0.44f, 0.12f, 0.44f}, iron);
+        shapes.box({0, 4.32f, 0}, {0.3f, 0.45f, 0.3f}, QColor(0xf4, 0xe6, 0xb8));
+        shapes.pyramid({0, 4.77f, 0}, 0.46f, 0.46f, 0.16f, iron);
+    }
+    return shapes.vertices;
+}
+
 } // namespace GpuShapes

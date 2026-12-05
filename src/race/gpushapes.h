@@ -54,6 +54,10 @@ QVector<Vertex> tree(int kind, bool near);
 /// Empty for the kinds that are signs.
 QVector<Vertex> landmark(const QString &kind, double heightM);
 
+/// A roadside post (kind 0: white, a red top, a metre tall) or a street
+/// lamp (kind 1: an iron pole and its lantern), in metres, its foot at the origin.
+QVector<Vertex> prop(int kind);
+
 /// How many tree kinds there are.
 constexpr int kTreeKinds = 9;
 

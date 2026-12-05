@@ -2026,7 +2026,22 @@ quint32 packColour(const QColor &colour)
 class RiderMesh
 {
 public:
-    explicit RiderMesh(QVector<RaceView::GpuVertex> &out, double opacity) : m_out(out), m_opacity(opacity) {}
+    /// A \a glow mesh is light added onto what is behind it, in one colour.
+    RiderMesh(QVector<RaceView::GpuVertex> &out, double opacity, std::optional<QColor> glow = std::nullopt)
+        : m_out(out), m_opacity(opacity), m_glow(glow)
+    {
+    }
+    /// Every lit face also casts its shadow along \a toSun onto the road's
+    /// plane through \a ground, into \a shadows.
+    void castShadows(QVector<RaceView::GpuVertex> *shadows, const QVector3D &toSun, const QVector3D &ground,
+                     const QVector3D &roadUp, const QColor &shade)
+    {
+        m_shadows = shadows;
+        m_toSun = toSun;
+        m_shadowGround = ground;
+        m_roadUp = roadUp;
+        m_shadowRgba = packColour(shade);
+    }
 
     /// A face of a shape around \a inside, lit on its outer side.
     void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
@@ -2038,6 +2053,14 @@ public:
         normal.normalize();
         if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
             normal = -normal;
+        if (m_shadows) {
+            const float towardsUp = QVector3D::dotProduct(m_toSun, m_roadUp);
+            for (const QVector3D *corner : {&a, &b, &c}) {
+                const float over = QVector3D::dotProduct(*corner - m_shadowGround, m_roadUp);
+                const QVector3D cast = *corner - m_toSun * (over / towardsUp);
+                m_shadows->append({cast.x(), cast.y(), cast.z(), m_shadowRgba});
+            }
+        }
         const double sun = std::max(0.0f, QVector3D::dotProduct(normal, kSun));
         const double sky = 0.5 + 0.5 * normal.y();
         add(a, b, c, colour, 0.42 + 0.18 * sky + 0.5 * sun);
@@ -2096,28 +2119,45 @@ private:
     static inline const QVector3D kSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
     void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour, double light)
     {
-        const double alpha = colour.alphaF() * m_opacity;
-        // Premultiplied, as the pipeline blends.
+        const QColor &shade = m_glow ? *m_glow : colour;
+        const double alpha = shade.alphaF() * m_opacity;
+        // Premultiplied, as the pipeline blends; a glow covers little and adds its light.
         auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * light * alpha)), 0, 255); };
-        const QColor lit(channel(colour.red()), channel(colour.green()), channel(colour.blue()),
-                         std::clamp(static_cast<int>(std::lround(255.0 * alpha)), 0, 255));
+        const double cover = m_glow ? 0.3 * alpha : alpha;
+        const QColor lit(channel(shade.red()), channel(shade.green()), channel(shade.blue()),
+                         std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
         const quint32 rgba = packColour(lit);
         for (const QVector3D *corner : {&a, &b, &c})
             m_out.append({corner->x(), corner->y(), corner->z(), rgba});
     }
     QVector<RaceView::GpuVertex> &m_out;
     double m_opacity;
+    std::optional<QColor> m_glow;
+    QVector<RaceView::GpuVertex> *m_shadows = nullptr;
+    QVector3D m_toSun, m_shadowGround, m_roadUp;
+    quint32 m_shadowRgba = 0;
+};
+
+// Where a solid rider's race number and name tag go.
+struct RiderMarks {
+    QVector3D backCentre;   // on the jersey, between the hips and the shoulders
+    QVector3D backOut;      // out of the back
+    QVector3D backUp;       // along the back, to the shoulders
+    QVector3D across;       // to the rider's right
+    QVector3D headTop;
 };
 
 // The rider drawRider paints, as solid shapes for the graphics card: the same
-// skeleton, poses and pedalling, seen from any side and lit by the sun.
-void buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
-                const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near)
+// skeleton, poses and pedalling, seen from any side and lit by the sun. A
+// ghost is a glow of light in its colour.
+RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
+                      const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near,
+                      QVector<RaceView::GpuVertex> *shadows = nullptr, const QVector3D &toSun = {})
 {
     // The tyres roll on the road's surface, which lies a few centimetres over the ground.
     constexpr float kRoadSurfaceM = 0.05f;
     const QVector3D ground = groundUnderRoad + QVector3D(0, kRoadSurfaceM, 0);
-    RiderMesh mesh(out, opacity);
+    RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
     const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
     const bool sprint = look.pose == Pose::Sprinting;
     const double drive = -std::cos(look.pedalPhase);
@@ -2143,10 +2183,22 @@ void buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderR
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    if (!look.ghost)
+    // A pool of shade under the bike and, in the sun, the rider's own shape
+    // cast on the road: drawn as shadows, which darken the road only once
+    // where they overlap.
+    constexpr int kShadowAlpha = 100;
+    if (!look.ghost) {
+        QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
+        RiderMesh pool(shade, opacity);
         for (int step = 0; step < 24; ++step)
-            mesh.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step), ring(0.75, 0.3, kOverRoadM, step + 1),
-                      QColor(0, 0, 0, 70));
+            pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step), ring(0.75, 0.3, kOverRoadM, step + 1),
+                      QColor(0, 0, 0, kShadowAlpha));
+        if (shadows && !toSun.isNull()) {
+            const QVector3D roadUp = QVector3D::crossProduct(right, forward).normalized();
+            mesh.castShadows(shadows, toSun, ground + roadUp * static_cast<float>(kOverRoadM), roadUp,
+                             QColor(0, 0, 0, static_cast<int>(std::lround(kShadowAlpha * opacity))));
+        }
+    }
     if (look.drafting)
         for (int step = 0; step < 24; ++step) {
             const double lift = kOverRoadM + 0.005;
@@ -2259,6 +2311,18 @@ void buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderR
     mesh.ball(head, 0.11, skin, bodyUp);
     // The helmet: a shell over the top of the head, stretched back.
     mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, look.jersey.darker(140), bodyUp, 0.8);
+
+    RiderMarks marks;
+    const QVector3D backAlong = (shoulderCentre - hipCentre).normalized();
+    marks.across = QVector3D::crossProduct(forward, bodyUp).normalized();
+    QVector3D backOut = QVector3D::crossProduct(marks.across, backAlong).normalized();
+    if (QVector3D::dotProduct(backOut, bodyUp) < 0.0f)
+        backOut = -backOut;
+    marks.backOut = backOut;
+    marks.backUp = backAlong;
+    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.17f;
+    marks.headTop = head + bodyUp * 0.17f;
+    return marks;
 }
 } // namespace
 
@@ -2697,6 +2761,7 @@ void RaceView::paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const Q
     m_gpuAtlas = GpuAtlasShelves{atlasSize};
     m_gpuRiders.clear();
     m_gpuRidersSeeThrough.clear();
+    m_gpuShadows.clear();
     m_gpuPanels.clear();
     QPainter &layer = atlas;
     const auto done = qScopeGuard([this]() { m_gpuSpriteSink = nullptr; });
@@ -2722,6 +2787,31 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
+    frame.sunUp = daylight.sunElevationDeg >= -3.0;
+    frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
+    const double low = std::clamp(1.0 - daylight.sunElevationDeg / 20.0, 0.0, 1.0);   // redder near the horizon
+    frame.sunColour = fade(QColor(0xff, 0xfb, 0xe8), QColor(0xff, 0xb0, 0x60), low);
+    // The clouds paintClouds draws, drifting with the race clock.
+    frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
+    frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
+    const double raceSec = m_race->elapsedSec();
+    for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
+        const int seed = static_cast<int>(cloud);
+        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + raceSec * 0.02, 360.0);
+        const double elevation = 2.0 + scatter(seed, 32) * 12.0;
+        const double width = (5.0 + scatter(seed, 33) * 11.0) * (1.0 - elevation / 40.0);
+        const double height = width * 0.22;
+        auto box = [](double x, double y, double rx, double ry) {
+            return QVector4D(static_cast<float>(x), static_cast<float>(y), static_cast<float>(rx), static_cast<float>(ry));
+        };
+        frame.clouds.at(cloud) = box(azimuth, elevation, width * 0.9, width * 0.6);
+        frame.puffs.at(cloud * 6) = box(0.0, -height * 0.25, width * 0.5, height * 0.45);
+        for (int part = 0; part < 5; ++part) {
+            const double along = (scatter(seed * 7 + part, 34) - 0.5) * width * 0.7;
+            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width;
+            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25, size, size * 0.62);
+        }
+    }
 
     const RaceScenery::Surroundings *land = course.surroundings();
     auto heading = [&](double distance) {
@@ -3859,6 +3949,56 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     };
     const bool drafting = draftState() == DraftState::Drafting;
     QVector<QRectF> tags;
+    // A name tag over a solid rider, facing the camera, as many pixels tall
+    // as the painted ones: \a over is the top of the helmet.
+    const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
+    // Shadows follow the sun, no longer than a low morning sun casts them; none after sunset.
+    constexpr double kLowestShadowSunDeg = 20.0;
+    const QVector3D toSun = daylight.sunElevationDeg > 2.0
+        ? skyDirection(daylight.sunAzimuthDeg, std::max(daylight.sunElevationDeg, kLowestShadowSunDeg))
+        : QVector3D();
+    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, bool ghostTag) {
+        QFont tagFont = font();
+        tagFont.setBold(true);
+        const double heightPx = ghostTag ? 19.0 : 18.0;
+        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + (ghostTag ? 14.0 : 12.0);
+        const auto overOnScreen = lens.project(over);
+        if (!overOnScreen)
+            return;
+        const QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - 4.0 - heightPx, widthPx, heightPx);
+        if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }))
+            return;
+        tags.append(onScreen);
+        const auto halfWidth = static_cast<float>(widthPx / 2.0 / pxPerM);
+        const auto bottom = static_cast<float>(4.0 / pxPerM);
+        const auto top = static_cast<float>((4.0 + heightPx) / pxPerM);
+        const QVector3D upward(0, 1, 0);
+        GpuPanel panel;
+        panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
+                         over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
+        panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
+        // Painted at twice its size on screen, so it stays sharp.
+        panel.sizeM = QSizeF(2.0 * widthPx / 160.0, 2.0 * heightPx / 160.0);
+        panel.paintFace = [label, ghostTag, tagFont](QPainter &face, const QRectF &place) {
+            QFont faceFont = tagFont;
+            faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (ghostTag ? 0.6 : 0.62))));
+            face.setFont(faceFont);
+            const double radius = place.height() * (ghostTag ? 0.47 : 0.22);
+            if (ghostTag) {
+                face.setPen(QPen(RaceColours::kGhost, place.height() / 10.0));
+                face.setBrush(QColor(10, 30, 45));
+                face.drawRoundedRect(place.adjusted(1, 1, -1, -1), radius, radius);
+                face.setPen(RaceColours::kGhost.lighter(115));
+            } else {
+                face.setPen(Qt::NoPen);
+                face.setBrush(QColor(38, 38, 38));
+                face.drawRoundedRect(place, radius, radius);
+                face.setPen(Qt::white);
+            }
+            face.drawText(place, Qt::AlignCenter, label);
+        };
+        m_gpuPanels.append(panel);
+    };
     std::optional<QPointF> yourFeet;
     double yourPxPerM = 0.0;
     for (int index = 0; index < riderCount; ++index) {
@@ -3917,11 +4057,39 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
         const QString name = rider.name;
         const QPointF base = groundOnScreen->first;
-        // On the graphics card the rider is solid: the sprite keeps only its race number and name.
-        const bool solid = m_gpuSpriteSink != nullptr;
-        if (solid)
-            buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward, right, up, look, opacity,
-                       pxPerM > 25.0);
+        // On the graphics card the rider is solid, its race number and name panels.
+        if (m_gpuSpriteSink) {
+            const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
+                                                right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, toSun);
+            if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
+                constexpr float kHalfWidthM = 0.112f;
+                constexpr float kHalfHeightM = 0.08f;
+                const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;
+                const QVector3D across = marks.across * kHalfWidthM;
+                const QVector3D along = marks.backUp * kHalfHeightM;
+                GpuPanel bib;
+                bib.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
+                const int number = look.number;
+                bib.key = QStringLiteral("bib|%1").arg(number);
+                bib.sizeM = QSizeF(0.7, 0.5);
+                bib.paintFace = [number](QPainter &face, const QRectF &place) {
+                    face.setPen(Qt::NoPen);
+                    face.setBrush(Qt::white);
+                    face.drawRoundedRect(place, place.height() * 0.12, place.height() * 0.12);
+                    QFont bibFont;
+                    bibFont.setBold(true);
+                    bibFont.setPixelSize(std::max(6, static_cast<int>(place.height() * 0.8)));
+                    face.setFont(bibFont);
+                    face.setPen(Qt::black);
+                    face.drawText(place, Qt::AlignCenter, QString::number(number));
+                };
+                m_gpuPanels.append(bib);
+            }
+            if (tagged && pxPerM >= 6.0)
+                tagPanel(marks.headTop, pxPerM, name, false);
+            continue;
+        }
+        const bool solid = false;
         sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, up, facing, base,
                                                  pxPerM, look, opacity, tagged, name, solid]() {
             painter.setOpacity(opacity);
@@ -3976,6 +4144,14 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             // Tagged only once clear ahead of you, so the tag never sits on you.
             constexpr double kTagAheadM = 3.0;
             const bool tagged = *ghostAt - yourDistance > kTagAheadM;
+            if (m_gpuSpriteSink) {
+                look.ghost = true;
+                look.jersey = RaceColours::kGhost;
+                const RiderMarks marks = buildRider(m_gpuRidersSeeThrough, ground, forward, right, QVector3D(0, 1, 0), look,
+                                                    shimmer, pxPerM > 25.0);
+                if (tagged && pxPerM >= 6.0)
+                    tagPanel(marks.headTop, pxPerM, tr("Your best"), true);
+            } else {
             sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, facing, base,
                                                      pxPerM, look, shimmer, tagged]() {
                 const std::optional<double> top = drawGhost(painter, lens, ground, forward, right,
@@ -3997,6 +4173,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 painter.setPen(RaceColours::kGhost.lighter(115));
                 painter.drawText(tag, Qt::AlignCenter, label);
             }, base, std::nullopt, {}, riderBounds(base, pxPerM)});
+            }
         }
     }
 

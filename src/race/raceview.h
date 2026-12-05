@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <functional>
+#include <QVector4D>
 #include <array>
 
 class CourseRecords;
@@ -105,6 +106,17 @@ public:
         QColor skyTop;
         QColor skyHorizon;
         QColor tint = Qt::white;    // the whole view is multiplied by it
+        QVector3D toSun;
+        bool sunUp = false;
+        QColor sunColour;
+        // Clouds, in degrees round the sky: each one's box (azimuth,
+        // elevation, half width, half height), then six ellipses (offsets
+        // and radii), the shade under it first.
+        static constexpr std::size_t kClouds = 18;
+        QColor cloudTop;
+        QColor cloudUnder;
+        std::array<QVector4D, kClouds> clouds{};
+        std::array<QVector4D, kClouds * 6> puffs{};
         QVector<GpuVertex> road;    // triangles
     };
     /// A tree for the graphics card: where it stands (map metres, the
@@ -167,7 +179,10 @@ public:
     void paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
                          QVector<GpuSprite> &sprites) const;
     /// The riders as solid shapes, built by the last sprite pass: the see-through ones last.
-    QVector<GpuVertex> gpuRiders() const { return m_gpuRiders + m_gpuRidersSeeThrough; }
+    /// The riders' shadows first (gpuShadows), then the riders.
+    QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
+    /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
+    const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
     /// The last sprite pass left a sprite out: the atlas is too small.
     bool gpuAtlasFull() const { return m_gpuAtlas.full; }
     /// The tree pictures, by GpuTree::picture.
@@ -251,6 +266,7 @@ private:
     mutable GpuAtlasShelves m_gpuAtlas;
     mutable QVector<GpuVertex> m_gpuRiders;              // built during the sprite pass
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
+    mutable QVector<GpuVertex> m_gpuShadows;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
     mutable QVector<GpuShapeVertex> m_gpuLandmarks;

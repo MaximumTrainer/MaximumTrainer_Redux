@@ -58,7 +58,6 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_treePipeline;
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
-    std::unique_ptr<QRhiBuffer> m_treeCorners;     // a quad, for the posts and lamps
     std::unique_ptr<QRhiBuffer> m_treeInstances;   // sorted by kind
     struct TreeKindDraw {
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
@@ -70,8 +69,10 @@ private:
     std::unique_ptr<QRhiBuffer> m_buildingVertices;
     quint32 m_buildingVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_propPipeline;
-    std::unique_ptr<QRhiBuffer> m_propInstances;
+    std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
+    std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
+    std::array<TreeKindDraw, 2> m_propKinds{};
     std::unique_ptr<QRhiShaderResourceBindings> m_spriteBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_spritePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
@@ -93,6 +94,7 @@ private:
     /// \a changed is set when the atlas has to be sent again.
     QRectF placeFace(const RaceView::GpuPanel &panel, bool &changed);
     std::unique_ptr<QRhiGraphicsPipeline> m_riderPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shadowPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
     std::unique_ptr<QRhiTexture> m_spriteTexture;
