@@ -8,15 +8,15 @@ layout(binding = 1) uniform sampler2D cover;
 #include "ground.glsl"
 
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
-// 253 paving, below that the verge, which takes the ground's own cover with
-// that much light.
+// 253 paving, below that the verge, which takes the ground's own cover and
+// light from the cover picture.
 void main()
 {
     float pixelM = length(fwidth(vMap));
     float kind = floor(vColour.a * 255.0 + 0.5);
     vec3 colour = vColour.rgb;
     if (kind < 252.5) {
-        colour = coverColour(vMap) * (kind / 252.0 * frame.roadside.w);
+        colour = coverColour(vMap) * (coverLight(vMap) * frame.roadside.w);
         colour = groundDetail(colour, vMap, pixelM);
         float haze = 1.0 - exp(-length(vMap - frame.originEye.zw) / frame.params.w);
         colour = mix(colour, frame.hazeColour.rgb, haze);

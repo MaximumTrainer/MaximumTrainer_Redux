@@ -18,6 +18,22 @@ vec3 coverColour(vec2 map)
     return mix(mix(southWest, southEast, share.x), mix(northWest, northEast, share.x), share.y);
 }
 
+// The land's light the ground mesh has there: the cover picture's alpha,
+// blended between cell middles as the mesh blends between its corners.
+float coverLight(vec2 map)
+{
+    vec2 at = (map - frame.roadside.xy) / frame.roadside.z - 0.5;
+    vec2 base = floor(at);
+    vec2 share = at - base;
+    ivec2 size = textureSize(cover, 0) - 1;
+    ivec2 cell = ivec2(base);
+    float southWest = texelFetch(cover, clamp(cell, ivec2(0), size), 0).a;
+    float southEast = texelFetch(cover, clamp(cell + ivec2(1, 0), ivec2(0), size), 0).a;
+    float northWest = texelFetch(cover, clamp(cell + ivec2(0, 1), ivec2(0), size), 0).a;
+    float northEast = texelFetch(cover, clamp(cell + ivec2(1, 1), ivec2(0), size), 0).a;
+    return mix(mix(southWest, southEast, share.x), mix(northWest, northEast, share.x), share.y);
+}
+
 // pixelM: how many metres of ground one pixel spans there.
 vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
 {

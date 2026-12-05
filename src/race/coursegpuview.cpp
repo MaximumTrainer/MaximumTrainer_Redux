@@ -336,9 +336,16 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         const auto grid = land->roadsideGrid();
         const QVector<quint32> colours = land->roadsideCoverColours();
         cover = QImage(grid.cols, grid.rows, QImage::Format_RGBA8888);
+        // Alpha: the land's light at the cell's middle, as the ground mesh's
+        // corners have it, for the verge along the road to read.
         for (int row = 0; row < grid.rows; ++row)
-            for (int col = 0; col < grid.cols; ++col)
-                cover.setPixel(col, row, 0xff000000U | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+            for (int col = 0; col < grid.cols; ++col) {
+                const QPointF middle(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step);
+                const double shade = RaceScenery::Surroundings::lightFactor(land->lightAt(middle))
+                    / CourseTerrainMesh::kMaxLightFactor;
+                const auto alpha = static_cast<quint32>(std::clamp(std::lround(shade * 255.0), 1L, 255L));
+                cover.setPixel(col, row, (alpha << 24) | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+            }
         m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step),
                       static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
     }
@@ -381,7 +388,23 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                               {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
     m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true, m_terrainBindings.get());
-    m_roadPipeline = pipeline(QStringLiteral("road"), meshLayout, true, m_terrainBindings.get());
+    m_roadPipeline.reset(m_rhi->newGraphicsPipeline());
+    {
+        // The road and its verge lie on the ground mesh almost exactly: a
+        // little depth bias keeps them in front, so the two never flicker.
+        m_roadPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("road.vert"))},
+                                         {QRhiShaderStage::Fragment, loadShader(QStringLiteral("road.frag"))}});
+        m_roadPipeline->setVertexInputLayout(meshLayout);
+        m_roadPipeline->setShaderResourceBindings(m_terrainBindings.get());
+        m_roadPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+        m_roadPipeline->setSampleCount(sampleCount());
+        m_roadPipeline->setDepthTest(true);
+        m_roadPipeline->setDepthWrite(true);
+        m_roadPipeline->setDepthBias(-4);
+        m_roadPipeline->setSlopeScaledDepthBias(-2.0f);
+        m_roadPipeline->setCullMode(QRhiGraphicsPipeline::None);
+        m_roadPipeline->create();
+    }
     // The riders: solid, premultiplied, some of them see-through.
     m_riderPipeline.reset(m_rhi->newGraphicsPipeline());
     m_riderPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},

@@ -1222,17 +1222,11 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         const double haze = (far.distance - yourDistance) / kViewDistanceM;
         for (const int side : {-1, 1}) {
             QColor verge = kGrassNear;
-            if (land) {
-                const QPointF beside = near.ground + near.right * (side * (kRoadHalfWidthM + 6.0));
-                // The verge takes the ground's own cover in the shader (alpha
-                // under 253 carries the light), so it meets the land beyond
-                // without a seam.
-                if (land->coverAt(beside) != Cover::Water) {
-                    const double shade = RaceScenery::Surroundings::lightFactor(land->lightAt(beside))
-                        / CourseTerrainMesh::kMaxLightFactor;
-                    verge.setAlpha(static_cast<int>(std::clamp(std::lround(shade * 252.0), 1L, 252L)));
-                }
-            }
+            // The verge takes the ground's own cover and light in the shader
+            // (alpha under 253), read at fixed map spots like the terrain's,
+            // so it neither seams with the land nor swims as the slices move.
+            if (land && land->coverAt(near.ground + near.right * (side * (kRoadHalfWidthM + 6.0))) != Cover::Water)
+                verge.setAlpha(1);
             quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
             // In town a pavement runs along the road, behind a kerb: in 20 m
             // stretches with houses beside them, so it never comes and goes in scraps.
