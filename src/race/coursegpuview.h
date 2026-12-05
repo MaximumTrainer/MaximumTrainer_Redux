@@ -64,6 +64,10 @@ private:
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
     };
     std::array<TreeKindDraw, 9> m_treeKinds{};
+    // A soft dark disc on the ground under each nearby tree, multiplied in.
+    std::unique_ptr<QRhiGraphicsPipeline> m_treeShadowPipeline;
+    std::unique_ptr<QRhiBuffer> m_treeShadowDisc;
+    quint32 m_treeShadowVertexCount = 0;
     quint32 m_treeCount = 0;
     quint64 m_treeTriangles = 0;   // drawn (near and far shapes both counted)
     std::unique_ptr<QRhiGraphicsPipeline> m_buildingPipeline;
