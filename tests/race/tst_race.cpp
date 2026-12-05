@@ -84,6 +84,8 @@ private slots:
     void bunch_isNoFasterThanItsFrontRow();
     void ridersSideBySide_shelterNobody();
     void youFarStronger_rideThroughTheStartGrid();
+    void sprinters_comePastYouAtTheLine();
+    void bunch_spreadsAcrossTheRoad();
     void strongBots_rideAwayFromTheBunch();
     void fasterWheelLeaving_isFollowedPastASlowerOne();
     void bunch_shelterCountsForHoldingItsWheels();
@@ -703,6 +705,70 @@ void TstRace::youFarStronger_rideThroughTheStartGrid()
     QVERIFY2(frontAtSec >= 0 && frontAtSec < 6.0, qPrintable(QString::number(frontAtSec)));
     QVERIFY2(race.you().distanceM > 0.95 * alone.you().distanceM,
              qPrintable(QStringLiteral("%1 m, alone %2 m").arg(race.you().distanceM).arg(alone.you().distanceM)));
+}
+
+// In a bunch of riders as strong as you, steady to the line: they sprint the
+// last 200-300 m and most of them come round you, whether you sat at the front
+// or on a wheel.
+void TstRace::sprinters_comePastYouAtTheLine()
+{
+    const auto course = RaceCourse::fromJson(QByteArrayLiteral(R"({"points":[[0,45,2,100],[5000,45,2.0635,100]]})"));
+    QVERIFY(course);
+    RaceSimulation race(*course, QStringLiteral("You"), 74, 9, 0.35);
+    for (quint32 seed = 1; seed <= 10; ++seed)
+        race.addBot(RaceBot(QStringLiteral("Bot%1").arg(seed), 3.0, 74, seed));
+    while (!race.youFinished()) {
+        race.setYourPower(3.0 * 74);
+        race.step(1.0 / 30.0);
+    }
+    while (race.elapsedSec() < *race.you().finishTimeSec + 30.0)
+        race.step(0.1);
+    int beatYou = 0;
+    for (const RaceSimulation::Rider &rider : race.riders())
+        if (!rider.isYou && rider.finishTimeSec && *rider.finishTimeSec < *race.you().finishTimeSec)
+            ++beatYou;
+    QVERIFY2(beatYou >= 6, qPrintable(QStringLiteral("%1 of 10 came past").arg(beatYou)));
+}
+
+// A bunch of equal riders rides a few abreast across the road, like a real
+// (or Zwift) bunch, not in single file along one edge.
+void TstRace::bunch_spreadsAcrossTheRoad()
+{
+    for (const quint32 bots : {10U, 15U}) {
+        RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+        for (quint32 seed = 1; seed <= bots; ++seed)
+            race.addBot(RaceBot(QStringLiteral("Bot"), 3.0, 74, seed));
+        race.setYourPower(3.0 * 74);
+        double spreadTotal = 0.0;
+        double atTheEdge = 0.0;
+        double sheltered = 0.0;
+        int samples = 0;
+        while (race.elapsedSec() < 600) {
+            race.step(0.04);
+            if (race.elapsedSec() < 180 || static_cast<int>(race.elapsedSec() * 25) % 25 != 0)
+                continue;
+            double mean = 0.0;
+            for (const RaceSimulation::Rider &rider : race.riders())
+                mean += rider.lateralM;
+            mean /= race.riders().size();
+            double variance = 0.0;
+            for (const RaceSimulation::Rider &rider : race.riders()) {
+                variance += (rider.lateralM - mean) * (rider.lateralM - mean);
+                atTheEdge += std::abs(rider.lateralM) > RaceSimulation::kRoadHalfWidthM - 0.4 ? 1.0 : 0.0;
+                sheltered += rider.draftReduction;
+            }
+            spreadTotal += std::sqrt(variance / race.riders().size());
+            ++samples;
+        }
+        const double spreadM = spreadTotal / samples;
+        const double edgeShare = atTheEdge / samples / race.riders().size();
+        const double meanDraft = sheltered / samples / race.riders().size();
+        const QString what = QStringLiteral("%1 bots: spread %2 m, %3 % at the edge, draft %4 %")
+                                 .arg(bots).arg(spreadM, 0, 'f', 2).arg(100.0 * edgeShare, 0, 'f', 0).arg(100.0 * meanDraft, 0, 'f', 0);
+        QVERIFY2(spreadM > 0.5, qPrintable(what));
+        QVERIFY2(edgeShare < 0.2, qPrintable(what));
+        QVERIFY2(meanDraft > 0.25, qPrintable(what));
+    }
 }
 
 void TstRace::ridersSideBySide_shelterNobody()

@@ -3,6 +3,7 @@
 #include "racephysics.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -27,6 +28,7 @@ constexpr double kSteerMps = 0.7;         // how fast a rider moves across the r
 constexpr double kSteerEaseSec = 0.8;
 constexpr double kPassRoomM = 6.0;        // clear road needed ahead to pull out and pass
 constexpr double kShelterSeekM = 12.0;    // a wheel this close ahead is worth moving over for
+constexpr double kLaneWeight = 4.0;       // metres of gap a wheel may be further for each metre nearer a bot's lane
 constexpr double kPassAfterSec = 3.0;     // a bot; you go as soon as your watts say so
 constexpr double kYouPassAfterSec = 2.0;   // on top of your watts smoothed over 3 s: a surge does not pull you out
 constexpr double kYouEnoughToPass = 1.15;  // you leave a wheel only when clearly stronger than it needs...
@@ -118,6 +120,15 @@ void RaceSimulation::lineUp(int yourSlot)
         m_riders[bot].distanceM = gridDistanceM(slot);
         m_riders[bot].lateralM = gridLateralM(slot);
     }
+}
+
+// Where across the road a bot likes to ride when nothing else decides it,
+// so a bunch rides a few abreast rather than in one long line. You have no
+// lane: you follow the wheel you are on.
+double RaceSimulation::laneOf(int riderIndex)
+{
+    static constexpr std::array<double, 5> kLanesM{0.0, -1.2, 1.2, -0.6, 0.6};
+    return riderIndex == 0 ? 0.0 : kLanesM.at(static_cast<std::size_t>(riderIndex) % kLanesM.size());
 }
 
 bool RaceSimulation::inLine(int riderIndex, int otherIndex) const
@@ -261,8 +272,10 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
     const auto nearestFree = [&](double fromGapM, double toGapM) -> std::optional<double> {
         constexpr double kStepM = 0.25;
         constexpr int kSteps = static_cast<int>(2.0 * kRoadHalfWidthM / kStepM);
+        // Round on the side of your own lane first, not always the same side.
+        const double towardLane = laneOf(riderIndex) >= me.lateralM ? 1.0 : -1.0;
         for (int step = 0; step <= kSteps; ++step)
-            for (const double lateral : {me.lateralM - step * kStepM, me.lateralM + step * kStepM})
+            for (const double lateral : {me.lateralM + towardLane * step * kStepM, me.lateralM - towardLane * step * kStepM})
                 if (std::abs(lateral) <= kRoadHalfWidthM && isFree(lateral, fromGapM, toGapM))
                     return lateral;
         return std::nullopt;
@@ -331,24 +344,34 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
             blocking = other;
     }
     if (heldBehind >= 0) {
-        target = m_riders.at(heldBehind).lateralM;
+        // On the wheel, to your lane's side of it as far as its full shelter goes.
+        const double wheelLateral = m_riders.at(heldBehind).lateralM;
+        target = me.isYou ? wheelLateral
+                          : wheelLateral + std::clamp(laneOf(riderIndex) - wheelLateral, -RacePhysics::kFullShelterSidewaysM,
+                                                      RacePhysics::kFullShelterSidewaysM);
     } else if (m_tuckingIn.at(riderIndex)) {
         // target set above
     } else if (blocking >= 0) {
         if (const std::optional<double> room = nearestFree(-kBikeLengthM, kPassRoomM))
             target = *room;
     } else {
-        // Nobody in front in your line: the nearest rider ahead with an empty wheel.
-        double bestGap = kShelterSeekM;
+        // Nobody in front in your line: a rider ahead with an empty wheel, for
+        // a bot the nearer its lane the better, sitting to that side of it
+        // within its shelter. No wheel worth it: hold your line.
+        const double lane = me.isYou ? me.lateralM : laneOf(riderIndex);
+        const double laneWeight = me.isYou ? 0.0 : kLaneWeight;
+        const double leanM = me.isYou ? 0.0 : RacePhysics::kFullShelterSidewaysM;
+        double bestScore = kShelterSeekM;
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
             const double gap = ahead.distanceM - me.distanceM;
-            if (other == riderIndex || ahead.finishTimeSec || gap <= kBikeLengthM || gap >= bestGap)
+            if (other == riderIndex || ahead.finishTimeSec || gap <= kBikeLengthM || gap >= kShelterSeekM)
                 continue;
-            if (!isFree(ahead.lateralM, 0.0, gap - 0.1))
+            const double score = gap + laneWeight * std::abs(ahead.lateralM - lane);
+            if (score >= bestScore || !isFree(ahead.lateralM, 0.0, gap - 0.1))
                 continue;
-            bestGap = gap;
-            target = ahead.lateralM;
+            bestScore = score;
+            target = ahead.lateralM + std::clamp(lane - ahead.lateralM, -leanM, leanM);
         }
     }
     target = std::clamp(target, -kRoadHalfWidthM, kRoadHalfWidthM);
