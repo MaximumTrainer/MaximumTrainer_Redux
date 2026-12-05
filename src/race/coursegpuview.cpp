@@ -175,6 +175,9 @@ void CourseGpuView::releaseResources()
     m_treeInstances.reset();
     m_treeCount = 0;
     m_grassPipeline.reset();
+    m_gullPipeline.reset();
+    m_gullShape.reset();
+    m_gullVertexCount = 0;
     m_grassShape.reset();
     m_grassInstances.reset();
     m_grassVertexCount = 0;
@@ -307,6 +310,43 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
                                         static_cast<quint32>(tuft.size() * sizeof(GpuShapes::Vertex))));
     m_grassShape->create();
     uploads->uploadStaticBuffer(m_grassShape.get(), tuft.constData());
+    // A gull: a white body with a yellow beak, wings white to black tips (gull.vert bends them).
+    {
+        QVector<GpuShapes::Vertex> gull;
+        auto face = [&gull](std::array<float, 3> a, std::array<float, 3> b, std::array<float, 3> c, quint32 rgba) {
+            for (const auto &corner : {a, b, c})
+                gull.append({corner[0], corner[1], corner[2], 0.0f, 1.0f, 0.0f, rgba});
+        };
+        constexpr quint32 kWhite = 0xfff2f5f7U;    // a b g r
+        constexpr quint32 kGrey = 0xffd8d2ccU;
+        constexpr quint32 kBlack = 0xff3a3532U;
+        constexpr quint32 kBeak = 0xff30c8f5U;
+        const std::array<float, 3> nose{0.0f, 0.0f, 0.3f}, tail{0.0f, 0.0f, -0.3f}, top{0.0f, 0.06f, 0.0f},
+            under{0.0f, -0.05f, 0.0f}, left{-0.06f, 0.0f, 0.02f}, right{0.06f, 0.0f, 0.02f};
+        for (const auto &side : {left, right}) {
+            face(nose, top, side, kWhite);
+            face(nose, under, side, kWhite);
+            face(tail, top, side, kGrey);
+            face(tail, under, side, kWhite);
+        }
+        face({0.0f, 0.01f, 0.3f}, {0.0f, -0.01f, 0.3f}, {0.0f, -0.02f, 0.38f}, kBeak);
+        face({-0.05f, 0.0f, -0.25f}, {0.05f, 0.0f, -0.25f}, {0.0f, 0.0f, -0.4f}, kWhite);   // the tail fan
+        for (const float sign : {-1.0f, 1.0f}) {
+            const std::array<float, 3> shoulderFront{sign * 0.06f, 0.0f, 0.1f}, shoulderBack{sign * 0.06f, 0.0f, -0.08f},
+                elbowFront{sign * 0.45f, 0.0f, 0.08f}, elbowBack{sign * 0.45f, 0.0f, -0.1f},
+                handFront{sign * 0.62f, 0.0f, 0.02f}, handBack{sign * 0.62f, 0.0f, -0.1f}, tipPoint{sign * 0.8f, 0.0f, -0.12f};
+            face(shoulderFront, elbowFront, elbowBack, kGrey);
+            face(shoulderFront, elbowBack, shoulderBack, kGrey);
+            face(elbowFront, handFront, handBack, kGrey);
+            face(elbowFront, handBack, elbowBack, kGrey);
+            face(handFront, tipPoint, handBack, kBlack);
+        }
+        m_gullVertexCount = static_cast<quint32>(gull.size());
+        m_gullShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                           static_cast<quint32>(gull.size() * sizeof(GpuShapes::Vertex))));
+        m_gullShape->create();
+        uploads->uploadStaticBuffer(m_gullShape.get(), gull.constData());
+    }
     const QVector<RaceView::GpuGrass> &grass = m_view->gpuGrass();
     m_grassInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                             static_cast<quint32>(std::max<qsizetype>(1, grass.size()) * sizeof(RaceView::GpuGrass))));
@@ -613,6 +653,22 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_grassPipeline->setDepthWrite(true);
     m_grassPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_grassPipeline->create();
+    QRhiVertexInputLayout gullLayout;
+    gullLayout.setBindings({{sizeof(GpuShapes::Vertex)}});
+    gullLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
+                              {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
+                              {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)}});
+    m_gullPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_gullPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("gull.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_gullPipeline->setVertexInputLayout(gullLayout);
+    m_gullPipeline->setShaderResourceBindings(m_bindings.get());
+    m_gullPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_gullPipeline->setSampleCount(sampleCount());
+    m_gullPipeline->setDepthTest(true);
+    m_gullPipeline->setDepthWrite(true);
+    m_gullPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_gullPipeline->create();
 
     m_treeShadowPipeline.reset(m_rhi->newGraphicsPipeline());
     m_treeShadowPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeshadow.vert"))},
@@ -804,6 +860,14 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput road(m_roadVertices.get(), 0);
         commands->setVertexInput(0, 1, &road);
         commands->draw(roadCount);
+    }
+    if (m_gullVertexCount > 0) {
+        constexpr quint32 kGulls = 36;   // gull.vert: nine squares of four
+        commands->setGraphicsPipeline(m_gullPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput gullInput(m_gullShape.get(), 0);
+        commands->setVertexInput(0, 1, &gullInput);
+        commands->draw(m_gullVertexCount, kGulls);
     }
     if (m_grassVertexCount > 0) {
         constexpr double kGrassBehindM = 12.0;

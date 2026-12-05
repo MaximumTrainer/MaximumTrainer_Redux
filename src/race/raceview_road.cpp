@@ -162,6 +162,10 @@ using RaceScenery::Cover;
 // New York, stacked balconies on Montreal's plexes.
 enum class HouseStyle { Plain, Riviera, Provence, Alpine, Paris, NewYork, Montreal };
 
+// A wall's colour: the map's, nudged towards one of the town's painted
+// house colours, each house its own, so a street is never one beige.
+QColor paintedWall(const RaceScenery::Surroundings::Building &building, HouseStyle style);
+
 HouseStyle houseStyleNamed(const QString &name)
 {
     if (name == QLatin1String("riviera"))
@@ -177,6 +181,40 @@ HouseStyle houseStyleNamed(const QString &name)
     if (name == QLatin1String("montreal"))
         return HouseStyle::Montreal;
     return HouseStyle::Plain;
+}
+
+QColor paintedWall(const RaceScenery::Surroundings::Building &building, HouseStyle style)
+{
+    const QColor mapped = QColor::fromRgb(building.wallRgb);
+    static const std::array<QRgb, 7> kMediterranean{0xe8b86a, 0xd98a5e, 0xeac9a0, 0xf0dc9a, 0xe6a89a, 0xc9d6c0, 0xf2e8d8};
+    static const std::array<QRgb, 5> kAlpine{0xf4efe4, 0xe9dcc0, 0xf0e4c8, 0xdfe6e2, 0xeed8b8};
+    static const std::array<QRgb, 6> kCity{0xc8a890, 0xb88a70, 0xd8c8a8, 0xa89a8c, 0xc0b4a0, 0xe0d4c0};
+    double towards = 0.0;
+    QRgb paint = mapped.rgb();
+    const QPointF first = building.footprint.isEmpty() ? QPointF() : building.footprint.constFirst();
+    const auto pickFrom = static_cast<std::size_t>(qHash(qRound64(first.x() * 7.0) ^ (qRound64(first.y() * 13.0) << 20)));
+    switch (style) {
+    case HouseStyle::Riviera:
+    case HouseStyle::Provence:
+        paint = kMediterranean.at(pickFrom % kMediterranean.size());
+        towards = 0.65;
+        break;
+    case HouseStyle::Alpine:
+        paint = kAlpine.at(pickFrom % kAlpine.size());
+        towards = 0.5;
+        break;
+    case HouseStyle::Plain:
+    case HouseStyle::Paris:
+        paint = kCity.at(pickFrom % kCity.size());
+        towards = 0.35;
+        break;
+    case HouseStyle::NewYork:
+    case HouseStyle::Montreal:
+        break;
+    }
+    const QColor target = QColor::fromRgb(paint);
+    auto blend = [towards](int from, int to) { return static_cast<int>(std::lround(from + (to - from) * towards)); };
+    return QColor(blend(mapped.red(), target.red()), blend(mapped.green(), target.green()), blend(mapped.blue(), target.blue()));
 }
 
 // Words laid out once as an outline and scaled to fit \a box: whole-pixel
@@ -836,13 +874,13 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         const double wallHeightM = heightM + 1.0;
         // On a slope the walls go down into the lowest ground under the building, so none hangs in the air.
         const double belowM = std::min(0.0, (building.footM - building.baseM) * kElevationScale) - 0.3;
-        const QColor wall = QColor::fromRgb(building.wallRgb);
+        const QColor wall = paintedWall(building, style);
         const QColor roof = QColor::fromRgb(building.roofRgb);
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const bool rowHouse = (style == HouseStyle::NewYork || style == HouseStyle::Montreal) && heightM < 30.0;
         const int pick = static_cast<int>((wall.rgb() >> 3) % 3);
         const QColor shutter = style == HouseStyle::Riviera
-            ? QColor(0x3e, 0x6a, 0x44)
+            ? std::array<QColor, 3>{QColor(0x3e, 0x6a, 0x44), QColor(0x3f, 0x66, 0x7e), QColor(0x7a, 0x5a, 0x3a)}.at(pick)
             : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
         const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
