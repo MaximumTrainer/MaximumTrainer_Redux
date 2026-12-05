@@ -1424,6 +1424,99 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                static_cast<float>(course.elevationAt(std::clamp(distance, firstDistance, lastDistance))),
                                0.0f});
         }
+    // A prop that faces a way carries it in its kind's fraction (prop.vert).
+    auto facing = [](int kind, double yaw) {
+        const double turns = std::fmod(std::fmod(yaw / (2.0 * M_PI), 1.0) + 1.0, 1.0);
+        return static_cast<float>(kind + 0.01 + 0.44 * turns);
+    };
+    auto alongRoad = [&](double distance) {
+        const QPointF ahead = mapPoint(distance + 1.0, 0.0) - mapPoint(distance - 1.0, 0.0);
+        return std::atan2(-ahead.y(), ahead.x());
+    };
+    auto roadElevation = [&](double distance) {
+        return static_cast<float>(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)));
+    };
+    // Runs of wooden fence along pastures and fields, a little back from the road.
+    constexpr double kFenceSlotM = 45.0;
+    constexpr double kFenceRailM = 3.0;
+    const auto firstFence = static_cast<qint64>(std::ceil(fromDistance / kFenceSlotM));
+    const auto lastFence = static_cast<qint64>(toDistance / kFenceSlotM);
+    for (qint64 slot = firstFence; slot <= lastFence; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double start = static_cast<double>(slot) * kFenceSlotM;
+            const Cover around = land->coverAt(mapPoint(start, side * (kRoadHalfWidthM + 10.0)));
+            if ((around != Cover::Meadow && around != Cover::Farmland && around != Cover::Scrub) || scatter(key, 61) > 0.3
+                || land->barrierAt(std::max(0.0, start), side > 0) != RaceScenery::Surroundings::Barrier::None)
+                continue;
+            const int rails = 3 + static_cast<int>(scatter(key, 62) * 7.0);
+            for (int rail = 0; rail < rails; ++rail) {
+                const double distance = start + (rail + 0.5) * kFenceRailM;
+                if (distance > toDistance)
+                    break;
+                const QPointF railMap = mapPoint(distance, side * (kRoadHalfWidthM + 2.4));
+                if (!clearOfRoad(onFirstLap(distance, railMap), kRoadHalfWidthM + 1.6) || land->nearBuilding(railMap, 2.0))
+                    continue;
+                m_gpuProps.append({static_cast<float>(railMap.x()), static_cast<float>(railMap.y()), roadElevation(distance),
+                                   facing(2, alongRoad(distance))});
+            }
+        }
+    // Round bales of hay left in the fields, by twos and threes, below the high pastures.
+    constexpr double kBaleSlotM = 70.0;
+    const auto firstBale = static_cast<qint64>(std::ceil(fromDistance / kBaleSlotM));
+    const auto lastBale = static_cast<qint64>(toDistance / kBaleSlotM);
+    for (qint64 slot = firstBale; slot <= lastBale; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double start = static_cast<double>(slot) * kBaleSlotM;
+            const QPointF field = mapPoint(start, side * (kRoadHalfWidthM + 15.0));
+            const Cover around = land->coverAt(field);
+            const double chance = around == Cover::Farmland ? 0.4 : around == Cover::Meadow ? 0.15 : 0.0;
+            constexpr double kHighestHayM = 1400.0;
+            if (scatter(key, 63) > chance || land->heightAt(field) > kHighestHayM)
+                continue;
+            const int bales = 1 + static_cast<int>(scatter(key, 64) * 3.5);
+            const double lateral = side * (kRoadHalfWidthM + 6.0 + scatter(key, 65) * 16.0);
+            for (int bale = 0; bale < bales; ++bale) {
+                const double distance = start + scatter(key * 4 + bale, 66) * 14.0;
+                const QPointF baleMap = mapPoint(distance, lateral + side * scatter(key * 4 + bale, 67) * 5.0);
+                if (!clearOfRoad(onFirstLap(distance, baleMap), kTreeClearanceM) || land->nearBuilding(baleMap, 3.0)
+                    || land->coverAt(baleMap) != around)
+                    continue;
+                const bool onVerge = std::abs(lateral) < kRealVergeWidthM;
+                m_gpuProps.append({static_cast<float>(baleMap.x()), static_cast<float>(baleMap.y()),
+                                   onVerge ? roadElevation(distance) : static_cast<float>(land->heightAt(baleMap)), 3.0f});
+            }
+        }
+    // Café and restaurant terraces: tables under parasols in front of them.
+    const QVector<RaceScenery::Surroundings::Building> &buildings = land->buildings();
+    for (qsizetype index = 0; index < buildings.size(); ++index) {
+        const RaceScenery::Surroundings::Building &building = buildings.at(index);
+        for (const auto &shop : building.shopfronts) {
+            if (shop.kind != 1 && shop.kind != 2)
+                continue;
+            const qsizetype corners = building.footprint.size();
+            const QPointF from = building.footprint.at(shop.wall % corners);
+            const QPointF to = building.footprint.at((shop.wall + 1) % corners);
+            const QPointF wall = to - from;
+            const double wallM = std::hypot(wall.x(), wall.y());
+            if (wallM < 1.0)
+                continue;
+            const QPointF along = wall / wallM;
+            const QPointF out(along.y(), -along.x());   // anticlockwise footprint: outwards
+            const QPointF middle = from + wall * shop.alongU;
+            const int tables = std::clamp(static_cast<int>(shop.widthM / 2.6), 1, 3);
+            const int kind = scatter(index, 68) < 0.5 ? 4 : 5;
+            for (int table = 0; table < tables; ++table) {
+                const double offsetM = (table - (tables - 1) / 2.0) * 2.6;
+                const QPointF tableMap = middle + along * offsetM + out * 1.9;
+                if (!clearOfRoad(tableMap, kRoadHalfWidthM + 1.2))
+                    continue;
+                m_gpuProps.append({static_cast<float>(tableMap.x()), static_cast<float>(tableMap.y()),
+                                   static_cast<float>(building.baseM), facing(kind, std::atan2(-along.y(), along.x()))});
+            }
+        }
+    }
     for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
                            static_cast<float>(lamp.baseM), 1.0f});

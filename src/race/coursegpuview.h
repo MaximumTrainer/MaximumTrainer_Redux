@@ -97,7 +97,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
-    std::array<TreeKindDraw, 2> m_propKinds{};
+    std::array<TreeKindDraw, 6> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
     std::unique_ptr<QRhiBuffer> m_landmarkVertices;

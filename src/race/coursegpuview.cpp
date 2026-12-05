@@ -412,15 +412,15 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                      [](const RaceView::GpuProp &a, const RaceView::GpuProp &b) { return a.kind < b.kind; });
     m_propCount = static_cast<quint32>(props.size());
     QVector<GpuShapes::Vertex> propShapes;
-    for (int kind = 0; kind < 2; ++kind) {
+    for (int kind = 0; kind < static_cast<int>(m_propKinds.size()); ++kind) {
         TreeKindDraw &draw = m_propKinds.at(static_cast<std::size_t>(kind));
         draw.firstVertex = static_cast<quint32>(propShapes.size());
         propShapes += GpuShapes::prop(kind);
         draw.vertexCount = static_cast<quint32>(propShapes.size()) - draw.firstVertex;
         const auto first = std::find_if(props.cbegin(), props.cend(),
-                                        [&](const RaceView::GpuProp &prop) { return std::lround(prop.kind) >= kind; });
+                                        [&](const RaceView::GpuProp &prop) { return static_cast<int>(prop.kind) >= kind; });
         const auto last = std::find_if(first, props.cend(),
-                                       [&](const RaceView::GpuProp &prop) { return std::lround(prop.kind) > kind; });
+                                       [&](const RaceView::GpuProp &prop) { return static_cast<int>(prop.kind) > kind; });
         draw.firstInstance = static_cast<quint32>(first - props.cbegin());
         draw.instanceCount = static_cast<quint32>(last - first);
     }
