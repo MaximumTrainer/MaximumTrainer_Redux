@@ -271,31 +271,15 @@ void SettingsPage::stravaLabelClicked() {
 }
 
 
+// Forgets the link on this computer only: asking Strava to revoke it would
+// end the link on the rider's other computers too.
 void SettingsPage::unlinkStravaClicked() {
 
-    const bool hasRefreshToken = !account->strava_refresh_token.isEmpty();
-    replyStravaRevoke = StravaService::revoke(
-        hasRefreshToken ? account->strava_refresh_token : account->strava_access_token, hasRefreshToken);
-    if (!replyStravaRevoke) {
-        stravaUnlinkFinished();
-        return;
-    }
-    connect(replyStravaRevoke, &QNetworkReply::finished, this, &SettingsPage::stravaUnlinkFinished);
-}
-
-
-void SettingsPage::stravaUnlinkFinished() {
-
-    // Unlink locally whether or not Strava acknowledged the revoke.
     account->strava_access_token.clear();
     account->strava_refresh_token.clear();
     account->strava_token_expires_at = 0;
     account->saveStravaCredentials();
     stravaLinked(false);
-    if (replyStravaRevoke) {
-        replyStravaRevoke->deleteLater();
-        replyStravaRevoke = nullptr;
-    }
 }
 
 

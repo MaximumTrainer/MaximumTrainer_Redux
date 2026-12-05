@@ -16,7 +16,6 @@
  * Upload params  – multipart contains expected field names
  * checkUpload    – upload-id appears in the request URL
  * refreshToken   – POST body contains grant_type=refresh_token
- * revoke         – unlink goes through the worker with token + hint
  * Null manager   – all methods return nullptr when NetworkManagerWS absent
  * Live (skipped) – optional real-network smoke test via checkUploadStatus
  */
@@ -31,7 +30,7 @@
 #include <QUrlQuery>
 
 #include "strava_service.h"
-#include "environnement.h"   // URL_TOKEN_STRAVA, URL_REVOKE_STRAVA
+#include "environnement.h"   // URL_TOKEN_STRAVA
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FinishedReply — immediately-finished stub; never touches the network.
@@ -117,8 +116,6 @@ private slots:
     void testUpload_url();
     void testCheckUploadStatus_url();
     void testCheckUploadStatus_urlContainsId();
-    void testRevoke_goesThroughWorker();
-    void testRevoke_body();
     void testRefreshToken_url();
 
     // ── refreshToken POST body ───────────────────────────────────────────────
@@ -246,35 +243,6 @@ void TstStravaService::testCheckUploadStatus_urlContainsId()
              qPrintable("URL should contain upload ID, got: " + url));
 }
 
-void TstStravaService::testRevoke_goesThroughWorker()
-{
-    // Strava's /oauth/revoke needs the client_secret, so it must go through the worker.
-    QNetworkReply *reply = StravaService::revoke(REFRESH_TOKEN, true);
-    QVERIFY(reply != nullptr);
-    reply->deleteLater();
-
-    QCOMPARE(m_manager->lastOp, QNetworkAccessManager::PostOperation);
-    QCOMPARE(m_manager->lastRequest.url().toString(), URL_REVOKE_STRAVA);
-    QVERIFY(!m_manager->lastRequest.url().toString().contains(QStringLiteral("deauthorize")));
-}
-
-void TstStravaService::testRevoke_body()
-{
-    QNetworkReply *reply = StravaService::revoke(REFRESH_TOKEN, true);
-    QVERIFY(reply != nullptr);
-    reply->deleteLater();
-    QUrlQuery refreshBody(QString::fromUtf8(m_manager->lastBody));
-    QCOMPARE(refreshBody.queryItemValue(QStringLiteral("token"), QUrl::FullyDecoded), QString(REFRESH_TOKEN));
-    QCOMPARE(refreshBody.queryItemValue(QStringLiteral("token_type_hint")), QStringLiteral("refresh_token"));
-
-    reply = StravaService::revoke(ACCESS_TOKEN, false);
-    QVERIFY(reply != nullptr);
-    reply->deleteLater();
-    QUrlQuery accessBody(QString::fromUtf8(m_manager->lastBody));
-    QCOMPARE(accessBody.queryItemValue(QStringLiteral("token"), QUrl::FullyDecoded), QString(ACCESS_TOKEN));
-    QCOMPARE(accessBody.queryItemValue(QStringLiteral("token_type_hint")), QStringLiteral("access_token"));
-}
-
 void TstStravaService::testRefreshToken_url()
 {
     QNetworkReply *reply = StravaService::refreshToken(REFRESH_TOKEN);
@@ -318,7 +286,6 @@ void TstStravaService::testNullManager_returnsNullptr()
     const QString tmp = makeTempFile();
     QCOMPARE(svc.uploadActivity(tmp, "T", "D"), nullptr);
     QCOMPARE(svc.checkUploadStatus(1), nullptr);
-    QCOMPARE(StravaService::revoke(REFRESH_TOKEN, true), nullptr);
     QCOMPARE(StravaService::refreshToken(REFRESH_TOKEN), nullptr);
     QFile::remove(tmp);
 
