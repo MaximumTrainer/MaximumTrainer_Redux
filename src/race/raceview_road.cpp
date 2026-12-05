@@ -467,13 +467,16 @@ public:
             }
         }
         add(a, b, c, toonLit(colour, normal), 1.0);
-        if (m_inkM > 0.0f && QVector3D::dotProduct(normal, m_eye - (a + b + c) / 3.0f) < 0.0f) {
+        // Only faces turned just away from the eye: those further round lie behind the shape.
+        const QVector3D toEye = m_eye - (a + b + c) / 3.0f;
+        const float turnedAway = QVector3D::dotProduct(normal, toEye);
+        if (m_inkM > 0.0f && turnedAway < 0.0f && turnedAway * turnedAway < 0.3f * toEye.lengthSquared()) {
             // Each corner pushed out from the shape's middle, so neighbouring faces' rims meet.
             auto out = [&](const QVector3D &corner) {
                 const QVector3D away = corner - inside;
                 return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : normal) * m_inkM;
             };
-            const QColor dark = QColor::fromRgbF(colour.redF() * 0.22f, colour.greenF() * 0.22f, colour.blueF() * 0.25f);
+            const QColor dark(colour.red() * 56 / 255, colour.green() * 56 / 255, colour.blue() * 64 / 255);
             add(out(a), out(b), out(c), dark, 1.0);
         }
     }
@@ -1919,7 +1922,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QString name = rider.name;
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
                                             right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, toSun, eye,
-                                            pxPerM > 12.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
+                                            pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
             constexpr float kHalfHeightM = 0.08f;
