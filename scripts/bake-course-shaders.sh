@@ -14,8 +14,8 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 for shader in "$dir"/*.vert "$dir"/*.frag; do
     name=$(basename "$shader")
-    # qsb has no #include: put the shared uniform block in place.
-    awk -v frame="$dir/frame.glsl" '/^#include "frame.glsl"/ { while ((getline line < frame) > 0) print line; next } { print }' \
+    # qsb has no #include: put the shared files (frame.glsl, ground.glsl) in place.
+    awk -v dir="$dir" '/^#include "/ { split($0, part, "\""); file = dir "/" part[2]; while ((getline line < file) > 0) print line; close(file); next } { print }' \
         "$shader" > "$work/$name"
     "$qsb" --glsl "300 es,120,150" --hlsl 50 --msl 12 -o "$dir/$name.qsb" "$work/$name"
 done

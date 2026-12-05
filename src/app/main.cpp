@@ -410,11 +410,18 @@ int main(int argc, char *argv[]) {
             view.show();
             QCoreApplication::processEvents();
         }
+        // MT_RACE_VIDEO_CADENCE: a cadence sensor reading every frame (0 = coasting).
+        const bool cadenceGiven = qEnvironmentVariableIsSet("MT_RACE_VIDEO_CADENCE");
+        const int cadenceRpm = qEnvironmentVariableIntValue("MT_RACE_VIDEO_CADENCE");
         int frame = 0;
         QElapsedTimer grabTimer;
         double grabWorstMs = 0.0;
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
+            if (cadenceGiven) {
+                view.setLiveMetrics(cadenceRpm, 0);
+                view.noteCadenceReading();
+            }
             grabTimer.start();
             const QPixmap shot = view.grab();
             const double ms = grabTimer.nsecsElapsed() / 1.0e6;

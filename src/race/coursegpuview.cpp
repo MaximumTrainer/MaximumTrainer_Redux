@@ -158,6 +158,9 @@ void CourseGpuView::releaseResources()
     m_roadVertices.reset();
     m_roadCapacity = 0;
     m_treePipeline.reset();
+    m_treeShadowPipeline.reset();
+    m_treeShadowDisc.reset();
+    m_treeShadowVertexCount = 0;
     m_buildingPipeline.reset();
     m_buildingVertices.reset();
     m_buildingVertexCount = 0;
@@ -248,6 +251,22 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
                                         static_cast<quint32>(treeShapes.size() * sizeof(GpuShapes::Vertex))));
     m_treeShapes->create();
     uploads->uploadStaticBuffer(m_treeShapes.get(), treeShapes.constData());
+    // The shadow disc: a fan of triangles, one metre across; the shader
+    // reads how far out a point is from its position.
+    QVector<GpuShapes::Vertex> disc;
+    constexpr int kDiscSides = 16;
+    for (int side = 0; side < kDiscSides; ++side) {
+        const double from = 2.0 * M_PI * side / kDiscSides;
+        const double to = 2.0 * M_PI * (side + 1) / kDiscSides;
+        disc.append({0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0xffffffffU});
+        disc.append({static_cast<float>(std::cos(from)), 0.0f, static_cast<float>(std::sin(from)), 0.0f, 1.0f, 0.0f, 0xffffffffU});
+        disc.append({static_cast<float>(std::cos(to)), 0.0f, static_cast<float>(std::sin(to)), 0.0f, 1.0f, 0.0f, 0xffffffffU});
+    }
+    m_treeShadowVertexCount = static_cast<quint32>(disc.size());
+    m_treeShadowDisc.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                            static_cast<quint32>(disc.size() * sizeof(GpuShapes::Vertex))));
+    m_treeShadowDisc->create();
+    uploads->uploadStaticBuffer(m_treeShadowDisc.get(), disc.constData());
     m_treeInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                            static_cast<quint32>(std::max<qsizetype>(1, trees.size()) * sizeof(RaceView::GpuTree))));
     m_treeInstances->create();
@@ -317,9 +336,16 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         const auto grid = land->roadsideGrid();
         const QVector<quint32> colours = land->roadsideCoverColours();
         cover = QImage(grid.cols, grid.rows, QImage::Format_RGBA8888);
+        // Alpha: the land's light at the cell's middle, as the ground mesh's
+        // corners have it, for the verge along the road to read.
         for (int row = 0; row < grid.rows; ++row)
-            for (int col = 0; col < grid.cols; ++col)
-                cover.setPixel(col, row, 0xff000000U | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+            for (int col = 0; col < grid.cols; ++col) {
+                const QPointF middle(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step);
+                const double shade = RaceScenery::Surroundings::lightFactor(land->lightAt(middle))
+                    / CourseTerrainMesh::kMaxLightFactor;
+                const auto alpha = static_cast<quint32>(std::clamp(std::lround(shade * 255.0), 1L, 255L));
+                cover.setPixel(col, row, (alpha << 24) | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+            }
         m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step),
                       static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
     }
@@ -362,7 +388,23 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                               {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
     m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true, m_terrainBindings.get());
-    m_roadPipeline = pipeline(QStringLiteral("world"), meshLayout, true);
+    m_roadPipeline.reset(m_rhi->newGraphicsPipeline());
+    {
+        // The road and its verge lie on the ground mesh almost exactly: a
+        // little depth bias keeps them in front, so the two never flicker.
+        m_roadPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("road.vert"))},
+                                         {QRhiShaderStage::Fragment, loadShader(QStringLiteral("road.frag"))}});
+        m_roadPipeline->setVertexInputLayout(meshLayout);
+        m_roadPipeline->setShaderResourceBindings(m_terrainBindings.get());
+        m_roadPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+        m_roadPipeline->setSampleCount(sampleCount());
+        m_roadPipeline->setDepthTest(true);
+        m_roadPipeline->setDepthWrite(true);
+        m_roadPipeline->setDepthBias(-4);
+        m_roadPipeline->setSlopeScaledDepthBias(-2.0f);
+        m_roadPipeline->setCullMode(QRhiGraphicsPipeline::None);
+        m_roadPipeline->create();
+    }
     // The riders: solid, premultiplied, some of them see-through.
     m_riderPipeline.reset(m_rhi->newGraphicsPipeline());
     m_riderPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},
@@ -503,6 +545,19 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_treePipeline->setDepthWrite(true);
     m_treePipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_treePipeline->create();
+
+    m_treeShadowPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_treeShadowPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeshadow.vert"))},
+                                           {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treeshadow.frag"))}});
+    m_treeShadowPipeline->setVertexInputLayout(treeLayout);
+    m_treeShadowPipeline->setShaderResourceBindings(m_bindings.get());
+    m_treeShadowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_treeShadowPipeline->setSampleCount(sampleCount());
+    m_treeShadowPipeline->setDepthTest(true);
+    m_treeShadowPipeline->setDepthWrite(false);
+    m_treeShadowPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_treeShadowPipeline->setTargetBlends({multiply});
+    m_treeShadowPipeline->create();
 }
 
 void CourseGpuView::render(QRhiCommandBuffer *commands)
@@ -676,6 +731,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput road(m_roadVertices.get(), 0);
         commands->setVertexInput(0, 1, &road);
         commands->draw(roadCount);
+    }
+    if (m_treeCount > 0 && m_treeShadowVertexCount > 0) {
+        commands->setGraphicsPipeline(m_treeShadowPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput discs[] = {{m_treeShadowDisc.get(), 0}, {m_treeInstances.get(), 0}};
+        commands->setVertexInput(0, 2, discs);
+        commands->draw(m_treeShadowVertexCount, m_treeCount);
     }
     if (shadowCount > 0) {
         commands->setGraphicsPipeline(m_shadowPipeline.get());
