@@ -7,6 +7,7 @@ layout(location = 4) in float picture;
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
 #include "frame.glsl"
+#include "toon.glsl"
 
 const float kDetailM = 260.0;   // the near shape this close
 
@@ -38,8 +39,9 @@ void main()
     vec3 world = foot + vec3(across.x, position.y, across.y) * tree.w;
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
-    vec3 sun = normalize(vec3(-0.45, 0.77, -0.45));
-    float light = 0.42 + 0.18 * (0.5 + 0.5 * turned.y) + 0.5 * max(dot(turned, sun), 0.0);
-    vColour = colour.rgb * light * tone;
+    vec3 light = toonLight(turned);
+    // Crowns lighter towards the top, where the sky reaches them.
+    float crownTop = clamp(position.y, 0.0, 1.0);
+    vColour = toonColour(colour.rgb) * light * tone * (0.9 + 0.2 * crownTop);
     vDistance = distance;
 }

@@ -577,8 +577,8 @@ void Surroundings::bakeColours()
     // A village's houses stand among gardens and grass, a city's on paving.
     const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
         || m_houseStyle == QLatin1String("riviera");
-    const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x8a9a62
-        : village                                                 ? 0x9a9a72
+    const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x84a25a
+        : village                                                 ? 0xa4aa6a
                                                                   : coverRgb(Cover::Town);
     m_townRgb = townRgb;
     // Shade with the light: a slope facing away from the sun is darker.

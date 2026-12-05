@@ -7,6 +7,7 @@ layout(binding = 1) uniform sampler2D cover;
 #include "frame.glsl"
 #include "noise.glsl"
 #include "ground.glsl"
+#include "toon.glsl"
 
 void main()
 {
@@ -14,7 +15,7 @@ void main()
     vec3 colour = vColour.rgb;
     if (vColour.a > 0.0)
         colour = coverColour(vMap) * (vColour.a * frame.roadside.w);
-    colour = groundDetail(colour, vMap, pixelM);
+    colour = toonColour(groundDetail(colour, vMap, pixelM));
     float haze = 1.0 - exp(-vDistance / frame.params.w);
     fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
 }

@@ -6,6 +6,7 @@ layout(location = 3) in vec4 prop;       // map metres east, north; ground eleva
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
 #include "frame.glsl"
+#include "toon.glsl"
 
 float hash(vec2 point)
 {
@@ -33,8 +34,7 @@ void main()
     vec3 foot = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(foot + vec3(across.x, position.y, across.y), 1.0);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
-    vec3 sun = normalize(vec3(-0.45, 0.77, -0.45));
-    float light = 0.42 + 0.18 * (0.5 + 0.5 * turned.y) + 0.5 * max(dot(turned, sun), 0.0);
+    vec3 light = toonLight(turned);
     vColour = colour.rgb * (0.25 + light);   // painted white, bright even in shade
     vDistance = distance;
 }
