@@ -4,9 +4,13 @@
 #include "powerzones.h"
 #include "racecolours.h"
 #include "racesimulation.h"
+#ifdef MT_COURSE_GPU
+#include "coursegpuview.h"
+#endif
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QtDebug>
 #include <QMouseEvent>
 #include <QPainter>
@@ -109,6 +113,25 @@ void RaceView::setFinishBest(std::optional<double> previousBest)
     update();
 }
 
+// The cards and panels over the GPU-drawn road (which is a child widget, so
+// it would cover anything RaceView painted itself).
+class RaceOverlay : public QWidget
+{
+public:
+    explicit RaceOverlay(RaceView *view) : QWidget(view), m_view(view)
+    {
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override { m_view->paintTimed(this); }
+
+private:
+    RaceView *m_view;
+};
+
 RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     : QWidget(parent), m_race(race)
 {
@@ -130,6 +153,92 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     }
 }
 
+bool RaceView::gpuWanted()
+{
+#ifdef MT_COURSE_GPU
+    bool given = false;
+    const int asked = qEnvironmentVariableIntValue("MT_COURSE_GPU", &given);
+    if (given)
+        return asked == 1;
+#ifdef Q_OS_WASM
+    return false;
+#else
+    // Headless test runs have no graphics card to draw with.
+    const QString platform = QGuiApplication::platformName();
+    return platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
+#endif
+#else
+    return false;
+#endif
+}
+
+void RaceView::nextFrame()
+{
+    update();
+    if (m_gpuView)
+        m_gpuView->update();
+}
+
+void RaceView::leaveGpu(const QString &why)
+{
+    if (!m_gpuView)
+        return;
+    qWarning().noquote() << QStringLiteral("Course view on the CPU: %1").arg(why);
+    m_gpuFailed = true;
+    m_gpuView->hide();
+    m_gpuView->deleteLater();
+    m_gpuView = nullptr;
+    m_overlay->hide();
+    m_overlay->deleteLater();
+    m_overlay = nullptr;
+    update();
+}
+
+void RaceView::prepareWindowForGpu(QWidget *window)
+{
+#ifdef MT_COURSE_GPU
+    if (!gpuWanted())
+        return;
+    auto *placeholder = new QRhiWidget(window);
+    placeholder->setObjectName(QStringLiteral("gpuWindowPlaceholder"));
+    placeholder->setFixedSize(0, 0);
+    placeholder->hide();
+#else
+    Q_UNUSED(window);
+#endif
+}
+
+void RaceView::prepareGpu()
+{
+#ifdef MT_COURSE_GPU
+    if (m_gpuView || m_gpuFailed || !gpuWanted() || !m_race->course().surroundings())
+        return;
+    auto *gpuView = new CourseGpuView(this);
+    m_gpuView = gpuView;
+    m_gpuView->setAttribute(Qt::WA_TransparentForMouseEvents);
+    connect(gpuView, &QRhiWidget::renderFailed, this,
+            [this]() { leaveGpu(QStringLiteral("the graphics card cannot draw it")); });
+    m_overlay = new RaceOverlay(this);
+    m_gpuView->setGeometry(mapRect().toAlignedRect());
+    m_overlay->setGeometry(rect());
+    m_gpuView->show();
+    m_overlay->show();
+    // The sensor chips stay on top.
+    for (QWidget *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (child != m_gpuView && child != m_overlay)
+            child->raise();
+#endif
+}
+
+void RaceView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // A view shown on its own (not prepared in a window before it opened)
+    // gets its GPU view now. Never before it is shown: a view rendered
+    // without a window (a test, a screenshot) stays on the CPU.
+    prepareGpu();
+}
+
 void RaceView::rideOn()
 {
     m_finishPreviousBest.reset();
@@ -141,6 +250,10 @@ void RaceView::rideOn()
 void RaceView::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    if (m_gpuView) {
+        m_gpuView->setGeometry(mapRect().toAlignedRect());
+        m_overlay->setGeometry(rect());
+    }
     update();
 }
 
@@ -199,9 +312,51 @@ QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRe
 
 void RaceView::paintEvent(QPaintEvent *)
 {
+    if (m_overlay)
+        return;
+    paintTimed(this);
+}
+
+quint64 RaceView::gpuFrames() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->frames();
+#endif
+    return 0;
+}
+
+double RaceView::gpuRecordMs() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->recordMs();
+#endif
+    return 0.0;
+}
+
+double RaceView::gpuDrawMs() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->drawMs();
+#endif
+    return 0.0;
+}
+
+QRectF RaceView::mapRect() const
+{
+    const QRectF all = rect();
+    const double profileHeight = std::clamp(all.height() * 0.28, 110.0, 180.0);
+    const double standingsWidth = m_race->riders().size() > 1 ? std::min(kStandingsWidth, all.width() * 0.38) : 0.0;
+    return {all.left(), all.top(), all.width() - standingsWidth, all.height() - profileHeight};
+}
+
+void RaceView::paintTimed(QPaintDevice *device)
+{
     QElapsedTimer paintTimer;
     paintTimer.start();
-    paintScene();
+    paintScene(device);
     const double paintMs = static_cast<double>(paintTimer.nsecsElapsed()) / 1.0e6;
     m_recentPaintMs = m_paintFrames == 0 && m_recentPaintMs == 0.0 ? paintMs : m_recentPaintMs * 0.95 + paintMs * 0.05;
     ++m_paintFrames;
@@ -215,6 +370,9 @@ void RaceView::paintEvent(QPaintEvent *)
                                  .arg(m_paintFrames).arg((nowMs - m_paintStatsSinceMs) / 1000)
                                  .arg(m_paintTotalMs / m_paintFrames, 0, 'f', 1).arg(m_paintWorstMs, 0, 'f', 1)
                                  .arg(width()).arg(height());
+        if (m_gpuView)
+            qInfo().noquote() << QStringLiteral("Course view on the GPU: %1 ms to record, %2 ms to draw")
+                                     .arg(gpuRecordMs(), 0, 'f', 2).arg(gpuDrawMs(), 0, 'f', 2);
         m_paintStatsSinceMs = nowMs;
         m_paintFrames = 0;
         m_paintTotalMs = 0.0;
@@ -222,11 +380,19 @@ void RaceView::paintEvent(QPaintEvent *)
     }
 }
 
-void RaceView::paintScene()
+void RaceView::paintScene(QPaintDevice *device)
 {
-    QPainter painter(this);
+    QPainter painter(device);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.fillRect(rect(), palette().color(QPalette::Window));
+    if (m_gpuView) {
+        // The road view shows through from the GPU underneath.
+        QRegion around(rect());
+        around -= mapRect().toAlignedRect();
+        for (const QRect &part : around)
+            painter.fillRect(part, palette().color(QPalette::Window));
+    } else {
+        painter.fillRect(rect(), palette().color(QPalette::Window));
+    }
 
     updateDisplayOrder();
 

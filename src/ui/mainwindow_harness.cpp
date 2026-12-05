@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QFileDialog>
 #include <QElapsedTimer>
+#include <QScreen>
 #include <QTimer>
 #include <QDir>
 #include <QFile>
@@ -42,6 +43,8 @@
 #include "soundplayer.h"
 #include "settingspage.h"
 #include "workoutdialog.h"
+#include "racecourse.h"
+#include "raceview.h"
 #include "workout.h"
 #include "mycreatorplot.h"
 #include "importerworkout.h"
@@ -720,4 +723,71 @@ void MainWindow::runDeviceSessionCheck(const QString &outDir)
     Q_UNUSED(outDir)
     qApp->quit();
 #endif
+}
+
+void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, int seconds)
+{
+    QDir().mkpath(outDir);
+    account->use_simulated_sensors = true;
+    account->isOffline = true;
+    const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+    if (!course) {
+        qWarning() << "CourseCheck: no course" << courseId;
+        QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
+        return;
+    }
+    rideCourse(*course, RaceBot::FieldSettings());
+    auto *poll = new QTimer(this);
+    auto *clock = new QElapsedTimer;
+    clock->start();
+    connect(poll, &QTimer::timeout, this, [this, poll, clock, outDir, seconds]() {
+        WorkoutDialog *ride = nullptr;
+        for (QWidget *top : QApplication::topLevelWidgets())
+            if (auto *dialog = qobject_cast<WorkoutDialog *>(top); dialog && dialog->isVisible())
+                ride = dialog;
+        if (!ride) {
+            if (clock->elapsed() > 20000) {
+                qWarning() << "CourseCheck: FAIL the ride never opened";
+                poll->stop();
+                qApp->exit(1);
+            }
+            return;
+        }
+        auto *view = ride->findChild<RaceView *>();
+        if (!view)
+            return;
+        poll->stop();
+        poll->deleteLater();
+        qInfo() << "CourseCheck: ride open, course view on the" << (view->drawsOnGpu() ? "GPU" : "CPU");
+        QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        auto *shot = new QTimer(this);
+        auto *shots = new int(0);
+        connect(shot, &QTimer::timeout, this, [this, ride, view, shot, shots, outDir, seconds]() {
+            ++*shots;
+            // Frames drawn on screen since the last shot, before the grab draws one more.
+            qInfo().noquote() << QStringLiteral("CourseCheck: %1 GPU frames on screen so far").arg(view->gpuFrames());
+            // What the window really shows (not drawn again for the grab).
+            if (QScreen *screen = ride->screen())
+                screen->grabWindow(ride->winId())
+                    .save(QStringLiteral("%1/screen-%2.png").arg(outDir).arg(*shots + 1, 2, 10, QLatin1Char('0')));
+            ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
+            qInfo().noquote() << QStringLiteral("CourseCheck: %1 s, paint %2 ms, GPU record %3 ms, %4x%5")
+                                     .arg(*shots * 5).arg(view->recentPaintMs(), 0, 'f', 1).arg(view->gpuRecordMs(), 0, 'f', 2)
+                                     .arg(view->width()).arg(view->height());
+            if (*shots * 5 < seconds)
+                return;
+            shot->stop();
+            delete shots;
+            // Leave without saving: the "not completed" question gets No.
+            QMetaObject::invokeMethod(ride, "reject");
+            QTimer::singleShot(500, this, [ride]() {
+                for (auto *box : ride->findChildren<QMessageBox *>())
+                    if (QAbstractButton *no = box->button(QMessageBox::No))
+                        no->click();
+                QTimer::singleShot(1500, qApp, []() { qApp->exit(0); });
+            });
+        });
+        shot->start(5000);
+    });
+    poll->start(250);
 }

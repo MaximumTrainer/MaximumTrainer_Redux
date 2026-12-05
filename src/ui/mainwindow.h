@@ -82,6 +82,10 @@ public slots:
     /// startup, opens a free ride, closes it, opens a second one, and reports
     /// whether the trainer stayed connected and how fast power reached each ride.
     void runDeviceSessionCheck(const QString &outDir);
+    /// --ride-course ID [dir] [seconds]: opens a course ride on simulated
+    /// sensors as the Courses page does, rides it, saves screenshots of the
+    /// window and the course view's frame cost, then quits without saving the ride.
+    void runCourseCheck(const QString &courseId, const QString &outDir, int seconds);
     /// --bench-workout: run the simulated demo workout headless for @p seconds,
     /// then print the process CPU usage over that window and quit.
     void runWorkoutBenchmark(int seconds);

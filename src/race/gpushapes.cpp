@@ -1,0 +1,665 @@
+#include "gpushapes.h"
+
+#include <QtMath>
+
+#include <algorithm>
+#include <cmath>
+
+namespace GpuShapes {
+
+namespace {
+
+quint32 pack(const QColor &colour)
+{
+    return static_cast<quint32>(colour.red()) | (static_cast<quint32>(colour.green()) << 8)
+        | (static_cast<quint32>(colour.blue()) << 16) | (static_cast<quint32>(colour.alpha()) << 24);
+}
+
+// Two axes square to \a along.
+std::pair<QVector3D, QVector3D> across(const QVector3D &along)
+{
+    const QVector3D helper = std::abs(along.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
+    const QVector3D first = QVector3D::crossProduct(along, helper).normalized();
+    return {first, QVector3D::crossProduct(along, first)};
+}
+
+// The same dice on every run, so every tree of a kind is the same tree.
+class Dice
+{
+public:
+    explicit Dice(quint32 seed) : m_state(seed * 2654435761u + 1u) {}
+    float next()   // 0..1
+    {
+        m_state = m_state * 1664525u + 1013904223u;
+        return static_cast<float>(m_state >> 8) / static_cast<float>(1u << 24);
+    }
+    float between(float low, float high) { return low + (high - low) * next(); }
+
+private:
+    quint32 m_state;
+};
+
+QColor shade(const QColor &colour, Dice &dice, int spread)
+{
+    return colour.lighter(100 + static_cast<int>(dice.between(-1.0f, 1.0f) * static_cast<float>(spread)));
+}
+
+// A crown of leafy balls round \a centre, within \a radii.
+void crown(Builder &shapes, Dice &dice, const QVector3D &centre, const QVector3D &radii, const QColor &leaves, int balls,
+           bool near)
+{
+    const int rings = near ? 4 : 3;
+    const int segments = near ? 7 : 5;
+    shapes.ball(centre, radii * 0.78f, shade(leaves, dice, 8), rings, segments);
+    for (int ball = 1; ball < balls; ++ball) {
+        const float around = dice.between(0.0f, 2.0f * static_cast<float>(M_PI));
+        const float height = dice.between(-0.55f, 0.75f);
+        const float out = std::sqrt(std::max(0.0f, 1.0f - height * height)) * 0.62f;
+        const QVector3D at = centre
+            + QVector3D(std::cos(around) * out * radii.x(), height * 0.6f * radii.y(), std::sin(around) * out * radii.z());
+        const float size = dice.between(0.38f, 0.52f);
+        shapes.ball(at, radii * size, shade(leaves, dice, 16), rings, segments);
+    }
+}
+
+void broadleaf(Builder &shapes, bool near, const QColor &bark, const QColor &leaves, float trunkTop,
+               const QVector3D &crownCentre, const QVector3D &crownRadii, quint32 seed)
+{
+    Dice dice(seed);
+    shapes.tube({0, 0, 0}, {0, trunkTop, 0}, 0.032f, 0.022f, bark, near ? 6 : 4);
+    if (near) {   // two boughs into the crown
+        shapes.tube({0, trunkTop * 0.8f, 0}, {0.12f, trunkTop + 0.12f, 0.03f}, 0.016f, 0.01f, bark, 4);
+        shapes.tube({0, trunkTop * 0.85f, 0}, {-0.1f, trunkTop + 0.1f, -0.05f}, 0.015f, 0.01f, bark, 4);
+    }
+    crown(shapes, dice, crownCentre, crownRadii, leaves, near ? 9 : 3, near);
+}
+
+void conifer(Builder &shapes, bool near, const QColor &needles, float slim, quint32 seed)
+{
+    Dice dice(seed);
+    shapes.tube({0, 0, 0}, {0, 0.2f, 0}, 0.028f, 0.024f, QColor(0x5b, 0x40, 0x2c), 4);
+    const int tiers = near ? 5 : 3;
+    const int sides = near ? 9 : 6;
+    for (int tier = 0; tier < tiers; ++tier) {
+        const float share = static_cast<float>(tier) / static_cast<float>(tiers);
+        const float base = 0.12f + share * 0.7f;
+        const float radius = slim * (0.34f - share * 0.27f);
+        const float height = 0.34f - share * 0.08f;
+        shapes.tube({0, base, 0}, {0, base + height, 0}, radius, 0.004f, shade(needles, dice, 10), sides);
+    }
+}
+
+void palm(Builder &shapes, bool near)
+{
+    const QColor bark(0x8a, 0x6a, 0x48);
+    const QColor fronds(0x4f, 0x7a, 0x32);
+    constexpr float kTop = 0.84f;
+    const int rings = near ? 7 : 1;
+    for (int ring = 0; ring < rings; ++ring) {
+        const float from = kTop * static_cast<float>(ring) / static_cast<float>(rings);
+        const float to = kTop * static_cast<float>(ring + 1) / static_cast<float>(rings);
+        const float lean = 0.04f;   // a palm's trunk curves a little
+        shapes.tube({lean * from * from, from, 0}, {lean * to * to, to, 0}, 0.042f - 0.012f * from, 0.04f - 0.012f * to,
+                    ring % 2 == 0 ? bark : bark.darker(115), near ? 6 : 4);
+    }
+    const QVector3D top(0.04f * kTop * kTop, kTop, 0);
+    shapes.ball(top, QVector3D(0.05f, 0.05f, 0.05f), fronds.darker(130), 3, 5);
+    const int count = near ? 11 : 6;
+    Dice dice(91);
+    for (int frond = 0; frond < count; ++frond) {
+        const float around = 2.0f * static_cast<float>(M_PI) * (static_cast<float>(frond) + dice.next() * 0.4f)
+            / static_cast<float>(count);
+        const QVector3D out(std::cos(around), 0, std::sin(around));
+        const QVector3D side = QVector3D::crossProduct(out, QVector3D(0, 1, 0));
+        const float lift = dice.between(-0.04f, 0.06f);
+        // Up and out from the crown, then arching down.
+        const QVector3D spine[] = {top, top + out * 0.14f + QVector3D(0, 0.07f + lift, 0),
+                                   top + out * 0.28f + QVector3D(0, 0.02f + lift, 0),
+                                   top + out * 0.38f + QVector3D(0, -0.12f + lift, 0)};
+        const float widths[] = {0.015f, 0.065f, 0.055f, 0.005f};
+        const QColor colour = shade(fronds, dice, 12);
+        for (int piece = 0; piece + 1 < 4; ++piece)
+            shapes.leaf(spine[piece] - side * widths[piece], spine[piece] + side * widths[piece],
+                        spine[piece + 1] + side * widths[piece + 1], spine[piece + 1] - side * widths[piece + 1], colour);
+    }
+}
+
+void stonePine(Builder &shapes, bool near)
+{
+    Dice dice(57);
+    const QColor bark(0x7a, 0x52, 0x36);
+    const QColor needles(0x2f, 0x55, 0x2a);
+    shapes.tube({0, 0, 0}, {0.02f, 0.72f, 0}, 0.03f, 0.02f, bark, near ? 6 : 4);
+    if (near)
+        for (const QVector3D &end : {QVector3D(0.22f, 0.86f, 0.05f), QVector3D(-0.2f, 0.85f, -0.06f), QVector3D(0.0f, 0.86f, 0.2f)})
+            shapes.tube({0.02f, 0.66f, 0}, end, 0.016f, 0.01f, bark, 4);
+    // A flat umbrella of needles.
+    const int balls = near ? 9 : 4;
+    shapes.ball({0, 0.9f, 0}, QVector3D(0.24f, 0.07f, 0.24f), needles, near ? 4 : 3, near ? 8 : 6);
+    for (int ball = 1; ball < balls; ++ball) {
+        const float around = dice.between(0.0f, 2.0f * static_cast<float>(M_PI));
+        const float out = dice.between(0.12f, 0.28f);
+        shapes.ball({std::cos(around) * out, 0.88f + dice.between(-0.02f, 0.04f), std::sin(around) * out},
+                    QVector3D(0.14f, 0.06f, 0.14f), shade(needles, dice, 14), near ? 4 : 3, near ? 7 : 5);
+    }
+}
+
+void olive(Builder &shapes, bool near)
+{
+    Dice dice(23);
+    const QColor bark(0x6b, 0x5d, 0x4f);
+    shapes.tube({0, 0, 0}, {0.04f, 0.4f, 0}, 0.075f, 0.05f, bark, near ? 7 : 4);
+    if (near) {
+        shapes.tube({0.03f, 0.3f, 0}, {0.16f, 0.52f, 0.04f}, 0.035f, 0.02f, bark, 5);
+        shapes.tube({0.03f, 0.3f, 0}, {-0.12f, 0.5f, -0.05f}, 0.035f, 0.02f, bark, 5);
+    }
+    crown(shapes, dice, {0.02f, 0.64f, 0}, QVector3D(0.34f, 0.24f, 0.34f), QColor(0x6f, 0x7a, 0x55), near ? 10 : 3, near);
+}
+
+void cypress(Builder &shapes, bool near)
+{
+    Dice dice(77);
+    const QColor green(0x2c, 0x5a, 0x2e);
+    shapes.tube({0, 0, 0}, {0, 0.08f, 0}, 0.018f, 0.016f, QColor(0x5b, 0x40, 0x2c), 4);
+    shapes.ball({0, 0.5f, 0}, QVector3D(0.08f, 0.47f, 0.08f), green, near ? 7 : 5, near ? 8 : 5);
+    if (near)
+        for (int ball = 0; ball < 4; ++ball)
+            shapes.ball({dice.between(-0.025f, 0.025f), 0.3f + 0.12f * static_cast<float>(ball), dice.between(-0.025f, 0.025f)},
+                        QVector3D(0.065f, 0.2f, 0.065f) * (1.0f - 0.15f * static_cast<float>(ball)), shade(green, dice, 12), 4, 6);
+}
+
+} // namespace
+
+void Builder::add(const QVector3D &position, const QVector3D &normal, const QColor &colour)
+{
+    vertices.append({position.x(), position.y(), position.z(), normal.x(), normal.y(), normal.z(), pack(colour)});
+}
+
+void Builder::flatTriangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour)
+{
+    const QVector3D normal = QVector3D::crossProduct(b - a, c - a).normalized();
+    add(a, normal, colour);
+    add(b, normal, colour);
+    add(c, normal, colour);
+}
+
+void Builder::tube(const QVector3D &from, const QVector3D &to, float fromRadius, float toRadius, const QColor &colour,
+                   int sides)
+{
+    const QVector3D axis = to - from;
+    if (axis.lengthSquared() < 1e-10f)
+        return;
+    const QVector3D along = axis.normalized();
+    const auto [first, second] = across(along);
+    // The sides lean in as the tube narrows: a cone's normals tip up.
+    const float slope = (fromRadius - toRadius) / axis.length();
+    auto direction = [&](int step) {
+        const float angle = 2.0f * static_cast<float>(M_PI) * static_cast<float>(step) / static_cast<float>(sides);
+        return first * std::cos(angle) + second * std::sin(angle);
+    };
+    for (int step = 0; step < sides; ++step) {
+        const QVector3D outA = direction(step);
+        const QVector3D outB = direction(step + 1);
+        const QVector3D a = from + outA * fromRadius, b = from + outB * fromRadius;
+        const QVector3D c = to + outB * toRadius, d = to + outA * toRadius;
+        const QVector3D normalA = (outA + along * slope).normalized();
+        const QVector3D normalB = (outB + along * slope).normalized();
+        add(a, normalA, colour);
+        add(b, normalB, colour);
+        add(c, normalB, colour);
+        add(a, normalA, colour);
+        add(c, normalB, colour);
+        add(d, normalA, colour);
+        if (fromRadius > 0.0f) {
+            add(from, -along, colour);
+            add(b, -along, colour);
+            add(a, -along, colour);
+        }
+        if (toRadius > 0.0f) {
+            add(to, along, colour);
+            add(d, along, colour);
+            add(c, along, colour);
+        }
+    }
+}
+
+void Builder::ball(const QVector3D &centre, const QVector3D &radii, const QColor &colour, int rings, int segments)
+{
+    auto unit = [&](int ring, int segment) {
+        const float polar = static_cast<float>(M_PI) * static_cast<float>(ring) / static_cast<float>(rings);
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(segment) / static_cast<float>(segments);
+        return QVector3D(std::sin(polar) * std::cos(around), std::cos(polar), std::sin(polar) * std::sin(around));
+    };
+    auto corner = [&](int ring, int segment) {
+        const QVector3D direction = unit(ring, segment);
+        const QVector3D normal = QVector3D(direction.x() / radii.x(), direction.y() / radii.y(), direction.z() / radii.z());
+        add(centre + direction * radii, normal.normalized(), colour);
+    };
+    for (int ring = 0; ring < rings; ++ring)
+        for (int segment = 0; segment < segments; ++segment) {
+            corner(ring, segment);
+            corner(ring + 1, segment + 1);
+            corner(ring + 1, segment);
+            corner(ring, segment);
+            corner(ring, segment + 1);
+            corner(ring + 1, segment + 1);
+        }
+}
+
+void Builder::leaf(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, const QColor &colour)
+{
+    flatTriangle(a, b, c, colour);
+    flatTriangle(a, c, d, colour);
+    flatTriangle(a, c, b, colour);
+    flatTriangle(a, d, c, colour);
+}
+
+void Builder::box(const QVector3D &baseCentre, const QVector3D &size, const QColor &colour, float yaw)
+{
+    const float cosYaw = std::cos(yaw);
+    const float sinYaw = std::sin(yaw);
+    auto at = [&](float x, float y, float z) {
+        const float dx = x * size.x() / 2.0f;
+        const float dz = z * size.z() / 2.0f;
+        return baseCentre + QVector3D(dx * cosYaw - dz * sinYaw, y * size.y(), dx * sinYaw + dz * cosYaw);
+    };
+    const QVector3D corners[8] = {at(-1, 0, -1), at(1, 0, -1), at(1, 0, 1), at(-1, 0, 1),
+                                  at(-1, 1, -1), at(1, 1, -1), at(1, 1, 1), at(-1, 1, 1)};
+    // Each face counter-clockwise from outside.
+    const int faces[6][4] = {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}, {3, 2, 1, 0}};
+    for (const auto &face : faces) {
+        flatTriangle(corners[face[0]], corners[face[2]], corners[face[1]], colour);
+        flatTriangle(corners[face[0]], corners[face[3]], corners[face[2]], colour);
+    }
+}
+
+void Builder::pyramid(const QVector3D &baseCentre, float width, float depth, float height, const QColor &colour, float yaw)
+{
+    const float cosYaw = std::cos(yaw);
+    const float sinYaw = std::sin(yaw);
+    auto at = [&](float x, float z) {
+        const float dx = x * width / 2.0f;
+        const float dz = z * depth / 2.0f;
+        return baseCentre + QVector3D(dx * cosYaw - dz * sinYaw, 0.0f, dx * sinYaw + dz * cosYaw);
+    };
+    const QVector3D apex = baseCentre + QVector3D(0, height, 0);
+    const QVector3D corners[4] = {at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)};
+    for (int side = 0; side < 4; ++side)
+        flatTriangle(corners[side], apex, corners[(side + 1) % 4], colour);
+}
+
+void Builder::quad(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, const QColor &colour)
+{
+    flatTriangle(a, b, c, colour);
+    flatTriangle(a, c, d, colour);
+}
+
+void Builder::gable(const QVector3D &baseCentre, float width, float depth, float height, const QColor &colour, float yaw)
+{
+    const float cosYaw = std::cos(yaw);
+    const float sinYaw = std::sin(yaw);
+    auto at = [&](float x, float y, float z) {
+        const float dx = x * width / 2.0f;
+        const float dz = z * depth / 2.0f;
+        return baseCentre + QVector3D(dx * cosYaw - dz * sinYaw, y * height, dx * sinYaw + dz * cosYaw);
+    };
+    const QVector3D frontLeft = at(-1, 0, 1), frontRight = at(1, 0, 1), backRight = at(1, 0, -1), backLeft = at(-1, 0, -1);
+    const QVector3D ridgeLeft = at(-1, 1, 0), ridgeRight = at(1, 1, 0);
+    quad(frontLeft, frontRight, ridgeRight, ridgeLeft, colour);
+    quad(backRight, backLeft, ridgeLeft, ridgeRight, colour);
+    flatTriangle(backLeft, frontLeft, ridgeLeft, colour);
+    flatTriangle(frontRight, backRight, ridgeRight, colour);
+}
+
+void Builder::dome(const QVector3D &centre, const QVector3D &radii, const QColor &colour, int rings, int segments)
+{
+    auto corner = [&](int ring, int segment) {
+        const float polar = static_cast<float>(M_PI) / 2.0f * static_cast<float>(ring) / static_cast<float>(rings);
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(segment) / static_cast<float>(segments);
+        const QVector3D direction(std::sin(polar) * std::cos(around), std::cos(polar), std::sin(polar) * std::sin(around));
+        const QVector3D normal(direction.x() / radii.x(), direction.y() / radii.y(), direction.z() / radii.z());
+        add(centre + direction * radii, normal.normalized(), colour);
+    };
+    for (int ring = 0; ring < rings; ++ring)
+        for (int segment = 0; segment < segments; ++segment) {
+            corner(ring, segment);
+            corner(ring + 1, segment + 1);
+            corner(ring + 1, segment);
+            corner(ring, segment);
+            corner(ring, segment + 1);
+            corner(ring + 1, segment + 1);
+        }
+}
+
+namespace {
+
+constexpr float kFootingM = 5.0f;   // walls run on this far below a landmark's foot
+
+// A box from \a bottom to \a top, its walls run down to the footing when it stands on the ground.
+void block(Builder &shapes, float x, float z, float width, float depth, float bottom, float top, const QColor &colour)
+{
+    const float from = bottom <= 0.0f ? -kFootingM : bottom;
+    shapes.box({x, from, z}, {width, top - from, depth}, colour);
+}
+
+void steeple(Builder &shapes, float heightM)
+{
+    const QColor stone(0xd6, 0xcd, 0xba);
+    const QColor slate(0x3f, 0x44, 0x4c);
+    const float towerTop = heightM * 0.6f;
+    block(shapes, 0, 0, 6.0f, 6.0f, 0, towerTop, stone);
+    // The belfry's openings on each side.
+    for (int side = 0; side < 4; ++side) {
+        const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
+        const QVector3D out(std::sin(angle), 0, std::cos(angle));
+        shapes.box(out * 3.0f + QVector3D(0, towerTop - 5.0f, 0), {2.1f, 3.0f, 0.12f}, slate, angle);
+    }
+    shapes.pyramid({0, towerTop, 0}, 6.6f, 6.6f, heightM - towerTop, slate);
+}
+
+void eiffel(Builder &shapes, float heightM)
+{
+    const float scale = heightM / 330.0f;
+    const QColor iron(0x5e, 0x50, 0x44);
+    // Four legs leaning in to the first floor, the great arches between them.
+    for (const float x : {-1.0f, 1.0f})
+        for (const float z : {-1.0f, 1.0f})
+            shapes.tube(QVector3D(x * 50, -kFootingM, z * 50) * QVector3D(scale, 1, scale),
+                        QVector3D(x * 33, 57, z * 33) * scale, 8.0f * scale, 6.0f * scale, iron, 4);
+    shapes.box(QVector3D(0, 55, 0) * scale, QVector3D(86, 5, 86) * scale, iron);
+    struct Section {
+        float from, to, fromHalf, toHalf;
+    };
+    for (const Section &section : {Section{60, 115, 38, 20}, Section{115, 120, 22, 22}, Section{120, 200, 15, 7},
+                                   Section{200, 278, 7, 4}, Section{278, 286, 5, 5}, Section{286, 330, 2.2f, 0.5f}})
+        shapes.tube(QVector3D(0, section.from, 0) * scale, QVector3D(0, section.to, 0) * scale,
+                    section.fromHalf * 1.41f * scale, section.toHalf * 1.41f * scale, iron, 4);
+}
+
+void mast(Builder &shapes, float heightM)
+{
+    const float shaft = heightM * 0.62f;
+    shapes.tube({0, -kFootingM, 0}, {0, shaft, 0}, 6.0f, 4.0f, QColor(0xe4, 0xe2, 0xdc), 8);
+    constexpr int kBands = 6;
+    const float bandM = (heightM - shaft) / kBands;
+    for (int band = 0; band < kBands; ++band) {
+        const float radius = 2.2f - static_cast<float>(band) * 0.25f;
+        shapes.tube({0, shaft + static_cast<float>(band) * bandM, 0}, {0, shaft + static_cast<float>(band + 1) * bandM, 0},
+                    radius, radius, band % 2 ? QColor(Qt::white) : QColor(0xd0, 0x2a, 0x22), 8);
+    }
+}
+
+void cross(Builder &shapes, float heightM)
+{
+    const QColor steel(0x8c, 0x90, 0x94);
+    block(shapes, 0, 0, 2.2f, 2.2f, 0, heightM, steel);
+    shapes.box({0, heightM * 0.78f - 1.8f, 0}, {heightM * 0.34f, 1.8f, 2.2f}, steel);
+}
+
+void fountain(Builder &shapes)
+{
+    const QColor stone(0xc9, 0xbf, 0xa8);
+    const QColor water(0x5e, 0x8f, 0xb4);
+    const QColor bronze(0x4f, 0x6e, 0x5c);
+    shapes.tube({0, -1.0f, 0}, {0, 0.9f, 0}, 14.0f, 14.0f, stone, 24);
+    shapes.tube({0, -1.0f, 0}, {0, 0.95f, 0}, 13.3f, 13.3f, water, 24);
+    shapes.box({0, 0.9f, 0}, {1.6f, 5.2f, 1.6f}, stone);
+    shapes.tube({0, 3.0f, 0}, {0, 3.4f, 0}, 3.2f, 3.2f, stone, 14);
+    shapes.ball({0, 2.4f, 0}, {3.0f, 0.9f, 3.0f}, QColor(0xe4, 0xee, 0xf4), 4, 12);   // the water falling
+    shapes.ball({0, 7.0f, 0}, {0.6f, 1.2f, 0.6f}, bronze, 4, 8);   // the angel
+    shapes.leaf({-1.8f, 7.8f, 0}, {0, 7.0f, 0}, {0, 7.6f, -0.3f}, {-1.4f, 8.4f, -0.2f}, bronze);
+    shapes.leaf({1.8f, 7.8f, 0}, {0, 7.0f, 0}, {0, 7.6f, -0.3f}, {1.4f, 8.4f, -0.2f}, bronze);
+}
+
+void bowBridge(Builder &shapes)
+{
+    const QColor iron(0xe8, 0xe0, 0xcc);
+    constexpr float kHalfSpan = 13.5f;
+    constexpr int kPieces = 14;
+    auto deckAt = [](float x) { return 2.5f * (1.0f - (x / kHalfSpan) * (x / kHalfSpan)); };
+    for (int piece = 0; piece < kPieces; ++piece) {
+        const float x0 = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(piece) / kPieces;
+        const float x1 = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(piece + 1) / kPieces;
+        const float y0 = deckAt(x0), y1 = deckAt(x1);
+        // The deck, its underside and its edges.
+        shapes.quad({x0, y0, 1.6f}, {x1, y1, 1.6f}, {x1, y1, -1.6f}, {x0, y0, -1.6f}, iron);
+        shapes.quad({x0, y0 - 0.6f, -1.6f}, {x1, y1 - 0.6f, -1.6f}, {x1, y1 - 0.6f, 1.6f}, {x0, y0 - 0.6f, 1.6f}, iron.darker(115));
+        for (const float z : {-1.6f, 1.6f}) {
+            shapes.quad({x0, y0 - 0.6f, z}, {x1, y1 - 0.6f, z}, {x1, y1, z}, {x0, y0, z}, iron);
+            shapes.tube({x0, y0 + 1.0f, z}, {x1, y1 + 1.0f, z}, 0.07f, 0.07f, iron, 4);   // the rail
+            shapes.tube({x0, y0, z}, {x0, y0 + 1.0f, z}, 0.04f, 0.04f, iron, 3);
+        }
+    }
+}
+
+void windmill(Builder &shapes)
+{
+    const QColor stone(0xc6, 0xbe, 0xa8);
+    const QColor slate(0x6a, 0x6e, 0x74);
+    const QColor dark(0x3e, 0x40, 0x44);
+    shapes.tube({0, -kFootingM, 0}, {0, 10.0f, 0}, 4.0f, 4.0f, stone, 14);
+    shapes.tube({0, 9.6f, 0}, {0, 16.8f, 0}, 4.7f, 0.0f, slate, 14);
+    shapes.tube({0, 16.6f, 0}, {0, 18.4f, 0}, 0.12f, 0.12f, slate, 4);
+    shapes.box({0, 6.0f, 3.95f}, {1.0f, 1.4f, 0.2f}, QColor(0x4a, 0x42, 0x3a));
+    shapes.tube({3.8f, 10.4f, 0}, {8.5f, 0.0f, 0}, 0.18f, 0.18f, QColor(0x4a, 0x3c, 0x30), 4);   // the tail beam
+    // The house beside it: brick below, timber and plaster above, a slate roof.
+    block(shapes, -11.0f, -1.0f, 12.0f, 8.0f, 0, 4.0f, QColor(0x9a, 0x5a, 0x40));
+    block(shapes, -11.0f, -1.0f, 12.0f, 8.0f, 4.0f, 7.0f, QColor(0xd8, 0xc8, 0xa8));
+    for (const float x : {-14.0f, -8.0f}) {
+        shapes.box({x, 1.4f, 3.02f}, {1.2f, 1.6f, 0.1f}, dark);
+        shapes.box({x, 4.8f, 3.02f}, {1.0f, 1.6f, 0.1f}, dark);
+    }
+    shapes.gable({-11.0f, 7.0f, -1.0f}, 13.6f, 9.0f, 5.0f, slate);
+    block(shapes, -12.5f, -2.0f, 1.4f, 1.4f, 9.0f, 14.0f, QColor(0x8a, 0x4a, 0x34));
+}
+
+void snowChapel(Builder &shapes)
+{
+    const QColor slate(0x4e, 0x52, 0x58);
+    const QColor white(0xf4, 0xf2, 0xee);
+    const QColor grey(0xb4, 0xb2, 0xac);
+    // The entrance under its wide shallow gable, doors and a band of windows.
+    block(shapes, -5.25f, 0, 19.5f, 8.0f, 0, 4.2f, grey);
+    shapes.box({-6.5f, 0, 4.02f}, {4.0f, 3.2f, 0.1f}, QColor(0x7a, 0x52, 0x34));
+    shapes.box({0.25f, 2.6f, 4.02f}, {7.5f, 1.2f, 0.1f}, QColor(0x5a, 0x70, 0x84));
+    shapes.gable({-5.5f, 4.2f, 0}, 23.0f, 9.5f, 4.8f, QColor(0x5c, 0x4e, 0x46), static_cast<float>(M_PI) / 2.0f);
+    // The white round tower and its dome, the slate bell tower before it.
+    shapes.tube({7.0f, -kFootingM, -2.0f}, {7.0f, 22.0f, -2.0f}, 4.0f, 4.0f, white, 16);
+    shapes.dome({7.0f, 22.0f, -2.0f}, {4.0f, 2.0f, 4.0f}, white, 4, 16);
+    block(shapes, 1.9f, 1.5f, 3.8f, 3.8f, 0, 24.0f, slate);
+    block(shapes, 1.9f, 1.5f, 3.4f, 3.4f, 24.0f, 27.6f, QColor(0xc8, 0xd4, 0xe0));
+    block(shapes, 1.9f, 1.5f, 3.8f, 3.8f, 27.6f, 29.0f, slate);
+    // The nave behind, its roof sloping away.
+    block(shapes, 17.0f, -3.0f, 14.0f, 10.0f, 0, 3.0f, QColor(0xb8, 0xb6, 0xb0));
+    const QColor roof(0x5a, 0x5e, 0x64);
+    shapes.quad({10.0f, 13.0f, 2.0f}, {24.0f, 3.0f, 2.0f}, {24.0f, 3.0f, -8.0f}, {10.0f, 13.0f, -8.0f}, roof);
+    for (const float z : {2.0f, -8.0f})
+        shapes.flatTriangle({10.0f, 3.0f, z}, {24.0f, 3.0f, z}, {10.0f, 13.0f, z}, roof);
+}
+
+void chalet(Builder &shapes)
+{
+    const QColor white(0xf2, 0xf0, 0xea);
+    const QColor cream(0xe8, 0xe4, 0xdc);
+    // The house behind: two floors, a balcony, a red-brown roof.
+    block(shapes, -8.0f, -6.0f, 16.0f, 10.0f, 0, 8.0f, white);
+    shapes.gable({-8.0f, 8.0f, -6.0f}, 18.0f, 11.0f, 1.8f, QColor(0x8a, 0x3e, 0x30));
+    for (const float x : {-13.0f, -9.5f, -6.0f, -2.5f})
+        shapes.box({x, 5.0f, -0.98f}, {1.6f, 2.0f, 0.1f}, QColor(0x3a, 0x40, 0x48));
+    shapes.box({-8.0f, 4.4f, -0.7f}, {16.0f, 0.3f, 0.6f}, QColor(0x5a, 0x5e, 0x64));
+    // The restaurant across the front: glass under a grey awning.
+    block(shapes, 0, 4.0f, 44.0f, 8.0f, 0, 3.4f, cream);
+    shapes.box({0, 0.4f, 8.02f}, {42.0f, 2.3f, 0.1f}, QColor(0x4a, 0x58, 0x66));
+    for (int post = 0; post <= 8; ++post)
+        shapes.box({-21.0f + static_cast<float>(post) * 5.25f, 0, 8.1f}, {0.4f, 2.8f, 0.2f}, cream);
+    shapes.box({0, 3.3f, 8.4f}, {45.0f, 0.3f, 1.6f}, QColor(0x70, 0x74, 0x7a));
+}
+
+void oratory(Builder &shapes)
+{
+    const QColor stone(0xc8, 0xc4, 0xb8);
+    const QColor shade(0xa8, 0xa4, 0x98);
+    const QColor copper(0x6f, 0xa8, 0x8e);
+    block(shapes, 0, 0, 96.0f, 30.0f, 0, 12.0f, stone);   // the long base, arched windows along it
+    for (int arch = 0; arch < 16; ++arch) {
+        const float x = -45.0f + static_cast<float>(arch) * 6.0f;
+        if (std::abs(x) >= 16.0f)
+            shapes.box({x, 3.0f, 15.02f}, {2.4f, 5.6f, 0.1f}, shade);
+    }
+    block(shapes, 0, -8.0f, 64.0f, 40.0f, 12.0f, 32.0f, stone);   // the body
+    for (int column = 0; column < 8; ++column)
+        shapes.tube({-14.0f + static_cast<float>(column) * 4.0f, 12.0f, 13.5f},
+                    {-14.0f + static_cast<float>(column) * 4.0f, 38.0f, 13.5f}, 0.8f, 0.8f, stone, 8);
+    shapes.box({0, 38.0f, 12.5f}, {34.0f, 4.0f, 4.0f}, stone);
+    shapes.gable({0, 42.0f, 12.5f}, 4.0f, 35.0f, 8.0f, stone, static_cast<float>(M_PI) / 2.0f);   // the pediment
+    // The drum ringed with columns, the green dome and its lantern.
+    shapes.tube({0, 32.0f, -8.0f}, {0, 54.0f, -8.0f}, 20.0f, 20.0f, stone, 24);
+    for (int column = 0; column < 20; ++column) {
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(column) / 20.0f;
+        const QVector3D at(20.4f * std::cos(around), 0, -8.0f + 20.4f * std::sin(around));
+        shapes.tube(at + QVector3D(0, 35.0f, 0), at + QVector3D(0, 52.0f, 0), 0.6f, 0.6f, shade, 4);
+    }
+    shapes.dome({0, 54.0f, -8.0f}, {21.0f, 30.0f, 21.0f}, copper, 7, 24);
+    shapes.tube({0, 82.0f, -8.0f}, {0, 89.0f, -8.0f}, 2.5f, 2.5f, copper, 10);
+    shapes.ball({0, 90.0f, -8.0f}, {2.8f, 1.6f, 2.8f}, copper, 4, 10);
+    shapes.tube({0, 90.0f, -8.0f}, {0, 97.0f, -8.0f}, 0.3f, 0.3f, copper, 4);
+    shapes.box({0, 94.2f, -8.0f}, {3.6f, 0.6f, 0.6f}, copper);
+    for (const float x : {-25.0f, 25.0f}) {   // the two turrets
+        shapes.box({x, 32.0f, 5.0f}, {4.4f, 10.0f, 4.4f}, stone);
+        shapes.dome({x, 42.0f, 5.0f}, {2.4f, 2.6f, 2.4f}, copper, 3, 10);
+    }
+}
+
+void latticeTower(Builder &shapes, float heightM)
+{
+    const QColor red(0xc8, 0x3a, 0x2c);
+    const QColor white(0xec, 0xec, 0xe8);
+    const float platformM = heightM * 0.68f;
+    constexpr int kBands = 7;
+    for (int band = 0; band < kBands; ++band)
+        block(shapes, 0, 0, 3.2f, 3.2f, platformM * static_cast<float>(band) / kBands,
+              platformM * static_cast<float>(band + 1) / kBands, band % 2 ? white : red);
+    shapes.box({0, platformM, 0}, {6.8f, 1.4f, 6.8f}, red);
+    struct Arm {
+        float x, z, topShare;
+    };
+    for (const Arm &arm : {Arm{-2.6f, 0, 0.86f}, Arm{-0.9f, -2.2f, 0.94f}, Arm{0, 0, 1.0f}, Arm{1.6f, 1.8f, 0.9f}, Arm{2.6f, -0.6f, 0.83f}}) {
+        const float from = platformM + 1.4f;
+        const float span = heightM * arm.topShare - from;
+        for (int band = 0; band < 4; ++band)
+            shapes.box({arm.x, from + span * static_cast<float>(band) / 4.0f, arm.z}, {0.5f, span / 4.0f, 0.5f},
+                       band % 2 ? white : red);
+        shapes.box({arm.x, from + span * 0.5f, arm.z}, {1.2f, span * 0.2f, 1.2f}, QColor(0x8a, 0x8e, 0x94));
+    }
+}
+
+void castle(Builder &shapes, float heightM)
+{
+    const QColor stone(0x9a, 0x92, 0x84);
+    block(shapes, -3.0f, -2.0f, 18.0f, 10.0f, 0, 7.0f, stone);
+    block(shapes, 0, 0, 7.0f, 7.0f, 0, heightM, stone);
+    // Battlements round the top of the tower.
+    for (int side = 0; side < 4; ++side) {
+        const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
+        for (int merlon = 0; merlon < 3; ++merlon) {
+            const float along = -2.6f + static_cast<float>(merlon) * 2.6f;
+            const QVector3D at(along * std::cos(angle) + 3.0f * std::sin(angle), heightM,
+                               -along * std::sin(angle) + 3.0f * std::cos(angle));
+            shapes.box(at, {1.2f, 1.0f, 1.2f}, stone, angle);
+        }
+    }
+    shapes.tube({0, heightM, 0}, {0, heightM + 6.0f, 0}, 0.1f, 0.1f, QColor(0x40, 0x40, 0x40), 4);
+    shapes.box({1.25f, heightM + 4.6f, 0}, {2.4f, 1.4f, 0.08f}, QColor(0x3a, 0x5a, 0x9c));
+}
+
+} // namespace
+
+QVector<Vertex> landmark(const QString &kind, double heightM)
+{
+    Builder shapes;
+    const auto height = static_cast<float>(heightM);
+    if (kind == QLatin1String("steeple"))
+        steeple(shapes, height);
+    else if (kind == QLatin1String("eiffel"))
+        eiffel(shapes, height);
+    else if (kind == QLatin1String("mast"))
+        mast(shapes, height);
+    else if (kind == QLatin1String("cross"))
+        cross(shapes, height);
+    else if (kind == QLatin1String("fountain"))
+        fountain(shapes);
+    else if (kind == QLatin1String("bowbridge"))
+        bowBridge(shapes);
+    else if (kind == QLatin1String("windmill"))
+        windmill(shapes);
+    else if (kind == QLatin1String("chapel"))
+        snowChapel(shapes);
+    else if (kind == QLatin1String("chalet"))
+        chalet(shapes);
+    else if (kind == QLatin1String("dome"))
+        oratory(shapes);
+    else if (kind == QLatin1String("lattice"))
+        latticeTower(shapes, height);
+    else if (kind == QLatin1String("castle"))
+        castle(shapes, height);
+    return shapes.vertices;
+}
+
+QVector<Vertex> tree(int kind, bool near)
+{
+    Builder shapes;
+    switch (kind) {
+    case 0:
+        broadleaf(shapes, near, QColor(0x5a, 0x45, 0x33), QColor(0x3d, 0x7a, 0x2a), 0.42f, {0, 0.64f, 0},
+                  QVector3D(0.32f, 0.3f, 0.32f), 11);
+        break;
+    case 1:
+        broadleaf(shapes, near, QColor(0x4f, 0x3d, 0x2e), QColor(0x2e, 0x6b, 0x2c), 0.4f, {0, 0.66f, 0},
+                  QVector3D(0.3f, 0.32f, 0.3f), 29);
+        break;
+    case 2:   // a plane tree: pale bark, a lighter crown
+        broadleaf(shapes, near, QColor(0xb8, 0xae, 0x8c), QColor(0x7f, 0x95, 0x3a), 0.5f, {0, 0.7f, 0},
+                  QVector3D(0.34f, 0.27f, 0.34f), 47);
+        break;
+    case 3:
+        conifer(shapes, near, QColor(0x1f, 0x4f, 0x2c), 1.0f, 5);
+        break;
+    case 4:
+        conifer(shapes, near, QColor(0x1d, 0x45, 0x2a), 0.85f, 9);
+        break;
+    case 5:
+        olive(shapes, near);
+        break;
+    case 6:
+        stonePine(shapes, near);
+        break;
+    case 7:
+        cypress(shapes, near);
+        break;
+    default:
+        palm(shapes, near);
+        break;
+    }
+    // The alpha byte says which: the shader shows the near shape close up, the other far away.
+    for (Vertex &vertex : shapes.vertices)
+        vertex.rgba = (vertex.rgba & 0x00ffffffu) | (near ? 0xff000000u : 0u);
+    return shapes.vertices;
+}
+
+QVector<Vertex> prop(int kind)
+{
+    Builder shapes;
+    if (kind == 0) {
+        shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
+        shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
+    } else {
+        const QColor iron(0x2e, 0x31, 0x36);
+        shapes.tube({0, 0, 0}, {0, 4.25f, 0}, 0.09f, 0.06f, iron, 8);
+        shapes.box({0, 4.2f, 0}, {0.44f, 0.12f, 0.44f}, iron);
+        shapes.box({0, 4.32f, 0}, {0.3f, 0.45f, 0.3f}, QColor(0xf4, 0xe6, 0xb8));
+        shapes.pyramid({0, 4.77f, 0}, 0.46f, 0.46f, 0.16f, iron);
+    }
+    return shapes.vertices;
+}
+
+} // namespace GpuShapes

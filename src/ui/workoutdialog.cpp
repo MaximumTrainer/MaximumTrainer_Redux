@@ -108,6 +108,8 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
 
     ui->setupUi(this);
     this->setFocusPolicy(Qt::ClickFocus);
+    // A course ride draws on the graphics card: the window has to open ready for it.
+    RaceView::prepareWindowForGpu(this);
 
     // The embedded QWebEngineView needs a native window. Mark its container
     // native so Qt attaches it here rather than recreating the whole dialog's
@@ -3433,6 +3435,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
 
 void WorkoutDialog::showRaceView() {
     m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
+    m_raceView->prepareGpu();
     if (account->weight_kg > 0.0)
         m_raceView->setFtpWattsPerKg(account->FTP / account->weight_kg);   // sprints show in red
     m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));
@@ -3546,7 +3549,7 @@ void WorkoutDialog::stepRace() {
     // After a workout on a course you ride on along the road.
     const bool ridingOn = (m_workoutOnCourse || m_courseRidingOn) && isWorkoutOver;
     if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
-        m_raceView->update();
+        m_raceView->nextFrame();
         return;
     }
     // A PC that cannot paint 30 a second gets an even 20 rather than an uneven mix.
@@ -3562,7 +3565,7 @@ void WorkoutDialog::stepRace() {
     m_race->step((std::min)(dtSec, 1.0));
     m_raceView->addRideTime((std::min)(dtSec, 1.0));
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
-        m_raceView->update();
+        m_raceView->nextFrame();
         return;
     }
     noteCourseRecords();
@@ -3573,7 +3576,7 @@ void WorkoutDialog::stepRace() {
         achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
         workoutOver();   // save, upload and show the summary, as for a workout
     }
-    m_raceView->update();
+    m_raceView->nextFrame();
 }
 
 double WorkoutDialog::raceTrainerSlopePercent() const {

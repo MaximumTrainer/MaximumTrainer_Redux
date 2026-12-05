@@ -1,0 +1,21 @@
+layout(std140, binding = 0) uniform Frame {
+    mat4 viewProjection;   // world (metres from you: x east, y up, z south) to clip space
+    mat4 screen;           // screen (0..1, y down) to clip space
+    vec4 originEye;        // your map point (x east, y north), the eye's map point
+    vec4 params;           // your elevation, elevation scale, Earth radius, haze distance
+    vec4 hazeColour;
+    vec4 skyTop;
+    vec4 skyHorizon;
+    vec4 skyBand;          // the horizon and the top of the view, as screen fractions
+    vec4 cameraRight;      // across the view, level (xyz); how far trees are drawn (w)
+    vec4 props;            // how far posts and lamps are drawn, metres a pixel spans 1 m away
+    vec4 tint;             // the whole view is multiplied by it: dawn, dusk, night
+    vec4 cameraUp;         // the camera's up (xyz), tan of half the view's height (w)
+    vec4 cameraForward;    // where it looks (xyz), the view's width over its height (w)
+    vec4 sun;              // towards the sun (xyz), 1 when it is up (w)
+    vec4 sunColour;
+    vec4 cloudTop;
+    vec4 cloudUnder;
+    vec4 clouds[18];       // degrees: azimuth, elevation, half the width and height around it
+    vec4 puffs[108];       // six to a cloud, the shade under it first: offset azimuth, elevation, radii, in degrees
+} frame;

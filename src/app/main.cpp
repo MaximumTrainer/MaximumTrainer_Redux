@@ -375,6 +375,18 @@ int main(int argc, char *argv[]) {
         constexpr double kHoldAtLineSec = 4.0;
         RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
         for (const RaceBot &bot : RaceBot::defaultField(42)) race.addBot(bot);
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_GHOST")) {
+            RaceSimulation best(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+            const double ghostWattsPerKg = qEnvironmentVariable("MT_PREVIEW_GHOST").toDouble();
+            best.setYourPower((ghostWattsPerKg > 0.0 ? ghostWattsPerKg : 3.3) * kRiderKg);
+            while (!best.youFinished())
+                best.step(0.25);
+            for (const RaceSimulation::ClimbEffort &effort : best.climbEfforts()) {
+                const RaceCourse::NamedClimb &climb = course->climbs().at(effort.climb);
+                if (!race.hasClimbGhost(climb.key))
+                    race.setClimbGhost(climb.key, RaceGhost(effort.track, effort.seconds, climb.lengthM));
+            }
+        }
         RaceView view(&race);
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
@@ -392,6 +404,12 @@ int main(int argc, char *argv[]) {
             race.step(0.25);
             view.addRideTime(0.25);
         }
+        // The GPU course view needs a window: show it (MT_COURSE_GPU=0 keeps the CPU, unshown).
+        if (RaceView::gpuWanted()) {
+            view.prepareGpu();
+            view.show();
+            QCoreApplication::processEvents();
+        }
         int frame = 0;
         QElapsedTimer grabTimer;
         double grabWorstMs = 0.0;
@@ -403,9 +421,10 @@ int main(int argc, char *argv[]) {
             grabWorstMs = std::max(grabWorstMs, ms);
             grabTotalMs += ms;
             if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING") && frame % 50 == 49)
-                qInfo().noquote() << QStringLiteral("frames to %1 at %2 m: %3 ms average, %4 ms worst")
+                qInfo().noquote() << QStringLiteral("frames to %1 at %2 m: %3 ms average, %4 ms worst (paint %5 ms, GPU record %6 ms)")
                                          .arg(frame + 1).arg(race.you().distanceM, 0, 'f', 0)
-                                         .arg(grabTotalMs / 50, 0, 'f', 1).arg(grabWorstMs, 0, 'f', 1);
+                                         .arg(grabTotalMs / 50, 0, 'f', 1).arg(grabWorstMs, 0, 'f', 1)
+                                         .arg(view.recentPaintMs(), 0, 'f', 1).arg(view.gpuRecordMs(), 0, 'f', 2);
             if (frame % 50 == 49) { grabTotalMs = 0.0; grabWorstMs = 0.0; }
             if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_TIMING")) { ++frame; return; }
             shot.save(QStringLiteral("%1/frame-%2.png").arg(outDir).arg(frame++, 5, 10, QLatin1Char('0')));
@@ -526,6 +545,19 @@ int main(int argc, char *argv[]) {
         if (idx >= 0 && idx + 1 < cliArgs.size() && !cliArgs.at(idx + 1).startsWith(QLatin1Char('-')))
             outDir = cliArgs.at(idx + 1);
         QMetaObject::invokeMethod(w, "runDeviceSessionCheck", Qt::QueuedConnection, Q_ARG(QString, outDir));
+        return app.exec();
+    }
+
+    if (cliArgs.contains(QLatin1String("--ride-course"), Qt::CaseInsensitive)) {
+        splash.hide();
+        MainWindow *w = launchMainWindow();
+        const int idx = cliArgs.indexOf(QLatin1String("--ride-course"));
+        const QString courseId = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("mont-ventoux");
+        const QString outDir = idx + 2 < cliArgs.size() ? cliArgs.at(idx + 2)
+                                                        : QCoreApplication::applicationDirPath() + QLatin1String("/ride-course");
+        const int seconds = idx + 3 < cliArgs.size() ? cliArgs.at(idx + 3).toInt() : 30;
+        QMetaObject::invokeMethod(w, "runCourseCheck", Qt::QueuedConnection, Q_ARG(QString, courseId),
+                                  Q_ARG(QString, outDir), Q_ARG(int, std::max(5, seconds)));
         return app.exec();
     }
 

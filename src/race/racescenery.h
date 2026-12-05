@@ -125,6 +125,18 @@ public:
     const QVector<Lamp> &lamps() const { return m_lamps; }
     const QVector<MappedTree> &mappedTrees() const { return m_mappedTrees; }
     double highestM() const { return m_highestM; }
+    /// Where a height grid's samples are: sample (col, row) sits at
+    /// (x0 + (col + 0.5) step, y0 + (row + 0.5) step) on the map.
+    struct GridExtent {
+        double x0 = 0.0;
+        double y0 = 0.0;
+        double step = 1.0;
+        int cols = 0;
+        int rows = 0;
+    };
+    /// The coarse grid over the whole map, and the fine one along the road.
+    GridExtent terrainGrid() const { return {m_terrain.x0, m_terrain.y0, m_terrain.step, m_terrain.cols, m_terrain.rows}; }
+    GridExtent roadsideGrid() const { return {m_roadside.x0, m_roadside.y0, m_roadside.step, m_roadside.cols, m_roadside.rows}; }
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }

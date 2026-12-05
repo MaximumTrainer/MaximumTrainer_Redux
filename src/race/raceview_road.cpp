@@ -1,4 +1,5 @@
 #include "raceview.h"
+#include "gpushapes.h"
 
 #include "racecolours.h"
 #include "racepose.h"
@@ -166,10 +167,11 @@ struct RiderLook {
 // through the frame (tilted when leaning). Out of the saddle the bike rocks
 // from side to side with each stroke while the rider stays over it. Returns
 // the screen y of the top of the helmet (for the name tag), or nothing when
-// off screen.
+// off screen. Without \a bodyToo only the race number is painted: the
+// graphics card draws the rest (buildRider).
 std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVector3D &ground, const QVector3D &forward,
                                 const QVector3D &right, const QVector3D &up, const QVector3D &cameraForward,
-                                const RiderLook &look)
+                                const RiderLook &look, bool bodyToo = true)
 {
     const auto groundOnScreen = lens.project(ground);
     if (!groundOnScreen)
@@ -209,6 +211,8 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         return outline;
     };
     auto stroke = [&](const QColor &colour, double widthM, std::initializer_list<std::optional<QPointF>> points) {
+        if (!bodyToo)
+            return;
         QPolygonF line;
         for (const auto &projected : points) {
             if (!projected)
@@ -221,11 +225,11 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     };
 
     painter.setPen(Qt::NoPen);
-    if (!look.ghost) {
+    if (!look.ghost && bodyToo) {
         painter.setBrush(QColor(0, 0, 0, 70));
         painter.drawPolygon(ring(0.75, 0.3));
     }
-    if (look.drafting) {
+    if (look.drafting && bodyToo) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(kDraft, std::max(1.5, 0.06 * pxPerM)));
         painter.drawPolygon(ring(0.95, 0.5));
@@ -234,10 +238,12 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         const auto body = at(0.0, 0.0, 0.8);
         if (!body)
             return std::nullopt;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(look.jersey);
         const double radius = std::max(1.5, 0.35 * pxPerM);
-        painter.drawEllipse(*body, radius, radius * 1.5);
+        if (bodyToo) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(look.jersey);
+            painter.drawEllipse(*body, radius, radius * 1.5);
+        }
         return body->y() - radius * 1.5;
     }
 
@@ -245,6 +251,8 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
     constexpr double kWheelR = 0.34;
     constexpr double kHubM = 0.5;
     for (const double hub : {-kHubM, kHubM}) {
+        if (!bodyToo)
+            break;
         QPolygonF wheel;
         for (int step = 0; step <= 16; ++step) {
             const double angle = step * M_PI / 8.0;
@@ -330,8 +338,10 @@ std::optional<double> drawRider(QPainter &painter, const Lens &lens, const QVect
         return std::nullopt;
     const double headR = lens.pixels(0.12, head->second);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(look.jersey.darker(140));
-    painter.drawEllipse(head->first, headR, headR);
+    if (bodyToo) {
+        painter.setBrush(look.jersey.darker(140));
+        painter.drawEllipse(head->first, headR, headR);
+    }
 
     // The race number on the back, while you see the rider's back.
     const double fromBehind = QVector3D::dotProduct(forward, cameraForward);
@@ -626,7 +636,7 @@ private:
 // rises above all that is nearer. Cheap enough to redo every frame.
 void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRectF &area, const Lens &lens,
                   const QVector3D &eye, const RaceScenery::Surroundings &land, const QPointF &origin,
-                  double originElevation)
+                  double originElevation, bool skylineOnly = false)
 {
     const int width = static_cast<int>(std::ceil(area.width() / kTerrainPixel));
     const int height = static_cast<int>(std::ceil(area.height() / kTerrainPixel));
@@ -686,6 +696,11 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
             const int top = std::max(0, static_cast<int>(std::ceil(topExact)));
             if (top >= limit)
                 continue;
+            if (skylineOnly) {
+                limit = top;
+                skyline.reach(column, step, limit);
+                continue;
+            }
             const quint32 rgb = distance < 1500.0 ? land.smoothColourAt(map) : land.colourAt(map);
             double light = 1.0;
             if (distance < 3000.0) {
@@ -724,6 +739,8 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
             skyline.reach(column, step, limit);
         }
         skyline.reach(column, step, limit, true);
+        if (skylineOnly)
+            return;
         // Past the end of the map, level haze down to the horizon.
         for (int row = horizonRow; row < limit; ++row)
             pixels[row * stride + column] = farHaze;
@@ -750,6 +767,8 @@ void paintTerrain(QPainter &painter, QImage &buffer, Skyline &skyline, const QRe
 #else
     drawColumns(0, width);
 #endif
+    if (skylineOnly)
+        return;
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(area.left(), area.top(), width * kTerrainPixel, height * kTerrainPixel), buffer);
@@ -1717,6 +1736,8 @@ DayLight dayLightAt(double hour)
     };
     hour = std::clamp(hour, 0.0, 24.0);
     const Key *after = std::find_if(std::begin(keys), std::end(keys), [hour](const Key &key) { return key.hour >= hour; });
+    if (after == std::end(keys))
+        after = std::end(keys) - 1;
     const Key *before = after == std::begin(keys) ? after : after - 1;
     const double share = after->hour > before->hour ? (hour - before->hour) / (after->hour - before->hour) : 0.0;
     return {fade(before->top, after->top, share), fade(before->horizon, after->horizon, share),
@@ -1802,6 +1823,10 @@ bool treePictures()
 }
 
 enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm };
+// In TreePicture's order.
+constexpr std::array<const char *, 9> kTreePicturePaths = {
+    ":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png", ":/trees/plane.png", ":/trees/conifer-a.png",
+    ":/trees/conifer-b.png", ":/trees/olive.png", ":/trees/stone-pine.png", ":/trees/cypress.png", ":/trees/palm.png"};
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -1826,6 +1851,36 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
     if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
         return TreePicture::Plane;
     return broadleaf;
+}
+
+// How many trees the ground grows beside the road, how far out and how tall.
+struct TreeKind {
+    int copies = 1;           // tries per slot and side
+    double chance = 0.55;
+    double reachM = 14.0;     // how far from the verge they stand
+    double minHeightM = 5.0;
+    double extraHeightM = 5.0;
+    double coniferShare = 0.0;
+};
+TreeKind treesFor(Cover cover, double elevationM)
+{
+    const double mountain = std::clamp((elevationM - 700.0) / 600.0, 0.0, 1.0);
+    switch (cover) {
+    case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
+    case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
+    case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
+    case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
+    case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
+    case Cover::Farmland:
+    case Cover::Vineyard: return TreeKind{1, 0.06, 30.0, 5.0, 5.0, 0.0};
+    case Cover::Town: return TreeKind{1, 0.2, 6.0, 6.0, 4.0, 0.0};
+    case Cover::Rock:
+    case Cover::Limestone:
+    case Cover::Snow:
+    case Cover::Water: return TreeKind{0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    case Cover::Unknown: break;
+    }
+    return TreeKind{};
 }
 
 // How tall a kind of tree stands next to the scatter's height for its ground.
@@ -1856,13 +1911,8 @@ void drawTreePicture(QPainter &painter, const QPointF &foot, double heightPx, Tr
     static Level levels[kPictures][kLevels];
     static bool loaded = false;
     if (!loaded) {
-        static const char *const paths[kPictures] = {":/trees/broadleaf-a.png", ":/trees/broadleaf-b.png",
-                                                     ":/trees/plane.png", ":/trees/conifer-a.png",
-                                                     ":/trees/conifer-b.png", ":/trees/olive.png",
-                                                     ":/trees/stone-pine.png", ":/trees/cypress.png",
-                                                     ":/trees/palm.png"};
         for (int pictureIndex = 0; pictureIndex < kPictures; ++pictureIndex) {
-            const QImage source = QImage(QString::fromLatin1(paths[pictureIndex]))
+            const QImage source = QImage(QString::fromLatin1(kTreePicturePaths.at(pictureIndex)))
                                       .convertToFormat(QImage::Format_ARGB32_Premultiplied);
             for (int level = 0; level < kLevels; ++level) {
                 const int levelHeight = std::max(1, source.height() >> level);
@@ -1923,6 +1973,930 @@ void drawLamp(QPainter &painter, const QPointF &foot, double pxPerM, double haze
 
 } // namespace
 
+RaceView::CameraPose RaceView::moveCamera() const
+{
+    const RaceCourse &course = m_race->course();
+    const double yourDistance = std::max(-kStartGridM, m_race->riders().constFirst().distanceM);
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const double raceSec = m_race->elapsedSec();
+    const QPointF origin = project(yourDistance);
+    const double originElevation = course.elevationAt(yourDistance);
+    auto height = [&](double distance) {
+        return (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) - originElevation) * kElevationScale;
+    };
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    // The camera faces where the road will be a little further on and turns
+    // towards it smoothly, so it swings round a hairpin instead of snapping.
+    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
+    const QPointF here = heading(yourDistance);
+    const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
+                                                                    : std::atan2(here.y(), here.x());
+    const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
+    const double cameraStepSec = raceSec - m_cameraRaceSec;
+    if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
+        m_cameraYaw = wantedYaw;
+        m_cameraPitch = wantedPitch;
+    } else {
+        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
+        m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
+        m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
+    }
+    m_cameraRaceSec = raceSec;
+    const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
+    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
+        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
+    const QVector3D target = facing * static_cast<float>(kLookAheadM)
+        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
+    return {origin, originElevation, eye, target};
+}
+
+namespace {
+quint32 packColour(const QColor &colour)
+{
+    return static_cast<quint32>(colour.red()) | (static_cast<quint32>(colour.green()) << 8)
+        | (static_cast<quint32>(colour.blue()) << 16) | (static_cast<quint32>(colour.alpha()) << 24);
+}
+
+// Triangles for the graphics card, each face lit by the sun.
+class RiderMesh
+{
+public:
+    /// A \a glow mesh is light added onto what is behind it, in one colour.
+    RiderMesh(QVector<RaceView::GpuVertex> &out, double opacity, std::optional<QColor> glow = std::nullopt)
+        : m_out(out), m_opacity(opacity), m_glow(glow)
+    {
+    }
+    /// Every lit face also casts its shadow along \a toSun onto the road's
+    /// plane through \a ground, into \a shadows.
+    void castShadows(QVector<RaceView::GpuVertex> *shadows, const QVector3D &toSun, const QVector3D &ground,
+                     const QVector3D &roadUp, const QColor &shade)
+    {
+        m_shadows = shadows;
+        m_toSun = toSun;
+        m_shadowGround = ground;
+        m_roadUp = roadUp;
+        m_shadowRgba = packColour(shade);
+    }
+
+    /// A face of a shape around \a inside, lit on its outer side.
+    void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
+                  const QColor &colour)
+    {
+        QVector3D normal = QVector3D::crossProduct(b - a, c - a);
+        if (normal.lengthSquared() < 1e-12f)
+            return;
+        normal.normalize();
+        if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
+            normal = -normal;
+        if (m_shadows) {
+            const float towardsUp = QVector3D::dotProduct(m_toSun, m_roadUp);
+            for (const QVector3D *corner : {&a, &b, &c}) {
+                const float over = QVector3D::dotProduct(*corner - m_shadowGround, m_roadUp);
+                const QVector3D cast = *corner - m_toSun * (over / towardsUp);
+                m_shadows->append({cast.x(), cast.y(), cast.z(), m_shadowRgba});
+            }
+        }
+        const double sun = std::max(0.0f, QVector3D::dotProduct(normal, kSun));
+        const double sky = 0.5 + 0.5 * normal.y();
+        add(a, b, c, colour, 0.42 + 0.18 * sky + 0.5 * sun);
+    }
+    /// A flat shape on the ground, unlit.
+    void flat(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour) { add(a, b, c, colour, 1.0); }
+    /// A tube from \a from to \a to, \a sides round, \a radius at each end.
+    void tube(const QVector3D &from, const QVector3D &to, double fromRadius, double toRadius, const QColor &colour, int sides = 6)
+    {
+        const QVector3D axis = to - from;
+        if (axis.lengthSquared() < 1e-8f)
+            return;
+        const QVector3D along = axis.normalized();
+        const QVector3D helper = std::abs(along.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
+        const QVector3D first = QVector3D::crossProduct(along, helper).normalized();
+        const QVector3D second = QVector3D::crossProduct(along, first);
+        auto rim = [&](const QVector3D &centre, double radius, int step) {
+            const double angle = 2.0 * M_PI * step / sides;
+            return centre + (first * static_cast<float>(std::cos(angle)) + second * static_cast<float>(std::sin(angle)))
+                * static_cast<float>(radius);
+        };
+        const QVector3D middle = (from + to) / 2.0f;
+        for (int step = 0; step < sides; ++step) {
+            const QVector3D a = rim(from, fromRadius, step), b = rim(from, fromRadius, step + 1);
+            const QVector3D c = rim(to, toRadius, step + 1), d = rim(to, toRadius, step);
+            triangle(a, b, c, middle, colour);
+            triangle(a, c, d, middle, colour);
+            triangle(from, b, a, middle, colour);
+            triangle(to, d, c, middle, colour);
+        }
+    }
+    /// A ball, a little squashed along \a up by \a squash.
+    void ball(const QVector3D &centre, double radius, const QColor &colour, const QVector3D &up = {0, 1, 0}, double squash = 1.0)
+    {
+        constexpr int kRings = 5;
+        constexpr int kSegments = 8;
+        const QVector3D helper = std::abs(up.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
+        const QVector3D first = QVector3D::crossProduct(up, helper).normalized();
+        const QVector3D second = QVector3D::crossProduct(up, first);
+        auto at = [&](int ring, int segment) {
+            const double polar = M_PI * ring / kRings;
+            const double around = 2.0 * M_PI * segment / kSegments;
+            return centre + (up * static_cast<float>(std::cos(polar) * squash)
+                             + (first * static_cast<float>(std::cos(around)) + second * static_cast<float>(std::sin(around)))
+                                 * static_cast<float>(std::sin(polar)))
+                * static_cast<float>(radius);
+        };
+        for (int ring = 0; ring < kRings; ++ring)
+            for (int segment = 0; segment < kSegments; ++segment) {
+                triangle(at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1), centre, colour);
+                triangle(at(ring, segment), at(ring + 1, segment + 1), at(ring, segment + 1), centre, colour);
+            }
+    }
+
+private:
+    static inline const QVector3D kSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+    void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour, double light)
+    {
+        const QColor &shade = m_glow ? *m_glow : colour;
+        const double alpha = shade.alphaF() * m_opacity;
+        // Premultiplied, as the pipeline blends; a glow covers little and adds its light.
+        auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * light * alpha)), 0, 255); };
+        const double cover = m_glow ? 0.3 * alpha : alpha;
+        const QColor lit(channel(shade.red()), channel(shade.green()), channel(shade.blue()),
+                         std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
+        const quint32 rgba = packColour(lit);
+        for (const QVector3D *corner : {&a, &b, &c})
+            m_out.append({corner->x(), corner->y(), corner->z(), rgba});
+    }
+    QVector<RaceView::GpuVertex> &m_out;
+    double m_opacity;
+    std::optional<QColor> m_glow;
+    QVector<RaceView::GpuVertex> *m_shadows = nullptr;
+    QVector3D m_toSun, m_shadowGround, m_roadUp;
+    quint32 m_shadowRgba = 0;
+};
+
+// Where a solid rider's race number and name tag go.
+struct RiderMarks {
+    QVector3D backCentre;   // on the jersey, between the hips and the shoulders
+    QVector3D backOut;      // out of the back
+    QVector3D backUp;       // along the back, to the shoulders
+    QVector3D across;       // to the rider's right
+    QVector3D headTop;
+};
+
+// The rider drawRider paints, as solid shapes for the graphics card: the same
+// skeleton, poses and pedalling, seen from any side and lit by the sun. A
+// ghost is a glow of light in its colour.
+RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
+                      const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near,
+                      QVector<RaceView::GpuVertex> *shadows = nullptr, const QVector3D &toSun = {})
+{
+    // The tyres roll on the road's surface, which lies a few centimetres over the ground.
+    constexpr float kRoadSurfaceM = 0.05f;
+    const QVector3D ground = groundUnderRoad + QVector3D(0, kRoadSurfaceM, 0);
+    RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
+    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
+    const bool sprint = look.pose == Pose::Sprinting;
+    const double drive = -std::cos(look.pedalPhase);
+    const double rock = sprint ? -rockAmplitude * drive : rockAmplitude * std::sin(look.pedalPhase);
+    auto tilted = [&](double angle) {
+        return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
+    };
+    const QVector3D bikeUp = tilted(rock);
+    const QVector3D bodyUp = tilted((sprint ? -0.15 : -0.25) * rock);
+    auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
+        const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
+        return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
+            + upAxis * static_cast<float>(upM);
+    };
+    const QVector3D level(0, 1, 0);
+    auto at = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bikeUp); };
+    auto body = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bodyUp); };
+    const int sides = near ? 6 : 4;
+
+    // The shadow and, under you while drafting, the draft ring: flat on the road.
+    auto ring = [&](double alongR, double acrossR, double lift, int step) {
+        const double angle = step * M_PI / 12.0;
+        return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
+    };
+    constexpr double kOverRoadM = 0.03;   // over the road's paint
+    // A pool of shade under the bike and, in the sun, the rider's own shape
+    // cast on the road: drawn as shadows, which darken the road only once
+    // where they overlap.
+    constexpr int kShadowAlpha = 100;
+    if (!look.ghost) {
+        QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
+        RiderMesh pool(shade, opacity);
+        for (int step = 0; step < 24; ++step)
+            pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step), ring(0.75, 0.3, kOverRoadM, step + 1),
+                      QColor(0, 0, 0, kShadowAlpha));
+        if (shadows && !toSun.isNull()) {
+            const QVector3D roadUp = QVector3D::crossProduct(right, forward).normalized();
+            mesh.castShadows(shadows, toSun, ground + roadUp * static_cast<float>(kOverRoadM), roadUp,
+                             QColor(0, 0, 0, static_cast<int>(std::lround(kShadowAlpha * opacity))));
+        }
+    }
+    if (look.drafting)
+        for (int step = 0; step < 24; ++step) {
+            const double lift = kOverRoadM + 0.005;
+            const QVector3D a = ring(0.9, 0.46, lift, step), b = ring(0.9, 0.46, lift, step + 1);
+            const QVector3D c = ring(1.0, 0.54, lift, step + 1), d = ring(1.0, 0.54, lift, step);
+            mesh.flat(a, b, c, kDraft);
+            mesh.flat(a, c, d, kDraft);
+        }
+
+    // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
+    constexpr double kWheelR = 0.34;
+    constexpr double kHubM = 0.5;
+    const int wheelSteps = near ? 16 : 10;
+    const QColor rim(0x6a, 0x6e, 0x76);
+    for (const double hub : {-kHubM, kHubM}) {
+        auto onWheel = [&](double radius, int step) {
+            const double angle = 2.0 * M_PI * step / wheelSteps;
+            return at(hub + radius * std::cos(angle), 0.0, kWheelR + radius * std::sin(angle));
+        };
+        for (int step = 0; step < wheelSteps; ++step) {
+            mesh.tube(onWheel(kWheelR - 0.012, step), onWheel(kWheelR - 0.012, step + 1), 0.016, 0.016, kTyre, 4);
+            if (near)
+                mesh.tube(onWheel(kWheelR - 0.05, step), onWheel(kWheelR - 0.05, step + 1), 0.012, 0.012, rim, 4);
+        }
+        if (near)
+            for (int spoke = 0; spoke < 4; ++spoke)
+                mesh.tube(at(hub, 0, kWheelR), onWheel(kWheelR - 0.05, spoke * wheelSteps / 4), 0.004, 0.004, rim, 3);
+        mesh.tube(at(hub, -0.05, kWheelR), at(hub, 0.05, kWheelR), 0.02, 0.02, kTyre, 4);
+    }
+    // Frame, fork, seat post and saddle, bars.
+    const QColor frame(0x3a, 0x3d, 0x44);
+    const QColor tape(0x22, 0x23, 0x27);
+    const QVector3D bottomBracket = at(-0.05, 0, 0.3);
+    const QVector3D seatTop = at(-0.2, 0, 0.85);
+    const QVector3D headTop = at(0.42, 0, 0.92);
+    for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
+             {at(-kHubM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
+             {bottomBracket, headTop}, {headTop, at(kHubM, 0, kWheelR)}, {at(-kHubM, 0, kWheelR), seatTop},
+             {headTop, at(0.48, 0, 0.95)}})
+        mesh.tube(from, to, 0.02, 0.02, frame, sides);
+    mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
+    mesh.tube(at(0.48, -0.2, 0.95), at(0.48, 0.2, 0.95), 0.016, 0.016, tape, sides);
+    for (const int side : {-1, 1}) {
+        const QVector3D drop[] = {at(0.48, side * 0.2, 0.95), at(0.54, side * 0.2, 0.97), at(0.57, side * 0.2, 0.9),
+                                  at(0.54, side * 0.2, 0.83), at(0.47, side * 0.2, 0.84)};
+        for (int piece = 0; piece + 1 < 5; ++piece)
+            mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
+    }
+
+    struct Stance {
+        double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
+    };
+    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.12, 1.1, 0.46, 1.28, 0.16, 0.13}
+        : look.pose == Pose::Climbing                  ? Stance{0.04, 1.12, 0.3, 1.42, 0.13, 0.16}
+                                                       : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
+    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : 0.0;
+    const double roll = sprint ? drive : 0.0;
+    const double hipAlong = stance.hipAlong;
+    const double hipUp = stance.hipUp - bob;
+    const double shoulderAlong = stance.shoulderAlong;
+    const double shoulderUp = stance.shoulderUp - bob * 0.8;
+
+    // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
+    constexpr double kCrankM = 0.17;
+    const QColor skin(0xd9, 0xa8, 0x82);
+    for (const int side : {-1, 1}) {
+        const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
+        const double footAlong = -0.05 + kCrankM * std::cos(angle);
+        const double footUp = 0.3 + kCrankM * std::sin(angle);
+        const double kneeAlong = (hipAlong + footAlong) / 2.0 + (look.pose == Pose::Seated ? 0.2 : 0.14);
+        const double kneeUp = (hipUp + footUp) / 2.0 + 0.1;
+        const QVector3D hip = body(hipAlong, side * 0.1, hipUp);
+        const QVector3D knee = body(kneeAlong, side * 0.12, kneeUp);
+        const QVector3D foot = at(footAlong, side * 0.12, footUp);
+        mesh.tube(hip, knee, 0.08, 0.055, kShorts, sides);
+        mesh.tube(knee, foot, 0.05, 0.035, near ? skin : kShorts.lighter(130), sides);
+        mesh.tube(at(footAlong - 0.05, side * 0.12, footUp), at(footAlong + 0.08, side * 0.12, footUp), 0.035, 0.03,
+                  Qt::white, 4);
+        mesh.tube(at(-0.05, side * 0.08, 0.3), at(footAlong, side * 0.1, footUp), 0.012, 0.012, frame, 4);
+    }
+
+    // The back, shoulders, arms to the bars (in the drops for a sprint), the helmet.
+    const QColor jersey = look.sprintFlash ? kSprint : look.jersey;
+    const QVector3D hipCentre = body(hipAlong + 0.02, 0, hipUp + 0.04);
+    const QVector3D shoulderCentre = body(shoulderAlong, 0, shoulderUp);
+    mesh.tube(hipCentre, shoulderCentre, 0.15, 0.17, jersey, near ? 8 : 5);
+    auto shoulderOn = [&](int side) {
+        const double pull = side * roll;
+        return body(shoulderAlong + 0.05 * pull, side * 0.17, shoulderUp - 0.01 - 0.06 * pull);
+    };
+    mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
+    for (const int side : {-1, 1}) {
+        const QVector3D shoulder = shoulderOn(side);
+        const QVector3D hand = sprint ? at(0.53, side * 0.2, 0.86) : at(0.52, side * 0.2, 0.97);
+        const QColor sleeve = jersey.darker(115);
+        if (sprint) {
+            const double pull = side * roll;
+            const QVector3D elbow = body(0.38 - 0.04 * pull, side * (0.3 + 0.07 * pull), 0.98 - 0.05 * pull);
+            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
+            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
+        } else {
+            const QVector3D elbow = (shoulder + hand) / 2.0f - bodyUp * 0.04f;
+            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
+            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
+        }
+    }
+    const QVector3D head = point(shoulderAlong + stance.headAlong, sprint ? 0.02 * roll : 0.0,
+                                 shoulderUp + stance.headUp + bob * 0.5, bodyUp);
+    mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
+    mesh.ball(head, 0.11, skin, bodyUp);
+    // The helmet: a shell over the top of the head, stretched back.
+    mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, look.jersey.darker(140), bodyUp, 0.8);
+
+    RiderMarks marks;
+    const QVector3D backAlong = (shoulderCentre - hipCentre).normalized();
+    marks.across = QVector3D::crossProduct(forward, bodyUp).normalized();
+    QVector3D backOut = QVector3D::crossProduct(marks.across, backAlong).normalized();
+    if (QVector3D::dotProduct(backOut, bodyUp) < 0.0f)
+        backOut = -backOut;
+    marks.backOut = backOut;
+    marks.backUp = backAlong;
+    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.17f;
+    marks.headTop = head + bodyUp * 0.17f;
+    return marks;
+}
+} // namespace
+
+QStringList RaceView::gpuTreePictures()
+{
+    QStringList paths;
+    for (const char *path : kTreePicturePaths)
+        paths.append(QString::fromLatin1(path));
+    return paths;
+}
+
+const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
+{
+    if (m_gpuLandmarksBuilt)
+        return m_gpuLandmarks;
+    m_gpuLandmarksBuilt = true;
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    if (!land)
+        return m_gpuLandmarks;
+    // The road sampled every 10 m, to find where it passes nearest each landmark.
+    const RaceCourse &course = m_race->course();
+    const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
+    QVector<QPointF> road;
+    const auto samples = static_cast<qsizetype>(roadM / 10.0);
+    for (qsizetype sample = 0; sample <= samples; ++sample)
+        road.append(project(10.0 * static_cast<double>(sample)));
+    m_landmarkRoadAhead.clear();
+    m_landmarkRoadAt.clear();
+    for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
+        qsizetype nearest = 0;
+        double nearestM = std::numeric_limits<double>::max();
+        for (qsizetype index = 0; index < road.size(); ++index) {
+            const QPointF offset = road.at(index) - mark.position;
+            const double squared = QPointF::dotProduct(offset, offset);
+            if (squared < nearestM) {
+                nearestM = squared;
+                nearest = index;
+            }
+        }
+        const QPointF ahead = road.size() > 1 ? road.at(std::min(nearest + 1, road.size() - 1)) - road.at(std::max<qsizetype>(nearest - 1, 0))
+                                              : QPointF(0, 1);
+        const double length = std::hypot(ahead.x(), ahead.y());
+        m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
+        m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
+        const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
+        if (shape.isEmpty())
+            continue;
+        // Its front (+z) turned to the road; across it, the right of someone facing it.
+        QPointF front = road.isEmpty() ? QPointF(0, -1) : road.at(nearest) - mark.position;
+        const double frontLength = std::hypot(front.x(), front.y());
+        front = frontLength > 0.5 ? front / frontLength : QPointF(0, -1);
+        const QPointF side(-front.y(), front.x());
+        for (const GpuShapes::Vertex &vertex : shape) {
+            const QPointF at = mark.position + side * vertex.x + front * vertex.z;
+            const QPointF normal = side * vertex.nx + front * vertex.nz;
+            m_gpuLandmarks.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(mark.baseM),
+                                   vertex.y, static_cast<float>(normal.x()), vertex.ny, static_cast<float>(-normal.y()),
+                                   vertex.rgba});
+        }
+    }
+    return m_gpuLandmarks;
+}
+
+const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
+{
+    if (m_gpuBuildingsBuilt)
+        return m_gpuBuildings;
+    m_gpuBuildingsBuilt = true;
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    if (!land)
+        return m_gpuBuildings;
+    const HouseStyle style = houseStyleNamed(land->houseStyle());
+    const bool shuttered = style == HouseStyle::Riviera || style == HouseStyle::Provence;
+    const double houseBelowM = shuttered ? 22.0 : 13.0;
+    constexpr double kFloorM = 3.4;
+    const QVector3D sunDirection = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+    // A landmark is a model of its own: the map's building parts that make
+    // it up (the Eiffel Tower is two dozen 330 m blocks) are left out.
+    auto partOfALandmark = [&](const RaceScenery::Surroundings::Building &building) {
+        QPointF middle;
+        for (const QPointF &corner : building.footprint)
+            middle += corner;
+        middle /= static_cast<double>(building.footprint.size());
+        return std::any_of(land->landmarks().cbegin(), land->landmarks().cend(), [&](const auto &mark) {
+            if (mark.kind == QLatin1String("hairpin") || mark.kind == QLatin1String("placesign"))
+                return false;
+            const double reachM = std::max(15.0, 0.5 * mark.heightM);
+            return building.heightM > 0.5 * mark.heightM && QLineF(middle, mark.position).length() < reachM;
+        });
+    };
+    for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
+        const QVector<QPointF> &footprint = building.footprint;
+        const qsizetype count = footprint.size();
+        if (count < 3 || partOfALandmark(building))
+            continue;
+        const double heightM = building.heightM;
+        const double wallHeightM = heightM + 1.0;
+        const QColor wall = QColor::fromRgb(building.wallRgb);
+        const QColor roof = QColor::fromRgb(building.roofRgb);
+        const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
+        const bool rowHouse = (style == HouseStyle::NewYork || style == HouseStyle::Montreal) && heightM < 30.0;
+        const int pick = static_cast<int>((wall.rgb() >> 3) % 3);
+        const QColor shutter = style == HouseStyle::Riviera
+            ? QColor(0x3e, 0x6a, 0x44)
+            : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
+        const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
+        auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
+                          int wallFloors, double sun) {
+            m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
+                                   rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
+                                   static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(sun),
+                                   rowHouse ? 1.0f : 0.0f, static_cast<float>(wallHeightM), shutterRgba});
+        };
+        for (qsizetype index = 0; index < count; ++index) {
+            if (building.hiddenWalls.value(index, false))
+                continue;
+            const QPointF &from = footprint.at(index);
+            const QPointF &to = footprint.at((index + 1) % count);
+            const QPointF edge = to - from;
+            const double wallM = std::hypot(edge.x(), edge.y());
+            if (wallM < 0.01)
+                continue;
+            const double sun = (edge.y() * -0.6 + -edge.x() * 0.8) / wallM;
+            const quint32 rgba = packColour(wall.lighter(static_cast<int>(100 + 22 * sun)));
+            // Towers get a band of glass along each floor; houses separate windows.
+            const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
+            const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
+            const double windows = across;
+            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, sun);
+
+            // What stands out from the wall: plain coloured faces, given by
+            // (share along the wall, metres above the base, metres out).
+            const QPointF outward(edge.y() / wallM, -edge.x() / wallM);
+            using Spot = std::tuple<double, double, double>;
+            // A railing face (railTopM > 0) is cut into bars by the shader close up.
+            auto face = [&](const QColor &colour, std::initializer_list<Spot> corners, double railTopM = 0.0) {
+                const quint32 faceRgba = packColour(colour);
+                const std::vector<Spot> spots(corners);
+                for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2),
+                                             std::size_t(3)}) {
+                    const auto &[u, upM, outM] = spots.at(at);
+                    corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + 1.0, railTopM + 1.0,
+                           railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0);
+                }
+            };
+            for (const auto &shop : building.shopfronts) {
+                if (shop.wall != index)
+                    continue;
+                const double half = shop.widthM / 2.0 / wallM;
+                static const std::array<QColor, 4> kAny = {QColor(0x2f, 0x6f, 0x8f), QColor(0x8a, 0x3b, 0x3b),
+                                                           QColor(0x3e, 0x6b, 0x3a), QColor(0x6b, 0x4a, 0x8a)};
+                const QColor awning = shop.kind == 1 ? QColor(0xb0, 0x30, 0x30)
+                    : shop.kind == 2                 ? QColor(0x2e, 0x6b, 0x3f)
+                    : shop.kind == 3                 ? QColor(0x2e, 0x8b, 0x57)
+                    : shop.kind == 4                 ? QColor(0x23, 0x39, 0x5b)
+                    : shop.kind == 5                 ? QColor(0xc0, 0x7a, 0x2c)
+                    : shop.kind == 6                 ? QColor(0x2c, 0x5f, 0xa8)
+                                                     : kAny.at(static_cast<std::size_t>(shop.alongU * 1000) % 4);
+                const bool striped = shop.kind == 1 || shop.kind == 5;
+                const double glassFrom = shop.alongU - half * 0.85;
+                const double doorFrom = shop.alongU + half * 0.3;
+                const double doorTo = shop.alongU + half * 0.85;
+                const double windowTo = doorFrom - 0.25 / wallM;
+                constexpr double kProudM = 0.03;   // just in front of the wall, so the two never fight
+                face(QColor(0x45, 0x55, 0x63), {{glassFrom, -1.0, kProudM}, {windowTo, -1.0, kProudM}, {windowTo, 2.2, kProudM},
+                                                {glassFrom, 2.2, kProudM}});
+                face(QColor(0x2c, 0x34, 0x3d), {{doorFrom, -1.0, kProudM}, {doorTo, -1.0, kProudM}, {doorTo, 2.1, kProudM},
+                                                {doorFrom, 2.1, kProudM}});
+                constexpr int kStripes = 6;
+                for (int stripe = 0; stripe < kStripes; ++stripe) {
+                    const double stripeFrom = shop.alongU - half + 2.0 * half * stripe / kStripes;
+                    const double stripeTo = shop.alongU - half + 2.0 * half * (stripe + 1) / kStripes;
+                    const QColor colour = striped && stripe % 2 ? QColor(0xf2, 0xee, 0xe6) : awning;
+                    face(colour, {{stripeFrom, 2.75, 0.0}, {stripeTo, 2.75, 0.0}, {stripeTo, 2.35, 0.9}, {stripeFrom, 2.35, 0.9}});
+                    face(colour.darker(125),
+                         {{stripeFrom, 2.35, 0.9}, {stripeTo, 2.35, 0.9}, {stripeTo, 2.15, 0.9}, {stripeFrom, 2.15, 0.9}});
+                }
+            }
+            // Balconies: wooden ones on an Alpine house, stacked iron ones on
+            // a Montreal plex, with its staircase up from the pavement.
+            const bool alpine = style == HouseStyle::Alpine;
+            const bool plex = style == HouseStyle::Montreal && heightM < houseBelowM;
+            const double fromBalconyU = 0.5 / wallM;
+            const double toBalconyU = 1.0 - 0.5 / wallM;
+            if ((alpine || plex) && floors >= 2 && toBalconyU > fromBalconyU) {
+                const QColor frame = alpine ? QColor(0x6a, 0x48, 0x2e) : QColor(0x34, 0x36, 0x3a);
+                const QColor railing = alpine ? QColor(0x7a, 0x56, 0x38) : QColor(0x54, 0x56, 0x5a);
+                const double depthM = alpine ? 1.2 : 1.4;
+                for (int floor = 1; floor < floors && (alpine || floor <= 2); ++floor) {
+                    const double floorM = floor * kFloorM + 0.6;
+                    face(frame, {{fromBalconyU, floorM, 0.0}, {toBalconyU, floorM, 0.0}, {toBalconyU, floorM, depthM},
+                                 {fromBalconyU, floorM, depthM}});
+                    face(frame, {{fromBalconyU, floorM - 0.2, depthM}, {toBalconyU, floorM - 0.2, depthM},
+                                 {toBalconyU, floorM, depthM}, {fromBalconyU, floorM, depthM}});
+                    face(railing, {{fromBalconyU, floorM, depthM}, {toBalconyU, floorM, depthM},
+                                   {toBalconyU, floorM + 1.0, depthM}, {fromBalconyU, floorM + 1.0, depthM}},
+                         alpine ? 0.0 : floorM + 1.0);
+                    for (const double endU : {fromBalconyU, toBalconyU})
+                        face(railing, {{endU, floorM, 0.0}, {endU, floorM, depthM}, {endU, floorM + 1.0, depthM},
+                                       {endU, floorM + 1.0, 0.0}});
+                }
+                constexpr double kRunM = 3.6;
+                const double stairFromU = toBalconyU - kRunM / wallM;
+                if (plex && wallM > 7.0 && stairFromU > fromBalconyU) {
+                    const double landingM = kFloorM + 0.6;
+                    const double innerM = depthM;
+                    const double outerM = depthM + 1.0;
+                    const double topU = toBalconyU - 1.0 / wallM;
+                    face(frame, {{topU, landingM, innerM}, {toBalconyU, landingM, innerM}, {toBalconyU, landingM, outerM},
+                                 {topU, landingM, outerM}});
+                    face(railing, {{stairFromU, 0.0, innerM}, {topU, landingM, innerM}, {topU, landingM, outerM},
+                                   {stairFromU, 0.0, outerM}});
+                    constexpr int kSteps = 14;
+                    for (int step = 1; step < kSteps; ++step) {
+                        const double share = static_cast<double>(step) / kSteps;
+                        const double u = stairFromU + (topU - stairFromU) * share;
+                        const double upM = landingM * share + 0.02;
+                        face(frame, {{u, upM, innerM}, {u + 0.06 / wallM, upM, innerM}, {u + 0.06 / wallM, upM, outerM},
+                                     {u, upM, outerM}});
+                    }
+                    for (const double sideM : {innerM, outerM}) {
+                        face(frame, {{stairFromU, -0.25, sideM}, {topU, landingM - 0.25, sideM}, {topU, landingM, sideM},
+                                     {stairFromU, 0.0, sideM}});
+                        face(frame, {{stairFromU, 0.9, sideM}, {topU, landingM + 0.9, sideM}, {topU, landingM + 0.98, sideM},
+                                     {stairFromU, 0.98, sideM}});
+                    }
+                    face(frame, {{toBalconyU, landingM + 0.9, outerM}, {topU, landingM + 0.9, outerM},
+                                 {topU, landingM + 0.98, outerM}, {toBalconyU, landingM + 0.98, outerM}});
+                }
+            }
+        }
+        if (building.pitched) {
+            // A roof about a third as high as the building is wide.
+            double area = 0.0;
+            for (qsizetype index = 0; index < count; ++index) {
+                const QPointF &p = footprint.at(index);
+                const QPointF &q = footprint.at((index + 1) % count);
+                area += p.x() * q.y() - q.x() * p.y();
+            }
+            const double roofM = std::clamp(0.3 * std::sqrt(std::abs(area) / 2.0), 1.5, 7.0);
+            const QVector3D apex(static_cast<float>(building.centre.x()), static_cast<float>(wallHeightM + roofM),
+                                 static_cast<float>(-building.centre.y()));
+            for (qsizetype index = 0; index < count; ++index) {
+                const QPointF &from = footprint.at(index);
+                const QPointF &to = footprint.at((index + 1) % count);
+                const QVector3D a(static_cast<float>(from.x()), static_cast<float>(wallHeightM), static_cast<float>(-from.y()));
+                const QVector3D b(static_cast<float>(to.x()), static_cast<float>(wallHeightM), static_cast<float>(-to.y()));
+                QVector3D normal = QVector3D::crossProduct(b - a, apex - a);
+                const QVector3D middle = (a + b) / 2.0f;
+                if (QVector3D::dotProduct(normal, QVector3D(middle.x() - apex.x(), 0.0f, middle.z() - apex.z())) < 0.0f)
+                    normal = -normal;
+                const double sun = QVector3D::dotProduct(normal.normalized(), sunDirection);
+                const quint32 rgba = packColour(roof.lighter(static_cast<int>(85 + 35 * sun)));
+                corner(from, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+                corner(to, rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+                corner(building.centre, rgba, 0.0, wallHeightM + roofM, 0.0, -1.0, 0, 0.0);
+            }
+        } else {
+            const quint32 rgba = packColour(roof);
+            for (qsizetype index = 1; index + 1 < count; ++index)
+                for (const qsizetype at : {qsizetype(0), index, index + 1})
+                    corner(footprint.at(at), rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+        }
+    }
+    return m_gpuBuildings;
+}
+
+const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
+{
+    if (m_gpuTreesBuilt)
+        return m_gpuTrees;
+    m_gpuTreesBuilt = true;
+    const RaceCourse &course = m_race->course();
+    const RaceScenery::Surroundings *land = course.surroundings();
+    if (!land)
+        return m_gpuTrees;
+    const HouseStyle houseStyle = houseStyleNamed(land->houseStyle());
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const double lapLength = course.lapDistanceM();
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    auto mapPoint = [&](double distance, double lateralM) {
+        const double clamped = std::clamp(distance, firstDistance, lastDistance);
+        const QPointF along = heading(clamped);
+        return project(clamped) + QPointF(along.y(), -along.x()) * lateralM;
+    };
+    auto onFirstLap = [&](double distance, const QPointF &mapMetres) {
+        return mapMetres - project(distance) + project(std::fmod(distance, lapLength));
+    };
+    // The lap's road by 25 m cells, so "is this clear of every road" looks at
+    // the few pieces nearby rather than the whole course.
+    constexpr double kCellM = 25.0;
+    QHash<qint64, QVector<int>> cells;
+    auto cellKey = [](qint64 x, qint64 y) { return (x << 32) ^ (y & 0xffffffff); };
+    for (qsizetype index = 1; index < m_projected.size(); ++index) {
+        const QPointF a = m_projected.at(index - 1);
+        const QPointF b = m_projected.at(index);
+        const auto x0 = static_cast<qint64>(std::floor(std::min(a.x(), b.x()) / kCellM));
+        const auto x1 = static_cast<qint64>(std::floor(std::max(a.x(), b.x()) / kCellM));
+        const auto y0 = static_cast<qint64>(std::floor(std::min(a.y(), b.y()) / kCellM));
+        const auto y1 = static_cast<qint64>(std::floor(std::max(a.y(), b.y()) / kCellM));
+        for (qint64 x = x0; x <= x1; ++x)
+            for (qint64 y = y0; y <= y1; ++y)
+                cells[cellKey(x, y)].append(static_cast<int>(index));
+    }
+    auto clearOfRoad = [&](const QPointF &point, double clearanceM) {
+        const auto x0 = static_cast<qint64>(std::floor((point.x() - clearanceM) / kCellM));
+        const auto x1 = static_cast<qint64>(std::floor((point.x() + clearanceM) / kCellM));
+        const auto y0 = static_cast<qint64>(std::floor((point.y() - clearanceM) / kCellM));
+        const auto y1 = static_cast<qint64>(std::floor((point.y() + clearanceM) / kCellM));
+        for (qint64 x = x0; x <= x1; ++x)
+            for (qint64 y = y0; y <= y1; ++y) {
+                const auto found = cells.constFind(cellKey(x, y));
+                if (found == cells.cend())
+                    continue;
+                for (const int index : *found) {
+                    const QPointF a = m_projected.at(index - 1);
+                    const QPointF ab = m_projected.at(index) - a;
+                    const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+                    const double t = lengthSq > 0.0
+                        ? std::clamp(((point.x() - a.x()) * ab.x() + (point.y() - a.y()) * ab.y()) / lengthSq, 0.0, 1.0)
+                        : 0.0;
+                    const QPointF nearest = a + ab * t;
+                    if (std::hypot(point.x() - nearest.x(), point.y() - nearest.y()) < clearanceM)
+                        return false;
+                }
+            }
+        return true;
+    };
+
+    const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
+    for (qsizetype index = 0; index < mapped.size(); ++index) {
+        const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
+        if (land->nearBuilding(tree.position, 1.5))
+            continue;
+        const TreePicture picture = tree.plane
+            ? TreePicture::Plane
+            : localTree(houseStyle, tree.conifer, true, tree.baseM, scatter(index, 24), scatter(index, 23));
+        const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
+        m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
+                           static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
+    }
+    const double fromDistance = course.isLoop() ? 0.0 : firstDistance;
+    const double toDistance = course.isLoop() ? lapLength : lastDistance;
+    const auto firstSlot = static_cast<qint64>(std::floor(fromDistance / kTreeSlotM));
+    const auto lastSlot = static_cast<qint64>(toDistance / kTreeSlotM);
+    for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
+        for (const int side : {-1, 1}) {
+            const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
+            const double lapSlot = slotDistance < 0.0 && !course.isLoop()
+                ? 1.0e7 - slotDistance
+                : std::fmod(std::fmod(slotDistance, lapLength) + lapLength, lapLength);
+            const qint64 slotKey = static_cast<qint64>(lapSlot / kTreeSlotM) * 2 + (side > 0 ? 1 : 0);
+            const QPointF beside = mapPoint(slotDistance, side * (kRoadHalfWidthM + 10.0));
+            const TreeKind kind = treesFor(land->coverAt(beside), land->heightAt(beside));
+            for (int copy = 0; copy < kind.copies; ++copy) {
+                const qint64 key = slotKey * 4 + copy;
+                if (scatter(key, 1) > kind.chance)
+                    continue;
+                const double distance = slotDistance + scatter(key, 2) * kTreeSlotM;
+                const double lateral = side * (kRoadHalfWidthM + 3.0 + scatter(key, 3) * kind.reachM);
+                const QPointF treeMap = mapPoint(distance, lateral);
+                if (!clearOfRoad(onFirstLap(distance, treeMap), kTreeClearanceM))
+                    continue;
+                if (std::abs(lateral) > kRealVergeWidthM && treesFor(land->coverAt(treeMap), 0.0).copies == 0)
+                    continue;
+                constexpr double kCrownClearM = 3.5;
+                if (land->nearBuilding(treeMap, kCrownClearM))
+                    continue;
+                constexpr double kMappedTreeReachM = 25.0;
+                if (land->nearMappedTree(treeMap, kMappedTreeReachM))
+                    continue;
+                const bool conifer = scatter(key, 6) < kind.coniferShare;
+                const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
+                                                      land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
+                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
+                // On the verge the tree stands at the road's height, beyond it on the real ground.
+                const double elevationM = std::abs(lateral) > kRealVergeWidthM
+                    ? land->heightAt(treeMap)
+                    : course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+                m_gpuTrees.append({static_cast<float>(treeMap.x()), static_cast<float>(treeMap.y()),
+                                   static_cast<float>(elevationM), static_cast<float>(heightM),
+                                   static_cast<float>(picture)});
+            }
+        }
+    // Marker posts every 10 m on both verges, and the mapped street lamps.
+    const auto firstPost = static_cast<qint64>(std::ceil(fromDistance / kPostSpacingM));
+    const auto lastPost = static_cast<qint64>(toDistance / kPostSpacingM);
+    for (qint64 post = firstPost; post <= lastPost; ++post)
+        for (const int side : {-1, 1}) {
+            const double distance = static_cast<double>(post) * kPostSpacingM;
+            const QPointF postMap = mapPoint(distance, side * (kRoadHalfWidthM + 0.6));
+            if (!clearOfRoad(onFirstLap(distance, postMap), kPostClearanceM))
+                continue;
+            m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
+                               static_cast<float>(course.elevationAt(std::clamp(distance, firstDistance, lastDistance))),
+                               0.0f});
+        }
+    for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
+        m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
+                           static_cast<float>(lamp.baseM), 1.0f});
+    return m_gpuTrees;
+}
+
+const QVector<RaceView::GpuProp> &RaceView::gpuProps() const
+{
+    gpuTrees();
+    return m_gpuProps;
+}
+
+double RaceView::gpuTreeRangeM()
+{
+    return kSceneryRangeM;
+}
+
+double RaceView::gpuPropRangeM()
+{
+    return kLampRangeM;
+}
+
+void RaceView::paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
+                               QVector<GpuSprite> &sprites) const
+{
+    m_gpuSpriteSink = &sprites;
+    m_gpuAtlas = GpuAtlasShelves{atlasSize};
+    m_gpuRiders.clear();
+    m_gpuRidersSeeThrough.clear();
+    m_gpuShadows.clear();
+    m_gpuPanels.clear();
+    QPainter &layer = atlas;
+    const auto done = qScopeGuard([this]() { m_gpuSpriteSink = nullptr; });
+    paintRoad(layer, QRectF(QPointF(0, 0), areaPx));
+}
+
+RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
+{
+    const RaceCourse &course = m_race->course();
+    const double yourDistance = std::max(-kStartGridM, m_race->riders().constFirst().distanceM);
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const CameraPose pose = moveCamera();
+    const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx));
+    const DayLight daylight = dayLightAt(hourOfDay());
+
+    GpuFrame frame;
+    frame.view = lens.view();
+    frame.originMap = pose.origin;
+    frame.eyeMap = pose.origin + QPointF(pose.eye.x(), -pose.eye.z());
+    frame.originElevationM = pose.originElevation;
+    frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
+    frame.skyTop = daylight.skyTop;
+    frame.skyHorizon = daylight.skyHorizon;
+    frame.tint = daylight.tint;
+    frame.sunUp = daylight.sunElevationDeg >= -3.0;
+    frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
+    const double low = std::clamp(1.0 - daylight.sunElevationDeg / 20.0, 0.0, 1.0);   // redder near the horizon
+    frame.sunColour = fade(QColor(0xff, 0xfb, 0xe8), QColor(0xff, 0xb0, 0x60), low);
+    // The clouds paintClouds draws, drifting with the race clock.
+    frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
+    frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
+    const double raceSec = m_race->elapsedSec();
+    for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
+        const int seed = static_cast<int>(cloud);
+        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + raceSec * 0.02, 360.0);
+        const double elevation = 2.0 + scatter(seed, 32) * 12.0;
+        const double width = (5.0 + scatter(seed, 33) * 11.0) * (1.0 - elevation / 40.0);
+        const double height = width * 0.22;
+        auto box = [](double x, double y, double rx, double ry) {
+            return QVector4D(static_cast<float>(x), static_cast<float>(y), static_cast<float>(rx), static_cast<float>(ry));
+        };
+        frame.clouds.at(cloud) = box(azimuth, elevation, width * 0.9, width * 0.6);
+        frame.puffs.at(cloud * 6) = box(0.0, -height * 0.25, width * 0.5, height * 0.45);
+        for (int part = 0; part < 5; ++part) {
+            const double along = (scatter(seed * 7 + part, 34) - 0.5) * width * 0.7;
+            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width;
+            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25, size, size * 0.62);
+        }
+    }
+
+    const RaceScenery::Surroundings *land = course.surroundings();
+    auto heading = [&](double distance) {
+        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const QPointF direction = ahead - behind;
+        const double length = std::hypot(direction.x(), direction.y());
+        return length > 0.01 ? direction / length : QPointF(0, 1);
+    };
+    struct Station {
+        double distance;
+        QPointF ground;
+        QPointF right;
+        double height;
+    };
+    QVector<Station> stations;
+    const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
+    double station = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
+    while (station <= roadEnd + 0.01) {
+        const double clamped = std::clamp(station, firstDistance, lastDistance);
+        const QPointF along = heading(clamped);
+        stations.append({station, project(clamped), QPointF(along.y(), -along.x()),
+                         (course.elevationAt(clamped) - pose.originElevation) * kElevationScale});
+        station += 2.0 + std::max(0.0, station - yourDistance) / 25.0;
+    }
+    auto toWorld = [&](const Station &station, double lateralM, double upM) {
+        const QPointF ground = station.ground + station.right * lateralM;
+        return QVector3D(static_cast<float>(ground.x() - pose.origin.x()), static_cast<float>(station.height + upM),
+                         static_cast<float>(-(ground.y() - pose.origin.y())));
+    };
+    auto quad = [&](const Station &near, const Station &far, double fromLateralM, double toLateralM, double upM,
+                    const QColor &colour) {
+        const quint32 rgba = packColour(colour);
+        const QVector3D corners[4] = {toWorld(near, fromLateralM, upM), toWorld(near, toLateralM, upM),
+                                      toWorld(far, toLateralM, upM), toWorld(far, fromLateralM, upM)};
+        for (const int corner : {0, 1, 2, 0, 2, 3})
+            frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+    };
+    for (qsizetype index = 1; index < stations.size(); ++index) {
+        const Station &near = stations.at(index - 1);
+        const Station &far = stations.at(index);
+        const double haze = (far.distance - yourDistance) / kViewDistanceM;
+        for (const int side : {-1, 1}) {
+            QColor verge = kGrassNear;
+            if (land) {
+                const QPointF beside = near.ground + near.right * (side * (kRoadHalfWidthM + 6.0));
+                const Cover cover = land->coverAt(beside);
+                verge = cover == Cover::Town ? QColor(0x9d, 0x99, 0x90)
+                    : cover == Cover::Water ? kGrassNear
+                    : cover == Cover::Forest || cover == Cover::Conifer ? QColor(0x4b, 0x6d, 0x37)
+                    : coverColour(cover);
+                verge = verge.darker(static_cast<int>(100 + 30 * (0.77 - land->lightAt(beside))));
+            }
+            quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
+            quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
+                 fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
+        }
+        quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, fade(kRoad, kHaze, haze * 0.6));
+        // Centre dashes, 6 m on, 6 m off, cut where they start and end so
+        // they slide past smoothly rather than a slice at a time.
+        constexpr double kDashM = 6.0;
+        const double sliceM = far.distance - near.distance;
+        if (sliceM <= 0.0)
+            continue;
+        auto between = [&](double distance) {
+            const double share = std::clamp((distance - near.distance) / sliceM, 0.0, 1.0);
+            return Station{distance, near.ground + (far.ground - near.ground) * share,
+                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share};
+        };
+        const QColor dashColour = fade(QColor(235, 235, 235), kRoad, haze);
+        const auto firstDash = static_cast<qint64>(std::floor(near.distance / (2 * kDashM)));
+        const auto lastDash = static_cast<qint64>(std::floor(far.distance / (2 * kDashM)));
+        for (qint64 dashIndex = firstDash; dashIndex <= lastDash; ++dashIndex) {
+            const double dashStart = static_cast<double>(dashIndex) * 2 * kDashM;
+            const double from = std::max(near.distance, dashStart);
+            const double to = std::min(far.distance, dashStart + kDashM);
+            if (to > from && from >= 0.0)
+                quad(between(from), between(to), -0.08, 0.08, 0.06, dashColour);
+        }
+    }
+    return frame;
+}
+
 void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
 {
     const RaceCourse &course = m_race->course();
@@ -1980,29 +2954,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         return clear;
     };
 
-    // The camera faces where the road will be a little further on and turns
-    // towards it smoothly, so it swings round a hairpin instead of snapping.
-    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
-    const QPointF here = heading(yourDistance);
-    const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
-                                                                    : std::atan2(here.y(), here.x());
-    const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
-    const double cameraStepSec = raceSec - m_cameraRaceSec;
-    if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
-        m_cameraYaw = wantedYaw;
-        m_cameraPitch = wantedPitch;
-    } else {
-        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
-        m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
-        m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
-    }
-    m_cameraRaceSec = raceSec;
+    const CameraPose pose = moveCamera();
     const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
-    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
-        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
-    const QVector3D target = facing * static_cast<float>(kLookAheadM)
-        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
-    const Lens lens(eye, target, area);
+    const QVector3D eye = pose.eye;
+    const Lens lens(eye, pose.target, area);
 
     painter.save();
     painter.setClipRect(area);
@@ -2010,20 +2965,28 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Sky, the hills or mountains on the horizon, then the plain below it.
     const double horizon = std::clamp(lens.horizonY(), area.top(), area.bottom());
     const DayLight daylight = dayLightAt(hourOfDay());
-    QLinearGradient sky(0, area.top(), 0, horizon);
-    sky.setColorAt(0, daylight.skyTop);
-    sky.setColorAt(1, daylight.skyHorizon);
-    painter.fillRect(QRectF(area.left(), area.top(), area.width(), horizon - area.top()), sky);
+    // On the GPU path the sky, the ground and the road are drawn underneath;
+    // only what stands up is painted here, hidden behind hills as before.
+    const bool groundOnGpu = m_gpuView != nullptr;
+    if (!groundOnGpu) {
+        QLinearGradient sky(0, area.top(), 0, horizon);
+        sky.setColorAt(0, daylight.skyTop);
+        sky.setColorAt(1, daylight.skyHorizon);
+        painter.fillRect(QRectF(area.left(), area.top(), area.width(), horizon - area.top()), sky);
+    }
     painter.setRenderHint(QPainter::Antialiasing);
-    paintSun(painter, lens, eye, daylight);
-    paintClouds(painter, lens, eye, daylight, raceSec);
+    if (!groundOnGpu) {
+        paintSun(painter, lens, eye, daylight);
+        paintClouds(painter, lens, eye, daylight, raceSec);
+    }
     const RaceScenery::Surroundings *land = course.surroundings();
     const HouseStyle houseStyle = land ? houseStyleNamed(land->houseStyle()) : HouseStyle::Plain;
     Skyline skyline;
     const QPointF eyeMap = origin + QPointF(eye.x(), -eye.z());
     if (land) {
-        painter.fillRect(QRectF(area.left(), horizon, area.width(), area.bottom() - horizon), kGroundHaze);
-        paintTerrain(painter, m_terrainImage, skyline, area, lens, eye, *land, origin, originElevation);
+        if (!groundOnGpu)
+            painter.fillRect(QRectF(area.left(), horizon, area.width(), area.bottom() - horizon), kGroundHaze);
+        paintTerrain(painter, m_terrainImage, skyline, area, lens, eye, *land, origin, originElevation, groundOnGpu);
     } else {
         const bool mountains = m_reliefM > 300.0;
         paintRidge(painter, area, horizon, lens.focalPx(), m_cameraYaw, mountains ? 9.0 : 2.5, 1.3, kFarRidge);
@@ -2254,6 +3217,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         // far buildings are painted a few at a time on other cores.
         std::function<void(QPainter &)> drawOn = {};
         QRectF bounds = {};
+        // On the graphics card it is laid in at one depth: a rider's wheel
+        // reaches ahead of where it stands, a landmark's body goes back.
+        double gpuForwardM = 2.0;
     };
     QVector<Sprite> sprites;
     // A tree only partly behind a hill is cut off at the hill's line rather
@@ -2273,6 +3239,38 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         painter.setClipPath(skyline.openAt(sprite.depth), Qt::IntersectClip);
         sprite.draw();
         painter.restore();
+    };
+    // Where a rider (and its name tag) can land on screen.
+    auto riderBounds = [](const QPointF &base, double pxPerM) {
+        const double half = std::max(1.8 * pxPerM, 70.0);
+        return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 3.0 * pxPerM + 30.0);
+    };
+    // The sprite pass for the graphics card: painted onto its layer, plainly
+    // (the card's depth test does what the skyline clip does), and noted
+    // with where it lands and how deep.
+    auto gpuSprite = [&](const Sprite &sprite) {
+        QRectF bounds = sprite.bounds;
+        if (bounds.isEmpty() && sprite.anchor)
+            bounds = QRectF(*sprite.anchor - QPointF(150.0, 300.0), QSizeF(300.0, 330.0));
+        bounds = bounds.intersected(area).toAlignedRect();
+        if (bounds.isEmpty())
+            return;
+        // Its own place on the atlas: where sprites overlap on screen, each
+        // is laid in with only its own pixels, at its own depth.
+        const std::optional<QPointF> at = m_gpuAtlas.place(bounds.size());
+        if (!at) {
+            m_gpuAtlas.full = true;
+            return;
+        }
+        painter.save();
+        painter.translate(*at - bounds.topLeft());
+        painter.setClipRect(bounds);
+        if (sprite.drawOn)
+            sprite.drawOn(painter);
+        else
+            sprite.draw();
+        painter.restore();
+        m_gpuSpriteSink->append({bounds, sprite.depth - sprite.gpuForwardM, *at});
     };
     constexpr qsizetype kFarSliceMinimum = 48;
     auto paintFarSlices = [](QPainter &screen, auto from, auto to) {
@@ -2360,6 +3358,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     if (land) {
         const QVector<RaceScenery::Surroundings::Building> &buildings = land->buildings();
         for (const RaceScenery::Surroundings::Building &building : buildings) {
+            if (groundOnGpu)
+                break;
             const QPointF offset = building.centre - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
             if (distance > kBuildingRangeM)
@@ -2476,12 +3476,98 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             if (roofDepth < std::numeric_limits<double>::max())
                 sprites.append({roofDepth - 0.01, [paint, roof]() { paint(roof); }});
         }
-        for (const RaceScenery::Surroundings::Landmark &landmark : land->landmarks()) {
+        const QVector<RaceScenery::Surroundings::Landmark> &landmarks = land->landmarks();
+        if (m_gpuSpriteSink)
+            gpuLandmarks();   // also where each sign's road runs
+        for (qsizetype markIndex = 0; markIndex < landmarks.size(); ++markIndex) {
+            const RaceScenery::Surroundings::Landmark &landmark = landmarks.at(markIndex);
             const QPointF offset = landmark.position - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
             const bool sign = landmark.kind == QLatin1String("hairpin") || landmark.kind == QLatin1String("placesign");
             if ((sign && distance > kHairpinSignRangeM) || !inView(landmark.position, 200.0))
                 continue;
+            if (groundOnGpu) {
+                // The graphics card has the landmarks as solid shapes; a sign
+                // is posts and a panel facing the riders coming up the road.
+                if (!sign || !m_gpuSpriteSink || markIndex >= m_landmarkRoadAhead.size())
+                    continue;
+                const QPointF ahead = m_landmarkRoadAhead.at(markIndex);
+                // On the road's edge, on its side, at the road's height: where
+                // it is mapped can be metres off, up a slope.
+                const double roadAt = m_landmarkRoadAt.at(markIndex);
+                const QPointF roadPoint = project(roadAt);
+                const QPointF roadRight(ahead.y(), -ahead.x());
+                const double side = QPointF::dotProduct(landmark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
+                const QPointF roadside = roadPoint + roadRight * (side * (kRoadHalfWidthM + 1.0));
+                const QPointF offsetFromEye = roadside - eyeMap;
+                const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
+                    - QPointF::dotProduct(offsetFromEye, offsetFromEye) / (2.0 * kEarthRadiusM);
+                const QVector3D foot = toWorld(roadside, roadsideRise);
+                const QVector3D across(static_cast<float>(ahead.y()), 0.0f, static_cast<float>(ahead.x()));
+                const QVector3D upward(0, 1, 0);
+                const bool hairpin = landmark.kind == QLatin1String("hairpin");
+                double widthM = 1.7;
+                double heightM = 1.25;
+                double postTopM = 1.4;
+                QString key;
+                std::function<void(QPainter &, const QRectF &)> face;
+                if (hairpin) {
+                    key = QStringLiteral("hairpin|%1|%2").arg(landmark.number).arg(landmark.elevationM);
+                    face = [number = landmark.number, elevation = landmark.elevationM, signFont = font()](QPainter &face, const QRectF &box) {
+                        const QColor blue(0x1f, 0x4e, 0x9c);
+                        const double border = box.height() * 0.056;
+                        face.setPen(QPen(blue, border));
+                        face.setBrush(Qt::white);
+                        face.drawRoundedRect(box.adjusted(border / 2, border / 2, -border / 2, -border / 2), box.height() * 0.064,
+                                             box.height() * 0.064);
+                        const double inset = box.width() * 0.1;
+                        const double width = box.width() - 2 * inset;
+                        drawFittedText(face, QRectF(box.left() + inset, box.top() + box.height() * 0.08, width, box.height() * 0.13),
+                                       QStringLiteral("VIRAGE"), signFont, true, blue);
+                        drawFittedText(face, QRectF(box.left() + inset, box.top() + box.height() * 0.29, width, box.height() * 0.38),
+                                       QString::number(number), signFont, true, blue);
+                        drawFittedText(face, QRectF(box.left() + inset, box.top() + box.height() * 0.77, width, box.height() * 0.12),
+                                       QStringLiteral("%1 m").arg(elevation), signFont, false, blue);
+                    };
+                } else {
+                    QFont nameFont = font();
+                    nameFont.setBold(true);
+                    nameFont.setPixelSize(100);
+                    const QString upper = landmark.text.toUpper();
+                    const QRectF ink = QFontMetricsF(nameFont).tightBoundingRect(upper);
+                    heightM = 0.75;
+                    postTopM = 1.3;
+                    const double textM = ink.height() > 0 ? ink.width() / ink.height() * heightM * 0.45 : 0.0;
+                    widthM = std::max(1.6, textM + heightM * 0.8);
+                    key = QStringLiteral("place|") + upper;
+                    face = [upper, textShare = textM / widthM, signFont = font()](QPainter &face, const QRectF &box) {
+                        const double border = box.height() * 0.093;
+                        face.setPen(QPen(QColor(0xc8, 0x1e, 0x1e), border));
+                        face.setBrush(Qt::white);
+                        face.drawRoundedRect(box.adjusted(border / 2, border / 2, -border / 2, -border / 2), box.height() * 0.08,
+                                             box.height() * 0.08);
+                        const QSizeF words(box.width() * textShare, box.height() * 0.45);
+                        drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words), upper,
+                                       signFont, true, Qt::black);
+                    };
+                }
+                RiderMesh posts(m_gpuRiders, 1.0);
+                const QColor steel(0x9a, 0x9a, 0x9a);
+                const std::array<double, 2> postsAt = hairpin ? std::array<double, 2>{0.0, 0.0} : std::array<double, 2>{-0.35, 0.35};
+                for (qsizetype postIndex = 0; postIndex < (hairpin ? 1 : 2); ++postIndex) {
+                    const QVector3D post = foot + across * static_cast<float>(postsAt.at(static_cast<std::size_t>(postIndex)) * widthM);
+                    posts.tube(post, post + upward * static_cast<float>(postTopM + heightM * 0.5), 0.04, 0.04, steel, 6);
+                }
+                const QVector3D halfAcross = across * static_cast<float>(widthM / 2.0);
+                const QVector3D low = foot + upward * static_cast<float>(postTopM);
+                const QVector3D high = low + upward * static_cast<float>(heightM);
+                // In front of the posts, by a few centimetres.
+                const QVector3D proud = QVector3D(static_cast<float>(-ahead.x()), 0.0f, static_cast<float>(ahead.y())) * 0.06f;
+                m_gpuPanels.append({{low - halfAcross + proud, low + halfAcross + proud, high + halfAcross + proud,
+                                     high - halfAcross + proud},
+                                    key, QSizeF(widthM, heightM), face});
+                continue;
+            }
             const auto foot = lens.project(toWorld(landmark.position, groundRise(landmark.position, landmark.baseM)));
             if (!foot)
                 continue;
@@ -2533,12 +3619,17 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 const double halfM = std::max(50.0, 0.6 * landmark.heightM);
                 const double tallM = 1.15 * std::max(landmark.heightM, 20.0);
                 sprite.drawOn = drawMark;
+                sprite.gpuForwardM = -std::clamp(0.25 * landmark.heightM, 4.0, 20.0);
                 sprite.bounds = QRectF(QPointF(base.x() - halfM * pxPerM, base.y() - tallM * pxPerM),
                                        QPointF(base.x() + halfM * pxPerM, base.y() + (kLandmarkFootingM + 1.0) * pxPerM));
+            } else {
+                sprite.bounds = QRectF(base.x() - 3.5 * pxPerM, base.y() - 5.0 * pxPerM, 7.0 * pxPerM, 5.5 * pxPerM);
             }
             sprites.append(sprite);
         }
         for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps()) {
+            if (groundOnGpu)
+                break;
             const QPointF offset = lamp.position - eyeMap;
             const double distance = std::hypot(offset.x(), offset.y());
             if (distance > kLampRangeM || !inView(lamp.position, 10.0))
@@ -2555,7 +3646,12 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const auto firstNear = std::find_if(sprites.cbegin(), sprites.cend(),
                                             [](const Sprite &sprite) { return sprite.depth <= kViewDistanceM; });
         painter.setRenderHint(QPainter::Antialiasing);
-        for (auto sprite = sprites.cbegin(); sprite != firstNear;) {
+        // Nearest first: each has its own place on the atlas, and if it runs
+        // out, what is left out is the farthest.
+        for (auto sprite = std::make_reverse_iterator(firstNear); sprite != sprites.crend() && groundOnGpu; ++sprite)
+            if (m_gpuSpriteSink)
+                gpuSprite(*sprite);
+        for (auto sprite = sprites.cbegin(); sprite != firstNear && !groundOnGpu;) {
             // A long run of far buildings is cut into slices, far to near:
             // the first is painted here while the others are painted on
             // other cores into small images of their own, laid down after
@@ -2574,6 +3670,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         sprites.erase(sprites.cbegin(), firstNear);
     }
     for (const Quad &quad : std::as_const(quads)) {
+        if (groundOnGpu)
+            break;
         // Grass lies on grass and is drawn plain, which is much cheaper. The
         // rest is outlined in its own colour: anti-aliased pieces side by side
         // otherwise leave a hairline between them.
@@ -2596,7 +3694,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // give the speed away.
     const auto firstPost = static_cast<qint64>(std::ceil((yourDistance - kCameraBackM) / kPostSpacingM));
     const auto lastPost = static_cast<qint64>(sceneryEnd / kPostSpacingM);
-    for (qint64 post = firstPost; post <= lastPost; ++post)
+    for (qint64 post = firstPost; post <= lastPost && !groundOnGpu; ++post)
         for (const int side : {-1, 1}) {
             const double distance = static_cast<double>(post) * kPostSpacingM;
             const double lateral = side * (kRoadHalfWidthM + 0.6);
@@ -2624,34 +3722,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // Trees off the verges, scattered the same way every lap and never on any
     // stretch of road: as many as the real ground there has (a forest is
     // thick with them, bare rock has none), else a few everywhere.
-    struct TreeKind {
-        int copies = 1;           // tries per slot and side
-        double chance = 0.55;
-        double reachM = 14.0;     // how far from the verge they stand
-        double minHeightM = 5.0;
-        double extraHeightM = 5.0;
-        double coniferShare = 0.0;
-    };
-    auto treesFor = [&](Cover cover, double elevationM) {
-        const double mountain = std::clamp((elevationM - 700.0) / 600.0, 0.0, 1.0);
-        switch (cover) {
-        case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
-        case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
-        case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
-        case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
-        case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
-        case Cover::Farmland:
-        case Cover::Vineyard: return TreeKind{1, 0.06, 30.0, 5.0, 5.0, 0.0};
-        case Cover::Town: return TreeKind{1, 0.2, 6.0, 6.0, 4.0, 0.0};
-        case Cover::Rock:
-        case Cover::Limestone:
-        case Cover::Snow:
-        case Cover::Water: return TreeKind{0, 0.0, 0.0, 0.0, 0.0, 0.0};
-        case Cover::Unknown: break;
-        }
-        return TreeKind{};
-    };
-    if (treePictures() && land) {
+    if (treePictures() && land && !groundOnGpu) {
         const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
         for (qsizetype index = 0; index < mapped.size(); ++index) {
             const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
@@ -2677,7 +3748,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     }
     const auto firstSlot = static_cast<qint64>(std::floor((yourDistance - kCameraBackM - 20.0) / kTreeSlotM));
     const auto lastSlot = static_cast<qint64>(sceneryEnd / kTreeSlotM);
-    for (qint64 slot = firstSlot; slot <= lastSlot; ++slot)
+    for (qint64 slot = firstSlot; slot <= lastSlot && !groundOnGpu; ++slot)
         for (const int side : {-1, 1}) {
             const double slotDistance = static_cast<double>(slot) * kTreeSlotM;
             // Before the start of a course that is not a loop, slots get their own keys.
@@ -2786,6 +3857,26 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             || banner.distance > finishLine)
             continue;
         const double postLateral = kRoadHalfWidthM + 0.4;
+        if (groundOnGpu) {
+            // Posts and a cloth across the road, on the graphics card.
+            if (!m_gpuSpriteSink)
+                continue;
+            RiderMesh posts(m_gpuRiders, 1.0);
+            for (const double side : {-1.0, 1.0})
+                posts.tube(world(banner.distance, side * postLateral), world(banner.distance, side * postLateral, 5.3), 0.09,
+                           0.09, QColor(0xdd, 0xdd, 0xdd), 8);
+            const QString key = QStringLiteral("banner|%1|%2").arg(banner.text, banner.colour.name());
+            m_gpuPanels.append({{world(banner.distance, -postLateral, 4.0), world(banner.distance, postLateral, 4.0),
+                                 world(banner.distance, postLateral, 5.2), world(banner.distance, -postLateral, 5.2)},
+                                key, QSizeF(2.0 * postLateral, 1.2),
+                                [banner, bannerFont = font()](QPainter &face, const QRectF &box) {
+                                    face.fillRect(box, banner.colour);
+                                    const QSizeF words(box.width() * 0.92, box.height() * 0.62);
+                                    drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
+                                                   banner.text, bannerFont, true, Qt::white);
+                                }});
+            continue;
+        }
         const auto leftFoot = lens.project(world(banner.distance, -postLateral));
         const auto rightFoot = lens.project(world(banner.distance, postLateral));
         const auto leftTop = lens.project(world(banner.distance, -postLateral, 5.2));
@@ -2811,7 +3902,9 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             const QSizeF words(box.width() * 0.92, box.height() * 0.62);
             drawFittedText(painter, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
                            banner.text, font(), true, fade(Qt::white, kHaze, haze));
-        }, (leftFoot->first + rightFoot->first) / 2.0});
+        }, (leftFoot->first + rightFoot->first) / 2.0, std::nullopt, {},
+                        cloth.boundingRect().united(QRectF(leftPost.p1(), leftPost.p2()).normalized())
+                            .united(QRectF(rightPost.p1(), rightPost.p2()).normalized()).adjusted(-4, -4, 4, 4)});
     }
 
     // Riders where the race puts them across the road (it keeps them from riding
@@ -2870,6 +3963,56 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     };
     const bool drafting = draftState() == DraftState::Drafting;
     QVector<QRectF> tags;
+    // A name tag over a solid rider, facing the camera, as many pixels tall
+    // as the painted ones: \a over is the top of the helmet.
+    const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
+    // Shadows follow the sun, no longer than a low morning sun casts them; none after sunset.
+    constexpr double kLowestShadowSunDeg = 20.0;
+    const QVector3D toSun = daylight.sunElevationDeg > 2.0
+        ? skyDirection(daylight.sunAzimuthDeg, std::max(daylight.sunElevationDeg, kLowestShadowSunDeg))
+        : QVector3D();
+    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, bool ghostTag) {
+        QFont tagFont = font();
+        tagFont.setBold(true);
+        const double heightPx = ghostTag ? 19.0 : 18.0;
+        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + (ghostTag ? 14.0 : 12.0);
+        const auto overOnScreen = lens.project(over);
+        if (!overOnScreen)
+            return;
+        const QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - 4.0 - heightPx, widthPx, heightPx);
+        if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }))
+            return;
+        tags.append(onScreen);
+        const auto halfWidth = static_cast<float>(widthPx / 2.0 / pxPerM);
+        const auto bottom = static_cast<float>(4.0 / pxPerM);
+        const auto top = static_cast<float>((4.0 + heightPx) / pxPerM);
+        const QVector3D upward(0, 1, 0);
+        GpuPanel panel;
+        panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
+                         over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
+        panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
+        // Painted at twice its size on screen, so it stays sharp.
+        panel.sizeM = QSizeF(2.0 * widthPx / 160.0, 2.0 * heightPx / 160.0);
+        panel.paintFace = [label, ghostTag, tagFont](QPainter &face, const QRectF &place) {
+            QFont faceFont = tagFont;
+            faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (ghostTag ? 0.6 : 0.62))));
+            face.setFont(faceFont);
+            const double radius = place.height() * (ghostTag ? 0.47 : 0.22);
+            if (ghostTag) {
+                face.setPen(QPen(RaceColours::kGhost, place.height() / 10.0));
+                face.setBrush(QColor(10, 30, 45));
+                face.drawRoundedRect(place.adjusted(1, 1, -1, -1), radius, radius);
+                face.setPen(RaceColours::kGhost.lighter(115));
+            } else {
+                face.setPen(Qt::NoPen);
+                face.setBrush(QColor(38, 38, 38));
+                face.drawRoundedRect(place, radius, radius);
+                face.setPen(Qt::white);
+            }
+            face.drawText(place, Qt::AlignCenter, label);
+        };
+        m_gpuPanels.append(panel);
+    };
     std::optional<QPointF> yourFeet;
     double yourPxPerM = 0.0;
     for (int index = 0; index < riderCount; ++index) {
@@ -2928,6 +4071,38 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
         const QString name = rider.name;
         const QPointF base = groundOnScreen->first;
+        // On the graphics card the rider is solid, its race number and name panels.
+        if (m_gpuSpriteSink) {
+            const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
+                                                right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, toSun);
+            if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
+                constexpr float kHalfWidthM = 0.112f;
+                constexpr float kHalfHeightM = 0.08f;
+                const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;
+                const QVector3D across = marks.across * kHalfWidthM;
+                const QVector3D along = marks.backUp * kHalfHeightM;
+                GpuPanel bib;
+                bib.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
+                const int number = look.number;
+                bib.key = QStringLiteral("bib|%1").arg(number);
+                bib.sizeM = QSizeF(0.7, 0.5);
+                bib.paintFace = [number](QPainter &face, const QRectF &place) {
+                    face.setPen(Qt::NoPen);
+                    face.setBrush(Qt::white);
+                    face.drawRoundedRect(place, place.height() * 0.12, place.height() * 0.12);
+                    QFont bibFont;
+                    bibFont.setBold(true);
+                    bibFont.setPixelSize(std::max(6, static_cast<int>(place.height() * 0.8)));
+                    face.setFont(bibFont);
+                    face.setPen(Qt::black);
+                    face.drawText(place, Qt::AlignCenter, QString::number(number));
+                };
+                m_gpuPanels.append(bib);
+            }
+            if (tagged && pxPerM >= 6.0)
+                tagPanel(marks.headTop, pxPerM, name, false);
+            continue;
+        }
         sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, up, facing, base,
                                                  pxPerM, look, opacity, tagged, name]() {
             painter.setOpacity(opacity);
@@ -2948,7 +4123,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.drawRoundedRect(tag, 4, 4);
             painter.setPen(Qt::white);
             painter.drawText(tag, Qt::AlignCenter, name);
-        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base)});
+        }, rider.isYou ? std::nullopt : std::optional<QPointF>(base), std::nullopt, {},
+                        riderBounds(base, pxPerM)});
     }
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
@@ -2979,6 +4155,14 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             // Tagged only once clear ahead of you, so the tag never sits on you.
             constexpr double kTagAheadM = 3.0;
             const bool tagged = *ghostAt - yourDistance > kTagAheadM;
+            if (m_gpuSpriteSink) {
+                look.ghost = true;
+                look.jersey = RaceColours::kGhost;
+                const RiderMarks marks = buildRider(m_gpuRidersSeeThrough, ground, forward, right, QVector3D(0, 1, 0), look,
+                                                    shimmer, pxPerM > 25.0);
+                if (tagged && pxPerM >= 6.0)
+                    tagPanel(marks.headTop, pxPerM, tr("Your best"), true);
+            } else {
             sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, facing, base,
                                                      pxPerM, look, shimmer, tagged]() {
                 const std::optional<double> top = drawGhost(painter, lens, ground, forward, right,
@@ -2999,14 +4183,26 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 painter.drawRoundedRect(tag, 9, 9);
                 painter.setPen(RaceColours::kGhost.lighter(115));
                 painter.drawText(tag, Qt::AlignCenter, label);
-            }, base});
+            }, base, std::nullopt, {}, riderBounds(base, pxPerM)});
+            }
         }
     }
 
     std::sort(sprites.begin(), sprites.end(), [](const Sprite &a, const Sprite &b) { return a.depth > b.depth; });
+    if (groundOnGpu) {
+        // The graphics card draws them at their depths, so what stands in
+        // front hides them: painted only in its sprite pass, never on top.
+        if (m_gpuSpriteSink) {
+            for (auto sprite = sprites.crbegin(); sprite != sprites.crend(); ++sprite)
+                gpuSprite(*sprite);
+            painter.restore();
+            return;
+        }
+        sprites.clear();
+    }
     for (const Sprite &sprite : std::as_const(sprites))
         drawSprite(sprite);
-    if (daylight.tint != QColor(Qt::white)) {
+    if (daylight.tint != QColor(Qt::white) && !groundOnGpu) {
         painter.setCompositionMode(QPainter::CompositionMode_Multiply);
         painter.fillRect(area, daylight.tint);
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
