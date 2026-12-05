@@ -1715,21 +1715,20 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     }
     const RaceSimulation::Rider &you = m_race->riders().constFirst();
     const int wheel = you.draftingBehind;
-    // The road view lies under the whole of \a area, its corner at area's.
-    const std::optional<QPointF> yourFeet = m_gpuView && m_draftFeet ? std::optional<QPointF>(*m_draftFeet + area.topLeft())
-                                                                     : std::nullopt;
     const double yourPxPerM = m_draftPxPerM;
     const bool drafting = draftState() == DraftState::Drafting;
     // How far back you are and the power you save, under your wheel while drafting.
     if (drafting) {
         m_shownSaving = m_shownSaving <= 0.0 ? you.powerSaving : m_shownSaving + (you.powerSaving - m_shownSaving) * 0.1;
-        if (yourFeet) {
+        if (m_gpuView && m_draftFeet.has_value()) {
+            // The road view lies under the whole of \a area, its corner at area's.
+            const QPointF feet = m_draftFeet.value() + area.topLeft();
             QFont tagFont = font();
             tagFont.setBold(true);
             painter.setFont(tagFont);
             const QString label = tr("%1 m · -%2 %").arg(std::max(0.0, gapM(wheel)), 0, 'f', 1).arg(qRound(m_shownSaving * 100));
             const double width = QFontMetricsF(tagFont).horizontalAdvance(label) + 14;
-            const QRectF tag(yourFeet->x() - width / 2, yourFeet->y() + 0.25 * yourPxPerM + 6, width, 20);
+            const QRectF tag(feet.x() - width / 2, feet.y() + 0.25 * yourPxPerM + 6, width, 20);
             painter.setPen(Qt::NoPen);
             painter.setBrush(kDraft);
             painter.drawRoundedRect(tag, 4, 4);
