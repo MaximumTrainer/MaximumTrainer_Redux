@@ -183,7 +183,7 @@ void RaceView::leaveGpu(const QString &why)
 {
     if (!m_gpuView)
         return;
-    qWarning().noquote() << QStringLiteral("Course view on the CPU: %1").arg(why);
+    qWarning().noquote() << QStringLiteral("Course view not drawn: %1").arg(why);
     m_gpuFailed = true;
     m_gpuView->hide();
     m_gpuView->deleteLater();
@@ -235,7 +235,7 @@ void RaceView::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     // A view shown on its own (not prepared in a window before it opened)
     // gets its GPU view now. Never before it is shown: a view rendered
-    // without a window (a test, a screenshot) stays on the CPU.
+    // without a window (a test, a screenshot) has no road view.
     prepareGpu();
 }
 

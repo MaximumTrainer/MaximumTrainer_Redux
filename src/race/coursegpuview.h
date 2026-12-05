@@ -40,10 +40,6 @@ protected:
     void releaseResources() override;
 
 private:
-    static constexpr quint32 kSpriteFloats = 5;   // x, y, z on screen; u, v on the atlas
-    /// Room for every sprite of a frame: a few times the view, within the card's limit.
-    QSize spriteAtlasPixels() const;
-    void resizeSpriteAtlas();
 
     RaceView *m_view;
     QRhi *m_rhi = nullptr;
@@ -53,6 +49,11 @@ private:
     std::unique_ptr<QRhiBuffer> m_terrainIndices;
     std::unique_ptr<QRhiBuffer> m_roadVertices;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
+    // The ground along the road: its cover, a pixel a cell of the fine grid.
+    std::unique_ptr<QRhiTexture> m_coverTexture;
+    std::unique_ptr<QRhiSampler> m_coverSampler;
+    std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;
+    std::array<float, 4> m_roadside{};
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;
@@ -73,8 +74,6 @@ private:
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
     std::array<TreeKindDraw, 2> m_propKinds{};
-    std::unique_ptr<QRhiShaderResourceBindings> m_spriteBindings;
-    std::unique_ptr<QRhiGraphicsPipeline> m_spritePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
     std::unique_ptr<QRhiBuffer> m_landmarkVertices;
@@ -97,14 +96,6 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_shadowPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
-    std::unique_ptr<QRhiTexture> m_spriteTexture;
-    std::unique_ptr<QRhiSampler> m_spriteSampler;
-    std::unique_ptr<QRhiBuffer> m_spriteVertices;
-    quint32 m_spriteCapacity = 0;   // vertices
-    QImage m_spriteLayer;           // the atlas, as painted
-    int m_spriteUsedRows = 0;       // atlas rows the last frame painted
-    int m_spriteAtlasViews = 3;     // the atlas's height, in view heights
-    bool m_spriteGrow = false;      // make the atlas taller before the next frame
     quint32 m_terrainIndexCount = 0;
     quint32 m_roadCapacity = 0;   // vertices
     QRhiResourceUpdateBatch *m_pendingUploads = nullptr;   // the static meshes, sent with the next frame

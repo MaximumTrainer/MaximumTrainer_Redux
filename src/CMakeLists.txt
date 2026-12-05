@@ -137,7 +137,7 @@ if(MT_HAVE_QRHI)
         target_include_directories(mt_core SYSTEM PUBLIC "${MT_QRHI_INCLUDE_DIR}")
     endif()
 else()
-    message(STATUS "QRhi headers not found: the course is drawn on the CPU only")
+    message(STATUS "QRhi headers not found: courses are not drawn")
 endif()
 
 target_include_directories(mt_core PUBLIC ${MT_INCLUDE_DIRS} "${CMAKE_CURRENT_BINARY_DIR}/generated")

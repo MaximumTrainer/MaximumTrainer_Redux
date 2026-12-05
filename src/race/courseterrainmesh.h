@@ -23,6 +23,8 @@ struct CourseTerrainMesh {
     static CourseTerrainMesh build(const RaceScenery::Surroundings &land);
     /// 0xRRGGBB to the vertex colour's byte order, opaque.
     static quint32 packRgb(quint32 rgb);
+    /// A fine corner's alpha is its light factor over this (never 0); a coarse one's is 0.
+    static constexpr double kMaxLightFactor = 1.2;
 };
 
 #endif // COURSETERRAINMESH_H

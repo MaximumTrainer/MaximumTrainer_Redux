@@ -125,8 +125,7 @@ public:
         float eastM, northM, elevationM, heightM;
         float picture;
     };
-    /// Every tree along the course, worked out once, by the same rules (and
-    /// the same dice) as the trees the CPU draws near you.
+    /// Every tree along the course, worked out once.
     const QVector<GpuTree> &gpuTrees() const;
     /// A corner of a building's wall or roof for the graphics card; the
     /// windows are drawn by the shader from the wall's own coordinates.
@@ -155,7 +154,7 @@ public:
         QSizeF sizeM;
         std::function<void(QPainter &, const QRectF &)> paintFace;
     };
-    /// The panels built by the last sprite pass.
+    /// The panels built by buildGpuScene.
     const QVector<GpuPanel> &gpuPanels() const { return m_gpuPanels; }
     /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
     struct GpuProp {
@@ -163,34 +162,18 @@ public:
     };
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
-    /// How far trees and props are drawn.
-    static double gpuTreeRangeM();
-    static double gpuPropRangeM();
-    /// A CPU-drawn sprite (a rider, a landmark, a banner) on the graphics
-    /// card's layer: where it is (in the view's pixels) and how deep.
-    struct GpuSprite {
-        QRectF bounds;      // on screen
-        double depthM;      // where it is laid in
-        QPointF atlasAt;    // the top left of its own place on the atlas
-    };
-    /// Paints the riders, landmarks and banners for the view's camera now,
-    /// each in a place of its own on \a atlas (\a atlasSize, transparent
-    /// where nothing is), and lists them. One that does not fit is left out.
-    void paintGpuSprites(QPainter &atlas, const QSizeF &atlasSize, const QSizeF &areaPx,
-                         QVector<GpuSprite> &sprites) const;
-    /// The riders as solid shapes, built by the last sprite pass: the see-through ones last.
-    /// The riders' shadows first (gpuShadows), then the riders.
+    /// Builds the riders, their shadows, numbers and name tags, the signs
+    /// and the banners for the view's camera now (\a areaPx: the road view's size).
+    void buildGpuScene(const QSizeF &areaPx) const;
+    /// The riders as solid shapes, built by buildGpuScene: their shadows
+    /// first (gpuShadows), then the riders, the see-through ones last.
     QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
-    /// The last sprite pass left a sprite out: the atlas is too small.
-    bool gpuAtlasFull() const { return m_gpuAtlas.full; }
-    /// The tree pictures, by GpuTree::picture.
-    static QStringList gpuTreePictures();
-    /// Moves the camera on to now, as a CPU frame does. \a areaPx: the road view's size.
+    /// Moves the camera on to now. \a areaPx: the road view's size.
     GpuFrame gpuFrame(const QSizeF &areaPx) const;
-    /// The course is drawn on the graphics card: by default where built with
-    /// it, on the CPU with MT_COURSE_GPU=0 or when the card cannot draw.
+    /// The course is drawn on the graphics card (never with MT_COURSE_GPU=0,
+    /// a build without QRhi, or a card that cannot draw it).
     bool drawsOnGpu() const { return m_gpuView != nullptr; }
     /// Puts the course on the graphics card now. Call it before the window
     /// opens: a GPU view added to a window already on screen makes Qt
@@ -204,7 +187,7 @@ public:
     void nextFrame();
     /// Whether a shown course view will try the graphics card.
     static bool gpuWanted();
-    /// Back to drawing on the CPU for good (no graphics card, or only a software one).
+    /// Stops drawing the course for good (no graphics card, or only a software one).
     void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
     double gpuRecordMs() const;
@@ -239,32 +222,9 @@ private:
     mutable QVector<GpuTree> m_gpuTrees;
     mutable bool m_gpuTreesBuilt = false;
     mutable QVector<GpuProp> m_gpuProps;
-    mutable QVector<GpuSprite> *m_gpuSpriteSink = nullptr;   // set during the sprite pass
-    // Shelves on the sprite atlas, filled during the sprite pass.
-    struct GpuAtlasShelves {
-        QSizeF size;
-        double x = 0.0;
-        double y = 0.0;
-        double shelfHeight = 0.0;
-        bool full = false;   // a sprite did not fit
-        std::optional<QPointF> place(const QSizeF &sprite)
-        {
-            constexpr double kGapPx = 2.0;
-            if (x + sprite.width() > size.width()) {
-                x = 0.0;
-                y += shelfHeight + kGapPx;
-                shelfHeight = 0.0;
-            }
-            if (sprite.width() > size.width() || y + sprite.height() > size.height())
-                return std::nullopt;
-            const QPointF at(x, y);
-            x += sprite.width() + kGapPx;
-            shelfHeight = std::max(shelfHeight, sprite.height());
-            return at;
-        }
-    };
-    mutable GpuAtlasShelves m_gpuAtlas;
-    mutable QVector<GpuVertex> m_gpuRiders;              // built during the sprite pass
+    mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene
+    mutable std::optional<QPointF> m_draftFeet;          // where your wheels are on the road view, for the draft readout
+    mutable double m_draftPxPerM = 0.0;
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
     mutable QVector<GpuVertex> m_gpuShadows;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
@@ -273,7 +233,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
-    mutable QVector<GpuPanel> m_gpuPanels;          // built during the sprite pass
+    mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
@@ -311,9 +271,6 @@ private:
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
     mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
-    mutable double m_reliefM = -1.0;                  // highest minus lowest point
-    mutable QHash<qint64, bool> m_sceneryClear;       // per tree or post slot: clear of every road
-    mutable QImage m_terrainImage;                    // the ground out to the horizon, drawn at half size
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;

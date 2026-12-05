@@ -3,6 +3,7 @@ layout(location = 0) in vec3 mapPosition;   // map metres east, north; elevation
 layout(location = 1) in vec4 colour;
 layout(location = 0) out vec4 vColour;
 layout(location = 1) out float vDistance;
+layout(location = 2) out vec2 vMap;
 #include "frame.glsl"
 void main()
 {
@@ -13,4 +14,5 @@ void main()
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vColour = colour;
     vDistance = length(fromEye);
+    vMap = mapPosition.xy;
 }

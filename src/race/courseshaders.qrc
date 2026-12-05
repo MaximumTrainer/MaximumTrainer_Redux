@@ -10,8 +10,6 @@
         <file alias="building.frag.qsb">shaders/building.frag.qsb</file>
         <file alias="prop.vert.qsb">shaders/prop.vert.qsb</file>
         <file alias="prop.frag.qsb">shaders/prop.frag.qsb</file>
-        <file alias="sprite.vert.qsb">shaders/sprite.vert.qsb</file>
-        <file alias="sprite.frag.qsb">shaders/sprite.frag.qsb</file>
         <file alias="tint.frag.qsb">shaders/tint.frag.qsb</file>
         <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
         <file alias="tree.frag.qsb">shaders/tree.frag.qsb</file>
