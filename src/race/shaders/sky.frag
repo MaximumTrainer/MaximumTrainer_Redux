@@ -13,6 +13,43 @@ float cover(vec2 point, vec4 ellipse, float pixelDeg)
     return 1.0 - smoothstep(1.0 - soft, 1.0 + soft, reach);
 }
 
+float segmentDistance(vec2 point, vec2 from, vec2 to)
+{
+    vec2 along = to - from;
+    float share = clamp(dot(point - from, along) / dot(along, along), 0.0, 1.0);
+    return length(point - from - along * share);
+}
+
+// Gulls: three loose flocks wheeling slowly round the sky, wings beating
+// then gliding. Distances in degrees of sky.
+float birds(float azimuth, float elevation, float pixelDeg)
+{
+    float seconds = frame.wind.x;
+    float most = 0.0;
+    for (int bird = 0; bird < 12; ++bird) {
+        float flock = float(bird / 4);
+        float own = float(bird);
+        float centre = flock * 120.0 + 35.0 + 18.0 * sin(seconds * 0.021 + flock * 2.0);
+        float circle = seconds * (0.09 + 0.02 * flock) + own * 1.7;
+        float atAzimuth = centre + 6.0 * cos(circle) + 3.0 * sin(own * 2.3);
+        float atElevation = 4.0 + 1.5 * flock + 1.5 * sin(circle) + 1.0 * cos(own * 1.9);
+        float span = 0.9 + 0.35 * fract(own * 0.37);
+        vec2 point = vec2((mod(azimuth - atAzimuth + 540.0, 360.0) - 180.0) * cos(radians(elevation)), elevation - atElevation);
+        if (abs(point.x) > 2.0 * span || abs(point.y) > 2.0 * span)
+            continue;
+        float beat = sin(seconds * 7.0 + own * 2.1);
+        float flapping = step(0.0, sin(seconds * 0.6 + own));   // flap a while, then glide
+        float lift = mix(0.15, beat * 0.45, flapping) * span;
+        vec2 elbow = vec2(0.45 * span, 0.18 * span + lift * 0.5);
+        vec2 tip = vec2(span, -0.05 * span + lift);
+        vec2 mirrored = vec2(abs(point.x), point.y);
+        float distance = min(segmentDistance(mirrored, vec2(0.0), elbow), segmentDistance(mirrored, elbow, tip));
+        float thick = max(0.09 * span, 0.7 * pixelDeg);
+        most = max(most, 1.0 - smoothstep(thick - pixelDeg, thick + pixelDeg, distance));
+    }
+    return most;
+}
+
 void main()
 {
     // Sky down to the horizon, the haze of the land beyond the map below it.
@@ -64,5 +101,6 @@ void main()
         vec3 shaded = mix(frame.cloudUnder.rgb, frame.cloudTop.rgb, 0.45);
         colour = mix(colour, mix(shaded, frame.cloudTop.rgb, lit), 0.92 * puff);
     }
+    colour = mix(colour, vec3(0.2, 0.23, 0.3), 0.85 * birds(azimuth, elevation, pixelDeg));
     fragColour = vec4(colour, 1.0);
 }
