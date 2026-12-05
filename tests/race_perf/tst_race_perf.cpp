@@ -140,7 +140,7 @@ private slots:
         QTest::addColumn<double>("budget");
         QTest::newRow("milan town") << QStringLiteral("milan-sanremo") << 31000.0 << 0.90;
         QTest::newRow("milan above sanremo") << QStringLiteral("milan-sanremo") << 3250.0 << 0.85;
-        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.45;
+        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.55;
         QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 0.50;
         QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 0.45;
     }

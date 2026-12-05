@@ -923,22 +923,20 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         }
     }
 
+    // Eased in and out so a wheel changing, or a moment out of the wind, does
+    // not flicker the line.
+    const double draftSaving = you.draftingBehind >= 0 && !m_race->youFinished() ? you.powerSaving : 0.0;
+    m_dashSaving += (draftSaving - m_dashSaving) * (draftSaving > m_dashSaving ? 0.15 : 0.04);
+    const bool inDraft = m_dashSaving >= 0.02;
     QFont draftFont = font();
     draftFont.setPointSizeF(font().pointSizeF() * 1.3);
-    draftFont.setBold(you.draftingBehind >= 0);
+    draftFont.setBold(inDraft);
     painter.setFont(draftFont);
     const QRectF draftCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
-    if (you.draftingBehind >= 0) {
+    if (inDraft) {
         painter.setPen(kDraft);
-        const QString wheel = m_race->riders().at(you.draftingBehind).name;
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
-                         QFontMetrics(draftFont).elidedText(
-                             tr("On %1's wheel%2")
-                                 .arg(wheel)
-                                 .arg(you.ridersSheltering > 1
-                                          ? tr(" \u00b7 %1 riders").arg(you.ridersSheltering)
-                                          : QString()),
-                             Qt::ElideMiddle, static_cast<int>(draftCell.width())));
+                         tr("In the draft \u00b7 saving %1 %").arg(qRound(m_dashSaving * 100)));
     } else {
         constexpr double kShowAheadM = 60.0;
         int nearest = -1;
@@ -951,9 +949,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
                          nearest < 0 ? tr("No draft")
-                                     : tr("%1 is %2 m ahead \u00b7 close the gap to draft")
-                                           .arg(m_race->riders().at(nearest).name)
-                                           .arg(qRound(gapM(nearest))));
+                                     : tr("Next wheel %1 m ahead \u00b7 close the gap to draft").arg(qRound(gapM(nearest))));
     }
 }
 

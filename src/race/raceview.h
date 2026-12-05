@@ -337,6 +337,7 @@ private:
     mutable QRectF m_gearUpRect;
     mutable QRectF m_gearDownRect;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
+    mutable double m_dashSaving = 0.0;      // the dashboard's draft line, eased in and out
     mutable double m_ghostLane = -1.0;
     mutable double m_ghostPedalPhase = 0.0;
     const CourseRecords *m_records = nullptr;

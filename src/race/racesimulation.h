@@ -143,6 +143,7 @@ private:
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
+    static double laneOf(int riderIndex);
     QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
