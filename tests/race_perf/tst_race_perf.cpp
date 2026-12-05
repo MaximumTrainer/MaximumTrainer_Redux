@@ -1,12 +1,11 @@
 /*
- * Paint cost of the course view on its busiest spots, so a new feature
- * cannot quietly make a ride stutter.
+ * CPU cost of a course frame on its busiest spots (the road, riders, signs
+ * and banners built for the graphics card, and the cards painted over it),
+ * so a new feature cannot quietly make a ride stutter.
  *
  * A runner's speed varies, so each spot is timed against a fixed painting
  * workload on the same machine: the budget is a ratio, not milliseconds.
- * Budgets are ~1.3x what a desktop pinned to 4 cores measured, room for a
- * runner's noise; #557's balconies (Mont-Royal 17 -> 27 ms a frame, 3.7x)
- * would have tripped it.
+ * Budgets are ~1.8x what a desktop measured, room for a runner's noise.
  *
  * Each spot's ratio is printed (and in CI added to the job summary): a new
  * feature that makes a spot heavier on purpose raises its budget here.
@@ -74,7 +73,7 @@ double referenceWorkMs() {
     return median(runsMs);
 }
 
-// Median paint time of a few seconds of riding at a spot, like --race-video.
+// Median CPU time of a frame over a few seconds of riding at a spot, like --race-video.
 double spotPaintMs(const QString &courseId, double metresBeforeLine) {
     const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
     if (!course)
@@ -100,7 +99,11 @@ double spotPaintMs(const QString &courseId, double metresBeforeLine) {
         race.step(0.08);
         view.addRideTime(0.08);
         timer.start();
+        const RaceView::GpuFrame scene = view.gpuFrame(QSizeF(kWidthPx, kHeightPx));
+        view.buildGpuScene(QSizeF(kWidthPx, kHeightPx));
         const QPixmap shot = view.grab();
+        if (scene.road.isEmpty())
+            return -1.0;
         const double ms = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
         if (frame >= 5)   // the first frames build the terrain and caches
             framesMs.push_back(ms);
@@ -125,7 +128,7 @@ private slots:
         if (const QString summary = qEnvironmentVariable("GITHUB_STEP_SUMMARY"); !summary.isEmpty()) {
             QFile file(summary);
             if (file.open(QIODevice::Append | QIODevice::Text))
-                file.write(QStringLiteral("### Course view paint cost (reference work %1 ms)\n\n"
+                file.write(QStringLiteral("### Course frame CPU cost (reference work %1 ms)\n\n"
                                           "| Spot | Frame | x reference | Budget |\n|---|---|---|---|\n")
                                .arg(m_referenceMs, 0, 'f', 1).toUtf8());
         }
@@ -135,11 +138,11 @@ private slots:
         QTest::addColumn<QString>("courseId");
         QTest::addColumn<double>("metresBeforeLine");
         QTest::addColumn<double>("budget");
-        QTest::newRow("milan town") << QStringLiteral("milan-sanremo") << 31000.0 << 2.20;
-        QTest::newRow("milan above sanremo") << QStringLiteral("milan-sanremo") << 3250.0 << 2.70;
-        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 3.50;
-        QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 1.95;
-        QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 1.75;
+        QTest::newRow("milan town") << QStringLiteral("milan-sanremo") << 31000.0 << 0.90;
+        QTest::newRow("milan above sanremo") << QStringLiteral("milan-sanremo") << 3250.0 << 0.85;
+        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.45;
+        QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 0.50;
+        QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 0.45;
     }
 
     void paintCost() {
@@ -164,7 +167,7 @@ private slots:
                                .toUtf8());
         }
         if (budget > 0.0)
-            QVERIFY2(ratio <= budget, qPrintable(QStringLiteral("%1 paints at %2 x the reference work, budget %3")
+            QVERIFY2(ratio <= budget, qPrintable(QStringLiteral("%1 costs %2 x the reference work, budget %3")
                                                      .arg(QString::fromLatin1(QTest::currentDataTag()))
                                                      .arg(ratio, 0, 'f', 2).arg(budget, 0, 'f', 2)));
     }

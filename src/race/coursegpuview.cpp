@@ -89,19 +89,6 @@ CourseGpuView::CourseGpuView(RaceView *view) : QRhiWidget(view), m_view(view)
 
 CourseGpuView::~CourseGpuView() = default;
 
-void CourseGpuView::resizeSpriteAtlas()
-{
-    const QSize atlasPixels = spriteAtlasPixels();
-    if (!m_spriteTexture || m_spriteTexture->pixelSize() == atlasPixels)
-        return;
-    m_spriteTexture->setPixelSize(atlasPixels);
-    m_spriteTexture->create();
-    m_spriteBindings->create();
-    m_spriteLayer = QImage(atlasPixels, QImage::Format_RGBA8888_Premultiplied);
-    m_spriteLayer.fill(Qt::transparent);
-    m_spriteUsedRows = atlasPixels.height();
-}
-
 QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
 {
     if (const auto known = m_facePlaces.constFind(panel.key); known != m_facePlaces.cend())
@@ -142,13 +129,6 @@ QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
     return place;
 }
 
-QSize CourseGpuView::spriteAtlasPixels() const
-{
-    const QSize view = renderTarget() ? renderTarget()->pixelSize() : QSize(1, 1);
-    const int limit = m_rhi ? m_rhi->resourceLimit(QRhi::TextureSizeMax) : 4096;
-    return {std::clamp(view.width(), 1, limit), std::clamp(m_spriteAtlasViews * view.height(), 1, limit)};
-}
-
 void CourseGpuView::releaseResources()
 {
     m_skyPipeline.reset();
@@ -185,14 +165,7 @@ void CourseGpuView::releaseResources()
     m_propInstances.reset();
     m_propShapes.reset();
     m_propCount = 0;
-    m_spritePipeline.reset();
     m_tintPipeline.reset();
-    m_spriteBindings.reset();
-    m_spriteTexture.reset();
-    m_spriteSampler.reset();
-    m_spriteVertices.reset();
-    m_spriteCapacity = 0;
-    m_spriteLayer = QImage();
     m_treeShapes.reset();
     m_treeInstances.reset();
     m_treeCount = 0;
@@ -208,7 +181,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         releaseResources();
         m_rhi = rhi();
         qInfo().noquote() << "Course view on the GPU:" << m_rhi->backendName() << m_rhi->driverInfo().deviceName;
-        // A software rasterizer draws all this far slower than the CPU path does.
+        // A software rasterizer takes a tenth of a second a frame, holding up the whole ride window.
         const QByteArray device = m_rhi->driverInfo().deviceName.toLower();
         const bool software = m_rhi->driverInfo().deviceType == QRhiDriverInfo::CpuDevice || device.contains("llvmpipe")
             || device.contains("softpipe") || device.contains("swiftshader") || device.contains("basic render")
@@ -219,10 +192,8 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
             return;
         }
     }
-    if (m_skyPipeline) {
-        resizeSpriteAtlas();   // a new view size
+    if (m_skyPipeline)
         return;
-    }
 
     QElapsedTimer buildTimer;
     buildTimer.start();
@@ -497,46 +468,6 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
                               {1, 3, QRhiVertexInputAttribute::Float4, 0}});
     m_propPipeline = pipeline(QStringLiteral("prop"), propLayout, true);
 
-    // The riders, landmarks and banners: painted by the CPU each frame, each
-    // in its own place on an atlas, and laid in at their depths.
-    m_spriteSampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
-                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-    m_spriteSampler->create();
-    m_spriteTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, spriteAtlasPixels()));
-    m_spriteTexture->create();
-    m_spriteLayer = QImage(spriteAtlasPixels(), QImage::Format_RGBA8888_Premultiplied);
-    m_spriteLayer.fill(Qt::transparent);
-    uploads->uploadTexture(m_spriteTexture.get(), m_spriteLayer);
-    m_spriteUsedRows = 0;
-    m_spriteBindings.reset(m_rhi->newShaderResourceBindings());
-    m_spriteBindings->setBindings(
-        {QRhiShaderResourceBinding::uniformBuffer(
-             0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
-         QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_spriteTexture.get(),
-                                                   m_spriteSampler.get())});
-    m_spriteBindings->create();
-    QRhiVertexInputLayout spriteLayout;
-    spriteLayout.setBindings({{kSpriteFloats * sizeof(float)}});
-    spriteLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
-                                {0, 1, QRhiVertexInputAttribute::Float2, 3 * sizeof(float)}});
-    m_spritePipeline.reset(m_rhi->newGraphicsPipeline());
-    m_spritePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("sprite.vert"))},
-                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("sprite.frag"))}});
-    m_spritePipeline->setVertexInputLayout(spriteLayout);
-    m_spritePipeline->setShaderResourceBindings(m_spriteBindings.get());
-    m_spritePipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_spritePipeline->setSampleCount(sampleCount());
-    m_spritePipeline->setDepthTest(true);
-    m_spritePipeline->setDepthWrite(true);
-    QRhiGraphicsPipeline::TargetBlend premultiplied;
-    premultiplied.enable = true;
-    premultiplied.srcColor = QRhiGraphicsPipeline::One;
-    premultiplied.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    premultiplied.srcAlpha = QRhiGraphicsPipeline::One;
-    premultiplied.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    m_spritePipeline->setTargetBlends({premultiplied});
-    m_spritePipeline->setCullMode(QRhiGraphicsPipeline::None);
-    m_spritePipeline->create();
 
     m_tintPipeline.reset(m_rhi->newGraphicsPipeline());
     m_tintPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("sky.vert"))},
@@ -576,13 +507,11 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
 
 void CourseGpuView::render(QRhiCommandBuffer *commands)
 {
-    if (!m_skyPipeline) {   // handed back to the CPU
+    if (!m_skyPipeline) {   // given up on this card
         commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0});
         commands->endPass();
         return;
     }
-    if (std::exchange(m_spriteGrow, false))
-        resizeSpriteAtlas();
     ++m_frames;
     QElapsedTimer timer;
     timer.start();
@@ -647,57 +576,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (roadCount > 0)
         updates->updateDynamicBuffer(m_roadVertices.get(), 0, roadCount * sizeof(RaceView::GpuVertex), frame.road.constData());
 
-    // The sprites, painted for this very camera, each in its own place on the atlas.
-    QVector<RaceView::GpuSprite> sprites;
-    QVector<float> spriteCorners;
-    if (!m_spriteLayer.isNull()) {
-        const double ratio = static_cast<double>(pixels.width()) / std::max(1, size().width());
-        m_spriteLayer.setDevicePixelRatio(ratio);
-        const QSizeF atlasSize = QSizeF(m_spriteLayer.size()) / ratio;
-        {
-            QPainter atlas(&m_spriteLayer);
-            atlas.setCompositionMode(QPainter::CompositionMode_Clear);
-            atlas.fillRect(QRectF(0, 0, atlasSize.width(), m_spriteUsedRows / ratio), Qt::transparent);
-            atlas.setCompositionMode(QPainter::CompositionMode_SourceOver);
-            m_view->paintGpuSprites(atlas, atlasSize, size(), sprites);
-        }
-        // Too small for this view's sprites: a taller atlas from the next frame.
-        if (m_view->gpuAtlasFull() && m_spriteAtlasViews < 8
-            && spriteAtlasPixels().height() < m_rhi->resourceLimit(QRhi::TextureSizeMax)) {
-            ++m_spriteAtlasViews;
-            m_spriteGrow = true;
-            qInfo("Course on the GPU: sprite atlas %d view heights tall", m_spriteAtlasViews);
-        }
-        const QSizeF area(std::max(1, size().width()), std::max(1, size().height()));
-        // Nearest first, writing depth: where sprites overlap, a pixel is laid in once, by the nearest.
-        std::sort(sprites.begin(), sprites.end(),
-                  [](const RaceView::GpuSprite &a, const RaceView::GpuSprite &b) { return a.depthM < b.depthM; });
-        int usedRows = 0;
-        for (const RaceView::GpuSprite &sprite : std::as_const(sprites)) {
-            usedRows = std::max(usedRows, static_cast<int>(std::ceil((sprite.atlasAt.y() + sprite.bounds.height()) * ratio)));
-            const float depthM = static_cast<float>(std::max(static_cast<double>(kNearM) * 1.05, sprite.depthM));
-            const QVector4D clip = projection.map(QVector4D(0.0f, 0.0f, -depthM, 1.0f));
-            const float z = clip.z() / clip.w();
-            const auto x0 = static_cast<float>(sprite.bounds.left() / area.width());
-            const auto x1 = static_cast<float>(sprite.bounds.right() / area.width());
-            const auto y0 = static_cast<float>(sprite.bounds.top() / area.height());
-            const auto y1 = static_cast<float>(sprite.bounds.bottom() / area.height());
-            const auto u0 = static_cast<float>(sprite.atlasAt.x() / atlasSize.width());
-            const auto u1 = static_cast<float>((sprite.atlasAt.x() + sprite.bounds.width()) / atlasSize.width());
-            const auto v0 = static_cast<float>(sprite.atlasAt.y() / atlasSize.height());
-            const auto v1 = static_cast<float>((sprite.atlasAt.y() + sprite.bounds.height()) / atlasSize.height());
-            spriteCorners.append({x0, y0, z, u0, v0, x1, y0, z, u1, v0, x1, y1, z, u1, v1,
-                                  x0, y0, z, u0, v0, x1, y1, z, u1, v1, x0, y1, z, u0, v1});
-        }
-        // Send the rows used now or cleared from the last frame.
-        const int rows = std::min(m_spriteLayer.height(), std::max(usedRows, m_spriteUsedRows));
-        m_spriteUsedRows = usedRows;
-        if (rows > 0) {
-            QRhiTextureSubresourceUploadDescription part(m_spriteLayer);
-            part.setSourceSize(QSize(m_spriteLayer.width(), rows));
-            updates->uploadTexture(m_spriteTexture.get(), QRhiTextureUploadDescription({0, 0, part}));
-        }
-    }
+    // The riders, signs and banners for this very camera.
+    m_view->buildGpuScene(size());
     const QVector<RaceView::GpuVertex> riders = m_view->gpuRiders();
     const auto riderCount = static_cast<quint32>(riders.size());
     const auto shadowCount = static_cast<quint32>(m_view->gpuShadows().size());
@@ -740,15 +620,6 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (panelCount > 0)
         updates->updateDynamicBuffer(m_panelVertices.get(), 0, static_cast<quint32>(sizeof(float) * 7 * panelCount),
                                      panelCorners.constData());
-    const auto spriteCount = static_cast<quint32>(spriteCorners.size() / kSpriteFloats);
-    if (spriteCount > m_spriteCapacity) {
-        m_spriteCapacity = spriteCount + spriteCount / 2;
-        m_spriteVertices.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
-                                                static_cast<quint32>(sizeof(float) * kSpriteFloats * m_spriteCapacity)));
-        m_spriteVertices->create();
-    }
-    if (spriteCount > 0)
-        updates->updateDynamicBuffer(m_spriteVertices.get(), 0, static_cast<quint32>(sizeof(float) * kSpriteFloats * spriteCount), spriteCorners.constData());
 
     commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0}, updates);
     commands->setViewport({0.0f, 0.0f, static_cast<float>(pixels.width()), static_cast<float>(pixels.height())});
@@ -834,13 +705,6 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
         commands->draw(riderCount - shadowCount, 1, shadowCount);
-    }
-    if (spriteCount > 0) {
-        commands->setGraphicsPipeline(m_spritePipeline.get());
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput spriteInput(m_spriteVertices.get(), 0);
-        commands->setVertexInput(0, 1, &spriteInput);
-        commands->draw(spriteCount);
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());

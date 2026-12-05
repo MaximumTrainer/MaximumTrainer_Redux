@@ -404,7 +404,7 @@ int main(int argc, char *argv[]) {
             race.step(0.25);
             view.addRideTime(0.25);
         }
-        // The GPU course view needs a window: show it (MT_COURSE_GPU=0 keeps the CPU, unshown).
+        // The GPU course view needs a window: show it (not with MT_COURSE_GPU=0).
         if (RaceView::gpuWanted()) {
             view.prepareGpu();
             view.show();

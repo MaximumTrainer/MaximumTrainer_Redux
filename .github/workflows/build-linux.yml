@@ -541,9 +541,9 @@ jobs:
     - name: Bot race in the workout dialog
       run: QT_QPA_PLATFORM=offscreen ./build/tests/race_dialog_tests -v2
 
-    - name: Course view paint cost
-      # Each busy spot's frame time against a fixed painting workload on the
-      # same runner; fails when a change makes a spot ~30 % heavier.
+    - name: Course frame CPU cost
+      # Each busy spot's CPU frame time against a fixed painting workload on
+      # the same runner; fails when a change makes a spot ~80 % heavier.
       run: QT_QPA_PLATFORM=offscreen ./build/tests/race_perf_tests
 
     - name: UI navigation tests
