@@ -183,7 +183,7 @@ jobs:
     # Building the app generates the moc/uic sources it includes.
     - name: Build and record compile commands
       run: |
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQWT_INSTALL="$QWT_DIR" -DMT_BUILD_TESTS=OFF
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQWT_INSTALL="$QWT_DIR" -DMT_BUILD_TESTS=OFF -DMT_REQUIRE_COURSE_GPU=ON
         cmake --build build
 
     - name: clang-tidy

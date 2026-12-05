@@ -118,24 +118,35 @@ else()
     endif()
 endif()
 
-# The course drawn on the graphics card (QRhi), where Qt ships its headers
-# (some distributions keep them in a private-dev package: point
-# MT_QRHI_INCLUDE_DIR at the directory holding rhi/qrhi.h).
+# The course drawn on the graphics card (QRhi). Qt ships rhi/qrhi.h beside
+# QtGui's own headers; some distributions keep it in a private-dev package
+# instead: point MT_QRHI_INCLUDE_DIR at the directory holding rhi/qrhi.h.
+# The release builds set MT_REQUIRE_COURSE_GPU so a missing header fails the
+# build rather than shipping an app that cannot draw courses. Not on WebAssembly.
 set(MT_QRHI_INCLUDE_DIR "" CACHE PATH "Directory containing rhi/qrhi.h when Qt's include path lacks it")
-include(CheckIncludeFileCXX)
-set(CMAKE_REQUIRED_LIBRARIES Qt6::Gui)
-if(MT_QRHI_INCLUDE_DIR)
-    set(CMAKE_REQUIRED_INCLUDES "${MT_QRHI_INCLUDE_DIR}")
+option(MT_REQUIRE_COURSE_GPU "Fail the configure when the course cannot be drawn on the graphics card" OFF)
+set(MT_HAVE_QRHI OFF)
+if(NOT EMSCRIPTEN)
+    get_target_property(_mt_gui_includes Qt6::Gui INTERFACE_INCLUDE_DIRECTORIES)
+    if(NOT _mt_gui_includes)
+        set(_mt_gui_includes "")
+    endif()
+    find_path(MT_QRHI_HEADER_DIR NAMES rhi/qrhi.h
+        HINTS ${MT_QRHI_INCLUDE_DIR} ${_mt_gui_includes} "${QT6_INSTALL_PREFIX}/include/QtGui"
+        NO_DEFAULT_PATH)
+    if(MT_QRHI_HEADER_DIR)
+        set(MT_HAVE_QRHI ON)
+    endif()
 endif()
-check_include_file_cxx("rhi/qrhi.h" MT_HAVE_QRHI)
-unset(CMAKE_REQUIRED_LIBRARIES)
-unset(CMAKE_REQUIRED_INCLUDES)
 if(MT_HAVE_QRHI)
+    message(STATUS "Courses drawn on the graphics card (rhi/qrhi.h in ${MT_QRHI_HEADER_DIR})")
     target_sources(mt_core PRIVATE race/coursegpuview.cpp race/courseterrainmesh.cpp race/courseshaders.qrc)
     target_compile_definitions(mt_core PUBLIC MT_COURSE_GPU)
     if(MT_QRHI_INCLUDE_DIR)
         target_include_directories(mt_core SYSTEM PUBLIC "${MT_QRHI_INCLUDE_DIR}")
     endif()
+elseif(MT_REQUIRE_COURSE_GPU)
+    message(FATAL_ERROR "rhi/qrhi.h not found (looked in: ${_mt_gui_includes}): courses could not be drawn")
 else()
     message(STATUS "QRhi headers not found: courses are not drawn")
 endif()
