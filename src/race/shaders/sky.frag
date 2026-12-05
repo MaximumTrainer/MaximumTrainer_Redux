@@ -32,8 +32,17 @@ void main()
     float azimuth = degrees(atan(look.x, -look.z));
     float pixelDeg = max(fwidth(elevation), 0.0005);
 
+    // A warm haze low on the sky, warmest under the sun.
+    vec3 sunFlat = normalize(vec3(frame.sun.x, 0.0, frame.sun.z) + vec3(0.0001, 0.0, 0.0));
+    vec3 lookFlat = normalize(vec3(look.x, 0.0, look.z) + vec3(0.0001, 0.0, 0.0));
+    float sunward = 0.5 + 0.5 * dot(sunFlat, lookFlat);
+    float low = 1.0 - smoothstep(0.0, 14.0, elevation);
+    vec3 warmHaze = mix(frame.skyHorizon.rgb, frame.sunColour.rgb, 0.35) * vec3(1.06, 1.0, 0.9);
+    colour = mix(colour, warmHaze, low * low * (0.25 + 0.45 * sunward * sunward) * frame.sun.w);
     if (frame.sun.w > 0.5) {
         float apart = degrees(acos(clamp(dot(look, frame.sun.xyz), -1.0, 1.0)));
+        // A wide soft glow round the sun under the bright one.
+        colour += frame.sunColour.rgb * 0.22 * exp(-apart / 18.0);
         const float kDiscDeg = 1.4;
         float glow = max(0.0, 1.0 - apart / (7.0 * kDiscDeg)) * 0.59;
         colour = mix(colour, frame.sunColour.rgb, glow);

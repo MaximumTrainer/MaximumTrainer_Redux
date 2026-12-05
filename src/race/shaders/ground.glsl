@@ -34,28 +34,63 @@ float coverLight(vec2 map)
     return mix(mix(southWest, southEast, share.x), mix(northWest, northEast, share.x), share.y);
 }
 
+// A step from 0 to 1 at \a edge, as sharp as the pixel allows: crisp up
+// close, softening (never flickering) where the pattern shrinks below a pixel.
+float paintedStep(float edge, float value)
+{
+    float soft = max(fwidth(value), 0.004);
+    return smoothstep(edge - soft, edge + soft, value);
+}
+
 // pixelM: how many metres of ground one pixel spans there.
+// Painted, not photographed: the cover colour in two or three flat tones
+// with crisp, wandering edges (sunlit and shaded patches), and short light
+// strokes of grass close by.
 vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
 {
-    float broad = 0.6 * valueNoise(map / 47.0) + 0.4 * valueNoise(map / 16.0 + 3.7);
-    float blotch = valueNoise(map / 3.7 + 11.1);
-    float tuft = 0.6 * valueNoise(map / 0.9 + 7.9) + 0.4 * valueNoise(map / 0.37 + 2.3);
-    float blotchShown = 1.0 - smoothstep(0.8, 3.5, pixelM);
-    float tuftShown = 1.0 - smoothstep(0.08, 0.45, pixelM);
-    float shade = (broad - 0.5) * 0.24 + (blotch - 0.5) * 0.14 * blotchShown + (tuft - 0.5) * 0.16 * tuftShown;
-    // Sunny patches of grass turn a little golden.
-    vec3 warm = colour * vec3(1.07, 1.05, 0.84);
+    vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
+    float big = 0.65 * valueNoise((map + warp * 14.0) / 34.0) + 0.35 * valueNoise((map + warp * 6.0) / 11.0 + 5.3);
+    float small = 0.6 * valueNoise((map + warp * 5.0) / 7.5 + 21.0) + 0.4 * valueNoise(map / 2.9 + 1.7);
+    float sunny = paintedStep(0.56, big);
+    float shady = paintedStep(0.66, 1.0 - small) * (1.0 - sunny) * (1.0 - smoothstep(1.5, 5.0, pixelM));
+    vec3 warm = colour * vec3(1.13, 1.1, 0.88);
+    vec3 cool = colour * vec3(0.84, 0.88, 0.94);
     float greenness = clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
-    vec3 painted = mix(colour, warm, greenness * clamp((broad - 0.45) * 2.0, 0.0, 1.0)) * (1.0 + shade);
-    // Water lies flat and calm: long soft ripples instead of grass patches,
-    // and the sky's horizon in it the further off it is.
-    float water = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
-    if (water > 0.0) {
-        float ripple = valueNoise(vec2(map.x / 9.0, map.y / 2.2)) * 0.6 + valueNoise(map / 23.0 + 5.0) * 0.4;
-        vec3 calm = colour * (0.94 + 0.12 * ripple * (1.0 - smoothstep(1.0, 6.0, pixelM)));
+    vec3 painted = mix(colour, mix(colour * 1.08, warm, greenness), sunny);
+    painted = mix(painted, cool, shady);
+    // Grass strokes: short dashes leaning one way, lighter than the ground, only close by.
+    vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
+    float stroke = valueNoise(strokeSpace + 13.0);
+    float strokeShown = (1.0 - smoothstep(0.05, 0.2, pixelM)) * greenness;
+    painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, stroke) * strokeShown * 0.8);
+    // A faint broad swell under it all, so a field is never one flat colour.
+    painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
+    // Water, Wind Waker style: a flat saturated blue with crisp white foam
+    // drifting on it, a foam line breaking where it meets the shore (the
+    // cover blends from land to water there), sparkles near by, and the
+    // sky's horizon in it the further off it is.
+    float wet = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
+    if (wet > 0.0) {
+        float water = paintedStep(0.35, wet);
+        float seconds = frame.wind.x;
+        vec2 drift = vec2(frame.wind.y, -frame.wind.z) * seconds;
+        vec3 sea = colour * vec3(0.86, 0.98, 1.12);
+        float near = 1.0 - smoothstep(0.6, 4.0, pixelM);
+        float foamA = valueNoise((map + drift * 0.35) / vec2(7.0, 3.0));
+        float foamB = valueNoise((map - drift * 0.22) / vec2(4.0, 9.0) + 31.0);
+        float foam = paintedStep(0.8, foamA * 0.55 + foamB * 0.45) * near;
+        // The surf: a white rim just inside the shore, breathing in and out.
+        float reach = 0.5 + 0.08 * sin(seconds * 1.3 + dot(map, vec2(0.11, 0.07)));
+        float surf = (1.0 - paintedStep(reach, wet)) * near;
+        float glint = paintedStep(0.93, hash12(floor(map / 0.8)) * (0.6 + 0.4 * sin(seconds * 3.0 + hash12(floor(map / 0.8) + 7.0) * 6.28)))
+            * (1.0 - smoothstep(0.1, 0.5, pixelM)) * paintedStep(0.9, wet);
+        vec3 calm = mix(sea, vec3(0.97, 0.99, 1.0), max(max(foam * 0.85, surf), glint));
         float away = length(map - frame.originEye.zw);
-        calm = mix(calm, frame.skyHorizon.rgb, 0.55 * smoothstep(40.0, 700.0, away));
-        painted = mix(painted, calm, water);
+        calm = mix(calm, frame.skyHorizon.rgb, 0.5 * smoothstep(60.0, 900.0, away));
+        painted = mix(painted, calm, max(water, surf * paintedStep(0.12, wet)));
     }
+    // Grass the cover blended towards nearby water stays grass, not teal: the shore is the surf line.
+    float teal = clamp((painted.g - painted.r) * 6.0, 0.0, 1.0) * (1.0 - paintedStep(0.35, wet));
+    painted.b = mix(painted.b, min(painted.b, 0.55 * painted.g), teal);
     return painted;
 }

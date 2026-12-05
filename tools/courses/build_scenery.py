@@ -73,6 +73,7 @@ CARVE_RADIUS_M = 160.0   # and blends back into the real ground by here
 FINE_CARVE_FLAT_M = 14.0     # the same on the fine roadside grid
 FINE_CARVE_RADIUS_M = 90.0
 ROADSIDE_STEP_M = 20.0
+SWITCHBACK_DROP_M = 5.0  # by most, the ground by a road drops towards a lower leg of a switchback near by
 
 
 def alpine_rule(elevation, slope):
@@ -305,6 +306,23 @@ def distance_to_route(gx, gy, route_xy):
         best = np.where(closer, d, best)
         nearest = np.where(closer, index, nearest)
     return best, nearest
+
+
+def lowest_road_within(gx, gy, route_xy, elevations, reach):
+    """The lowest road within reach of each grid point (inf where none is).
+    Between two legs of a switchback the ground takes the lower one, so it
+    never rises over that road between grid points."""
+    lowest = np.full(gx.shape, np.inf)
+    for index in range(1, len(route_xy)):
+        ax, ay = route_xy[index - 1]
+        bx, by = route_xy[index]
+        dx, dy = bx - ax, by - ay
+        length_sq = dx * dx + dy * dy
+        t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / length_sq, 0, 1) if length_sq > 0 else 0
+        d = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
+        height = elevations[index - 1] + (elevations[index] - elevations[index - 1]) * t
+        lowest = np.where(d < reach, np.minimum(lowest, height), lowest)
+    return lowest
 
 
 # ---- land cover from OSM -------------------------------------------------
@@ -1102,7 +1120,9 @@ def build(course_id, spec):
     print(f"[{course_id}] roadside ground")
     fine_heights = np.maximum(terrain_heights(proj, fx0, fy0, fine_step, fcols, frows, ROADSIDE_ZOOM), 0.0)
     fine_distance, fine_index = distance_to_route(fgx, fgy, route_xy)
-    fine_road = np.asarray([p[3] for p in points])[fine_index]
+    nearest_road = np.asarray([p[3] for p in points])[fine_index]
+    lowest_road = lowest_road_within(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_FLAT_M + fine_step)
+    fine_road = np.minimum(nearest_road, np.maximum(lowest_road, nearest_road - SWITCHBACK_DROP_M))
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
