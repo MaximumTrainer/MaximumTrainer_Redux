@@ -22,18 +22,20 @@ void main()
         float haze = 1.0 - exp(-length(vMap - frame.originEye.zw) / frame.params.w);
         colour = mix(colour, frame.hazeColour.rgb, haze);
     } else if (kind < 253.5) {
-        // Paving: stone a little uneven, darker in the gaps between flags.
-        float stone = valueNoise(vMap / 0.6 + 9.2);
-        float stain = valueNoise(vMap / 4.1 + 2.6);
-        float shown = 1.0 - smoothstep(0.05, 0.3, pixelM);
-        colour *= 1.0 + (stain - 0.5) * 0.10 + (stone - 0.5) * 0.12 * shown;
+        // Paving: flags in staggered rows, a darker joint between them, each flag its own shade.
+        vec2 flag = vMap / vec2(0.9, 0.6);
+        flag.x += 0.5 * mod(floor(flag.y), 2.0);
+        vec2 within = abs(fract(flag) - 0.5);
+        float shown = 1.0 - smoothstep(0.03, 0.12, pixelM);
+        float joint = paintedStep(0.44, max(within.x * 0.67, within.y)) * shown;
+        colour *= (0.94 + 0.12 * hash12(floor(flag)) * shown) * (1.0 - 0.22 * joint);
     } else if (kind < 254.5) {
-        // Asphalt: worn patches and fine grain, the grain fading out with distance.
-        float blotch = valueNoise(vMap / 5.3 + 1.7);
+        // Asphalt: crisp darker patches where it was mended, and fine grain close by.
+        float mended = paintedStep(0.7, valueNoise(vMap / vec2(3.2, 7.5) + 1.7)) * (1.0 - smoothstep(1.0, 4.0, pixelM));
+        float worn = paintedStep(0.62, valueNoise(vMap / 11.0 + 6.1)) * (1.0 - smoothstep(2.0, 6.0, pixelM));
         float grain = 0.5 * valueNoise(vMap / 0.21) + 0.5 * valueNoise(vMap / 0.09 + 4.4);
         float grainShown = 1.0 - smoothstep(0.03, 0.2, pixelM);
-        float blotchShown = 1.0 - smoothstep(1.0, 4.0, pixelM);
-        colour *= 1.0 + (blotch - 0.5) * 0.12 * blotchShown + (grain - 0.5) * 0.14 * grainShown;
+        colour *= (1.0 - 0.1 * mended) * (1.0 + 0.06 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
     fragColour = vec4(colour, 1.0);
 }

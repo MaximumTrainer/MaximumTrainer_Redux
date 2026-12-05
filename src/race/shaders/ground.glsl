@@ -34,19 +34,37 @@ float coverLight(vec2 map)
     return mix(mix(southWest, southEast, share.x), mix(northWest, northEast, share.x), share.y);
 }
 
+// A step from 0 to 1 at \a edge, as sharp as the pixel allows: crisp up
+// close, softening (never flickering) where the pattern shrinks below a pixel.
+float paintedStep(float edge, float value)
+{
+    float soft = max(fwidth(value), 0.004);
+    return smoothstep(edge - soft, edge + soft, value);
+}
+
 // pixelM: how many metres of ground one pixel spans there.
+// Painted, not photographed: the cover colour in two or three flat tones
+// with crisp, wandering edges (sunlit and shaded patches), and short light
+// strokes of grass close by.
 vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
 {
-    float broad = 0.6 * valueNoise(map / 47.0) + 0.4 * valueNoise(map / 16.0 + 3.7);
-    float blotch = valueNoise(map / 3.7 + 11.1);
-    float tuft = 0.6 * valueNoise(map / 0.9 + 7.9) + 0.4 * valueNoise(map / 0.37 + 2.3);
-    float blotchShown = 1.0 - smoothstep(0.8, 3.5, pixelM);
-    float tuftShown = 1.0 - smoothstep(0.08, 0.45, pixelM);
-    float shade = (broad - 0.5) * 0.24 + (blotch - 0.5) * 0.14 * blotchShown + (tuft - 0.5) * 0.16 * tuftShown;
-    // Sunny patches of grass turn a little golden.
-    vec3 warm = colour * vec3(1.07, 1.05, 0.84);
+    vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
+    float big = 0.65 * valueNoise((map + warp * 14.0) / 34.0) + 0.35 * valueNoise((map + warp * 6.0) / 11.0 + 5.3);
+    float small = 0.6 * valueNoise((map + warp * 5.0) / 7.5 + 21.0) + 0.4 * valueNoise(map / 2.9 + 1.7);
+    float sunny = paintedStep(0.56, big);
+    float shady = paintedStep(0.66, 1.0 - small) * (1.0 - sunny) * (1.0 - smoothstep(1.5, 5.0, pixelM));
+    vec3 warm = colour * vec3(1.13, 1.1, 0.88);
+    vec3 cool = colour * vec3(0.84, 0.88, 0.94);
     float greenness = clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
-    vec3 painted = mix(colour, warm, greenness * clamp((broad - 0.45) * 2.0, 0.0, 1.0)) * (1.0 + shade);
+    vec3 painted = mix(colour, mix(colour * 1.08, warm, greenness), sunny);
+    painted = mix(painted, cool, shady);
+    // Grass strokes: short dashes leaning one way, lighter than the ground, only close by.
+    vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
+    float stroke = valueNoise(strokeSpace + 13.0);
+    float strokeShown = (1.0 - smoothstep(0.05, 0.2, pixelM)) * greenness;
+    painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, stroke) * strokeShown * 0.8);
+    // A faint broad swell under it all, so a field is never one flat colour.
+    painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
     // Water lies flat and calm: long soft ripples instead of grass patches,
     // and the sky's horizon in it the further off it is.
     float water = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
