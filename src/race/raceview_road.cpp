@@ -1736,6 +1736,8 @@ DayLight dayLightAt(double hour)
     };
     hour = std::clamp(hour, 0.0, 24.0);
     const Key *after = std::find_if(std::begin(keys), std::end(keys), [hour](const Key &key) { return key.hour >= hour; });
+    if (after == std::end(keys))
+        after = std::end(keys) - 1;
     const Key *before = after == std::begin(keys) ? after : after - 1;
     const double share = after->hour > before->hour ? (hour - before->hour) / (after->hour - before->hour) : 0.0;
     return {fade(before->top, after->top, share), fade(before->horizon, after->horizon, share),
