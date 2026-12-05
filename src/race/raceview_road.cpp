@@ -2870,10 +2870,27 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                  fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
         }
         quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, fade(kRoad, kHaze, haze * 0.6));
-        // Centre dashes, 6 m on, 6 m off (whole slices: the GPU trial keeps it simple).
+        // Centre dashes, 6 m on, 6 m off, cut where they start and end so
+        // they slide past smoothly rather than a slice at a time.
         constexpr double kDashM = 6.0;
-        if (std::fmod(std::max(0.0, near.distance), 2 * kDashM) < kDashM)
-            quad(near, far, -0.08, 0.08, 0.06, fade(QColor(235, 235, 235), kRoad, haze));
+        const double sliceM = far.distance - near.distance;
+        if (sliceM <= 0.0)
+            continue;
+        auto between = [&](double distance) {
+            const double share = std::clamp((distance - near.distance) / sliceM, 0.0, 1.0);
+            return Station{distance, near.ground + (far.ground - near.ground) * share,
+                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share};
+        };
+        const QColor dashColour = fade(QColor(235, 235, 235), kRoad, haze);
+        const auto firstDash = static_cast<qint64>(std::floor(near.distance / (2 * kDashM)));
+        const auto lastDash = static_cast<qint64>(std::floor(far.distance / (2 * kDashM)));
+        for (qint64 dashIndex = firstDash; dashIndex <= lastDash; ++dashIndex) {
+            const double dashStart = static_cast<double>(dashIndex) * 2 * kDashM;
+            const double from = std::max(near.distance, dashStart);
+            const double to = std::min(far.distance, dashStart + kDashM);
+            if (to > from && from >= 0.0)
+                quad(between(from), between(to), -0.08, 0.08, 0.06, dashColour);
+        }
     }
     return frame;
 }
