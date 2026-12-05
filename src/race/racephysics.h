@@ -81,16 +81,20 @@ inline double draftFade(double gapM)
 }
 
 /// How much of a wheel's draft reaches a rider \a sidewaysM to one side of
-/// it: all of it right behind, none once the two are a shoulder apart. Riders
-/// side by side shelter nobody.
+/// it: all of it right behind, a little once the two are a shoulder apart
+/// (the bunch around you still breaks the wind), none from further out.
 constexpr double kFullShelterSidewaysM = 0.3;
 constexpr double kNoShelterSidewaysM = 0.9;
+constexpr double kBunchShelterSidewaysM = 1.6;
+constexpr double kBunchShelter = 0.3;
 inline double sideFade(double sidewaysM)
 {
     const double off = std::abs(sidewaysM);
     if (off <= kFullShelterSidewaysM)
         return 1.0;
-    return std::max(0.0, 1.0 - (off - kFullShelterSidewaysM) / (kNoShelterSidewaysM - kFullShelterSidewaysM));
+    if (off <= kNoShelterSidewaysM)
+        return 1.0 - (1.0 - kBunchShelter) * (off - kFullShelterSidewaysM) / (kNoShelterSidewaysM - kFullShelterSidewaysM);
+    return std::max(0.0, kBunchShelter * (1.0 - (off - kNoShelterSidewaysM) / (kBunchShelterSidewaysM - kNoShelterSidewaysM)));
 }
 
 /// Air-drag reduction from the riders ahead, each given as the share of a
