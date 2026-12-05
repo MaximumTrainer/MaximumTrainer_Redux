@@ -3439,6 +3439,8 @@ void WorkoutDialog::showRaceView() {
     if (account->weight_kg > 0.0)
         m_raceView->setFtpWattsPerKg(account->FTP / account->weight_kg);   // sprints show in red
     m_raceView->setZones(account->FTP, PowerZones::boundsPct(account->power_zones_pct));
+    if (!account->isOffline)
+        m_raceView->setRiderName(account->first_name);
     if (auto *videoLayout = qobject_cast<QBoxLayout*>(ui->widgetVideo->parentWidget()->layout()))
         videoLayout->insertWidget(videoLayout->indexOf(ui->widgetVideo), m_raceView, 1);
     connect(m_raceView, &RaceView::gearUpClicked, this, [this]() { shiftGear(1); });

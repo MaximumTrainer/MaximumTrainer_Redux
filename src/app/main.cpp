@@ -392,6 +392,7 @@ int main(int argc, char *argv[]) {
         RaceView view(&race);
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
+        view.setRiderName(qEnvironmentVariable("MT_RACE_VIDEO_NAME"));
         if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIZE")) {
             const QStringList size = qEnvironmentVariable("MT_RACE_VIDEO_SIZE").split(QLatin1Char('x'));
             view.resize(size.value(0).toInt(), size.value(1).toInt());

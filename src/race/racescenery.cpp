@@ -298,9 +298,10 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
             const double tx = fx - col;
             const double ty = fy - row;
             const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
-            const std::array<std::pair<qsizetype, double>, 4> corners{{{cell, (1 - tx) * (1 - ty)}, {cell + 1, tx * (1 - ty)},
-                                                                       {cell + grid.cols, (1 - tx) * ty},
-                                                                       {cell + grid.cols + 1, tx * ty}}};
+            const std::array<double, 4> share = cornerWeights(tx, ty);
+            const std::array<std::pair<qsizetype, double>, 4> corners{{{cell, share[0]}, {cell + 1, share[1]},
+                                                                       {cell + grid.cols, share[2]},
+                                                                       {cell + grid.cols + 1, share[3]}}};
             QVector<double> &push = error > 0.0 ? lower : raise;
             QVector<double> &weight = error > 0.0 ? lowerWeight : raiseWeight;
             for (const auto &[at, w] : corners) {
@@ -550,9 +551,19 @@ double Surroundings::sampled(const Grid &grid, const QVector<float> &values, con
     const double tx = fx - col;
     const double ty = fy - row;
     const qsizetype index = static_cast<qsizetype>(row) * grid.cols + col;
-    const double south = values.at(index) * (1.0 - tx) + values.at(index + 1) * tx;
-    const double north = values.at(index + grid.cols) * (1.0 - tx) + values.at(index + grid.cols + 1) * tx;
-    return south * (1.0 - ty) + north * ty;
+    const std::array<double, 4> weights = cornerWeights(tx, ty);
+    return values.at(index) * weights[0] + values.at(index + 1) * weights[1] + values.at(index + grid.cols) * weights[2]
+        + values.at(index + grid.cols + 1) * weights[3];
+}
+
+std::array<double, 4> Surroundings::cornerWeights(double tx, double ty)
+{
+    // As the ground is drawn: two triangles a cell, split south-west to
+    // north-east. Blended smoothly instead, a hillside's 20 m cell rose over
+    // the road on a bend. South-west, south-east, north-west, north-east.
+    if (tx >= ty)
+        return {1.0 - tx, tx - ty, 0.0, ty};
+    return {1.0 - ty, 0.0, ty - tx, tx};
 }
 
 double Surroundings::heightAt(const QPointF &mapMetres) const

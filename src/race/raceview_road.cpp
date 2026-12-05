@@ -2139,7 +2139,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     }
 
     // Words painted on the road up the climbs, as fans do for their riders:
-    // "ALLEZ" and the riders' names, white or yellow, stretched along the
+    // "ALLEZ" and your name, white or yellow, stretched along the
     // road. Each stretch of road always has the same words (or none).
     {
         constexpr double kWordSpacingM = 35.0;
@@ -2159,12 +2159,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             if (scatter(slot, 41) >= 0.35 + 0.4 * nearTop)
                 continue;
             QString text;
-            const auto pickName = static_cast<qsizetype>(scatter(slot, 42) * static_cast<double>(riders.size()));
-            const qsizetype nameIndex = std::clamp<qsizetype>(pickName, 0, riders.size() - 1);
             const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(kCheers.size())) % kCheers.size();
-            if (scatter(slot, 44) < 0.55 && !riders.at(nameIndex).isYou)
-                text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"),
-                                                  riders.at(nameIndex).name.toUpper());
+            if (scatter(slot, 44) < 0.55 && !m_riderName.isEmpty())
+                text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"), m_riderName);
             else
                 text = QLatin1String(kCheers.at(pickCheer));
             const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);

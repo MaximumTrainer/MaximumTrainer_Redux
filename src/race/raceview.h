@@ -42,6 +42,8 @@ public:
     /// Your FTP over your weight. A rider at 1.5 times their own FTP (a bot's:
     /// its steady W/kg) is sprinting: the W/kg turns red and the rider gets out of the saddle and sprints.
     void setFtpWattsPerKg(double wattsPerKg);
+    /// Your first name, painted on the road up the climbs ("ALLEZ MAX").
+    void setRiderName(const QString &name) { m_riderName = name.trimmed().toUpper(); }
 
     /// The virtual gear, drawn top left of the map with ▼/▲ buttons.
     void setGear(int gear, int gearCount, bool visible);
@@ -317,6 +319,7 @@ private:
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;
     double m_ftpWattsPerKg = 0.0;
+    QString m_riderName;
     // Each rider's lane across the road (0 to 3) and where their dot is on
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
