@@ -150,6 +150,7 @@ struct RiderLook {
     double pedalPhase = 0.0;   // radians
     Pose pose = Pose::Seated;
     bool drafting = false;
+    double shelterToYou = 0.0;   // a rider sheltering you: a faint ring under it
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
 };
 
@@ -420,6 +421,13 @@ RaceView::CameraPose RaceView::moveCamera() const
         + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
     const QVector3D target = facing * static_cast<float>(kLookAheadM)
         + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
+    // For checking how riders move (--race-video): a camera at your side, level with you.
+    static const bool sideCamera = qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIDE_CAMERA");
+    if (sideCamera) {
+        const QVector3D toRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
+        const QVector3D you = toRight * static_cast<float>(m_race->riders().constFirst().lateralM) + QVector3D(0, 1.25f, 0);
+        return {origin, originElevation, you + toRight * 3.6f + facing * 0.6f, you};
+    }
     return {origin, originElevation, eye, target};
 }
 
@@ -615,16 +623,19 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
     if (!look.ghost && opacity >= 1.0)
         mesh.ink(eye, inkM);
-    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.13 : 0.0;
+    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.12 : 0.0;
     const bool sprint = look.pose == Pose::Sprinting;
+    const bool climb = look.pose == Pose::Climbing;
+    const bool standing = sprint || climb;
     const double drive = -std::cos(look.pedalPhase);
-    const double rock = sprint ? -rockAmplitude * drive : rockAmplitude * std::sin(look.pedalPhase);
+    // Out of the saddle the bike leans away from the leg pushing down, once a stroke.
+    const double rock = -rockAmplitude * drive;
     auto tilted = [&](double angle) {
         return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
     };
     const QVector3D bikeUp = tilted(rock);
-    // A sprinter's torso stays almost still over the road while the bike swings under it.
-    const QVector3D bodyUp = tilted((sprint ? -0.08 : -0.25) * rock);
+    // Standing, the torso stays almost still over the road while the bike swings under it.
+    const QVector3D bodyUp = tilted((standing ? -0.08 : -0.25) * rock);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
         const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
         return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
@@ -668,6 +679,20 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.flat(a, b, c, kDraft);
             mesh.flat(a, c, d, kDraft);
         }
+
+    // A rider sheltering you: a thin ring, stronger the more shelter it gives.
+    // Lifted clear of the road, which rises over a rider's own ground ahead of you.
+    if (look.shelterToYou > 0.05) {
+        QColor faint = kDraft;
+        faint.setAlphaF(static_cast<float>(0.25 + 0.45 * std::min(1.0, look.shelterToYou)));
+        for (int step = 0; step < 24; ++step) {
+            const double lift = 0.1;
+            const QVector3D a = ring(0.95, 0.5, lift, step), b = ring(0.95, 0.5, lift, step + 1);
+            const QVector3D c = ring(1.0, 0.54, lift, step + 1), d = ring(1.0, 0.54, lift, step);
+            mesh.flat(a, b, c, faint);
+            mesh.flat(a, c, d, faint);
+        }
+    }
 
     // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
     constexpr double kWheelR = 0.34;
@@ -713,10 +738,11 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
     };
     const Stance stance = look.pose == Pose::Sprinting ? Stance{0.0, 1.06, 0.44, 1.22, 0.2, 0.1}
-        : look.pose == Pose::Climbing                  ? Stance{0.04, 1.12, 0.3, 1.42, 0.13, 0.16}
+        : look.pose == Pose::Climbing                  ? Stance{0.02, 1.0, 0.33, 1.35, 0.15, 0.13}
                                                        : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
-    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : 0.0;
-    const double roll = sprint ? drive : 0.0;
+    // Standing, the body drops onto each pedal as it goes down: twice a turn.
+    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : climb ? 0.022 * std::cos(2.0 * look.pedalPhase) : 0.0;
+    const double roll = sprint ? drive : climb ? 0.4 * drive : 0.0;
     const double hipAlong = stance.hipAlong;
     const double hipUp = stance.hipUp - bob;
     const double shoulderAlong = stance.shoulderAlong;
@@ -753,12 +779,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
-        const QVector3D hand = sprint ? at(0.53, side * 0.2, 0.86) : at(0.52, side * 0.2, 0.97);
+        // In the drops for a sprint, on the hoods for a climb, on the tops seated.
+        const QVector3D hand = sprint ? at(0.53, side * 0.2, 0.86) : climb ? at(0.55, side * 0.2, 1.0) : at(0.52, side * 0.2, 0.97);
         const QColor sleeve = jersey.darker(115);
-        if (sprint) {
+        if (standing) {
             const double pull = side * roll;
             // The arm on the pushing leg's side hauls the bar up, elbow flaring out.
-            const QVector3D elbow = body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull);
+            const QVector3D elbow = sprint ? body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull)
+                                           : body(0.43 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.15 + 0.02 * pull);
             mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
             mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
         } else {
@@ -767,7 +795,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
         }
     }
-    const QVector3D head = point(shoulderAlong + stance.headAlong, sprint ? 0.02 * roll : 0.0,
+    const QVector3D head = point(shoulderAlong + stance.headAlong, standing ? 0.02 * roll : 0.0,
                                  shoulderUp + stance.headUp + bob * 0.4, bodyUp);
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
@@ -2020,6 +2048,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.pedalPhase = phase + offset;
         }
         look.drafting = rider.isYou && drafting;
+        look.shelterToYou = drafting && !rider.isYou ? rider.shelterToYou : 0.0;
         // Lean into the bend as a real rider does (tan lean = v^2 / g r); a
         // sprinter also rocks the bike from side to side with each stroke.
         const QPointF before = smoothHeading(std::max(firstDistance, distance - 6.0));

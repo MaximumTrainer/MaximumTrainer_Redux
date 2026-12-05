@@ -50,6 +50,7 @@ public:
         double powerSaving = 0.0;      // share of power saved ("saving 24 %")
         int draftingBehind = -1;       // rider index of the wheel being followed
         int ridersSheltering = 0;      // riders within draft range ahead
+        double shelterToYou = 0.0;     // share of a full wheel's draft this rider gives you
         std::optional<double> finishTimeSec;
     };
 

@@ -141,6 +141,8 @@ bool RaceSimulation::inLine(int riderIndex, int otherIndex) const
 // and with how far to one side of it you ride.
 void RaceSimulation::updateDrafting()
 {
+    for (Rider &rider : m_riders)
+        rider.shelterToYou = 0.0;
     for (Rider &rider : m_riders) {
         QVector<double> shelters;
         double bestShelter = 0.0;
@@ -162,6 +164,8 @@ void RaceSimulation::updateDrafting()
                 continue;
             shelters.append(shelter);
             ++rider.ridersSheltering;
+            if (rider.isYou)
+                m_riders[other].shelterToYou = shelter;
             if (shelter > bestShelter) {
                 bestShelter = shelter;
                 rider.draftingBehind = other;
