@@ -362,7 +362,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                               {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
     m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true, m_terrainBindings.get());
-    m_roadPipeline = pipeline(QStringLiteral("world"), meshLayout, true);
+    m_roadPipeline = pipeline(QStringLiteral("road"), meshLayout, true, m_terrainBindings.get());
     // The riders: solid, premultiplied, some of them see-through.
     m_riderPipeline.reset(m_rhi->newGraphicsPipeline());
     m_riderPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},

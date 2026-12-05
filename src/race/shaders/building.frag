@@ -6,48 +6,74 @@ layout(location = 3) in vec4 vLook;
 layout(location = 4) in vec4 vShutter;
 layout(location = 0) out vec4 fragColour;
 #include "frame.glsl"
+#include "noise.glsl"
 
 const float kFloorM = 3.4;
 
+// 1 inside lo..hi, 0 outside, ramping over one pixel at each edge.
+float band(float value, float lo, float hi, float pixel)
+{
+    return clamp((value - lo) / pixel + 0.5, 0.0, 1.0) * clamp((hi - value) / pixel + 0.5, 0.0, 1.0);
+}
+
 void main()
 {
+    // Derivatives before any branch: a face's neighbour may take another one.
+    float alongPx = max(fwidth(vWall.x), 1e-4);
+    float upPx = max(fwidth(vWall.y), 1e-4);
     vec3 colour = vColour.rgb;
     float windows = vWall.w;
     // An iron railing: bars 0.6 m apart under a top rail, once a metre is 7 pixels.
-    if (windows < -1.5 && 1.0 / max(fwidth(vWall.x), 1e-4) >= 7.0) {
+    if (windows < -1.5 && 1.0 / alongPx >= 7.0) {
         float barM = abs(fract(vWall.x / 0.6 + 0.5) - 0.5) * 0.6;
         if (barM > 0.03 && vWall.y < vWall.z - 0.08)
             discard;
         if (vWall.y >= vWall.z - 0.08)
             colour = vec3(0.204, 0.212, 0.227);
     }
+    // Plaster: a few broad stains and a fine grain on the walls, fading
+    // out where a pixel spans more than they do; darker at the foot, with a
+    // plinth, so a house stands on the ground.
+    if (windows > -1.5 && vWall.z > 0.0) {
+        float pixel = max(alongPx, upPx);
+        float stain = valueNoise(vec2(vWall.x / 2.3, vWall.y / 1.4) + vLook.w);
+        float grain = valueNoise(vec2(vWall.x, vWall.y) / 0.18);
+        colour *= 1.0 + (stain - 0.5) * 0.09 * (1.0 - smoothstep(0.3, 1.2, pixel))
+            + (grain - 0.5) * 0.06 * (1.0 - smoothstep(0.03, 0.12, pixel));
+        float plinth = clamp((1.55 - vWall.y) / upPx + 0.5, 0.0, 1.0);
+        colour *= mix(1.0, 0.8, plinth) * mix(0.84, 1.0, smoothstep(1.0, 3.2, vWall.y));
+    }
     float floors = vLook.x;
     if (windows >= 0.0 && floors >= 1.0) {
         float alongM = vWall.x;
         float upM = vWall.y;
         float wallM = vWall.z;
-        // Windows grow out of the wall as they come closer, as the CPU drew them.
-        float metresPerPx = max(fwidth(upM), 1e-4);
-        float floorPx = kFloorM / metresPerPx;
+        // Window and shutter edges are smoothed over a pixel, and where a
+        // window is only a few pixels the wall takes their mean colour, so
+        // nothing shimmers as the camera moves.
         float cellM = windows > 0.0 ? wallM / windows : wallM;
-        float cellPx = cellM / max(fwidth(alongM), 1e-4);
-        float tall = windows > 0.0 ? clamp((floorPx - 4.0) / 6.0, 0.0, 1.0) : clamp((floorPx - 3.0) / 4.0, 0.0, 1.0);
-        float wide = windows > 0.0 ? clamp((cellPx - 4.0) / 8.0, 0.0, 1.0) : 1.0;
-        float shown = min(tall, wide);
+        float cellPx = cellM / alongPx;
+        float floorPx = kFloorM / upPx;
+        float detail = smoothstep(3.0, 7.0, windows > 0.0 ? min(cellPx / 1.5, floorPx / 2.5) : floorPx / 2.5);
         float floorIndex = floor((upM - 2.0) / kFloorM);
         float inFloor = upM - 2.0 - floorIndex * kFloorM;   // 0..1.4: the window's height
-        bool onFloor = floorIndex >= 0.0 && floorIndex < floors;
+        if (inFloor > 2.4)
+            inFloor -= kFloorM;   // just under the next window up
+        float onFloors = band(upM, 2.0, min(2.0 + floors * kFloorM, vLook.w - 0.4), upPx);   // never cut by the roof
         float fromMiddle = windows > 0.0 ? abs(fract(alongM / cellM) - 0.5) * cellM : 0.0;
         float sun = vLook.y;
-        if (shown > 0.0 && onFloor) {
-            if (inFloor < 1.4 && fromMiddle < 0.6) {
-                vec3 glass = min(vec3(0.31, 0.365, 0.42) * (1.0 + 0.18 * sun), vec3(1.0));
-                colour = mix(colour, glass, shown);
-            } else if (vShutter.a > 0.5 && metresPerPx < 1.0 / 1.5 && fromMiddle > 0.65 && fromMiddle < 1.15
-                       && inFloor > -0.1 && inFloor < 1.5) {
-                colour = mix(colour, min(vShutter.rgb * (1.0 + 0.15 * sun), vec3(1.0)), shown);
-            }
-        }
+        vec3 glass = min(vec3(0.31, 0.365, 0.42) * (1.0 + 0.18 * sun), vec3(1.0));
+        vec3 shutterColour = min(vShutter.rgb * (1.0 + 0.15 * sun), vec3(1.0));
+        bool shutters = vShutter.a > 0.5;
+        float glassShare = band(fromMiddle, -1.0, 0.6, alongPx) * band(inFloor, 0.0, 1.4, upPx);
+        float shutterShare = shutters
+            ? band(fromMiddle, 0.65, 1.15, alongPx) * band(inFloor, -0.1, 1.5, upPx) : 0.0;
+        vec3 sharp = mix(mix(colour, shutterColour, shutterShare), glass, glassShare);
+        // The mean of a whole cell: 1.2 m of glass and 1 m of shutters in each, 1.4 m (1.6 m) of every 3.4 m floor.
+        float meanGlass = (windows > 0.0 ? min(1.2 / cellM, 1.0) : 1.0) * (1.4 / kFloorM);
+        float meanShutter = shutters && windows > 0.0 ? min(1.0 / cellM, 1.0) * (1.6 / kFloorM) : 0.0;
+        vec3 mean = mix(mix(colour, shutterColour, meanShutter), glass, meanGlass);
+        colour = mix(colour, mix(mean, sharp, detail), onFloors);
         // A brownstone's or a plex's cornice along the top.
         if (vLook.z > 0.5 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;

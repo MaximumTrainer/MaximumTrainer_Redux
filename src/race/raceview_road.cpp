@@ -1,6 +1,7 @@
 #include "raceview.h"
 #include "gpushapes.h"
 
+#include "courseterrainmesh.h"
 #include "racecolours.h"
 #include "racepose.h"
 #include "racescenery.h"
@@ -58,7 +59,7 @@ constexpr double kViewDistanceM = 400.0;
 constexpr double kNearM = 0.3;
 constexpr double kFovDeg = 60.0;
 constexpr double kNameRangeM = 30.0;
-constexpr double kPostSpacingM = 10.0;
+constexpr double kPostSpacingM = 50.0;   // delineators on European roads
 constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
 constexpr double kPostClearanceM = kRoadHalfWidthM + 0.3;
@@ -1077,14 +1078,19 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
-    // Marker posts every 10 m on both verges, and the mapped street lamps.
+    // Delineator posts every 50 m along open roads, as in the Alps and
+    // Provence; none on closed park loops, in towns or beside a barrier.
     const auto firstPost = static_cast<qint64>(std::ceil(fromDistance / kPostSpacingM));
-    const auto lastPost = static_cast<qint64>(toDistance / kPostSpacingM);
+    const auto lastPost = course.isLoop() ? firstPost - 1 : static_cast<qint64>(toDistance / kPostSpacingM);
     for (qint64 post = firstPost; post <= lastPost; ++post)
         for (const int side : {-1, 1}) {
             const double distance = static_cast<double>(post) * kPostSpacingM;
             const QPointF postMap = mapPoint(distance, side * (kRoadHalfWidthM + 0.6));
             if (!clearOfRoad(onFirstLap(distance, postMap), kPostClearanceM))
+                continue;
+            const Cover around = land->coverAt(mapPoint(distance, side * (kRoadHalfWidthM + 8.0)));
+            if (around == Cover::Town || around == Cover::Park
+                || land->barrierAt(std::max(0.0, distance), side > 0) != RaceScenery::Surroundings::Barrier::None)
                 continue;
             m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
                                static_cast<float>(course.elevationAt(std::clamp(distance, firstDistance, lastDistance))),
@@ -1195,16 +1201,38 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             QColor verge = kGrassNear;
             if (land) {
                 const QPointF beside = near.ground + near.right * (side * (kRoadHalfWidthM + 6.0));
-                // The ground's own colour there, so the flat verge and the
-                // land rising beyond it meet without a seam.
-                const Cover cover = land->coverAt(beside);
-                verge = cover == Cover::Water ? kGrassNear : QColor::fromRgb(land->colourAt(beside));
+                // The verge takes the ground's own cover in the shader (alpha
+                // under 253 carries the light), so it meets the land beyond
+                // without a seam.
+                if (land->coverAt(beside) != Cover::Water) {
+                    const double shade = RaceScenery::Surroundings::lightFactor(land->lightAt(beside))
+                        / CourseTerrainMesh::kMaxLightFactor;
+                    verge.setAlpha(static_cast<int>(std::clamp(std::lround(shade * 252.0), 1L, 252L)));
+                }
             }
             quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
+            // In town a pavement runs along the road, behind a kerb.
+            if (land && land->coverAt(near.ground + near.right * (side * (kRoadHalfWidthM + 6.0))) == Cover::Town) {
+                constexpr double kKerbM = 0.13;
+                constexpr double kPavementM = 2.6;
+                QColor paving = fade(QColor(0xc4, 0xbd, 0xae), kHaze, haze * 0.6);
+                paving.setAlpha(253);
+                quad(near, far, side * (kRoadHalfWidthM + 0.15), side * (kRoadHalfWidthM + kPavementM), kKerbM, paving);
+                const QColor kerbColour = fade(QColor(0xd8, 0xd3, 0xc8), kHaze, haze * 0.6);
+                quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM + 0.15), kKerbM + 0.005, kerbColour);
+                const double edge = side * kRoadHalfWidthM;
+                const quint32 rgba = packColour(fade(kerbColour, QColor(0x55, 0x55, 0x55), 0.35));
+                const QVector3D corners[4] = {toWorld(near, edge, 0.04), toWorld(far, edge, 0.04),
+                                              toWorld(far, edge, kKerbM), toWorld(near, edge, kKerbM)};
+                for (const int corner : {0, 1, 2, 0, 2, 3})
+                    frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+            }
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
                  fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
         }
-        quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, fade(kRoad, kHaze, haze * 0.6));
+        QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
+        asphalt.setAlpha(254);   // grain in the shader
+        quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, asphalt);
         // Centre dashes, 6 m on, 6 m off, cut where they start and end so
         // they slide past smoothly rather than a slice at a time.
         constexpr double kDashM = 6.0;
@@ -1480,8 +1508,16 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // cadence sensor (and for the bots) the cranks turn with the distance ridden.
     const double pedalStepSec = m_pedalRaceSec < 0.0 ? 0.0 : std::clamp(raceSec - m_pedalRaceSec, 0.0, 1.0);
     m_pedalRaceSec = raceSec;
+    // Freewheeling, a rider brings the pedals level and holds them there.
+    auto levelPedals = [pedalStepSec](double phase) {
+        const double level = std::round(phase / M_PI) * M_PI;
+        constexpr double kLevelSec = 0.35;
+        return level + (phase - level) * std::exp(-pedalStepSec / kLevelSec);
+    };
     if (m_cadenceRpm > 0)
         m_yourPedalPhase = std::fmod(m_yourPedalPhase - m_cadenceRpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
+    else
+        m_yourPedalPhase = levelPedals(m_yourPedalPhase);
     if (m_pedalPhases.size() != riders.size())
         m_pedalPhases = QVector<double>(riders.size(), 0.0);
     if (m_shownLateralM.size() != riders.size()) {
@@ -1600,8 +1636,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                                                        : RacePose::Effort::Seated;
             const int rpm = RacePose::botCadenceRpm(index, rider.powerW > 0.0 && !rider.finishTimeSec, effort);
             double &phase = m_pedalPhases[index];
-            phase = std::fmod(phase - rpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
-            look.pedalPhase = phase + index * 1.7;
+            const double offset = index * 1.7;
+            phase = rpm > 0 ? std::fmod(phase - rpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI)
+                            : levelPedals(phase + offset) - offset;
+            look.pedalPhase = phase + offset;
         }
         look.sprintFlash = look.pose == Pose::Sprinting && flashOn;
         look.drafting = rider.isYou && drafting;
