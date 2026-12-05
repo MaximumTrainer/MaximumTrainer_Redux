@@ -250,15 +250,32 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
 {
     // Pulls the four cells under each road point towards it, a few passes:
     // ground over the road is lowered to just under it; ground well below
-    // (the road on an embankment) is raised. Where a hairpin's two legs share
-    // cells, the lower leg wins and the upper one stands on a bank.
+    // (the road on an embankment) is raised, but never over any road near by,
+    // or the slope under a hairpin's upper leg would rise over the lower one.
     constexpr double kUnderRoadM = 0.3;
     constexpr double kBelowAllowedM = 1.5;
+    constexpr double kCapReachM = 30.0;
     constexpr int kPasses = 16;
     constexpr int kLowerOnlyPasses = 6;
     const Grid &grid = m_roadside;
     if (road.size() != roadHeightsM.size() || m_roadsideHeights.isEmpty())
         return;
+    QVector<double> cap(m_roadsideHeights.size(), std::numeric_limits<double>::infinity());
+    const int reachCells = static_cast<int>(std::ceil(kCapReachM / grid.step));
+    for (qsizetype index = 0; index < road.size(); ++index) {
+        const QPointF &point = road.at(index);
+        const int col = static_cast<int>(std::floor((point.x() - grid.x0) / grid.step - 0.5));
+        const int row = static_cast<int>(std::floor((point.y() - grid.y0) / grid.step - 0.5));
+        for (int r = std::max(0, row - reachCells); r <= std::min(grid.rows - 1, row + reachCells + 1); ++r)
+            for (int c = std::max(0, col - reachCells); c <= std::min(grid.cols - 1, col + reachCells + 1); ++c) {
+                const QPointF cell(grid.x0 + (c + 0.5) * grid.step, grid.y0 + (r + 0.5) * grid.step);
+                const QPointF offset = cell - point;
+                if (offset.x() * offset.x() + offset.y() * offset.y() > kCapReachM * kCapReachM)
+                    continue;
+                double &capM = cap[static_cast<qsizetype>(r) * grid.cols + c];
+                capM = std::min(capM, roadHeightsM.at(index) - kUnderRoadM);
+            }
+    }
     QVector<double> lower(m_roadsideHeights.size());
     QVector<double> lowerWeight(m_roadsideHeights.size());
     QVector<double> raise(m_roadsideHeights.size());
@@ -291,12 +308,13 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
                 weight[at] += w;
             }
         }
-        // A cell another leg needs lowered is never raised.
         for (qsizetype at = 0; at < lower.size(); ++at) {
-            if (lowerWeight.at(at) > 1e-6)
+            if (lowerWeight.at(at) > 1e-6) {
                 m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + lower.at(at) / lowerWeight.at(at));
-            else if (raiseWeight.at(at) > 1e-6)
-                m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at));
+            } else if (raiseWeight.at(at) > 1e-6) {
+                const double raised = std::min(m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at), cap.at(at));
+                m_roadsideHeights[at] = static_cast<float>(std::max<double>(m_roadsideHeights.at(at), raised));
+            }
         }
     }
     m_roadsideLight = lightOf(m_roadsideHeights, grid);

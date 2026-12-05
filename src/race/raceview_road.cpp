@@ -787,6 +787,81 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
 }
 } // namespace
 
+double RaceView::vergeRoomM(double distanceM, int side) const
+{
+    // Built once: every 10 m of the road, how wide each verge may be before
+    // it would reach over another stretch of the same road (the other leg
+    // of a hairpin, a loop passing by).
+    constexpr double kStepM = 10.0;
+    constexpr double kOtherStretchM = 60.0;   // this far along the road counts as another stretch
+    constexpr double kClearOfItM = kRoadHalfWidthM + 1.0;
+    const RaceCourse &course = m_race->course();
+    const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
+    if (m_vergeRoom.isEmpty()) {
+        const QVector<RaceCourse::Point> &points = course.points();
+        QVector<QPointF> onMap;
+        onMap.reserve(points.size());
+        for (const RaceCourse::Point &point : points)
+            onMap.append(project(std::min(point.distanceM, roadM)));
+        const auto samples = static_cast<qsizetype>(roadM / kStepM) + 2;
+        m_vergeRoom.resize(samples * 2);
+        QVector<qsizetype> nearby;
+        for (qsizetype sample = 0; sample < samples; ++sample) {
+            const double at = std::min(sample * kStepM, roadM);
+            const QPointF here = project(at);
+            const QPointF ahead = project(std::min(at + 3.0, roadM)) - project(std::max(0.0, at - 3.0));
+            const double length = std::max(1e-6, std::hypot(ahead.x(), ahead.y()));
+            const QPointF right(ahead.y() / length, -ahead.x() / length);
+            nearby.clear();
+            for (qsizetype index = 0; index + 1 < onMap.size(); ++index) {
+                double apart = std::abs(points.at(index).distanceM - at);
+                if (course.isLoop())
+                    apart = std::min(apart, roadM - apart);
+                if (apart < kOtherStretchM)
+                    continue;
+                const QPointF offset = onMap.at(index) - here;
+                if (offset.x() * offset.x() + offset.y() * offset.y() < 60.0 * 60.0)
+                    nearby.append(index);
+            }
+            for (const int sideIndex : {0, 1}) {
+                const double sign = sideIndex == 0 ? -1.0 : 1.0;
+                double room = kRealVergeWidthM;
+                const int steps = nearby.isEmpty() ? 0 : static_cast<int>((kRealVergeWidthM - kRoadHalfWidthM) / 0.5);
+                for (int step = 1; step <= steps; ++step) {
+                    const double out = kRoadHalfWidthM + 0.5 * step;
+                    const QPointF edge = here + right * (sign * out);
+                    bool clear = true;
+                    for (const qsizetype index : nearby) {
+                        const QPointF from = onMap.at(index);
+                        const QPointF to = onMap.at(index + 1);
+                        const QPointF segment = to - from;
+                        const double lengthSq = std::max(1e-9, QPointF::dotProduct(segment, segment));
+                        const double share = std::clamp(QPointF::dotProduct(edge - from, segment) / lengthSq, 0.0, 1.0);
+                        const QPointF gap = edge - (from + segment * share);
+                        if (gap.x() * gap.x() + gap.y() * gap.y() < kClearOfItM * kClearOfItM) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (!clear) {
+                        room = std::max(kRoadHalfWidthM + 0.3, out - 1.0);
+                        break;
+                    }
+                }
+                m_vergeRoom[sample * 2 + sideIndex] = static_cast<float>(room);
+            }
+        }
+    }
+    double along = distanceM;
+    if (course.isLoop())
+        along = std::fmod(std::fmod(along, roadM) + roadM, roadM);
+    along = std::clamp(along, 0.0, roadM);
+    const auto sample = std::min(static_cast<qsizetype>(along / kStepM), m_vergeRoom.size() / 2 - 2);
+    const qsizetype column = side < 0 ? 0 : 1;
+    // The narrower of the two samples either side, so a verge never reaches over before its sample says so.
+    return std::min(m_vergeRoom.at(sample * 2 + column), m_vergeRoom.at((sample + 1) * 2 + column));
+}
+
 const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
 {
     if (m_gpuLandmarksBuilt)
@@ -1421,14 +1496,14 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 verge.setAlpha(1);
             // On a tight bend the inside verge would reach past the bend's
             // middle and fold back over the road: there it stops short.
-            double vergeM = kRealVergeWidthM;
+            double vergeM = vergeRoomM(near.distance, side);
             const QPointF along = far.ground - near.ground;
             const QPointF towardsFar = along / std::max(1e-6, std::hypot(along.x(), along.y()));
             const QPointF turn = far.right - near.right;
             const double closing = -side * (turn.x() * towardsFar.x() + turn.y() * towardsFar.y());
             if (closing > 1e-6) {
                 const double ahead = along.x() * towardsFar.x() + along.y() * towardsFar.y();
-                vergeM = std::clamp(0.7 * ahead / closing, kRoadHalfWidthM + 0.3, kRealVergeWidthM);
+                vergeM = std::clamp(0.7 * ahead / closing, kRoadHalfWidthM + 0.3, vergeM);
             }
             quad(near, far, side * kRoadHalfWidthM, side * vergeM, 0.02, verge);
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,

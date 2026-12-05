@@ -81,7 +81,7 @@ For everything about **using** the app — pairing sensors, finding / importing 
 
 | Courses (Beta) - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
 |---------------------------------------------------------------------------|
-| ![Course in progress - coming down the Poggio into Sanremo, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| ![Course in progress - the last flat run into Sanremo by the sea, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 

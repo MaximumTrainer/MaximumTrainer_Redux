@@ -229,6 +229,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         view->gpuBuildings();
         view->gpuLandmarks();
         view->gpuProps();
+        view->vergeRoomM(0.0, 1);
         return prepared;
     });
 }
