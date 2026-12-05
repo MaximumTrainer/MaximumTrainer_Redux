@@ -3243,11 +3243,6 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         const double half = std::max(1.8 * pxPerM, 70.0);
         return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 3.0 * pxPerM + 30.0);
     };
-    // Where a solid rider's race number and name tag can land.
-    auto tagBounds = [](const QPointF &base, double pxPerM) {
-        const double half = std::max(0.6 * pxPerM, 70.0);
-        return QRectF(base.x() - half, base.y() - 2.4 * pxPerM - 30.0, 2.0 * half, 2.0 * pxPerM + 30.0);
-    };
     // The sprite pass for the graphics card: painted onto its layer, plainly
     // (the card's depth test does what the skyline clip does), and noted
     // with where it lands and how deep.
@@ -4106,11 +4101,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                 tagPanel(marks.headTop, pxPerM, name, false);
             continue;
         }
-        const bool solid = false;
         sprites.append({groundOnScreen->second, [this, &painter, &tags, &lens, ground, forward, right, up, facing, base,
-                                                 pxPerM, look, opacity, tagged, name, solid]() {
+                                                 pxPerM, look, opacity, tagged, name]() {
             painter.setOpacity(opacity);
-            const std::optional<double> top = drawRider(painter, lens, ground, forward, right, up, facing, look, !solid);
+            const std::optional<double> top = drawRider(painter, lens, ground, forward, right, up, facing, look);
             painter.setOpacity(1.0);
             if (!top || !tagged || pxPerM < 6.0)
                 return;
@@ -4128,9 +4122,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
             painter.setPen(Qt::white);
             painter.drawText(tag, Qt::AlignCenter, name);
         }, rider.isYou ? std::nullopt : std::optional<QPointF>(base), std::nullopt, {},
-                        solid ? tagBounds(base, pxPerM) : riderBounds(base, pxPerM)});
-        if (solid)   // the number on its back, just in front of the solid rider
-            sprites.last().gpuForwardM = 0.4;
+                        riderBounds(base, pxPerM)});
     }
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
