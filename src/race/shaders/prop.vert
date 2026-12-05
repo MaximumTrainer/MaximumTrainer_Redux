@@ -36,5 +36,8 @@ void main()
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
     vec3 light = toonLight(turned);
     vColour = colour.rgb * (0.25 + light);   // painted white, bright even in shade
+    // A street lamp's glass glows after dark.
+    if (prop.w > 0.5 && position.y > 4.3 && colour.r > 0.9)
+        vColour = mix(vColour, vec3(1.7, 1.4, 0.8), frame.grade.y);
     vDistance = distance;
 }

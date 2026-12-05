@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -258,6 +259,10 @@ struct DayLight {
     double sunElevationDeg;
 };
 
+// Up and down with the sky's colours: dawn at 6:12, dusk at 19:48.
+constexpr double kSunriseHour = 6.2;
+constexpr double kSunsetHour = 19.8;
+
 DayLight dayLightAt(double hour)
 {
     struct Key {
@@ -270,12 +275,15 @@ DayLight dayLightAt(double hour)
     static const Key keys[] = {
         {0.0, {0x18, 0x22, 0x44}, {0x34, 0x44, 0x6c}, night},
         {5.0, {0x18, 0x22, 0x44}, {0x34, 0x44, 0x6c}, night},
-        {6.2, {0x4a, 0x68, 0xa6}, {0xf2, 0xb2, 0x8a}, {0xf6, 0xdc, 0xc8}},
-        {7.6, kSkyTop, {0xd8, 0xd8, 0xe0}, {0xff, 0xf6, 0xee}},
+        {6.2, {0x4a, 0x68, 0xa6}, {0xf2, 0xb2, 0x8a}, {0xf6, 0xd0, 0xb4}},
+        {7.0, {0x5d, 0x86, 0xc4}, {0xf0, 0xc8, 0xa0}, {0xff, 0xe2, 0xc6}},
+        {8.4, kSkyTop, {0xd8, 0xd8, 0xe0}, {0xff, 0xf4, 0xea}},
         {9.5, kSkyTop, kSkyHorizon, Qt::white},
         {16.5, kSkyTop, kSkyHorizon, Qt::white},
-        {18.5, {0x46, 0x72, 0xb0}, {0xf2, 0xc8, 0x96}, {0xff, 0xf0, 0xe0}},
-        {19.8, {0x3a, 0x52, 0x8c}, {0xf0, 0x96, 0x6e}, {0xf8, 0xd6, 0xc0}},
+        {17.6, kSkyTop, {0xe6, 0xdc, 0xd0}, {0xff, 0xf0, 0xe0}},
+        {18.6, {0x46, 0x72, 0xb0}, {0xf2, 0xc0, 0x8c}, {0xff, 0xdc, 0xb8}},
+        {19.5, {0x3a, 0x52, 0x8c}, {0xf0, 0x90, 0x64}, {0xf6, 0xc6, 0xa6}},
+        {20.3, {0x2c, 0x3a, 0x6c}, {0xa0, 0x6e, 0x80}, {0xc8, 0xb8, 0xcc}},
         {21.0, {0x22, 0x2e, 0x58}, {0x5a, 0x4e, 0x78}, {0xb0, 0xae, 0xd0}},
         {22.0, {0x18, 0x22, 0x44}, {0x34, 0x44, 0x6c}, night},
         {24.0, {0x18, 0x22, 0x44}, {0x34, 0x44, 0x6c}, night},
@@ -287,8 +295,8 @@ DayLight dayLightAt(double hour)
     const Key *before = after == std::begin(keys) ? after : after - 1;
     const double share = after->hour > before->hour ? (hour - before->hour) / (after->hour - before->hour) : 0.0;
     return {fade(before->top, after->top, share), fade(before->horizon, after->horizon, share),
-            fade(before->tint, after->tint, share), 180.0 + (hour - 12.0) * 15.0,
-            55.0 * std::sin(M_PI * (hour - 6.0) / 12.0)};
+            fade(before->tint, after->tint, share), 180.0 + (hour - 13.0) * 15.0,
+            55.0 * std::sin(M_PI * (hour - kSunriseHour) / (kSunsetHour - kSunriseHour))};
 }
 
 // The hour now, or MT_RACE_HOUR (0-24) to see another time of day.
@@ -432,9 +440,24 @@ RaceView::CameraPose RaceView::moveCamera() const
 }
 
 namespace {
+// How golden the light is now (0..1), for what is lit on the CPU each frame;
+// set from the frame's daylight.
+std::atomic<float> g_goldenHour{0.0f};
+
+// The golden hour (low sun, warm) and night (lights on) from the sun's height.
+double goldenHourAt(double sunElevationDeg)
+{
+    return sunElevationDeg < -3.0 ? 0.0 : std::clamp(1.0 - (sunElevationDeg - 3.0) / 22.0, 0.0, 1.0);
+}
+double nightAt(double sunElevationDeg)
+{
+    return std::clamp((-sunElevationDeg - 2.0) / 10.0, 0.0, 1.0);
+}
+
 // The course's toon light (shaders/toon.glsl): a face in the sun or in a
-// cool shade, a narrow soft band between them. A colour multiplier.
-QVector3D toonLight(const QVector3D &normal)
+// cool shade, a narrow soft band between them; warm and cool in the golden
+// hour. A colour multiplier.
+QVector3D toonLight(const QVector3D &normal, double golden)
 {
     static const QVector3D kToonSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
     const double facing = QVector3D::dotProduct(normal, kToonSun);
@@ -443,16 +466,19 @@ QVector3D toonLight(const QVector3D &normal)
     const double sky = 0.5 + 0.5 * normal.y();
     const double g = std::clamp((facing - 0.55) / 0.3, 0.0, 1.0);
     const double glint = 0.08 * g * g * (3.0 - 2.0 * g);
-    const QVector3D shade(static_cast<float>(0.6 + 0.1 * sky), static_cast<float>(0.64 + 0.1 * sky),
-                          static_cast<float>(0.76 + 0.1 * sky));
-    const auto sun = static_cast<float>(1.0 + 0.06 * sky + glint);
-    return shade + (QVector3D(sun, sun, sun) - shade) * static_cast<float>(sunny);
+    const double cool = 0.7 * golden;
+    const QVector3D shade(static_cast<float>(0.6 - 0.1 * cool + 0.1 * sky), static_cast<float>(0.64 - 0.09 * cool + 0.1 * sky),
+                          static_cast<float>(0.76 + 0.02 * cool + 0.1 * sky));
+    const double sunLevel = 1.0 + 0.06 * sky + glint;
+    const QVector3D sun(static_cast<float>(sunLevel * (1.0 + 0.14 * golden)), static_cast<float>(sunLevel),
+                        static_cast<float>(sunLevel * (1.0 - 0.2 * golden)));
+    return shade + (sun - shade) * static_cast<float>(sunny);
 }
 
-// A colour lit by toonLight().
-QColor toonLit(const QColor &colour, const QVector3D &normal)
+// A colour lit by toonLight(); by default in this frame's light.
+QColor toonLit(const QColor &colour, const QVector3D &normal, double golden = g_goldenHour.load())
 {
-    const QVector3D light = toonLight(normal);
+    const QVector3D light = toonLight(normal, golden);
     auto channel = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
     return QColor(channel(colour.red(), light.x()), channel(colour.green(), light.y()), channel(colour.blue(), light.z()),
                   colour.alpha());
@@ -1099,7 +1125,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 continue;
             const double sun = (edge.y() * -0.6 + -edge.x() * 0.8) / wallM;
             const QVector3D wallNormal(static_cast<float>(edge.y() / wallM), 0.0f, static_cast<float>(edge.x() / wallM));
-            const quint32 rgba = packColour(toonLit(wall, wallNormal));
+            // Built once: the golden hour is added in the shader.
+            const quint32 rgba = packColour(toonLit(wall, wallNormal, 0.0));
             // Towers get a band of glass along each floor; houses separate windows.
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
@@ -1232,7 +1259,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 const QVector3D middle = (a + b) / 2.0f;
                 if (QVector3D::dotProduct(normal, QVector3D(middle.x() - apex.x(), 0.0f, middle.z() - apex.z())) < 0.0f)
                     normal = -normal;
-                const quint32 rgba = packColour(toonLit(roof, normal.normalized()));
+                const quint32 rgba = packColour(toonLit(roof, normal.normalized(), 0.0));
                 // Tiles: metres along the eave and up the slope (in the sun's slot); wall length -1 marks a tiled roof.
                 const QPointF eave = to - from;
                 const double eaveM = std::hypot(eave.x(), eave.y());
@@ -1527,6 +1554,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.tint = daylight.tint;
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
+    frame.golden = goldenHourAt(daylight.sunElevationDeg);
+    frame.night = nightAt(daylight.sunElevationDeg);
     const double low = std::clamp(1.0 - daylight.sunElevationDeg / 20.0, 0.0, 1.0);   // redder near the horizon
     frame.sunColour = fade(QColor(0xff, 0xfb, 0xe8), QColor(0xff, 0xb0, 0x60), low);
     // The clouds paintClouds draws, drifting with the race clock.
@@ -1849,6 +1878,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const QVector3D eye = pose.eye;
     const Lens lens(eye, pose.target, area);
     const DayLight daylight = dayLightAt(hourOfDay());
+    g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg)));
+    // The fans' cached bodies are lit for the light they were built in.
+    const auto fanLight = static_cast<int>(std::lround(goldenHourAt(daylight.sunElevationDeg) * 20.0));
+    if (fanLight != m_fanLight) {
+        m_fanBodies.clear();
+        m_fanLight = fanLight;
+    }
     const RaceScenery::Surroundings *land = course.surroundings();
     const QPointF eyeMap = origin + QPointF(eye.x(), -eye.z());
     const QPointF mapFacing(std::cos(m_cameraYaw), std::sin(m_cameraYaw));
@@ -2102,6 +2138,78 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
     }
 
+    // Words painted on the road up the climbs, as fans do for their riders:
+    // "ALLEZ" and the riders' names, white or yellow, stretched along the
+    // road. Each stretch of road always has the same words (or none).
+    {
+        constexpr double kWordSpacingM = 35.0;
+        constexpr double kWordsAheadM = 220.0;
+        const double from = std::max(0.0, yourDistance - kCameraBackM);
+        const double to = std::min(finishLine, yourDistance + kWordsAheadM);
+        static const std::array<const char *, 5> kCheers{"ALLEZ", "VAS-Y", "GO", "FORZA", "ALLEZ ALLEZ"};
+        for (auto slot = static_cast<qint64>(std::ceil(from / kWordSpacingM)); slot * kWordSpacingM <= to; ++slot) {
+            const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * 20.0;
+            const RaceCourse::NamedClimb *on = nullptr;
+            for (const RaceCourse::NamedClimb &climb : course.climbs())
+                if (distance > climb.startM + 50.0 && distance < climb.endM() - 10.0)
+                    on = &climb;
+            if (!on || course.gradeAt(distance) < 0.05)
+                continue;
+            const double nearTop = std::clamp((distance - on->startM) / std::max(1.0, on->lengthM), 0.0, 1.0);
+            if (scatter(slot, 41) >= 0.35 + 0.4 * nearTop)
+                continue;
+            QString text;
+            const auto pickName = static_cast<qsizetype>(scatter(slot, 42) * static_cast<double>(riders.size()));
+            const qsizetype nameIndex = std::clamp<qsizetype>(pickName, 0, riders.size() - 1);
+            const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(kCheers.size())) % kCheers.size();
+            if (scatter(slot, 44) < 0.55 && !riders.at(nameIndex).isYou)
+                text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"),
+                                                  riders.at(nameIndex).name.toUpper());
+            else
+                text = QLatin1String(kCheers.at(pickCheer));
+            const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);
+            const double widthM = std::clamp(0.55 * static_cast<double>(text.size()), 1.6, 4.2);
+            const double lengthM = 2.6;
+            const double lateral = (scatter(slot, 47) - 0.5) * 2.0 * std::max(0.0, kRoadHalfWidthM - 0.4 - widthM / 2.0);
+            // On the asphalt, which runs straight between the slices gpuFrame()
+            // cuts it in (a climb's road bends up between them): the same slices here.
+            auto onAsphalt = [&](double at, double acrossM) {
+                double near = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
+                double far = near;
+                while (far < at) {
+                    near = far;
+                    far = near + 2.0 + std::max(0.0, near - yourDistance) / 25.0;
+                }
+                const double share = far > near ? (at - near) / (far - near) : 0.0;
+                constexpr double kOverAsphaltM = 0.04 + 0.025;
+                const QVector3D ground = world(at, acrossM);
+                return QVector3D(ground.x(), static_cast<float>(height(near) + (height(far) - height(near)) * share + kOverAsphaltM),
+                                 ground.z());
+            };
+            m_gpuPanels.append({{onAsphalt(distance, lateral - widthM / 2.0), onAsphalt(distance, lateral + widthM / 2.0),
+                                 onAsphalt(distance + lengthM, lateral + widthM / 2.0),
+                                 onAsphalt(distance + lengthM, lateral - widthM / 2.0)},
+                                QStringLiteral("roadword|%1|%2").arg(text, paint.name()), QSizeF(widthM, lengthM),
+                                [text, paint, wordFont = font()](QPainter &face, const QRectF &box) {
+                                    QFont bold = wordFont;
+                                    bold.setBold(true);
+                                    bold.setPixelSize(100);
+                                    QPainterPath path;
+                                    path.addText(0.0, 0.0, bold, text);
+                                    const QRectF ink = path.boundingRect();
+                                    if (ink.isEmpty())
+                                        return;
+                                    // Stretched along the road, as painted words are, to read from a bike.
+                                    QTransform fit;
+                                    fit.translate(box.center().x(), box.center().y());
+                                    fit.scale(box.width() * 0.94 / ink.width(), box.height() * 0.9 / ink.height());
+                                    fit.translate(-ink.center().x(), -ink.center().y());
+                                    face.setRenderHint(QPainter::Antialiasing);
+                                    face.fillPath(fit.map(path), paint);
+                                }});
+        }
+    }
+
     // Riders where the race puts them across the road (it keeps them from riding
     // through each other); lanes are only for the climb ghost.
     const int riderCount = static_cast<int>(riders.size());
@@ -2167,8 +2275,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // A name tag over a solid rider, facing the camera, as many pixels tall
     // as the painted ones: \a over is the top of the helmet.
     const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
-    // Shadows follow the sun, no longer than a low morning sun casts them; none after sunset.
-    constexpr double kLowestShadowSunDeg = 20.0;
+    // Shadows follow the sun, long in the golden hour but no longer than a
+    // sun 12 degrees up casts them; none after sunset.
+    constexpr double kLowestShadowSunDeg = 12.0;
     const QVector3D toSun = daylight.sunElevationDeg > 2.0
         ? skyDirection(daylight.sunAzimuthDeg, std::max(daylight.sunElevationDeg, kLowestShadowSunDeg))
         : QVector3D();

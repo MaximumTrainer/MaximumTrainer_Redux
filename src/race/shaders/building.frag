@@ -76,6 +76,11 @@ void main()
         float fromMiddle = windows > 0.0 ? abs(fract(alongM / cellM) - 0.5) * cellM : 0.0;
         float sun = vLook.y;
         vec3 glass = min(vec3(0.31, 0.365, 0.42) * (1.0 + 0.18 * sun), vec3(1.0));
+        // After dark about a third of the windows are lit, the same ones every night.
+        float cell = windows > 0.0 ? floor(alongM / cellM) : floor(alongM / 2.5);
+        float seed = fract(cell * 0.6180339 + floorIndex * 0.4142136 + fract(vWall.z * 0.137 + vLook.w * 0.071));
+        float lit = step(fract(seed * 97.31 + seed * seed * 41.7), 0.35);
+        glass = mix(glass, vec3(2.0, 1.5, 0.7), lit * frame.grade.y);
         vec3 shutterColour = min(vShutter.rgb * (1.0 + 0.15 * sun), vec3(1.0));
         bool shutters = vShutter.a > 0.5;
         float glassShare = band(fromMiddle, -1.0, 0.6, alongPx) * band(inFloor, 0.0, 1.4, upPx);
@@ -108,6 +113,9 @@ void main()
         float edge = 1.0 - clamp((vLook.y - 1.4 * slopePx) / slopePx + 0.5, 0.0, 1.0);
         colour = mix(colour, vColour.rgb * 0.35, 0.7 * edge * (1.0 - smoothstep(150.0, 300.0, vDistance)));
     }
+    // The golden hour: walls facing the sun warm, the others cooler (as toonLight()).
+    if (windows > -1.5 && vWall.z > 0.0)
+        colour *= mix(vec3(1.0), mix(vec3(0.88, 0.92, 1.06), vec3(1.12, 1.0, 0.82), smoothstep(-0.2, 0.3, vLook.y)), frame.grade.x);
     float haze = 1.0 - exp(-vDistance / frame.params.w);
     fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
 }
