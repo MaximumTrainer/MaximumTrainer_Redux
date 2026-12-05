@@ -580,10 +580,11 @@ void Surroundings::bakeColours()
     const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x8a9a62
         : village                                                 ? 0x9a9a72
                                                                   : coverRgb(Cover::Town);
+    m_townRgb = townRgb;
     // Shade with the light: a slope facing away from the sun is darker.
     auto paint = [townRgb](Cover cover, double light) {
         const quint32 rgb = cover == Cover::Town ? townRgb : coverRgb(cover);
-        const double factor = 0.5 + 0.65 * light;
+        const double factor = lightFactor(light);
         auto channel = [&](int shift) {
             return static_cast<quint32>(std::clamp(((rgb >> shift) & 0xff) * factor, 0.0, 255.0)) << shift;
         };
@@ -601,6 +602,15 @@ void Surroundings::bakeColours()
             const qsizetype index = static_cast<qsizetype>(row) * m_roadside.cols + col;
             m_fineColours[index] = paint(static_cast<Cover>(m_roadsideCover.at(index)), m_roadsideLight.at(index));
         }
+}
+
+QVector<quint32> Surroundings::roadsideCoverColours() const
+{
+    QVector<quint32> colours;
+    colours.reserve(m_roadsideCover.size());
+    for (const quint8 cover : m_roadsideCover)
+        colours.append(static_cast<Cover>(cover) == Cover::Town ? m_townRgb : coverRgb(static_cast<Cover>(cover)));
+    return colours;
 }
 
 quint32 Surroundings::colourAt(const QPointF &mapMetres) const

@@ -52,6 +52,7 @@ struct FrameUniforms {
     std::array<float, 4> cloudUnder;
     std::array<std::array<float, 4>, RaceView::GpuFrame::kClouds> clouds;
     std::array<std::array<float, 4>, RaceView::GpuFrame::kClouds * 6> puffs;
+    std::array<float, 4> roadside;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -167,6 +168,9 @@ void CourseGpuView::releaseResources()
     m_riderVertices.reset();
     m_riderCapacity = 0;
     m_bindings.reset();
+    m_terrainBindings.reset();
+    m_coverTexture.reset();
+    m_coverSampler.reset();
     m_frameUniforms.reset();
     m_skyVertices.reset();
     m_terrainVertices.reset();
@@ -335,12 +339,40 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get())});
     m_bindings->create();
 
-    auto pipeline = [&](const QString &shader, QRhiVertexInputLayout layout, bool depth) {
+    QImage cover(1, 1, QImage::Format_RGBA8888);
+    cover.fill(Qt::black);
+    m_roadside = {0.0f, 0.0f, 1.0f, static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
+    if (land) {
+        const auto grid = land->roadsideGrid();
+        const QVector<quint32> colours = land->roadsideCoverColours();
+        cover = QImage(grid.cols, grid.rows, QImage::Format_RGBA8888);
+        for (int row = 0; row < grid.rows; ++row)
+            for (int col = 0; col < grid.cols; ++col)
+                cover.setPixel(col, row, 0xff000000U | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+        m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step),
+                      static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
+    }
+    m_coverTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, cover.size()));
+    m_coverTexture->create();
+    uploads->uploadTexture(m_coverTexture.get(), cover);
+    m_coverSampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
+                                           QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_coverSampler->create();
+    m_terrainBindings.reset(m_rhi->newShaderResourceBindings());
+    m_terrainBindings->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(
+             0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
+         QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_coverTexture.get(),
+                                                   m_coverSampler.get())});
+    m_terrainBindings->create();
+
+    auto pipeline = [&](const QString &shader, QRhiVertexInputLayout layout, bool depth,
+                        QRhiShaderResourceBindings *bindings = nullptr) {
         std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
         made->setShaderStages({{QRhiShaderStage::Vertex, loadShader(shader + QStringLiteral(".vert"))},
                                {QRhiShaderStage::Fragment, loadShader(shader + QStringLiteral(".frag"))}});
         made->setVertexInputLayout(layout);
-        made->setShaderResourceBindings(m_bindings.get());
+        made->setShaderResourceBindings(bindings ? bindings : m_bindings.get());
         made->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
         made->setSampleCount(sampleCount());
         made->setDepthTest(depth);
@@ -358,7 +390,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     meshLayout.setBindings({{sizeof(CourseTerrainMesh::Vertex)}});
     meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                               {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
-    m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true);
+    m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true, m_terrainBindings.get());
     m_roadPipeline = pipeline(QStringLiteral("world"), meshLayout, true);
     // The riders: solid, premultiplied, some of them see-through.
     m_riderPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -592,6 +624,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.sunColour = rgb(frame.sunColour);
     uniforms.cloudTop = rgb(frame.cloudTop);
     uniforms.cloudUnder = rgb(frame.cloudUnder);
+    uniforms.roadside = m_roadside;
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);
         uniforms.clouds.at(cloud) = {box.x(), box.y(), box.z(), box.w()};

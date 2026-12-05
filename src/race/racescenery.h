@@ -111,6 +111,10 @@ public:
     Cover coverAt(const QPointF &mapMetres) const;
     /// 0..1, how much sun the ground there catches (from the north-west).
     double lightAt(const QPointF &mapMetres) const;
+    /// The fine grid's ground colours unlit (0xRRGGBB), a cell at a time, row by row from the south.
+    QVector<quint32> roadsideCoverColours() const;
+    /// How much the light brightens or darkens the ground's colour (about 0.5 to 1.15).
+    static double lightFactor(double light) { return 0.5 + 0.65 * light; }
     bool contains(const QPointF &mapMetres) const;
 
     /// 0xRRGGBB of ground with this cover in full sun.
@@ -187,6 +191,7 @@ private:
     QVector<std::pair<QPointF, int>> m_shops;   // where the map has a shop, and its kind
     QVector<quint32> m_coarseColours;
     QVector<quint32> m_fineColours;
+    quint32 m_townRgb = 0;
     double m_highestM = 0.0;
 };
 

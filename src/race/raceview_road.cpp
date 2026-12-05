@@ -2860,12 +2860,10 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             QColor verge = kGrassNear;
             if (land) {
                 const QPointF beside = near.ground + near.right * (side * (kRoadHalfWidthM + 6.0));
+                // The ground's own colour there, so the flat verge and the
+                // land rising beyond it meet without a seam.
                 const Cover cover = land->coverAt(beside);
-                verge = cover == Cover::Town ? QColor(0x9d, 0x99, 0x90)
-                    : cover == Cover::Water ? kGrassNear
-                    : cover == Cover::Forest || cover == Cover::Conifer ? QColor(0x4b, 0x6d, 0x37)
-                    : coverColour(cover);
-                verge = verge.darker(static_cast<int>(100 + 30 * (0.77 - land->lightAt(beside))));
+                verge = cover == Cover::Water ? kGrassNear : QColor::fromRgb(land->colourAt(beside));
             }
             quad(near, far, side * kRoadHalfWidthM, side * kRealVergeWidthM, 0.02, verge);
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,

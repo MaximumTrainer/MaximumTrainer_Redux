@@ -53,6 +53,11 @@ private:
     std::unique_ptr<QRhiBuffer> m_terrainIndices;
     std::unique_ptr<QRhiBuffer> m_roadVertices;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
+    // The ground along the road: its cover, a pixel a cell of the fine grid.
+    std::unique_ptr<QRhiTexture> m_coverTexture;
+    std::unique_ptr<QRhiSampler> m_coverSampler;
+    std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;
+    std::array<float, 4> m_roadside{};
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;

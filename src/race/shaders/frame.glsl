@@ -18,4 +18,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 cloudUnder;
     vec4 clouds[18];       // degrees: azimuth, elevation, half the width and height around it
     vec4 puffs[108];       // six to a cloud, the shade under it first: offset azimuth, elevation, radii, in degrees
+    vec4 roadside;         // the fine ground grid: its south-west corner (map metres), a cell's size, the most light (w)
 } frame;
