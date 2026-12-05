@@ -38,7 +38,7 @@ inline int botCadenceRpm(int riderIndex, bool pedalling, Effort effort)
         return 0;
     switch (effort) {
     case Effort::Sprinting:
-        return 105;
+        return 118;
     case Effort::Climbing:
         return 68;
     case Effort::Seated:
