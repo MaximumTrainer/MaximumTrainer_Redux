@@ -8,6 +8,15 @@ layout(binding = 1) uniform sampler2D faces;
 void main()
 {
     vec4 texel = texture(faces, vUv);
+    // Lying on the road (no front, vFront 0) it is seen at a grazing angle:
+    // the picture would be sampled for the blurred direction, and thin
+    // letters fade out. A sharper level by how much more blurred that is
+    // (a bias, not an explicit level, which old GLSL lacks).
+    if (vFront == 0.0) {
+        float sharper = max(min(length(dFdx(vUv)), length(dFdy(vUv))), 1e-9);
+        float longer = max(length(dFdx(vUv)), length(dFdy(vUv)));
+        texel = texture(faces, vUv, -log2(clamp(longer / sharper, 1.0, 8.0)));
+    }
     if (texel.a < 0.5)
         discard;
     // The back of a sign is bare metal.

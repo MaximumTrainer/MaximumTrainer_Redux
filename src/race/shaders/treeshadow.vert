@@ -22,7 +22,8 @@ void main()
     }
     // Under the crown, pushed a little away from the sun.
     float radius = tree.w * 0.34;
-    vec2 away = -normalize(frame.sun.xz + vec2(1e-4)) * tree.w * 0.12 * frame.sun.w;
+    // Further in the golden hour, when the sun is low.
+    vec2 away = -normalize(frame.sun.xz + vec2(1e-4)) * tree.w * (0.12 + 0.45 * frame.grade.x) * frame.sun.w;
     vec2 spot = position.xz * radius + away;
     float up = (tree.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z) + 0.12;
     vec3 world = vec3(tree.x - frame.originEye.x + spot.x, up, -(tree.y - frame.originEye.y) + spot.y);

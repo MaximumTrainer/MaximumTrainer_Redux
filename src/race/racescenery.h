@@ -9,6 +9,7 @@
 #include <QVector>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -164,6 +165,7 @@ private:
         }
     };
     static std::optional<Grid> readGrid(const QJsonObject &object);
+    static std::array<double, 4> cornerWeights(double tx, double ty);
     static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);

@@ -56,6 +56,7 @@ struct FrameUniforms {
     std::array<float, 4> roadside;
     std::array<float, 4> wind;
     std::array<float, 4> birds;
+    std::array<float, 4> grade;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -601,6 +602,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_panelPipeline->setSampleCount(sampleCount());
     m_panelPipeline->setDepthTest(true);
     m_panelPipeline->setDepthWrite(true);
+    // A little more than the road's, so words painted on it show over it.
+    m_panelPipeline->setDepthBias(-6);
+    m_panelPipeline->setSlopeScaledDepthBias(-3.0f);
     m_panelPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_panelPipeline->create();
 
@@ -770,6 +774,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                               static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height()))};
     uniforms.sun = {frame.toSun.x(), frame.toSun.y(), frame.toSun.z(), frame.sunUp ? 1.0f : 0.0f};
     uniforms.sunColour = rgb(frame.sunColour);
+    uniforms.grade = {static_cast<float>(frame.golden), static_cast<float>(frame.night), 0.0f, 0.0f};
     uniforms.cloudTop = rgb(frame.cloudTop);
     uniforms.cloudUnder = rgb(frame.cloudUnder);
     uniforms.roadside = m_roadside;
@@ -823,7 +828,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const auto u1 = static_cast<float>(place.right() / m_faces.width());
         const auto v0 = static_cast<float>(place.top() / m_faces.height());
         const auto v1 = static_cast<float>(place.bottom() / m_faces.height());
-        const QVector3D front = QVector3D::crossProduct(panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]);
+        QVector3D front = QVector3D::crossProduct(panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]);
+        // Lying on the road (painted words), it has no back: always its front.
+        if (std::abs(front.y()) > 0.9f * front.length())
+            front = QVector3D();
         const std::array<std::array<float, 2>, 4> uvs = {{{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}}};
         for (const int corner : {0, 1, 2, 0, 2, 3})
             panelCorners.append({panel.corners.at(corner).x(), panel.corners.at(corner).y(), panel.corners.at(corner).z(),

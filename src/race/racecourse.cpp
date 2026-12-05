@@ -63,10 +63,27 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
                                 (point.latitude - origin.latitude) * kMetresPerDegreeLat));
             roadHeights.append(point.elevationM);
         }
+        // Its edges too, at the road's height: on a hillside the ground at
+        // the uphill edge rose over the asphalt.
+        constexpr double kEdgeM = 4.0;
+        QVector<QPointF> roadAndEdges = road;
+        QVector<double> roadAndEdgeHeights = roadHeights;
+        const qsizetype centreCount = road.size();
+        for (qsizetype index = 0; index < centreCount; ++index) {
+            const QPointF along = road.at(std::min(index + 1, centreCount - 1)) - road.at(std::max<qsizetype>(index - 1, 0));
+            const double length = std::hypot(along.x(), along.y());
+            if (length < 0.01)
+                continue;
+            const QPointF across(along.y() / length * kEdgeM, -along.x() / length * kEdgeM);
+            for (const QPointF &edge : {road.at(index) + across, road.at(index) - across}) {
+                roadAndEdges.append(edge);
+                roadAndEdgeHeights.append(roadHeights.at(index));
+            }
+        }
         surroundings->shapeChurches(road);
         surroundings->hideSharedWalls();
         surroundings->placeShopfronts(road);
-        surroundings->fitToRoad(road, roadHeights);
+        surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }
     QVector<ClimbName> names;

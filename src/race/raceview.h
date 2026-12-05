@@ -42,6 +42,8 @@ public:
     /// Your FTP over your weight. A rider at 1.5 times their own FTP (a bot's:
     /// its steady W/kg) is sprinting: the W/kg turns red and the rider gets out of the saddle and sprints.
     void setFtpWattsPerKg(double wattsPerKg);
+    /// Your first name, painted on the road up the climbs ("ALLEZ MAX").
+    void setRiderName(const QString &name) { m_riderName = name.trimmed().toUpper(); }
 
     /// The virtual gear, drawn top left of the map with ▼/▲ buttons.
     void setGear(int gear, int gearCount, bool visible);
@@ -115,6 +117,8 @@ public:
         QVector3D toSun;
         bool sunUp = false;
         QColor sunColour;
+        double golden = 0.0;        // the golden hour: warm sun, cool shade (0..1)
+        double night = 0.0;         // windows and street lamps lit (0..1)
         // Clouds, in degrees round the sky: each one's box (azimuth,
         // elevation, half width, half height), then six ellipses (offsets
         // and radii), the shade under it first.
@@ -252,6 +256,7 @@ private:
     // Each roadside fan's body (all but the arms), by fan and detail, in metres
     // from a fixed spot rather than from you, so it is built once.
     mutable QHash<qint64, QVector<GpuVertex>> m_fanBodies;
+    mutable int m_fanLight = -1;   // the golden hour, in twentieths, they were lit in
     struct FanSpot {
         bool there = false;
         QVector3D feet;     // metres from the same fixed spot
@@ -314,6 +319,7 @@ private:
     QVector<QPointF> m_projected;
     QRectF m_projectedBounds;
     double m_ftpWattsPerKg = 0.0;
+    QString m_riderName;
     // Each rider's lane across the road (0 to 3) and where their dot is on
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any
