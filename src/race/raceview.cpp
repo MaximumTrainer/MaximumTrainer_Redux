@@ -36,6 +36,9 @@ constexpr double kStandingsWidth = 300.0;
 constexpr double kRowHeight = 30.0;
 constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
+// Time in zone and the gears under it, top right: one width.
+constexpr double kSidePanelWidth = 220.0;
+constexpr double kZonePanelHeight = 132.0;
 constexpr double kProfileMinSegmentM = 100.0;
 constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
@@ -68,11 +71,16 @@ QString raceClock(double seconds)
     return QStringLiteral("%1:%2").arg(minutes).arg(secs, 2, 10, QLatin1Char('0'));
 }
 
+// Under 10 s apart the tenths show, so a close finish is never "0:00".
 QString gapText(double seconds)
 {
-    if (std::abs(seconds) < 0.5)
-        return QStringLiteral("0:00");
-    return (seconds < 0 ? QStringLiteral("−") : QStringLiteral("+")) + raceClock(seconds);
+    const double apart = std::abs(seconds);
+    if (apart < 0.05)
+        return QStringLiteral("0:00.0");
+    const QString sign = seconds < 0 ? QStringLiteral("−") : QStringLiteral("+");
+    if (apart < 10.0)
+        return sign + QStringLiteral("0:0%1").arg(apart, 0, 'f', 1);
+    return sign + raceClock(seconds);
 }
 
 QString ordinal(int position)
@@ -590,13 +598,15 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
         for (const RaceCourse::Point &point : points)
             m_overviewPoints.append(routePoint(point.distanceM, box, m_projectedBounds, 10.0));
     }
-    auto routeBetween = [&](double fromM, double toM) {
+    // The points hold one lap: a later lap runs over them again, \a lapStartM on.
+    auto routeBetween = [&](double fromM, double toM, double lapStartM = 0.0) {
         QPainterPath path;
         path.moveTo(routePoint(fromM, box, m_projectedBounds, 10.0));
         for (qsizetype index = 0; index < points.size(); ++index) {
-            if (points.at(index).distanceM >= toM)
+            const double at = lapStartM + points.at(index).distanceM;
+            if (at >= toM)
                 break;
-            if (points.at(index).distanceM > fromM)
+            if (at > fromM)
                 path.lineTo(m_overviewPoints.at(index));
         }
         path.lineTo(routePoint(toM, box, m_projectedBounds, 10.0));
@@ -640,7 +650,9 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     if (done > legStartM) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(lapColour(leg), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPath(routeBetween(legStartM, done));
+        const double lapStartM = course.isLoop() ? std::floor(legStartM / course.lapDistanceM() + 1e-9) * course.lapDistanceM()
+                                                 : 0.0;
+        painter.drawPath(routeBetween(legStartM, done, lapStartM));
     }
     const QPointF start = routePoint(0.0, box, m_projectedBounds, 10.0);
     painter.setPen(QPen(Qt::white, 2));
@@ -730,6 +742,8 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
         seconds = m_climbResult->seconds;
         if (!m_climbResult->previousBest) {
             verdict = tr("first time up");
+        } else if (std::abs(seconds - *m_climbResult->previousBest) < 0.05) {
+            verdict = tr("equals your best");
         } else if (seconds < *m_climbResult->previousBest) {
             verdict = tr("new best! %1").arg(gapText(seconds - *m_climbResult->previousBest));
             verdictColour = kDraft;
@@ -757,7 +771,7 @@ QRectF RaceView::nowCardRect(const QRectF &mapArea) const
 {
     // In the sky, between the panels on the left and on the right.
     const double left = progressPanelRect(mapArea).right() + 12;
-    const double right = mapArea.right() - 190.0 - 24;
+    const double right = mapArea.right() - kSidePanelWidth - 24;
     const double width = std::min(kNowCardWidth, right - left);
     return {left + (right - left - width) / 2, mapArea.top() + 12, width, kNowCardHeight};
 }
@@ -915,8 +929,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
 QRectF RaceView::gearPanelRect(const QRectF &mapArea) const
 {
     // Under Time in zone, top right.
-    constexpr double kWidth = 190.0;
-    return {mapArea.right() - kWidth - 12, mapArea.top() + 12 + 112 + 10, kWidth, m_gearVisible ? 46.0 : 0.0};
+    return {mapArea.right() - kSidePanelWidth - 12, mapArea.top() + 12 + kZonePanelHeight + 10, kSidePanelWidth,
+            m_gearVisible ? 46.0 : 0.0};
 }
 
 void RaceView::paintGearPanel(QPainter &painter, const QRectF &mapArea) const
@@ -1012,10 +1026,9 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
         return;
     // Time in each zone so far, Zwift style: one bar per zone, tallest = most time.
     const int zones = static_cast<int>(m_zoneSeconds.size());
-    constexpr double kBarWidth = 18.0;
-    constexpr double kGap = 5.0;
-    const double width = zones * kBarWidth + (zones - 1) * kGap + 24;
-    const QRectF panel(mapArea.right() - width - 12, mapArea.top() + 12, width, 112);
+    const QRectF panel(mapArea.right() - kSidePanelWidth - 12, mapArea.top() + 12, kSidePanelWidth, kZonePanelHeight);
+    constexpr double kGap = 6.0;
+    const double barWidth = (panel.width() - 24 - (zones - 1) * kGap) / zones;
     QColor fill = palette().color(QPalette::Base);
     fill.setAlpha(240);
     painter.setPen(QPen(palette().color(QPalette::Mid), 1));
@@ -1023,24 +1036,24 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
     painter.drawRoundedRect(panel, 8, 8);
 
     QFont small = font();
-    small.setPointSizeF(font().pointSizeF() * 0.75);
+    small.setPointSizeF(font().pointSizeF() * 0.85);
     painter.setFont(small);
     painter.setPen(palette().color(QPalette::PlaceholderText));
-    painter.drawText(QRectF(panel.left(), panel.top() + 5, panel.width(), 14), Qt::AlignHCenter, tr("TIME IN ZONE"));
+    painter.drawText(QRectF(panel.left(), panel.top() + 6, panel.width(), 16), Qt::AlignHCenter, tr("TIME IN ZONE"));
 
     const double most = *std::max_element(m_zoneSeconds.cbegin(), m_zoneSeconds.cend());
-    const QRectF bars(panel.left() + 12, panel.top() + 24, panel.width() - 24, 64);
+    const QRectF bars(panel.left() + 12, panel.top() + 26, panel.width() - 24, kZonePanelHeight - 50);
     const int now = currentZone();
     for (int zone = 0; zone < zones; ++zone) {
-        const double x = bars.left() + zone * (kBarWidth + kGap);
+        const double x = bars.left() + zone * (barWidth + kGap);
         const double height = most > 0.0 ? std::max(2.0, bars.height() * m_zoneSeconds.at(zone) / most) : 2.0;
         QColor colour = PowerZones::color(zone);
         colour.setAlpha(255);
         painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
         painter.setBrush(colour);
-        painter.drawRoundedRect(QRectF(x, bars.bottom() - height, kBarWidth, height), 3, 3);
+        painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
         painter.setPen(zone == now ? palette().color(QPalette::Text) : palette().color(QPalette::PlaceholderText));
-        painter.drawText(QRectF(x - 4, bars.bottom() + 3, kBarWidth + 8, 14), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
+        painter.drawText(QRectF(x - 4, bars.bottom() + 4, barWidth + 8, 16), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
     }
 }
 

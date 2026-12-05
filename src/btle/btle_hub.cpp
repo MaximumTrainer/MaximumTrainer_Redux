@@ -1,4 +1,5 @@
 #include "btle_hub.h"
+#include <QDateTime>
 #include "btle_uuids.h"
 #include "ftms_control.h"
 
@@ -103,6 +104,8 @@ void BtleHub::attemptConnection()
     m_crankBaselineSet      = false;
     m_cpsPowerSeen          = false;
     m_cscCadenceSeen        = false;
+    m_powerCrank.reset();
+    m_crankStoppedLogged    = false;
     m_ftmsControl->reset();
     m_ftmsSetupWatchdog->stop();
 
@@ -724,6 +727,26 @@ void BtleHub::parsePowerMeasurement(const QByteArray &data)
         static_cast<quint8>(data[2]) | (static_cast<quint8>(data[3]) << 8));
 
     m_cpsPowerSeen = true;
+    // Crank Revolution Data (bit 5), after the balance (bit 0, 1 byte), the
+    // accumulated torque (bit 2, 2 bytes) and the wheel data (bit 4, 6 bytes).
+    if (flags & 0x0020) {
+        const int crankAt = 4 + ((flags & 0x0001) ? 1 : 0) + ((flags & 0x0004) ? 2 : 0) + ((flags & 0x0010) ? 6 : 0);
+        if (data.size() >= crankAt + 4) {
+            if (!m_powerCrank.seen())
+                LOG_INFO("BtleHub", QStringLiteral("Power service sends crank revolutions: cadence and power drop to 0 when the crank stops"));
+            const auto revolutions = static_cast<quint16>(static_cast<quint8>(data[crankAt])
+                                                          | (static_cast<quint8>(data[crankAt + 1]) << 8));
+            m_powerCrank.update(revolutions, QDateTime::currentMSecsSinceEpoch());
+        }
+    }
+    const bool crankStopped = m_powerCrank.stopped(QDateTime::currentMSecsSinceEpoch());
+    if (crankStopped != m_crankStoppedLogged) {
+        m_crankStoppedLogged = crankStopped;
+        if (crankStopped && power > 0)
+            LOG_INFO("BtleHub", QStringLiteral("Crank stopped: power %1 W shown as 0").arg(power));
+    }
+    if (crankStopped)
+        power = 0;
     noteStop(QStringLiteral("Power service power"), power);
     emit signal_power(m_userID, static_cast<int>(power));
 
@@ -786,7 +809,7 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     // Bit 2: Instantaneous Cadence present when set
     if (flags & 0x0004) {
         if (!hasU16()) return;
-        const int cadence = static_cast<int>(readU16() * 0.5);
+        const int cadence = m_powerCrank.stopped(QDateTime::currentMSecsSinceEpoch()) ? 0 : static_cast<int>(readU16() * 0.5);
         noteStop(QStringLiteral("FTMS cadence"), cadence);
         if (!m_cscCadenceSeen)
             emit signal_cadence(m_userID, cadence);

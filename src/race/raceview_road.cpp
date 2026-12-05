@@ -574,17 +574,20 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    // A pool of shade under the bike and, in the sun, the rider's own shape
-    // cast on the road: drawn as shadows, which darken the road only once
-    // where they overlap.
+    // In the sun the rider's own shape cast on the road; without it (night,
+    // see-through riders) a pool of shade under the bike. Drawn as shadows,
+    // which darken the road only once where they overlap.
     constexpr int kShadowAlpha = 100;
     if (!look.ghost) {
-        QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
-        RiderMesh pool(shade, opacity);
-        for (int step = 0; step < 24; ++step)
-            pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step), ring(0.75, 0.3, kOverRoadM, step + 1),
-                      QColor(0, 0, 0, kShadowAlpha));
-        if (shadows && !toSun.isNull()) {
+        const bool sunShadow = shadows && !toSun.isNull();
+        if (!sunShadow) {
+            QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
+            RiderMesh pool(shade, opacity);
+            for (int step = 0; step < 24; ++step)
+                pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step),
+                          ring(0.75, 0.3, kOverRoadM, step + 1), QColor(0, 0, 0, kShadowAlpha));
+        }
+        if (sunShadow) {
             const QVector3D roadUp = QVector3D::crossProduct(right, forward).normalized();
             mesh.castShadows(shadows, toSun, ground + roadUp * static_cast<float>(kOverRoadM), roadUp,
                              QColor(0, 0, 0, static_cast<int>(std::lround(kShadowAlpha * opacity))));
@@ -802,6 +805,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             continue;
         const double heightM = building.heightM;
         const double wallHeightM = heightM + 1.0;
+        // On a slope the walls go down into the lowest ground under the building, so none hangs in the air.
+        const double belowM = std::min(0.0, (building.footM - building.baseM) * kElevationScale) - 0.3;
         const QColor wall = QColor::fromRgb(building.wallRgb);
         const QColor roof = QColor::fromRgb(building.roofRgb);
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
@@ -834,10 +839,10 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = across;
-            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
-            corner(to, rgba, wallM, 0.0, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, sun);
+            corner(to, rgba, wallM, belowM, wallM, windows, wallFloors, sun);
             corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
-            corner(from, rgba, 0.0, 0.0, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, sun);
             corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
             corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, sun);
 
@@ -1666,7 +1671,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const double cadenceAgeSec = m_cadenceReadMs > 0 ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceReadMs) / 1000.0
                                                      : 0.0;
     m_youStanding = RacePose::youStanding(m_youStanding, m_cadenceRpm, cadenceAgeSec, you.powerW > 0.0,
-                                          you.finishTimeSec.has_value());
+                                          you.finishTimeSec.has_value(), course.gradeAt(you.distanceM));
     auto climbingOutOfTheSaddle = [&](int index) {
         if (riders.at(index).isYou)
             return m_youStanding;

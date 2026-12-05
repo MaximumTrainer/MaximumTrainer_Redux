@@ -49,6 +49,7 @@ public:
     struct Building {
         double heightM = 0.0;
         double baseM = 0.0;            // what it stands on: the street beside a road, else the lowest ground
+        double footM = 0.0;            // the lowest ground under it: on a slope its walls reach down to it
         QVector<QPointF> footprint;    // convex, anticlockwise
         QPointF centre;
         quint32 wallRgb = 0xd8d0c0;

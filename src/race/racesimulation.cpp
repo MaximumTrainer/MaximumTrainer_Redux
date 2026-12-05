@@ -27,7 +27,11 @@ constexpr double kSteerEaseSec = 0.8;
 constexpr double kPassRoomM = 6.0;        // clear road needed ahead to pull out and pass
 constexpr double kShelterSeekM = 12.0;    // a wheel this close ahead is worth moving over for
 constexpr double kPassAfterSec = 3.0;     // a bot; you go as soon as your watts say so
-constexpr double kYouPassAfterSec = 0.0;   // your watts are already smoothed over 3 s
+constexpr double kYouPassAfterSec = 2.0;   // on top of your watts smoothed over 3 s: a surge does not pull you out
+constexpr double kYouEnoughToPass = 1.15;  // you leave a wheel only when clearly stronger than it needs...
+constexpr double kYouPassMarginW = 30.0;   // ...and by this much, so an easy descent does not pull you out
+constexpr double kYouMaxEaseOff = 1.5;     // m/s^2: you brake onto a wheel, never ride into it
+constexpr double kYouDropBackMps = 0.4;    // wheels overlapping: you ease back onto the wheel
 constexpr int kMaxAbreast = 3;            // more side by side than this and the back one tucks in
 constexpr double kTuckEase = 0.3;         // m/s^2 a bot eases off to drop onto a wheel
 constexpr double kOnWheelGapM = 1.0;      // where a wheel gives its full draft
@@ -208,17 +212,24 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     // finds the room). Boxed in, or not that strong: sit on the wheel.
     // Side by side in one line (steer() moves the two apart): no faster than it,
     // and no braking either, or the two would hold each other back in turn.
-    if (gap < kSideBySideM)
+    // You, come up beside the wheel you were closing on: ease back onto it.
+    if (gap < kSideBySideM) {
+        if (me.isYou) {
+            *heldBehind = chosen;
+            return std::min(plain, std::max(0.0, wheel.speedMps - kYouDropBackMps));
+        }
         return std::min(plain, wheel.speedMps);
+    }
     // Strong enough to ride at the front at this speed, for a few seconds (not
     // just while the wheel eases for a moment): pull out and pass.
-    *strongEnough = smoothedW > kEnoughToPass * RacePhysics::steadyPower(m_smoothedSpeedMps.at(chosen), me.massKg,
-                                                                         me.cda, grade, 0.0);
+    const double aloneW = RacePhysics::steadyPower(m_smoothedSpeedMps.at(chosen), me.massKg, me.cda, grade, 0.0);
+    *strongEnough = me.isYou ? smoothedW > std::max(kYouEnoughToPass * aloneW, aloneW + kYouPassMarginW)
+                             : smoothedW > kEnoughToPass * aloneW;
     if (*strongEnough && m_strongForSec.at(riderIndex) >= (me.isYou ? kYouPassAfterSec : kPassAfterSec))
         return plain;
     *heldBehind = chosen;
     const double accel = std::max(kGapPull * (gap - kWheelGapM) + kSpeedPull * (wheel.speedMps - me.speedMps),
-                                  -kMaxEaseOff);
+                                  me.isYou ? -kYouMaxEaseOff : -kMaxEaseOff);
     return std::clamp(me.speedMps + accel * dtSec, 0.0, plain);
 }
 
@@ -251,10 +262,13 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
 
     double target = me.lateralM;
     // Wheels overlapping in one line: move apart, to whichever side has room.
+    // Not you behind a wheel: you ease back onto it and keep its shelter.
     for (int other = 0; other < m_riders.size(); ++other) {
         const Rider &rider = m_riders.at(other);
         if (other == riderIndex || rider.finishTimeSec || std::abs(rider.distanceM - me.distanceM) >= kSideBySideM
             || !inLine(riderIndex, other))
+            continue;
+        if (me.isYou && other == heldBehind)
             continue;
         const double away = me.lateralM > rider.lateralM || (me.lateralM == rider.lateralM && riderIndex > other) ? 1.0 : -1.0;
         double side = rider.lateralM + away * kAbreastM;

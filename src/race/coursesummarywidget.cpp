@@ -8,12 +8,15 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 QString CourseSummaryWidget::verdict(double seconds, std::optional<double> previousBestSec)
 {
     if (!previousBestSec)
         return tr("First time");
     const double delta = seconds - *previousBestSec;
+    if (std::abs(delta) < 0.05)
+        return tr("Equals your best");
     if (delta < 0.0)
         return tr("New best! %1").arg(RaceView::gapText(delta));
     return tr("%1 on your best").arg(RaceView::gapText(delta));

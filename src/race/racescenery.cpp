@@ -85,6 +85,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         building.roofRgb = static_cast<quint32>(row.at(2).toInteger());
         building.pitched = row.at(3).toInt() != 0;
         building.baseM = row.at(4).toDouble();
+        building.footM = building.baseM;
         for (qsizetype index = kHeader; index + 1 < row.size(); index += 2) {
             building.footprint.append(QPointF(row.at(index).toDouble(), row.at(index + 1).toDouble()));
             building.centre += building.footprint.constLast();
@@ -318,6 +319,7 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
         for (const QPointF &corner : building.footprint)
             lowestM = std::min(lowestM, heightAt(corner));
         building.baseM = std::max(building.baseM, lowestM);
+        building.footM = std::min(building.baseM, lowestM);
     }
 }
 
