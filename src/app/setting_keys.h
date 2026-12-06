@@ -112,6 +112,7 @@ namespace MainWindow {
 inline constexpr SettingKey<QSize> Size      {"MainWindow/size",      QSize(1150, 700)};
 inline constexpr SettingKey<QPoint> Pos      {"MainWindow/pos",       QPoint(200, 200)};
 inline constexpr SettingKey<bool> Maximized  {"MainWindow/maximized", false};
+inline constexpr SettingKey<int> Page       {"MainWindow/page",      0};   // the left bar's tab
 } // namespace MainWindow
 
 namespace WorkoutDialog {

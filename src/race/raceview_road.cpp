@@ -943,17 +943,16 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         const bool cap = scatter(seed, 5) < 0.3;
         const bool hasHair = !cap && scatter(seed, 15) < 0.85;
         const QColor crown = cap ? kShirts.at(pick(6, kShirts.size())) : kHair.at(pick(16, kHair.size()));
-        if (near && cap)
-            mesh.ball(head + up * 0.05f, 0.112, crown, up, 0.6, true);
-        else if (near && hasHair)
-            mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, crown, up, 0.75, true);
+        if (!far && cap)
+            mesh.ball(head + up * 0.05f, 0.112, crown, up, 0.6, near);
+        else if (!far && hasHair)
+            mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, crown, up, 0.75, near);
         else if (cap || hasHair)   // the same crown from afar in a tenth of the triangles
             mesh.tube(head + up * 0.01f - facing * 0.018f, head + up * 0.115f - facing * 0.018f, 0.11, 0.05, crown, far ? 3 : 5);
-        // A face towards the road: eyes, brows and a mouth close up; from
-        // further off just the eyes, as flat marks, so nothing pops in.
+        // A face towards the road, the same from as far as one is drawn: eyes, brows and a mouth.
         const QColor ink(0x24, 0x1c, 0x18);
         const QVector3D front = head + facing * 0.097f;
-        if (near) {
+        if (!far) {
             for (const float eye : {-1.0f, 1.0f}) {
                 mesh.ball(front + side * (eye * 0.036f) + up * 0.018f, 0.014, ink, up, 1.0, false);
                 if (!cap)
@@ -964,12 +963,6 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const QVector3D mouth = front + up * -0.038f - facing * 0.004f;
             mesh.tube(mouth - side * 0.026f + up * smile, mouth, 0.007, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
             mesh.tube(mouth, mouth + side * 0.026f + up * smile, 0.008, 0.007, QColor(0x8a, 0x3a, 0x34), 3);
-        } else if (!far) {
-            for (const float eye : {-1.0f, 1.0f}) {
-                const QVector3D centre = front + facing * 0.006f + side * (eye * 0.036f) + up * 0.018f;
-                mesh.flat(centre + up * 0.018f, centre - side * 0.014f, centre - up * 0.018f, ink);
-                mesh.flat(centre + up * 0.018f, centre - up * 0.018f, centre + side * 0.014f, ink);
-            }
         }
     }
     if (part == FanPart::Body)

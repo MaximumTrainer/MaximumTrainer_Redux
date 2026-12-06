@@ -499,6 +499,10 @@ void MainWindow::loadSettings() {
     resize(AppSettings::read(settings, SettingKeys::MainWindow::Size));
     move(AppSettings::read(settings, SettingKeys::MainWindow::Pos));
     const bool wasMaximized = AppSettings::read(settings, SettingKeys::MainWindow::Maximized);
+    // Back on the page it was closed on (Courses, Settings...).
+    const int page = AppSettings::read(settings, SettingKeys::MainWindow::Page);
+    if (page > 0 && page < ftb->count() && ftb->isTabEnabled(page))
+        ftb->setCurrentIndex(page);
 
 
     if (wasMaximized) {
@@ -517,6 +521,7 @@ void MainWindow::saveSettings() {
     AppSettings::write(settings, SettingKeys::MainWindow::Size, size());
     AppSettings::write(settings, SettingKeys::MainWindow::Pos, pos());
     AppSettings::write(settings, SettingKeys::MainWindow::Maximized, isMaximized());
+    AppSettings::write(settings, SettingKeys::MainWindow::Page, ftb->currentIndex());
 
 
 }
