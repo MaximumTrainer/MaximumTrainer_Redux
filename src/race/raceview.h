@@ -330,6 +330,16 @@ private:
     QRectF m_projectedBounds;
     double m_ftpWattsPerKg = 0.0;
     QString m_riderName;
+    /// A word painted on the road up a climb: where along it and across it, its size and paint.
+    struct RoadWord {
+        double distanceM, lengthM, lateralM, widthM;
+        QString text;
+        QColor paint;
+    };
+    /// The words painted between \a fromM and \a toM: "ALLEZ" and your
+    /// name, on the upper part of the climbs, more of them near the top.
+    /// Each stretch of road always has the same words (or none).
+    QVector<RoadWord> roadWords(double fromM, double toM) const;
     // Each rider's lane across the road (0 to 3) and where their dot is on
     // its way to it; kept between frames so riders don't hop sides.
     QVector<int> m_displayOrder;   // standings as shown: bots pass each other by a clear margin, you by any

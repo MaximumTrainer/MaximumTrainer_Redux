@@ -246,6 +246,69 @@ QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &
     return light;
 }
 
+void Surroundings::keepRoadDry(const QVector<QPointF> &road)
+{
+    constexpr double kBankM = 20.0;          // from the road's middle to a dry cell's middle
+    constexpr double kPuddleReachM = 60.0;   // a stray water cell this near is dried too
+    const Grid &grid = m_roadside;
+    if (m_roadsideCover.isEmpty() || grid.cols < 1)
+        return;
+    auto cellOf = [&](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
+    auto isWater = [&](int col, int row) {
+        return col >= 0 && row >= 0 && col < grid.cols && row < grid.rows
+            && static_cast<Cover>(m_roadsideCover.at(cellOf(col, row))) == Cover::Water;
+    };
+    // The water cells within \a reachM of the road that \a dry picks
+    // (given the cell and its distance), each turned to the land cover most
+    // common round it (parkland if none).
+    auto dryWhere = [&](double reachM, const auto &dry) {
+        const int reach = static_cast<int>(std::ceil(reachM / grid.step));
+        QVector<double> nearestM(m_roadsideCover.size(), std::numeric_limits<double>::infinity());
+        QVector<qsizetype> wet;
+        for (const QPointF &point : road) {
+            const int pointCol = static_cast<int>(std::floor((point.x() - grid.x0) / grid.step));
+            const int pointRow = static_cast<int>(std::floor((point.y() - grid.y0) / grid.step));
+            for (int row = std::max(0, pointRow - reach); row <= std::min(grid.rows - 1, pointRow + reach); ++row)
+                for (int col = std::max(0, pointCol - reach); col <= std::min(grid.cols - 1, pointCol + reach); ++col) {
+                    if (!isWater(col, row))
+                        continue;
+                    const qsizetype cell = cellOf(col, row);
+                    const QPointF middle(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step);
+                    const double fromRoadM = std::hypot(middle.x() - point.x(), middle.y() - point.y());
+                    if (std::isinf(nearestM.at(cell)))
+                        wet.append(cell);
+                    nearestM[cell] = std::min(nearestM.at(cell), fromRoadM);
+                }
+        }
+        QVector<quint8> dried = m_roadsideCover;
+        for (const qsizetype cell : std::as_const(wet)) {
+            const int col = static_cast<int>(cell % grid.cols);
+            const int row = static_cast<int>(cell / grid.cols);
+            if (nearestM.at(cell) > reachM || !dry(col, row, nearestM.at(cell)))
+                continue;
+            std::array<int, 256> votes{};
+            int best = -1;
+            for (int nearRow = std::max(0, row - 2); nearRow <= std::min(grid.rows - 1, row + 2); ++nearRow)
+                for (int nearCol = std::max(0, col - 2); nearCol <= std::min(grid.cols - 1, col + 2); ++nearCol) {
+                    const quint8 cover = m_roadsideCover.at(cellOf(nearCol, nearRow));
+                    if (static_cast<Cover>(cover) == Cover::Water)
+                        continue;
+                    ++votes.at(cover);
+                    if (best < 0 || votes.at(cover) > votes.at(static_cast<std::size_t>(best)))
+                        best = cover;
+                }
+            dried[cell] = best >= 0 ? static_cast<quint8>(best) : static_cast<quint8>(Cover::Park);
+        }
+        m_roadsideCover = dried;
+    };
+    dryWhere(kBankM, [](int, int, double) { return true; });
+    // Then what the bank cut off from its pond or river: a lone cell or two.
+    dryWhere(kPuddleReachM, [&](int col, int row, double) {
+        return static_cast<int>(isWater(col - 1, row)) + static_cast<int>(isWater(col + 1, row))
+            + static_cast<int>(isWater(col, row - 1)) + static_cast<int>(isWater(col, row + 1)) <= 1;
+    });
+}
+
 void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
 {
     // Pulls the four cells under each road point towards it, a few passes:
