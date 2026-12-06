@@ -70,7 +70,7 @@ private:
     double m_thb     =  13.0;   // tHb g/dL – typical value
     double m_balance =  48.0;   // right pedal % (left slightly stronger, typical)
     bool   m_secondaryPower = false;
-    int m_secondsRidden = 0;   // drives the shifts and the freewheeling spells
+    int m_secondsRidden = 0;   // drives the shifts
     double m_secondaryOffset = 3.0;   // 2nd meter minus main, drifts between -6 and +8 W
 
     // Drift direction per channel (+1 / -1)
