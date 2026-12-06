@@ -950,10 +950,14 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         // saves little, as the air matters less than the hill.
         const int wheel = you.draftingBehind;
         const bool onWheel = wheel > 0 && wheel < m_race->riders().size() && m_race->riders().at(wheel).shelterToYou >= 0.5;
+        // A wheel this close but no shelter: you ride beside it, not behind.
+        constexpr double kAlongsideM = 4.0;
+        const bool alongside = nearest >= 0 && gapM(nearest) < kAlongsideM;
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
                          onWheel        ? tr("On %1's wheel \u00b7 little draft at this speed").arg(m_race->riders().at(wheel).name)
                          : nearest < 0  ? tr("No draft")
+                         : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
                                         : tr("Next wheel %1 m ahead \u00b7 close the gap to draft").arg(qRound(gapM(nearest))));
     }
 }

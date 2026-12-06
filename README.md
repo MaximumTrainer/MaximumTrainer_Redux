@@ -1,6 +1,6 @@
 # MaximumTrainer
 
-An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride the same workout with friends over the internet with **group workouts**: no account or subscription needed.
+An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park and Mont-Royal to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. No account or subscription needed.
 
 > 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** — pairing sensors, finding & building workouts, training, group workouts, and more.
 
@@ -79,9 +79,9 @@ For everything about **using** the app — pairing sensors, finding / importing 
 |---------------------|
 | ![Workout player — video, interval graph, and live power, heart rate, and cadence](docs/assets/screenshots/screenshot_workout_running.png) |
 
-| Courses (Beta) - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
+| Courses - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
 |---------------------------------------------------------------------------|
-| ![Course in progress - the last flat run into Sanremo by the sea, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| ![Course in progress - near the top of Camillien-Houde on Mont-Royal between the fans, on a bot's wheel, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 

@@ -433,6 +433,21 @@ void Surroundings::hideSharedWalls()
         }
         return outline.size() >= 3;
     };
+    auto onOutline = [](const QVector<QPointF> &outline, const QPointF &point) {
+        constexpr double kOnM = 0.15;
+        for (qsizetype corner = 0; corner < outline.size(); ++corner) {
+            const QPointF a = outline.at(corner);
+            const QPointF ab = outline.at((corner + 1) % outline.size()) - a;
+            const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+            if (lengthSq < 1e-6)
+                continue;
+            const double t = std::clamp(((point.x() - a.x()) * ab.x() + (point.y() - a.y()) * ab.y()) / lengthSq, 0.0, 1.0);
+            const QPointF nearest = a + ab * t;
+            if (std::hypot(point.x() - nearest.x(), point.y() - nearest.y()) < kOnM)
+                return true;
+        }
+        return false;
+    };
     for (int index = 0; index < m_buildings.size(); ++index) {
         Building &building = m_buildings[index];
         const QVector<QPointF> &footprint = building.footprint;
@@ -445,8 +460,10 @@ void Surroundings::hideSharedWalls()
                 continue;
             const QPointF outward = QPointF(b.y() - a.y(), -(b.x() - a.x())) / length * kOutsideM;
             int covered = 0;
+            int stacked = 0;
             for (const double along : {0.2, 0.5, 0.8}) {
-                const QPointF probe = a + (b - a) * along + outward;
+                const QPointF onWall = a + (b - a) * along;
+                const QPointF probe = onWall + outward;
                 const QVector<int> &near = cells.value(cellOf(probe));
                 for (const int other : near)
                     if (other != index && m_buildings.at(other).heightM >= building.heightM - kTallEnoughM
@@ -454,8 +471,21 @@ void Surroundings::hideSharedWalls()
                         ++covered;
                         break;
                     }
+                // The map's parts of one building often share walls: in the
+                // same plane they would flicker through each other, so the
+                // taller part's wall (the first one's, if as tall) is drawn.
+                for (const int other : cells.value(cellOf(onWall))) {
+                    const Building &part = m_buildings.at(other);
+                    if (other == index || part.heightM < building.heightM
+                        || (part.heightM == building.heightM && other > index))
+                        continue;
+                    if (onOutline(part.footprint, onWall)) {
+                        ++stacked;
+                        break;
+                    }
+                }
             }
-            building.hiddenWalls[edge] = covered == 3;
+            building.hiddenWalls[edge] = covered == 3 || stacked == 3;
         }
     }
 }

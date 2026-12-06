@@ -18,6 +18,96 @@ float band(float value, float lo, float hi, float pixel)
     return clamp((value - lo) / pixel + 0.5, 0.0, 1.0) * clamp((hi - value) / pixel + 0.5, 0.0, 1.0);
 }
 
+float hashOf(vec2 point)
+{
+    return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// A tower's facade: columns of windows between piers, a spandrel under
+// each floor, a shopfront at the foot and a crown at the top. Its glass
+// holds the sky, lighter up high, with a broad sheen sweeping across; at
+// night whole runs of offices are lit rather than scattered windows. Up
+// close every window is drawn, further off a floor's runs, far off the
+// facade's mean, so it never shimmers.
+vec3 towerFacade(vec3 wallColour, float alongM, float upM, float wallM, float topM, float sun, float alongPx, float upPx)
+{
+    const float kShopM = 4.6;
+    // The building's identity from whole numbers, so every pixel of it agrees:
+    // its height to half a metre and its own colour (not its stained one).
+    vec3 paint = floor(vColour.rgb * 255.0 + 0.5);
+    float id = hashOf(vec2(floor(topM * 2.0 + 0.5), mod(dot(paint, vec3(1.0, 7.0, 31.0)), 4096.0)));
+    bool glassy = topM > 110.0 || id < 0.4;
+    float columnM = wallM / max(1.0, floor(wallM / (glassy ? 1.5 : 1.9) + 0.5));
+    float column = floor(alongM / columnM);
+    float acrossM = (fract(alongM / columnM) - 0.5) * columnM;   // from the column's middle
+    float storey = floor((upM - kShopM) / kFloorM);
+    float inStoreyM = upM - kShopM - storey * kFloorM;
+
+    // The glass: the sky's horizon up high, deeper lower down, a sheen across.
+    float high = smoothstep(0.0, max(topM, 20.0), upM);
+    vec3 deep = glassy ? vec3(0.17, 0.25, 0.34) : vec3(0.2, 0.24, 0.29);
+    vec3 glass = mix(deep, frame.skyHorizon.rgb * 0.92, (glassy ? 0.3 : 0.18) + (glassy ? 0.4 : 0.2) * high);
+    float sweep = fract((alongM * 0.8 + upM * 0.55) / (0.9 * topM + 30.0) + id);
+    float sheenPx = max(alongPx, upPx) / (0.9 * topM + 30.0);
+    float sheen = band(sweep, 0.3, 0.4, sheenPx) + 0.6 * band(sweep, 0.46, 0.49, sheenPx);
+    glass = mix(glass, min(frame.skyHorizon.rgb * 1.12 + 0.06, vec3(1.0)), (glassy ? 0.5 : 0.25) * sheen);
+    glass *= 1.0 + 0.12 * sun;
+
+    // At night offices lit in runs eight windows long along a floor, a few
+    // blinds down in each, more of them in some sections of eight floors
+    // than others (from afar a section glows brighter or dimmer).
+    float run = floor(column / 8.0);
+    float sectionLit = 0.12 + 0.45 * hashOf(vec2(floor(storey / 8.0), id * 53.0));
+    float runLit = step(hashOf(vec2(run + id * 17.0, storey)), sectionLit);
+    float windowLit = runLit * step(0.15, hashOf(vec2(column + id * 31.0, storey + 0.5)));
+    vec3 lamp = glassy ? vec3(1.6, 1.5, 1.15) : vec3(2.0, 1.5, 0.75);
+    float night = frame.grade.y;
+
+    vec3 pier = wallColour * (glassy ? 1.06 : 1.0);
+    vec3 spandrel = glassy ? wallColour * vec3(0.72, 0.76, 0.84) : wallColour * 0.86;
+    float glassShare;
+    vec3 sharp;
+    if (upM < kShopM) {
+        // The shopfront: tall windows in a dark frame under a sign band.
+        float pane = band(abs(acrossM), -1.0, 0.5 * columnM - 0.1, alongPx) * band(upM, 0.35, 3.3, upPx);
+        vec3 shopFrame = wallColour * 0.32;
+        vec3 shopGlass = mix(glass * 0.8, vec3(1.9, 1.5, 0.85), night * 0.75);
+        sharp = mix(upM < 3.6 ? shopFrame : wallColour * 0.7, shopGlass, pane);
+        glassShare = 0.0;
+        return mix(mix(shopFrame, shopGlass, 0.7), sharp, smoothstep(2.0, 5.0, columnM / alongPx));
+    }
+    if (upM > topM - 2.6) {
+        // The crown: a lighter cornice over a dark line, or a solid parapet on glass.
+        if (glassy)
+            return spandrel * 0.92;
+        float line = band(upM, topM - 2.6, topM - 2.35, upPx) * smoothstep(2.0, 4.0, 0.25 / upPx);
+        return mix(wallColour * 1.12, wallColour * 0.45, line);
+    }
+    float windowHalfM = glassy ? 0.5 * columnM - 0.06 : 0.3 * columnM;
+    float fromSillM = glassy ? 0.85 : 0.95;
+    float toHeadM = glassy ? kFloorM : 2.85;
+    float pane = band(abs(acrossM), -1.0, windowHalfM, alongPx) * band(inStoreyM, fromSillM, toHeadM, upPx);
+    float tone = 0.94 + 0.12 * hashOf(vec2(column, storey + id));
+    vec3 lit = mix(glass * tone, lamp * (0.85 + 0.15 * tone), windowLit * night);
+    // Masonry: a stone sill under each window, every third pier a little bolder.
+    vec3 wallHere = glassy ? spandrel : pier;
+    if (!glassy) {
+        float sill = band(abs(acrossM), -1.0, windowHalfM + 0.08, alongPx) * band(inStoreyM, fromSillM - 0.14, fromSillM, upPx);
+        float bold = mod(column, 3.0) < 0.5 ? band(abs(acrossM), 0.5 * columnM - 0.22, 1.0, alongPx) : 0.0;
+        wallHere = mix(mix(pier, wallColour * 1.1, sill), wallColour * 0.9, bold);
+    }
+    sharp = mix(wallHere, lit, pane);
+    // A floor's mean: its runs lit or not, the wall and glass in their shares.
+    glassShare = (2.0 * windowHalfM / columnM) * ((toHeadM - fromSillM) / kFloorM);
+    vec3 runGlass = mix(glass, lamp * 0.85, runLit * 0.85 * night);
+    vec3 wallMean = glassy ? spandrel : pier;
+    vec3 floorMean = mix(wallMean, runGlass, glassShare);
+    vec3 facadeMean = mix(wallMean, mix(glass, lamp * 0.85, sectionLit * night), glassShare);
+    float windowDetail = smoothstep(5.0, 10.0, min(columnM / alongPx, kFloorM / upPx / 1.6));
+    float runDetail = smoothstep(3.0, 6.0, min(8.0 * columnM / alongPx, kFloorM / upPx));
+    return mix(mix(facadeMean, floorMean, runDetail), sharp, windowDetail);
+}
+
 void main()
 {
     // Derivatives before any branch: a face's neighbour may take another one.
@@ -59,7 +149,9 @@ void main()
         colour *= mix(1.0, 0.8, plinth) * mix(0.84, 1.0, smoothstep(1.0, 3.2, vWall.y));
     }
     float floors = vLook.x;
-    if (windows >= 0.0 && floors >= 1.0) {
+    if (abs(windows) < 0.5 && floors >= 1.0 && vWall.z > 0.0) {
+        colour = towerFacade(colour, vWall.x, vWall.y, vWall.z, vLook.w, vLook.y, alongPx, upPx);
+    } else if (windows >= 0.0 && floors >= 1.0) {
         float alongM = vWall.x;
         float upM = vWall.y;
         float wallM = vWall.z;
