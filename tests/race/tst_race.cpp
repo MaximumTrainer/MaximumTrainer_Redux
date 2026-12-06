@@ -100,6 +100,7 @@ private slots:
     void surroundings_longchampSeesTheEiffelTower();
     void montRoyal_followsTheOfficialProfile();
     void montRoyal_bothPassesMeetAtOneHeight();
+    void surroundings_groundStaysUnderTheRoadBehindTheStart();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_botsPedalAtARealCadence();
@@ -1005,6 +1006,24 @@ void TstRace::montRoyal_bothPassesMeetAtOneHeight()
         const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
         const double underM = point.elevationM - course.surroundings()->heightAt(map);
         QVERIFY2(underM < 1.5, qPrintable(QStringLiteral("%1 m: road %2 m over the ground").arg(atM).arg(underM)));
+    }
+}
+
+void TstRace::surroundings_groundStaysUnderTheRoadBehindTheStart()
+{
+    // The grid lines up on a level road running straight back from the
+    // line; Mont Ventoux starts in Bedoin on a slope that buried it.
+    for (const QString id : {QStringLiteral("mont-ventoux"), QStringLiteral("alpe-dhuez"), QStringLiteral("milan-sanremo")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        const RaceCourse::Point ahead = course.pointAt(30.0);
+        const QPointF direction((ahead.longitude - origin.longitude) * lonScale, (ahead.latitude - origin.latitude) * 110540.0);
+        const QPointF back = -direction / std::hypot(direction.x(), direction.y());
+        double overM = -1e9;
+        for (double behindM = 2.0; behindM <= RaceCourse::kRoadBehindStartM; behindM += 2.0)
+            overM = std::max(overM, course.surroundings()->heightAt(back * behindM) - origin.elevationM);
+        QVERIFY2(overM < 0.3, qPrintable(QStringLiteral("%1: ground %2 m over the road behind the start").arg(id).arg(overM)));
     }
 }
 
