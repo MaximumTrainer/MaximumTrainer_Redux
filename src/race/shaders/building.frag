@@ -54,10 +54,11 @@ vec3 towerFacade(vec3 wallColour, float alongM, float upM, float wallM, float to
     glass *= 1.0 + 0.12 * sun;
 
     // At night offices lit in runs eight windows long along a floor, a few
-    // blinds down in each, more of them in some sections of eight floors
-    // than others (from afar a section glows brighter or dimmer).
+    // blinds down in each, more of them in some sections (eight floors by
+    // sixteen windows) than others: from afar a section glows a little
+    // brighter or dimmer.
     float run = floor(column / 8.0);
-    float sectionLit = 0.12 + 0.45 * hashOf(vec2(floor(storey / 8.0), id * 53.0));
+    float sectionLit = 0.18 + 0.3 * hashOf(vec2(floor(storey / 8.0), floor(column / 16.0) + id * 53.0));
     float runLit = step(hashOf(vec2(run + id * 17.0, storey)), sectionLit);
     float windowLit = runLit * step(0.15, hashOf(vec2(column + id * 31.0, storey + 0.5)));
     vec3 lamp = glassy ? vec3(1.6, 1.5, 1.15) : vec3(2.0, 1.5, 0.75);
@@ -103,7 +104,7 @@ vec3 towerFacade(vec3 wallColour, float alongM, float upM, float wallM, float to
     vec3 wallMean = glassy ? spandrel : pier;
     vec3 floorMean = mix(wallMean, runGlass, glassShare);
     vec3 facadeMean = mix(wallMean, mix(glass, lamp * 0.85, sectionLit * night), glassShare);
-    float windowDetail = smoothstep(5.0, 10.0, min(columnM / alongPx, kFloorM / upPx / 1.6));
+    float windowDetail = smoothstep(6.0, 12.0, min(columnM / alongPx, kFloorM / upPx / 1.6));
     float runDetail = smoothstep(3.0, 6.0, min(8.0 * columnM / alongPx, kFloorM / upPx));
     return mix(mix(facadeMean, floorMean, runDetail), sharp, windowDetail);
 }
