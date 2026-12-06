@@ -47,6 +47,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     course.m_lapDistanceM = course.m_points.constLast().distanceM;
     if (!course.m_loop)
         course.m_laps = 1;
+    course.levelWhereRouteMeets();
     if (auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject())) {
         // The road on the scenery's map (metres east and north of the first point).
         constexpr double kMetresPerDegreeLat = 110540.0;
@@ -95,6 +96,70 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     }
     course.findClimbs(names);
     return course;
+}
+
+void RaceCourse::levelWhereRouteMeets()
+{
+    // The profile is smoothed along the route, so two passes through the same
+    // spot came out metres apart (Mont-Royal 0.5 / 11.1 km: 2.6 m, 6 m
+    // apart) and one road was drawn floating over the other.
+    constexpr double kMeetM = 10.0;
+    constexpr double kEaseM = 200.0;
+    constexpr int kRounds = 4;
+    const qsizetype count = m_points.size();
+    if (count < 3)
+        return;
+    const Point &origin = m_points.constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    QVector<QPointF> map(count);
+    for (qsizetype index = 0; index < count; ++index)
+        map[index] = QPointF((m_points.at(index).longitude - origin.longitude) * lonScale,
+                             (m_points.at(index).latitude - origin.latitude) * 110540.0);
+    auto alongM = [&](qsizetype a, qsizetype b) {
+        const double apart = std::abs(m_points.at(a).distanceM - m_points.at(b).distanceM);
+        return m_loop ? std::min(apart, m_lapDistanceM - apart) : apart;
+    };
+    auto apartM = [&](qsizetype a, qsizetype b) {
+        const QPointF gap = map.at(a) - map.at(b);
+        return std::hypot(gap.x(), gap.y());
+    };
+    // Each point's nearest point on another pass: one further along the
+    // road than the straight line between them plus a bend allows.
+    QVector<qsizetype> partner(count, -1);
+    for (qsizetype a = 0; a < count; ++a) {
+        double best = kMeetM;
+        for (qsizetype b = 0; b < count; ++b) {
+            const double apart = apartM(a, b);
+            if (apart < best && alongM(a, b) > 3.0 * apart + 60.0) {
+                best = apart;
+                partner[a] = b;
+            }
+        }
+    }
+    if (std::all_of(partner.cbegin(), partner.cend(), [](qsizetype b) { return b < 0; }))
+        return;
+    for (int round = 0; round < kRounds; ++round) {
+        QVector<double> shift(count, 0.0);
+        QVector<double> weight(count, 0.0);
+        for (qsizetype a = 0; a < count; ++a) {
+            if (partner.at(a) < 0)
+                continue;
+            const double halfGap = 0.5 * (m_points.at(partner.at(a)).elevationM - m_points.at(a).elevationM);
+            for (qsizetype c = 0; c < count; ++c) {
+                const double along = alongM(a, c);
+                if (along >= kEaseM)
+                    continue;
+                const double share = 0.5 + 0.5 * std::cos(M_PI * along / kEaseM);
+                shift[c] += halfGap * share;
+                weight[c] += share;
+            }
+        }
+        for (qsizetype c = 0; c < count; ++c)
+            if (weight.at(c) > 0.0)
+                m_points[c].elevationM += shift.at(c) / std::max(1.0, weight.at(c));
+    }
+    if (m_loop)
+        m_points.last().elevationM = m_points.constFirst().elevationM;
 }
 
 std::optional<RaceCourse> RaceCourse::fromFile(const QString &path)
