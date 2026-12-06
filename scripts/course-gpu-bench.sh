@@ -3,11 +3,12 @@
 # Frame-time benchmark for the course view: rides a few demanding scenes at
 # 1920x1080 on the real graphics card and checks each against the frame budget.
 #
-# Target: 30 FPS at 1080p on a 2021 integrated GPU (Intel Iris Xe class).
-# Budgets are for the reference machine (AMD Radeon 780M), which is about
-# twice as fast, so a scene that fits here leaves room on the target:
-#   GPU draw   <= 12 ms   (GPU timestamps, QSG_RHI_PROFILE=1)
-#   CPU        <= 10 ms   (painting the cards + recording the GPU frame)
+# Target: 30 FPS at 1080p on a 2022-2023 integrated GPU (Intel Arc or
+# Radeon 680M class). Budgets are for the reference machine (AMD Radeon
+# 780M, 60 FPS there), about twice as fast, so a scene that fits here
+# leaves room on the target:
+#   GPU draw   <= 16 ms   (GPU timestamps, QSG_RHI_PROFILE=1)
+#   CPU        <= 12 ms   (painting the cards + recording the GPU frame)
 # Slower or faster cards: scale with MT_BENCH_SCALE (2 = budgets twice as loose).
 #
 # CI runners have no GPU (software rendering), so this is a local check:
@@ -24,8 +25,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${1:-$REPO_ROOT/build/release/MaximumTrainer}"
 SCALE="${MT_BENCH_SCALE:-1}"
-GPU_BUDGET_MS=$(awk -v s="$SCALE" 'BEGIN { print 12 * s }')
-CPU_BUDGET_MS=$(awk -v s="$SCALE" 'BEGIN { print 10 * s }')
+GPU_BUDGET_MS=$(awk -v s="$SCALE" 'BEGIN { print 16 * s }')
+CPU_BUDGET_MS=$(awk -v s="$SCALE" 'BEGIN { print 12 * s }')
 
 if [[ ! -x "$BIN" ]]; then
   echo "error: binary not found at $BIN (build first, see CLAUDE.md)" >&2

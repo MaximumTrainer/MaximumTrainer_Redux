@@ -22,7 +22,10 @@ layout(std140, binding = 0) uniform Frame {
     vec4 wind;             // seconds (wrapping), the way it blows (world x, z), how hard (0..1)
     vec4 birds;            // the share of squares with a flock, the kind (0 gulls, 1 small birds)
     vec4 grade;            // golden hour (x: warm sun, cool shade), night (y: windows and lamps lit), 0..1
-    mat4 sunShadow;        // world to the sun's shadow map: its picture (xy, 0..1) and depth (z)
-    vec4 shadow;           // shadows on (x), a texel of the map (y), depth bias (z), depth a metre (w)
+    mat4 sunShadow[4];     // world to each cascade's square of the sun's shadow atlas (xy, 0..1) and its depth (z)
+    vec4 cascadeFar;       // view depth (metres) where each cascade ends
+    vec4 cascadeBias;      // each cascade's depth bias
+    vec4 cascadeDepth;     // each cascade's depth a metre
+    vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the sun's own pass (z)
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
 } frame;

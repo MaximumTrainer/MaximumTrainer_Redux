@@ -1939,6 +1939,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 {
     m_gpuRiders.clear();
     m_gpuRidersSeeThrough.clear();
+    m_gpuSeeThroughCasters = 0;
     m_gpuShadows.clear();
     m_gpuPanels.clear();
     const QRectF area(QPointF(0, 0), areaPx);
@@ -2315,7 +2316,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                     fit.translate(-ink.center().x(), -ink.center().y());
                                     face.setRenderHint(QPainter::Antialiasing);
                                     face.fillPath(fit.map(path), paint);
-                                }});
+                                }, false});
         }
     }
 
@@ -2401,6 +2402,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const auto top = static_cast<float>((4.0 + heightPx) / pxPerM);
         const QVector3D upward(0, 1, 0);
         GpuPanel panel;
+        panel.casts = false;
         panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
                          over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
         panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
@@ -2495,6 +2497,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const QVector3D across = marks.across * kHalfWidthM;
             const QVector3D along = marks.backUp * kHalfHeightM;
             GpuPanel bib;
+            bib.casts = false;
             bib.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
             const int number = look.number;
             bib.key = QStringLiteral("bib|%1").arg(number);
@@ -2515,6 +2518,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (tagged && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name, false);
     }
+
+    m_gpuSeeThroughCasters = m_gpuRidersSeeThrough.size();
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM();

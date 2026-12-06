@@ -7,7 +7,6 @@ layout(location = 4) in float picture;
 layout(location = 0) out float vOut;     // 0 at the middle, 1 at the rim
 layout(location = 1) out float vStrength;
 #include "frame.glsl"
-#include "shadowspace.glsl"
 
 const float kShadowRangeM = 180.0;
 
@@ -30,8 +29,6 @@ void main()
     vec3 world = vec3(tree.x - frame.originEye.x + spot.x, up, -(tree.y - frame.originEye.y) + spot.y);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vOut = length(position.xz);
-    // Where the sun's shadow map reaches, the tree casts its own shape there instead.
-    vec2 edge = abs(sunMapPoint(world, 0.0).xy - 0.5) * 2.0;
-    float mapped = frame.shadow.x * (1.0 - smoothstep(0.8, 0.97, max(edge.x, edge.y)));
-    vStrength = (1.0 - smoothstep(kShadowRangeM * 0.6, kShadowRangeM, distance)) * (1.0 - mapped);
+    // With the sun's shadows on, the tree casts its own shape instead.
+    vStrength = (1.0 - smoothstep(kShadowRangeM * 0.6, kShadowRangeM, distance)) * (1.0 - frame.shadow.x);
 }

@@ -19,6 +19,10 @@ void main()
     vColour = colour;
     vDistance = length(fromEye);
     vMap = mapPosition.xy;
-    vSunMap = sunMapPoint(world, 0.0);
     vNormal = normal.xyz * 2.0 - 1.0;
+    // A slope turning from the sun meets its rays at a graze, where the
+    // map's texels would shade it in stripes: it is in the toon shade there
+    // anyway (groundLight()), so it stands clear of its own depth.
+    float facing = dot(vNormal, frame.toonSun.xyz) / max(frame.toonSun.y, 0.2);
+    vSunMap = sunMapPoint(world, mix(4.0, 0.0, smoothstep(0.5, 1.0, facing)));
 }

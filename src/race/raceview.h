@@ -165,6 +165,7 @@ public:
         QString key;                        // the same picture, the same key
         QSizeF sizeM;
         std::function<void(QPainter &, const QRectF &)> paintFace;
+        bool casts = true;   // a sign or banner casts a shadow; a name tag, a bib or a word on the road does not
     };
     /// The panels built by buildGpuScene.
     const QVector<GpuPanel> &gpuPanels() const { return m_gpuPanels; }
@@ -198,8 +199,9 @@ public:
     QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
-    /// How many of gpuRiders() after the shadows are solid (riders and fans, not see-through): what casts shadows.
-    qsizetype gpuSolidRiderVertices() const { return m_gpuRiders.size(); }
+    /// How many of gpuRiders() after the shadows cast a shadow: the solid
+    /// riders and fans, then the see-through riders behind you (not your ghost).
+    qsizetype gpuCasterVertices() const { return m_gpuRiders.size() + m_gpuSeeThroughCasters; }
     /// Moves the camera on to now. \a areaPx: the road view's size.
     GpuFrame gpuFrame(const QSizeF &areaPx) const;
     /// The course is drawn on the graphics card (never with MT_COURSE_GPU=0,
@@ -271,6 +273,7 @@ private:
     mutable std::optional<QPointF> m_draftFeet;          // where your wheels are on the road view, for the draft readout
     mutable double m_draftPxPerM = 0.0;
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
+    mutable qsizetype m_gpuSeeThroughCasters = 0;   // the riders at its start, before the ghost
     mutable QVector<GpuVertex> m_gpuShadows;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
