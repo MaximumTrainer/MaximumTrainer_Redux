@@ -1029,14 +1029,24 @@ void RaceView::paintGearBadge(QPainter &painter) const
     const double opacity = std::clamp(static_cast<double>(kShownMs - sinceMs) / kFadeMs, 0.0, 1.0);
     QFont badgeFont = font();
     badgeFont.setBold(true);
+    // The gear and which way it went: green up, orange down.
     const QString label = QString::number(m_gear);
-    const double textWidth = QFontMetricsF(badgeFont).horizontalAdvance(label);
+    const QString arrow = m_shiftDirection > 0 ? QStringLiteral("\u25b2") : QStringLiteral("\u25bc");
+    const double arrowWidth = QFontMetricsF(badgeFont).horizontalAdvance(arrow) + 4.0;
+    const double textWidth = QFontMetricsF(badgeFont).horizontalAdvance(label) + arrowWidth;
     constexpr double kCogR = 7.0;
     // Beside your chainring: right of your wheels and a little up.
     const QRectF badge(m_yourGroundPx->x() + 26.0, m_yourGroundPx->y() - 46.0, 2 * kCogR + textWidth + 16.0, 22.0);
     painter.save();
     painter.setOpacity(opacity);
     painter.setRenderHint(QPainter::Antialiasing);
+    // A cartoon pop: springs in a size too big over 0.3 s, then settles.
+    constexpr double kPopMs = 300.0;
+    const double popT = std::clamp(static_cast<double>(sinceMs) / kPopMs, 0.0, 1.0);
+    const double pop = 1.0 + 0.45 * std::sin(popT * M_PI) * (1.0 - 0.5 * popT);
+    painter.translate(badge.center());
+    painter.scale(pop, pop);
+    painter.translate(-badge.center());
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(0x1d, 0x1d, 0x1d, 200));
     painter.drawRoundedRect(badge, 11, 11);
@@ -1058,7 +1068,10 @@ void RaceView::paintGearBadge(QPainter &painter) const
     painter.drawPath(cog.subtracted(hole));
     painter.setFont(badgeFont);
     painter.setPen(Qt::white);
-    painter.drawText(QRectF(hub.x() + kCogR + 4.0, badge.top(), textWidth + 4.0, badge.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
+    const QRectF textBox(hub.x() + kCogR + 4.0, badge.top(), textWidth + 4.0, badge.height());
+    painter.drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter, label);
+    painter.setPen(m_shiftDirection > 0 ? kDraft : kYou);
+    painter.drawText(textBox, Qt::AlignRight | Qt::AlignVCenter, arrow);
     painter.restore();
 }
 
