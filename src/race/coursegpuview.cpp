@@ -1291,8 +1291,11 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                                      panelCorners.constData());
 
     // Grass along the road near you: its runs, for the sun's pass and the view.
-    constexpr double kGrassBehindM = 12.0;
-    constexpr double kGrassAheadM = 110.0;
+    // Along the road further than grass.vert shows it in a straight line: on
+    // a winding road a stretch 110 m on can be 60 m away, and its tufts
+    // would pop up there; grass.vert fades them by their real distance.
+    constexpr double kGrassBehindM = 110.0;
+    constexpr double kGrassAheadM = 220.0;
     const double you = m_view->yourDistanceM();
     const QVector<QPair<quint32, quint32>> grassRuns = m_grassVertexCount > 0
         ? m_view->gpuGrassRuns(you - kGrassBehindM, you + kGrassAheadM)

@@ -18,6 +18,13 @@ float band(float value, float lo, float hi, float pixel)
     return clamp((value - lo) / pixel + 0.5, 0.0, 1.0) * clamp((hi - value) / pixel + 0.5, 0.0, 1.0);
 }
 
+// How much of a pixel (\a pixel wide, centred on \a value) lies in [lo, hi]:
+// exact for a strip of any width, so even a pixel-wide window never shimmers.
+float boxBand(float value, float lo, float hi, float pixel)
+{
+    return clamp((min(value + 0.5 * pixel, hi) - max(value - 0.5 * pixel, lo)) / pixel, 0.0, 1.0);
+}
+
 float hashOf(vec2 point)
 {
     return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
@@ -198,7 +205,21 @@ void main()
         float meanGlass = (windows > 0.0 ? min(1.2 / cellM, 1.0) : 1.0) * (1.4 / kFloorM);
         float meanShutter = shutters && windows > 0.0 ? min(1.0 / cellM, 1.0) * (1.6 / kFloorM) : 0.0;
         vec3 mean = mix(mix(colour, shutterColour, meanShutter), glass, meanGlass);
-        colour = mix(colour, mix(mean, sharp, detail), onFloors);
+        // Further off, before the mean: each window a dark block with its
+        // shutters, filtered exactly over the pixel, so a hillside of houses
+        // far away still has its rows of windows.
+        vec3 blocks = mean;
+        if (windows > 0.0) {
+            float acrossM = (fract(alongM / cellM) - 0.5) * cellM;
+            float upWindow = boxBand(inFloor, 0.0, 1.4, upPx);
+            float glassBlock = boxBand(acrossM, -0.6, 0.6, alongPx) * upWindow;
+            float shutterBlock = shutters
+                ? (boxBand(acrossM, -1.15, -0.65, alongPx) + boxBand(acrossM, 0.65, 1.15, alongPx)) * boxBand(inFloor, -0.1, 1.5, upPx)
+                : 0.0;
+            blocks = mix(mix(colour, shutterColour, shutterBlock), glass, glassBlock);
+        }
+        float blockDetail = smoothstep(0.7, 1.4, min(1.2 / alongPx, 1.4 / upPx));
+        colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors);
         // A brownstone's or a plex's cornice along the top.
         if (vLook.z > 0.5 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;

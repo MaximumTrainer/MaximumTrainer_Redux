@@ -22,7 +22,7 @@ void main()
 {
     vec2 fromEye = grass.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float shown = 1.0 - smoothstep(0.65 * kGrassFarM, kGrassFarM, distance);
+    float shown = 1.0 - smoothstep(0.5 * kGrassFarM, kGrassFarM, distance);
     if (shown <= 0.0) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
@@ -57,5 +57,8 @@ void main()
         tip = mix(tip, petals, smoothstep(0.7, 0.95, position.y));
     }
     vColour = mix(base * 0.62, tip, position.y) * (0.92 + 0.16 * hash(grass.yx)) * (0.95 + 0.1 * wave * position.y);
+    // Far off a tuft takes the ground's colour, so it grows out of the field
+    // rather than appearing on it.
+    vColour = mix(vColour, base, smoothstep(0.35 * kGrassFarM, 0.85 * kGrassFarM, distance));
     vDistance = distance;
 }

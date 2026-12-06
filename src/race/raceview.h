@@ -190,6 +190,9 @@ public:
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
+    /// Whether the edge line on \a side at \a distanceM would lie on another
+    /// stretch's asphalt (a junction), where it is left out.
+    bool edgeLineOnOtherRoad(double distanceM, int side) const;
     /// How far along the road you are (from the start line; behind it on the grid).
     double yourDistanceM() const;
     /// The tufts beside the road from \a fromM to \a toM along it, as
@@ -260,6 +263,7 @@ private:
     mutable QVector<GpuProp> m_gpuProps;
     mutable QVector<GpuGrass> m_gpuGrass;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
+    mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
     mutable QVector<quint32> m_grassBuckets;   // the first tuft of each kGrassBucketM along the road
     mutable double m_grassFromM = 0.0;
     mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene

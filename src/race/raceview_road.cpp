@@ -65,12 +65,12 @@ constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
 constexpr double kPostClearanceM = kRoadHalfWidthM + 0.3;
 constexpr double kRealVergeWidthM = 14.0;   // with real ground around the road, less made-up grass
-// The verge lies flat at the road's height where the ground is that close to
-// it, else it slopes to the ground; what stands on it does the same.
-constexpr double kVergeFlatM = 0.3;
-double standOnVerge(double roadM, double groundM)
+// The verge banks from the road's edge down (or up) to the ground this far
+// out, then lies on the ground itself; what stands on it does the same.
+constexpr double kVergeBankM = 2.0;
+double standOnVerge(double roadM, double groundM, double outFromEdgeM)
 {
-    return std::abs(groundM - roadM) < kVergeFlatM ? roadM : groundM;
+    return roadM + (groundM - roadM) * std::clamp(outFromEdgeM / kVergeBankM, 0.0, 1.0);
 }
 constexpr double kKerbM = 0.13;             // a town pavement stands this far over the road
 constexpr double kPavementM = 2.6;          // and reaches this far out from its edge
@@ -987,6 +987,7 @@ double RaceView::vergeRoomM(double distanceM, int side) const
             onMap.append(project(std::min(point.distanceM, roadM)));
         const auto samples = static_cast<qsizetype>(roadM / kStepM) + 2;
         m_vergeRoom.resize(samples * 2);
+        m_edgeOnOtherRoad.fill(false, samples * 2);
         QVector<qsizetype> nearby;
         for (qsizetype sample = 0; sample < samples; ++sample) {
             const double at = std::min(sample * kStepM, roadM);
@@ -996,9 +997,16 @@ double RaceView::vergeRoomM(double distanceM, int side) const
             const QPointF right(ahead.y() / length, -ahead.x() / length);
             nearby.clear();
             for (qsizetype index = 0; index + 1 < onMap.size(); ++index) {
-                double apart = std::abs(points.at(index).distanceM - at);
+                // How far along the road the whole segment is from here: a
+                // long one can run from behind to ahead, through here.
+                auto apartBy = [&](double shiftM) {
+                    const double fromM = points.at(index).distanceM + shiftM;
+                    const double toM = points.at(index + 1).distanceM + shiftM;
+                    return std::max({0.0, std::min(fromM, toM) - at, at - std::max(fromM, toM)});
+                };
+                double apart = apartBy(0.0);
                 if (course.isLoop())
-                    apart = std::min(apart, roadM - apart);
+                    apart = std::min({apart, apartBy(roadM), apartBy(-roadM)});
                 if (apart < kOtherStretchM)
                     continue;
                 const QPointF offset = onMap.at(index) - here;
@@ -1007,6 +1015,21 @@ double RaceView::vergeRoomM(double distanceM, int side) const
             }
             for (const int sideIndex : {0, 1}) {
                 const double sign = sideIndex == 0 ? -1.0 : 1.0;
+                // The edge line well inside another stretch's asphalt; one
+                // ridden again the other way has its edge right on this one's.
+                constexpr double kInsideItM = kRoadHalfWidthM - 0.6;
+                const QPointF lineAt = here + right * (sign * (kRoadHalfWidthM - 0.15));
+                for (const qsizetype index : nearby) {
+                    const QPointF from = onMap.at(index);
+                    const QPointF segment = onMap.at(index + 1) - from;
+                    const double lengthSq = std::max(1e-9, QPointF::dotProduct(segment, segment));
+                    const double share = std::clamp(QPointF::dotProduct(lineAt - from, segment) / lengthSq, 0.0, 1.0);
+                    const QPointF gap = lineAt - (from + segment * share);
+                    if (gap.x() * gap.x() + gap.y() * gap.y() < kInsideItM * kInsideItM) {
+                        m_edgeOnOtherRoad[sample * 2 + sideIndex] = true;
+                        break;
+                    }
+                }
                 double room = kRealVergeWidthM;
                 const int steps = nearby.isEmpty() ? 0 : static_cast<int>((kRealVergeWidthM - kRoadHalfWidthM) / 0.5);
                 for (int step = 1; step <= steps; ++step) {
@@ -1042,6 +1065,21 @@ double RaceView::vergeRoomM(double distanceM, int side) const
     const qsizetype column = side < 0 ? 0 : 1;
     // The narrower of the two samples either side, so a verge never reaches over before its sample says so.
     return std::min(m_vergeRoom.at(sample * 2 + column), m_vergeRoom.at((sample + 1) * 2 + column));
+}
+
+bool RaceView::edgeLineOnOtherRoad(double distanceM, int side) const
+{
+    constexpr double kStepM = 10.0;   // as vergeRoomM's table
+    vergeRoomM(distanceM, side);
+    const RaceCourse &course = m_race->course();
+    const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
+    double along = distanceM;
+    if (course.isLoop())
+        along = std::fmod(std::fmod(along, roadM) + roadM, roadM);
+    along = std::clamp(along, 0.0, roadM);
+    const auto sample = std::min(static_cast<qsizetype>(along / kStepM), m_edgeOnOtherRoad.size() / 2 - 2);
+    const qsizetype column = side < 0 ? 0 : 1;
+    return m_edgeOnOtherRoad.at(sample * 2 + column) || m_edgeOnOtherRoad.at((sample + 1) * 2 + column);
 }
 
 const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
@@ -1175,6 +1213,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             // (share along the wall, metres above the base, metres out).
             const QPointF outward(edge.y() / wallM, -edge.x() / wallM);
             using Spot = std::tuple<double, double, double>;
+            double faceLiftM = 0.0;
             // A railing face (railTopM > 0) is cut into bars by the shader close up.
             auto face = [&](const QColor &colour, std::initializer_list<Spot> corners, double railTopM = 0.0) {
                 const quint32 faceRgba = packColour(colour);
@@ -1182,7 +1221,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2),
                                              std::size_t(3)}) {
                     const auto &[u, upM, outM] = spots.at(at);
-                    corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + 1.0, railTopM + 1.0,
+                    corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + faceLiftM + 1.0, railTopM + 1.0,
                            railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0, normalRgba);
                 }
             };
@@ -1205,6 +1244,10 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 const double doorTo = shop.alongU + half * 0.85;
                 const double windowTo = doorFrom - 0.25 / wallM;
                 constexpr double kProudM = 0.03;   // just in front of the wall, so the two never fight
+                // A house stands on its lowest corner: on a slope its shop
+                // sits on the street in front of it, not under it.
+                const double streetM = land->heightAt(from + edge * shop.alongU + outward * 0.5);
+                faceLiftM = std::clamp((streetM - building.baseM) * kElevationScale, -0.8, 2.0 * kFloorM);
                 face(QColor(0x45, 0x55, 0x63), {{glassFrom, -1.0, kProudM}, {windowTo, -1.0, kProudM}, {windowTo, 2.2, kProudM},
                                                 {glassFrom, 2.2, kProudM}});
                 face(QColor(0x2c, 0x34, 0x3d), {{doorFrom, -1.0, kProudM}, {doorTo, -1.0, kProudM}, {doorTo, 2.1, kProudM},
@@ -1218,6 +1261,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                     face(colour.darker(125),
                          {{stripeFrom, 2.35, 0.9}, {stripeTo, 2.35, 0.9}, {stripeTo, 2.15, 0.9}, {stripeFrom, 2.15, 0.9}});
                 }
+                faceLiftM = 0.0;
             }
             // Balconies: wooden ones on an Alpine house, stacked iron ones on
             // a Montreal plex, with its staircase up from the pavement.
@@ -1433,7 +1477,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
                 const double elevationM = std::abs(lateral) > kRealVergeWidthM
                     ? land->heightAt(treeMap)
-                    : standOnVerge(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)), land->heightAt(treeMap));
+                    : standOnVerge(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)), land->heightAt(treeMap),
+                                   std::abs(lateral) - kRoadHalfWidthM);
                 m_gpuTrees.append({static_cast<float>(treeMap.x()), static_cast<float>(treeMap.y()),
                                    static_cast<float>(elevationM), static_cast<float>(heightM),
                                    static_cast<float>(picture)});
@@ -1492,7 +1537,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 // Each end on the ground (or the verge) under it, the rails sloping between.
                 auto groundAt = [&](double along) {
-                    return standOnVerge(roadElevation(along), land->heightAt(mapPoint(along, side * (kRoadHalfWidthM + 2.4))));
+                    return standOnVerge(roadElevation(along), land->heightAt(mapPoint(along, side * (kRoadHalfWidthM + 2.4))), 2.4);
                 };
                 const double startM = groundAt(distance - kFenceRailM / 2.0);
                 const double endM = groundAt(distance + kFenceRailM / 2.0);
@@ -1535,7 +1580,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 const bool onVerge = std::abs(lateral) < kRealVergeWidthM;
                 m_gpuProps.append({static_cast<float>(baleMap.x()), static_cast<float>(baleMap.y()),
-                                   static_cast<float>(onVerge ? standOnVerge(roadElevation(distance), land->heightAt(baleMap))
+                                   static_cast<float>(onVerge ? standOnVerge(roadElevation(distance), land->heightAt(baleMap), std::abs(lateral) - kRoadHalfWidthM)
                                                               : land->heightAt(baleMap)), 3.0f});
             }
         }
@@ -1564,7 +1609,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (!clearOfRoad(tableMap, kRoadHalfWidthM + 1.2))
                     continue;
                 m_gpuProps.append({static_cast<float>(tableMap.x()), static_cast<float>(tableMap.y()),
-                                   static_cast<float>(building.baseM), facing(kind, std::atan2(-along.y(), along.x()))});
+                                   static_cast<float>(land->heightAt(tableMap)), facing(kind, std::atan2(-along.y(), along.x()))});
             }
         }
     }
@@ -1614,12 +1659,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
-                // On the verge at the road's height, where the ground there is;
-                // where it is not (a hairpin's other leg, a cut in the hillside)
-                // on the ground itself, never floating off it.
+                // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
                 const double roadM = course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
-                const double elevationM = std::abs(lateral) <= kRealVergeWidthM ? standOnVerge(roadM, groundM) : groundM;
+                const double elevationM = std::abs(lateral) <= kRealVergeWidthM ? standOnVerge(roadM, groundM, std::abs(lateral) - kRoadHalfWidthM) : groundM;
                 // Now and then wildflowers in a meadow: the colour's alpha picks which (255 plain grass).
                 QColor colour = QColor::fromRgb(land->smoothColourAt(tuftMap));
                 if ((cover == Cover::Meadow || cover == Cover::Park || cover == Cover::Unknown) && scatter(key, 65) < 0.05)
@@ -1815,24 +1858,40 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         for (const int corner : {0, 1, 2, 0, 2, 3})
             frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
     };
-    // The verge: flat at the road's edge, its outer edge on the ground
-    // itself, so on a hillside it slopes down (or up) to the land like a
-    // real road's bank rather than standing out from the slope as a shelf.
+    // The verge: at the road's edge, a short bank down (or up) to the
+    // ground, then on the ground itself, so it never stands out from the
+    // land as a shelf or drops off it as a ledge.
     auto vergeQuad = [&](const Station &near, const Station &far, double fromLateralM, double toLateralM,
                          const QColor &colour) {
         constexpr double kOverM = 0.02;
-        auto outerUp = [&](const Station &station) {
+        auto groundUp = [&](const Station &station, double lateralM) {
             if (!land)
                 return kOverM;
-            const QPointF map = station.ground + station.right * toLateralM;
-            const double groundUp = (land->heightAt(map) - pose.originElevation) * kElevationScale - station.height;
-            return std::abs(groundUp) < kVergeFlatM * kElevationScale ? kOverM : groundUp + kOverM;
+            const QPointF map = station.ground + station.right * lateralM;
+            return (land->heightAt(map) - pose.originElevation) * kElevationScale - station.height + kOverM;
         };
         const quint32 rgba = packColour(colour);
-        const QVector3D corners[4] = {toWorld(near, fromLateralM, kOverM), toWorld(near, toLateralM, outerUp(near)),
-                                      toWorld(far, toLateralM, outerUp(far)), toWorld(far, fromLateralM, kOverM)};
-        for (const int corner : {0, 1, 2, 0, 2, 3})
-            frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+        auto strip = [&](double innerM, double outerM, bool innerOnRoad) {
+            const QVector3D corners[4] = {
+                toWorld(near, innerM, innerOnRoad ? kOverM : groundUp(near, innerM)), toWorld(near, outerM, groundUp(near, outerM)),
+                toWorld(far, outerM, groundUp(far, outerM)), toWorld(far, innerM, innerOnRoad ? kOverM : groundUp(far, innerM))};
+            for (const int corner : {0, 1, 2, 0, 2, 3})
+                frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+        };
+        const double side = toLateralM < fromLateralM ? -1.0 : 1.0;
+        const double widthM = std::abs(toLateralM - fromLateralM);
+        if (widthM <= kVergeBankM) {
+            strip(fromLateralM, toLateralM, true);
+            return;
+        }
+        const double bankEndM = fromLateralM + side * kVergeBankM;
+        strip(fromLateralM, bankEndM, true);
+        // Out on the ground in steps, so it follows the land's bumps.
+        constexpr double kGroundStepM = 4.0;
+        const int steps = std::max(1, static_cast<int>(std::ceil((widthM - kVergeBankM) / kGroundStepM)));
+        for (int step = 0; step < steps; ++step)
+            strip(bankEndM + (toLateralM - bankEndM) * step / steps, bankEndM + (toLateralM - bankEndM) * (step + 1) / steps,
+                  false);
     };
     auto pavementAt = [&](double distance, int side) { return pavementBeside(distance, side); };
     // Where the centre line stops for a word painted across it (sorted along the road).
@@ -1864,6 +1923,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             // On a tight bend the inside verge would reach past the bend's
             // middle and fold back over the road: there it stops short.
             double vergeM = vergeRoomM(near.distance, side);
+            // At a junction no edge line across the other stretch's asphalt.
+            const bool merged = edgeLineOnOtherRoad(near.distance, side) || edgeLineOnOtherRoad(far.distance, side);
             const QPointF along = far.ground - near.ground;
             const QPointF towardsFar = along / std::max(1e-6, std::hypot(along.x(), along.y()));
             const QPointF turn = far.right - near.right;
@@ -1873,8 +1934,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 vergeM = std::clamp(0.7 * ahead / closing, kRoadHalfWidthM + 0.3, vergeM);
             }
             vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeM, verge);
-            quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
-                 fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
+            if (!merged)
+                quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
+                     fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
         }
         QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
         asphalt.setAlpha(254);   // grain in the shader

@@ -232,41 +232,38 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
     const auto water = static_cast<quint8>(Cover::Water);
     if (std::find(cover.cbegin(), cover.cend(), water) == cover.cend())
         return;
-    constexpr float kDry = std::numeric_limits<float>::max();
     auto at = [&grid](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
-    // The lowest water in a square round each cell: along the rows, then the columns.
-    QVector<float> along(heights.size(), kDry);
-    for (int row = 0; row < grid.rows; ++row)
-        for (int col = 0; col < grid.cols; ++col) {
-            float lowest = kDry;
-            for (int other = std::max(0, col - reach); other <= std::min(grid.cols - 1, col + reach); ++other)
-                if (cover.at(at(other, row)) == water)
-                    lowest = std::min(lowest, heights.at(at(other, row)));
-            along[at(col, row)] = lowest;
-        }
+    auto inside = [&grid](int col, int row) { return col >= 0 && row >= 0 && col < grid.cols && row < grid.rows; };
+    // Each water cell to the middle height of the water round it: a pond
+    // comes out flat, neither bulging up its banks nor sunk under them.
     const QVector<float> before = heights;
+    std::vector<float> around;
     for (int row = 0; row < grid.rows; ++row)
         for (int col = 0; col < grid.cols; ++col) {
             if (cover.at(at(col, row)) != water)
                 continue;
-            float lowest = heights.at(at(col, row));
-            for (int other = std::max(0, row - reach); other <= std::min(grid.rows - 1, row + reach); ++other)
-                lowest = std::min(lowest, along.at(at(col, other)));
-            heights[at(col, row)] = lowest;
+            around.clear();
+            for (int otherRow = std::max(0, row - reach); otherRow <= std::min(grid.rows - 1, row + reach); ++otherRow)
+                for (int otherCol = std::max(0, col - reach); otherCol <= std::min(grid.cols - 1, col + reach); ++otherCol)
+                    if (cover.at(at(otherCol, otherRow)) == water)
+                        around.push_back(before.at(at(otherCol, otherRow)));
+            const auto middle = around.begin() + static_cast<std::ptrdiff_t>(around.size() / 2);
+            std::nth_element(around.begin(), middle, around.end());
+            heights[at(col, row)] = *middle;
         }
     // Still stepping down to water beside it: a slope, dry ground as it was.
     const auto steepestStep = static_cast<float>(0.15 * grid.step);
+    const std::array<std::array<int, 2>, 4> kSides{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
     QVector<qsizetype> dry;
     for (int row = 0; row < grid.rows; ++row)
         for (int col = 0; col < grid.cols; ++col) {
             const qsizetype here = at(col, row);
             if (cover.at(here) != water)
                 continue;
-            const std::array<std::array<int, 2>, 4> sides{{{col - 1, row}, {col + 1, row}, {col, row - 1}, {col, row + 1}}};
-            for (const auto &[otherCol, otherRow] : sides) {
-                if (otherCol < 0 || otherRow < 0 || otherCol >= grid.cols || otherRow >= grid.rows)
+            for (const auto &[stepCol, stepRow] : kSides) {
+                if (!inside(col + stepCol, row + stepRow))
                     continue;
-                const qsizetype other = at(otherCol, otherRow);
+                const qsizetype other = at(col + stepCol, row + stepRow);
                 if (cover.at(other) == water && heights.at(here) - heights.at(other) > steepestStep) {
                     dry.append(here);
                     break;
@@ -277,6 +274,18 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
         cover[cell] = static_cast<quint8>(Cover::Meadow);
         heights[cell] = before.at(cell);
     }
+    // A bank lower than the water beside it would leave a dip round the
+    // pond that the water should have filled: it comes up to the water.
+    const QVector<float> levelled = heights;
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype here = at(col, row);
+            if (cover.at(here) == water)
+                continue;
+            for (const auto &[stepCol, stepRow] : kSides)
+                if (inside(col + stepCol, row + stepRow) && cover.at(at(col + stepCol, row + stepRow)) == water)
+                    heights[here] = std::max(heights.at(here), levelled.at(at(col + stepCol, row + stepRow)));
+        }
 }
 
 QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &grid)
@@ -371,7 +380,7 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     // (the road on an embankment) is raised, but never over any road near by,
     // or the slope under a hairpin's upper leg would rise over the lower one.
     constexpr double kUnderRoadM = 0.3;
-    constexpr double kBelowAllowedM = 1.5;
+    constexpr double kBelowAllowedM = 0.6;
     constexpr double kCapReachM = 30.0;
     constexpr int kPasses = 16;
     constexpr int kLowerOnlyPasses = 6;
@@ -449,6 +458,8 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     }
     for (Lamp &lamp : m_lamps)
         lamp.baseM = heightAt(lamp.position);
+    for (MappedTree &tree : m_mappedTrees)
+        tree.baseM = heightAt(tree.position);
     // The builder set each house on the ground as it was before the road was
     // settled into it; where that raised the ground, a house was buried.
     for (Building &building : m_buildings) {
