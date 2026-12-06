@@ -52,6 +52,8 @@ public:
     void setTopStrip(QWidget *strip);
     /// Light the ▲ (direction > 0) or ▼ button briefly after a shift.
     void flashShift(int direction);
+    /// Simulated rides only: the course runs \a factor times as fast (1 = real time).
+    void setTimeWarp(int factor) { m_timeWarp = factor; update(); }
     /// A prompt over the map (how to start or resume); empty hides it.
     void setMessage(const QString &message);
     QString message() const { return m_message; }
@@ -299,6 +301,7 @@ private:
     double shownGrade(double distanceM) const;
     /// For two seconds after a shift: a small cog and the gear by your chainring.
     void paintGearBadge(QPainter &painter) const;
+    void paintTimeWarp(QPainter &painter, const QRectF &mapArea) const;
     void paintZonePanel(QPainter &painter, const QRectF &mapArea) const;
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
@@ -375,6 +378,7 @@ private:
     bool m_workoutMode = false;
     int m_targetWatts = 0;
     QString m_message;
+    int m_timeWarp = 1;
     int m_shiftDirection = 0;
     qint64 m_shiftAtMs = 0;
     mutable QRectF m_gearUpRect;

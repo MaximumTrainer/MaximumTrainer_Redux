@@ -27,6 +27,8 @@ public:
     void setActivityKind(const QString &kind) { m_activityKind = kind; }
     /// The ride followed a course's road (its FIT file has the GPS).
     void setVirtualRide(bool virtualRide) { m_virtualRide = virtualRide; }
+    /// Ridden on simulated sensors: nothing uploads unless asked (call right after construction).
+    void setSimulated(bool simulated) { m_simulated = simulated; }
     /// A course ride's laps, climbs and finish against your bests, under the ride.
     void setCourseSummary(const struct CourseRideSummary &summary);
     PostWorkoutPanel(Account *account, const QList<Achievement> &earnedAchievements,
@@ -68,6 +70,7 @@ private:
     const QString fitFileDescription;
     QString m_activityKind = QStringLiteral("Workout");
     bool m_virtualRide = false;
+    bool m_simulated = false;
     class QVBoxLayout *m_rideColumn = nullptr;
 
     QNetworkReply *replyPostStravaUpload       = nullptr;

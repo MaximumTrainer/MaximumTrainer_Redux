@@ -261,7 +261,15 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
             lbl->setText(tr("Uploading to Strava…"));
             lbl->setVisible(!lbl->text().isEmpty());
             side->addWidget(lbl);
-            QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToStrava);
+            QTimer::singleShot(0, this, [this]() {
+                if (!m_simulated) {
+                    uploadToStrava();
+                    return;
+                }
+                setStravaPostStatus(tr("Simulated ride: not uploaded to Strava"), true);
+                if (auto *button = findChild<QPushButton*>("btnStravaRetry"))
+                    button->setText(tr("Upload to Strava"));
+            });
         }
         if (hasIcu) {
             if (!account->intervals_icu_auto_upload) {
@@ -282,7 +290,22 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
             lbl->setVisible(!lbl->text().isEmpty());
             side->addWidget(lbl);
             if (account->intervals_icu_auto_upload)
-                QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToIntervalsIcu);
+                QTimer::singleShot(0, this, [this]() {
+                    if (!m_simulated) {
+                        uploadToIntervalsIcu();
+                        return;
+                    }
+                    setIntervalsIcuPostStatus(tr("Simulated ride: not uploaded to Intervals.icu"), true);
+                    auto *label = findChild<QLabel*>("lblIntervalsIcu");
+                    auto *box = label ? qobject_cast<QBoxLayout *>(label->parentWidget()->layout()) : nullptr;
+                    if (box && !findChild<QPushButton*>("btnIntervalsIcu")) {
+                        auto *button = new QPushButton(tr("Upload to Intervals.icu"), this);
+                        button->setObjectName("btnIntervalsIcu");
+                        connect(button, &QPushButton::clicked, this, &PostWorkoutPanel::uploadToIntervalsIcu);
+                        box->insertWidget(box->indexOf(label), button);
+                        fitToContents();
+                    }
+                });
         }
     }
 
