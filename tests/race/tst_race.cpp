@@ -1102,6 +1102,7 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     // On the flat with real power behind a slow cadence: pushing a big gear, out of the saddle.
     QVERIFY(youStanding(false, 60, 0.5, true, false, 0.0, 1.2));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.0, 0.5));
+    QVERIFY(!youStanding(false, 60, 0.5, true, false, -0.07, 1.2));   // a fast descent: seated
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.

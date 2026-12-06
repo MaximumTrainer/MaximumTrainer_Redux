@@ -12,8 +12,9 @@ constexpr double kStaleCadenceSec = 5.0;
 /// otherwise it is easing off or coasting (a trainer's cadence winds down).
 constexpr double kStandFromGrade = 0.03;
 constexpr double kStandOnTheFlatShareOfFtp = 0.9;
+constexpr double kSitDownhillFromGrade = -0.02;   // descending fast, you stay seated whatever the power
 
-/// Whether you ride out of the saddle this frame: on a climb, or anywhere
+/// Whether you ride out of the saddle this frame: on a climb, or on the flat
 /// pushing at least 90 % of your FTP, you stand up below 65 rpm and sit
 /// again above 70 rpm; you always sit once the cadence is gone or stale, you
 /// stop pedalling, or you have finished. \a shareOfFtp is your power over
@@ -23,7 +24,7 @@ inline bool youStanding(bool standingNow, int cadenceRpm, double cadenceAgeSec, 
 {
     if (finished || !pedalling || cadenceRpm <= 0 || cadenceAgeSec > kStaleCadenceSec)
         return false;
-    if (grade < kStandFromGrade && shareOfFtp < kStandOnTheFlatShareOfFtp)
+    if (grade < kStandFromGrade && (shareOfFtp < kStandOnTheFlatShareOfFtp || grade < kSitDownhillFromGrade))
         return false;
     if (cadenceRpm < kStandBelowRpm)
         return true;
