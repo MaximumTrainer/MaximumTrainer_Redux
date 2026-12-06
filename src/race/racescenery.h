@@ -111,8 +111,8 @@ public:
     double heightAt(const QPointF &mapMetres) const;
     /// The fine roadside cover where there is one, else the coarse grid.
     Cover coverAt(const QPointF &mapMetres) const;
-    /// 0..1, how much sun the ground there catches (from the north-west).
-    double lightAt(const QPointF &mapMetres) const;
+    /// The ground's cover colour (0xRRGGBB) there, before any light.
+    quint32 unlitColourAt(const QPointF &mapMetres) const;
     /// The fine grid's ground colours unlit (0xRRGGBB), a cell at a time, row by row from the south.
     QVector<quint32> roadsideCoverColours() const;
     /// How much the light brightens or darkens the ground's colour (about 0.5 to 1.15).

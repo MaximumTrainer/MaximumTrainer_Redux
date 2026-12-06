@@ -1,6 +1,7 @@
 #ifndef COURSETERRAINMESH_H
 #define COURSETERRAINMESH_H
 
+#include <QPointF>
 #include <QVector>
 #include <QtGlobal>
 
@@ -19,7 +20,8 @@ struct CourseTerrainMesh {
         float eastM;
         float northM;
         float elevationM;   // as on the map; the shader scales it and curves it with the Earth
-        quint32 rgba;       // bytes r, g, b, a in memory
+        quint32 rgba;       // the cover's colour before any light; alpha 255 on the fine grid (its colour comes from the cover picture)
+        quint32 normal;     // world axes (x east, y up, z south), each byte -1..1 as 0..255, at the drawn steepness
     };
     /// Levels of detail: every corner, every second one, every fourth.
     static constexpr int kLevels = 3;
@@ -37,8 +39,10 @@ struct CourseTerrainMesh {
     static CourseTerrainMesh build(const RaceScenery::Surroundings &land);
     /// 0xRRGGBB to the vertex colour's byte order, opaque.
     static quint32 packRgb(quint32 rgb);
-    /// A fine corner's alpha is its light factor over this (never 0); a coarse one's is 0.
-    static constexpr double kMaxLightFactor = 1.2;
+    /// Climbs are drawn this much steeper than they are (frame.glsl params.y); normals follow.
+    static constexpr double kElevationScale = 1.5;
+    /// The ground's normal at \a map, from heights \a stepM either side.
+    static quint32 normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM);
 };
 
 #endif // COURSETERRAINMESH_H

@@ -572,12 +572,6 @@ double Surroundings::heightAt(const QPointF &mapMetres) const
                                           : sampled(m_terrain, m_heights, mapMetres);
 }
 
-double Surroundings::lightAt(const QPointF &mapMetres) const
-{
-    return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideLight, mapMetres)
-                                          : sampled(m_terrain, m_light, mapMetres);
-}
-
 bool Surroundings::contains(const QPointF &mapMetres) const
 {
     return m_terrain.contains(mapMetres);
@@ -642,6 +636,12 @@ QVector<quint32> Surroundings::roadsideCoverColours() const
     for (const quint8 cover : m_roadsideCover)
         colours.append(static_cast<Cover>(cover) == Cover::Town ? m_townRgb : coverRgb(static_cast<Cover>(cover)));
     return colours;
+}
+
+quint32 Surroundings::unlitColourAt(const QPointF &mapMetres) const
+{
+    const Cover cover = coverAt(mapMetres);
+    return cover == Cover::Town ? m_townRgb : coverRgb(cover);
 }
 
 quint32 Surroundings::colourAt(const QPointF &mapMetres) const

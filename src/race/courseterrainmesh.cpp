@@ -13,6 +13,18 @@ quint32 CourseTerrainMesh::packRgb(quint32 rgb)
     return ((rgb >> 16) & 0xffU) | (((rgb >> 8) & 0xffU) << 8) | ((rgb & 0xffU) << 16) | 0xff000000U;
 }
 
+quint32 CourseTerrainMesh::normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM)
+{
+    const double east = (land.heightAt(map + QPointF(stepM, 0.0)) - land.heightAt(map - QPointF(stepM, 0.0))) / (2.0 * stepM);
+    const double north = (land.heightAt(map + QPointF(0.0, stepM)) - land.heightAt(map - QPointF(0.0, stepM))) / (2.0 * stepM);
+    // Up the slope east and north; world z points south.
+    const double x = -east * kElevationScale;
+    const double z = north * kElevationScale;
+    const double length = std::sqrt(x * x + 1.0 + z * z);
+    auto byte = [](double value) { return static_cast<quint32>(std::clamp(std::lround((value * 0.5 + 0.5) * 255.0), 0L, 255L)); };
+    return byte(x / length) | (byte(1.0 / length) << 8) | (byte(z / length) << 16) | 0xff000000U;
+}
+
 CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land)
 {
     using Grid = RaceScenery::Surroundings::GridExtent;
@@ -28,8 +40,8 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
         : QRectF();
     std::array<QVector<quint32>, kLevels> levelIndices;
 
-    // The fine grid's colour comes from its cover picture in the shader: its
-    // corners carry only how the light shades them, in their alpha.
+    // The fine grid's colour comes from its cover picture in the shader; the
+    // light from the sun of the moment on each corner's normal.
     auto addGrid = [&](const Grid &grid, bool isFine) {
         if (grid.cols < 2 || grid.rows < 2)
             return;
@@ -37,14 +49,11 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
         for (int row = 0; row < grid.rows; ++row)
             for (int col = 0; col < grid.cols; ++col) {
                 const QPointF map = sampleAt(grid, col, row);
-                quint32 rgba = packRgb(land.colourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
-                if (isFine) {
-                    const double shade = RaceScenery::Surroundings::lightFactor(land.lightAt(map)) / kMaxLightFactor;
-                    const auto alpha = static_cast<quint32>(std::clamp(std::lround(shade * 255.0), 1L, 255L));
-                    rgba = (rgba & 0x00ffffffU) | (alpha << 24);
-                }
+                quint32 rgba = packRgb(land.unlitColourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
+                if (isFine)
+                    rgba |= 0xff000000U;
                 mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()),
-                                      static_cast<float>(land.heightAt(map)), rgba});
+                                      static_cast<float>(land.heightAt(map)), rgba, normalAt(land, map, grid.step)});
             }
         auto corner = [&](int col, int row) { return first + static_cast<quint32>(row * grid.cols + col); };
         auto heightAt = [&](int col, int row) { return mesh.vertices.at(corner(col, row)).elevationM; };

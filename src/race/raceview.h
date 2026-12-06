@@ -115,6 +115,7 @@ public:
         QColor skyHorizon;
         QColor tint = Qt::white;    // the whole view is multiplied by it
         QVector3D toSun;
+        QVector3D toonSun;   // where the toon light comes from (toonSunFor())
         bool sunUp = false;
         QColor sunColour;
         double golden = 0.0;        // the golden hour: warm sun, cool shade (0..1)
@@ -143,8 +144,9 @@ public:
         float eastM, northM, baseM;
         quint32 rgba;
         float alongM, upM, wallM, windows;   // windows across the wall: 0 a band of glass, -1 none (a roof)
-        float floors, sun, cornice, wallHeightM;
+        float floors, roofSlopeM, cornice, wallHeightM;
         quint32 shutterRgba;                 // 0: no shutters
+        quint32 normalRgba;                  // the face's normal (world axes), each byte -1..1 as 0..255
     };
     /// Every building on the course as triangles, worked out once.
     const QVector<GpuBuildingVertex> &gpuBuildings() const;
@@ -258,7 +260,7 @@ private:
     // Each roadside fan's body (all but the arms), by fan and detail, in metres
     // from a fixed spot rather than from you, so it is built once.
     mutable QHash<qint64, QVector<GpuVertex>> m_fanBodies;
-    mutable int m_fanLight = -1;   // the golden hour, in twentieths, they were lit in
+    mutable qint64 m_fanLight = -1;   // the light they were lit in (golden hour and toon sun, rounded)
     struct FanSpot {
         bool there = false;
         QVector3D feet;     // metres from the same fixed spot

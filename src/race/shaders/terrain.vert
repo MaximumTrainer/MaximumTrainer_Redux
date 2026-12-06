@@ -1,10 +1,12 @@
 #version 440
 layout(location = 0) in vec3 mapPosition;   // map metres east, north; elevation in metres
 layout(location = 1) in vec4 colour;
+layout(location = 2) in vec4 normal;        // each axis -1..1 as 0..1
 layout(location = 0) out vec4 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec2 vMap;
 layout(location = 3) out vec4 vSunMap;
+layout(location = 4) out vec3 vNormal;
 #include "frame.glsl"
 #include "shadowspace.glsl"
 void main()
@@ -18,4 +20,5 @@ void main()
     vDistance = length(fromEye);
     vMap = mapPosition.xy;
     vSunMap = sunMapPoint(world, 0.0);
+    vNormal = normal.xyz * 2.0 - 1.0;
 }

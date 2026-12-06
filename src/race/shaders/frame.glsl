@@ -24,4 +24,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 grade;            // golden hour (x: warm sun, cool shade), night (y: windows and lamps lit), 0..1
     mat4 sunShadow;        // world to the sun's shadow map: its picture (xy, 0..1) and depth (z)
     vec4 shadow;           // shadows on (x), a texel of the map (y), depth bias (z), depth a metre (w)
+    vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
 } frame;

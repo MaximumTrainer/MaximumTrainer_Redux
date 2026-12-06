@@ -60,6 +60,7 @@ struct FrameUniforms {
     std::array<float, 4> grade;
     std::array<float, 16> sunShadow;
     std::array<float, 4> shadow;
+    std::array<float, 4> toonSun;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -202,6 +203,7 @@ void CourseGpuView::releaseResources()
     m_sunUniforms.reset();
     m_terrainBindings.reset();
     m_coverTexture.reset();
+    m_coverNormals.reset();
     m_coverSampler.reset();
     m_frameUniforms.reset();
     m_skyVertices.reset();
@@ -571,27 +573,32 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 
     QImage cover(1, 1, QImage::Format_RGBA8888);
     cover.fill(Qt::black);
-    m_roadside = {0.0f, 0.0f, 1.0f, static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
+    QImage normals(1, 1, QImage::Format_RGBA8888);
+    normals.fill(QColor(128, 255, 128));
+    m_roadside = {0.0f, 0.0f, 1.0f, 1.0f};
     if (land) {
+        // The ground along the road, a pixel a cell: its cover colour, and
+        // its normal (as the ground mesh's corners have it) for the verge to be lit by.
         const auto grid = land->roadsideGrid();
         const QVector<quint32> colours = land->roadsideCoverColours();
         cover = QImage(grid.cols, grid.rows, QImage::Format_RGBA8888);
-        // Alpha: the land's light at the cell's middle, as the ground mesh's
-        // corners have it, for the verge along the road to read.
+        normals = QImage(grid.cols, grid.rows, QImage::Format_RGBA8888);
         for (int row = 0; row < grid.rows; ++row)
             for (int col = 0; col < grid.cols; ++col) {
                 const QPointF middle(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step);
-                const double shade = RaceScenery::Surroundings::lightFactor(land->lightAt(middle))
-                    / CourseTerrainMesh::kMaxLightFactor;
-                const auto alpha = static_cast<quint32>(std::clamp(std::lround(shade * 255.0), 1L, 255L));
-                cover.setPixel(col, row, (alpha << 24) | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+                cover.setPixel(col, row, 0xff000000U | colours.at(static_cast<qsizetype>(row) * grid.cols + col));
+                const quint32 normal = CourseTerrainMesh::normalAt(*land, middle, grid.step);
+                normals.setPixel(col, row, qRgb(static_cast<int>(normal & 0xffU), static_cast<int>((normal >> 8) & 0xffU),
+                                                static_cast<int>((normal >> 16) & 0xffU)));
             }
-        m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step),
-                      static_cast<float>(CourseTerrainMesh::kMaxLightFactor)};
+        m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step), 1.0f};
     }
     m_coverTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, cover.size()));
     m_coverTexture->create();
     uploads->uploadTexture(m_coverTexture.get(), cover);
+    m_coverNormals.reset(m_rhi->newTexture(QRhiTexture::RGBA8, normals.size()));
+    m_coverNormals->create();
+    uploads->uploadTexture(m_coverNormals.get(), normals);
     m_coverSampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     m_coverSampler->create();
@@ -601,7 +608,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
              0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
          QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_coverTexture.get(),
                                                    m_coverSampler.get()),
-         sunDepth});
+         sunDepth,
+         QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_coverNormals.get(),
+                                                   m_coverSampler.get())});
     m_terrainBindings->create();
 
     auto pipeline = [&](const QString &shader, QRhiVertexInputLayout layout, bool depth,
@@ -625,10 +634,15 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_skyPipeline = pipeline(QStringLiteral("sky"), skyLayout, false);
 
     QRhiVertexInputLayout meshLayout;
-    meshLayout.setBindings({{sizeof(CourseTerrainMesh::Vertex)}});
-    meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
-                              {0, 1, QRhiVertexInputAttribute::UNormByte4, 3 * sizeof(float)}});
-    m_terrainPipeline = pipeline(QStringLiteral("terrain"), meshLayout, true, m_terrainBindings.get());
+    meshLayout.setBindings({{sizeof(RaceView::GpuVertex)}});
+    meshLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuVertex, x)},
+                              {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuVertex, rgba)}});
+    QRhiVertexInputLayout terrainLayout;
+    terrainLayout.setBindings({{sizeof(CourseTerrainMesh::Vertex)}});
+    terrainLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(CourseTerrainMesh::Vertex, eastM)},
+                                 {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, rgba)},
+                                 {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, normal)}});
+    m_terrainPipeline = pipeline(QStringLiteral("terrain"), terrainLayout, true, m_terrainBindings.get());
     m_roadPipeline.reset(m_rhi->newGraphicsPipeline());
     {
         // The road and its verge lie on the ground mesh almost exactly: a
@@ -746,7 +760,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
          {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuBuildingVertex, rgba)},
          {0, 2, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuBuildingVertex, alongM)},
          {0, 3, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuBuildingVertex, floors)},
-         {0, 4, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuBuildingVertex, shutterRgba)}});
+         {0, 4, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuBuildingVertex, shutterRgba)},
+         {0, 5, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuBuildingVertex, normalRgba)}});
     m_buildingPipeline = pipeline(QStringLiteral("building"), buildingLayout, true);
     m_sunBuildingPipeline = sunPipeline(QStringLiteral("building"), buildingLayout);
 
@@ -1051,6 +1066,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.cameraForward = {forward.x(), forward.y(), forward.z(),
                               static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height()))};
     uniforms.sun = {frame.toSun.x(), frame.toSun.y(), frame.toSun.z(), frame.sunUp ? 1.0f : 0.0f};
+    uniforms.toonSun = {frame.toonSun.x(), frame.toonSun.y(), frame.toonSun.z(), 0.0f};
     uniforms.sunColour = rgb(frame.sunColour);
     uniforms.grade = {static_cast<float>(frame.golden), static_cast<float>(frame.night), 0.0f, 0.0f};
     uniforms.cloudTop = rgb(frame.cloudTop);
