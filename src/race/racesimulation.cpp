@@ -279,8 +279,10 @@ void RaceSimulation::steerYou(double dtSec)
     Rider &me = m_riders[0];
     auto gapTo = [&](int index) { return m_riders.at(index).distanceM - me.distanceM; };
     auto usable = [&](int index) {
+        if (index <= 0 || index >= m_riders.size() || m_riders.at(index).finishTimeSec)
+            return false;
         const double gap = gapTo(index);
-        return index > 0 && index < m_riders.size() && !m_riders.at(index).finishTimeSec && gap > kFromM && gap < kShelterSeekM;
+        return gap > kFromM && gap < kShelterSeekM;
     };
     int nearest = -1;
     for (int index = 1; index < m_riders.size(); ++index)
