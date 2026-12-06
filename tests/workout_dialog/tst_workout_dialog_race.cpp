@@ -815,8 +815,8 @@ private slots:
               peakMb);
     }
 
-    // ] runs a course faster on simulated sensors (to look it over), [ back;
-    // on real sensors the keys do nothing.
+    // With MT_FAST_FORWARD set, ] runs a course faster on simulated sensors
+    // (to look it over), [ back; on real sensors or without it, nothing.
     void race_fastForwardsOnlySimulatedRides()
     {
         m_account->weight_kg = kRiderKg;
@@ -839,7 +839,11 @@ private slots:
             delete dialog;
             return ridden;
         };
+        const double hidden = distanceRidden(true, 3);
+        qputenv("MT_FAST_FORWARD", "1");
+        auto unset = qScopeGuard([]() { qunsetenv("MT_FAST_FORWARD"); });
         const double realTime = distanceRidden(true, 0);
+        QVERIFY2(hidden < 1.5 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(hidden).arg(realTime)));
         QVERIFY2(realTime > 5.0, qPrintable(QString::number(realTime)));
         const double timesEight = distanceRidden(true, 3);
         QVERIFY2(timesEight > 5.0 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(timesEight).arg(realTime)));

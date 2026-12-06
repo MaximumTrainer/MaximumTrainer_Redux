@@ -542,8 +542,8 @@ private:
     static constexpr double kRaceSmoothCostMs = 12.0;   // a frame's CPU cost under this: 60
     static constexpr double kRaceBackTo30CostMs = 14.5; // over this at 60: back to 30
     double m_raceCostMs = 0.0;
-    // Simulated rides: ] and [ run the course faster to look it over; a
-    // warped ride saves no course records.
+    // Simulated rides with MT_FAST_FORWARD set: ] and [ run the course
+    // faster to look it over; a warped ride saves no course records.
     int m_raceWarp = 1;
     bool m_raceWarped = false;
     static constexpr int kRaceSlowFrameMs = 50;
