@@ -73,7 +73,6 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.use_zwift_click, false);
         QCOMPARE(account.distance_in_km, true);
         QCOMPARE(account.force_workout_window_on_top, false);
-        QCOMPARE(account.strava_auto_upload, false);
         QCOMPARE(account.use_pm_for_cadence, false);
         QCOMPARE(account.show_included_workout, true);
         QCOMPARE(account.rowing_mode, false);
@@ -171,7 +170,6 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "use_zwift_click",
         "distance_in_km",
         "force_workout_window_on_top",
-        "strava_auto_upload",
         "use_pm_for_cadence",
         "show_included_workout",
         "rowing_mode",
@@ -225,7 +223,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.use_zwift_click = true;
         writer.distance_in_km = false;
         writer.force_workout_window_on_top = true;
-        writer.strava_auto_upload = true;
         writer.use_pm_for_cadence = true;
         writer.show_included_workout = false;
         writer.rowing_mode = true;
@@ -274,7 +271,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.use_zwift_click, true);
         QCOMPARE(reader.distance_in_km, false);
         QCOMPARE(reader.force_workout_window_on_top, true);
-        QCOMPARE(reader.strava_auto_upload, true);
         QCOMPARE(reader.use_pm_for_cadence, true);
         QCOMPARE(reader.show_included_workout, false);
         QCOMPARE(reader.rowing_mode, true);

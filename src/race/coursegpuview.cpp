@@ -791,7 +791,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     propLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
                               {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
                               {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
-                              {1, 3, QRhiVertexInputAttribute::Float4, 0}});
+                              {1, 3, QRhiVertexInputAttribute::Float4, 0},
+                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuProp, riseM)}});
     m_propPipeline = pipeline(QStringLiteral("prop"), propLayout, true);
     m_sunProps = sunPipeline(QStringLiteral("prop"), propLayout);
 
@@ -1290,8 +1291,11 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                                      panelCorners.constData());
 
     // Grass along the road near you: its runs, for the sun's pass and the view.
-    constexpr double kGrassBehindM = 12.0;
-    constexpr double kGrassAheadM = 110.0;
+    // Along the road further than grass.vert shows it in a straight line: on
+    // a winding road a stretch 110 m on can be 60 m away, and its tufts
+    // would pop up there; grass.vert fades them by their real distance.
+    constexpr double kGrassBehindM = 110.0;
+    constexpr double kGrassAheadM = 220.0;
     const double you = m_view->yourDistanceM();
     const QVector<QPair<quint32, quint32>> grassRuns = m_grassVertexCount > 0
         ? m_view->gpuGrassRuns(you - kGrassBehindM, you + kGrassAheadM)

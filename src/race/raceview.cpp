@@ -453,6 +453,7 @@ void RaceView::paintScene(QPaintDevice *device)
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
     paintGearBadge(painter);
+    paintTimeWarp(painter, map);
     paintClimbCard(painter, map);
     if (standingsWidth > 0.0)
         paintStandings(painter, standings);
@@ -1017,6 +1018,27 @@ void RaceView::paintGearPanel(QPainter &painter, const QRectF &mapArea) const
     painter.setPen(palette().color(QPalette::Text));
     painter.drawText(QRectF(m_gearDownRect.right(), panel.top(), m_gearUpRect.left() - m_gearDownRect.right(), panel.height()),
                      Qt::AlignCenter, tr("Gear %1/%2").arg(m_gear).arg(m_gearCount));
+}
+
+void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
+{
+    if (m_timeWarp <= 1)
+        return;
+    QFont chipFont = font();
+    chipFont.setBold(true);
+    const QString label = QStringLiteral("\u25b6\u25b6 \u00d7%1").arg(m_timeWarp);
+    const double width = QFontMetricsF(chipFont).horizontalAdvance(label) + 24.0;
+    const QRectF card = nowCardRect(mapArea);
+    const QRectF chip(card.center().x() - width / 2.0, card.bottom() + 8.0, width, 26.0);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0x12, 0x18, 0x22, 220));
+    painter.drawRoundedRect(chip, 13.0, 13.0);
+    painter.setFont(chipFont);
+    painter.setPen(QColor(0xff, 0xc8, 0x3c));
+    painter.drawText(chip, Qt::AlignCenter, label);
+    painter.restore();
 }
 
 void RaceView::paintGearBadge(QPainter &painter) const

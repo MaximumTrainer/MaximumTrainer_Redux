@@ -2777,6 +2777,17 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         if (!event->isAutoRepeat())
             reject();
         return;
+    case Qt::Key_BracketRight:
+    case Qt::Key_BracketLeft:
+        // Hidden, for looking courses over: simulated sensors and MT_FAST_FORWARD=1.
+        if (m_race && m_simulatedDataNotice && qEnvironmentVariableIsSet("MT_FAST_FORWARD") && !event->isAutoRepeat()) {
+            constexpr int kFastestWarp = 32;
+            m_raceWarp = event->key() == Qt::Key_BracketRight ? std::min(m_raceWarp * 2, kFastestWarp)
+                                                              : std::max(m_raceWarp / 2, 1);
+            m_raceWarped |= m_raceWarp > 1;
+            m_raceView->setTimeWarp(m_raceWarp);
+        }
+        return;
     case Qt::Key_T:
         if (m_groupPanel && !event->isAutoRepeat())
             m_groupPanel->focusChat();
@@ -3012,6 +3023,7 @@ void WorkoutDialog::showPostWorkoutPanel()
             widgetPostWorkout->setCourseSummary(m_courseSummary);
     }
     widgetPostWorkout->setVirtualRide(m_race != nullptr);
+    widgetPostWorkout->setSimulated(m_simulatedDataNotice);
     connect(widgetPostWorkout, &PostWorkoutPanel::ftpUpdated, this, &WorkoutDialog::ftp_lthr_changed);
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
         minimizePostWorkoutPanel();
@@ -3513,7 +3525,7 @@ void WorkoutDialog::noteCourseRecords() {
         m_courseSummary.finishSec = finish;
         m_courseSummary.previousBestFinishSec = previous;
     }
-    if (changed && !m_courseRecords->save())
+    if (changed && !m_raceWarped && !m_courseRecords->save())
         qWarning() << "Could not save the course records for" << m_race->course().id();
 }
 
@@ -3572,8 +3584,10 @@ void WorkoutDialog::stepRace() {
         m_raceTimer->setInterval(frameMs);
     }
     // Cap a stalled event loop at one second so nobody teleports.
-    m_race->step((std::min)(dtSec, 1.0));
-    m_raceView->addRideTime((std::min)(dtSec, 1.0));
+    for (int warp = 0; warp < m_raceWarp && !m_race->youFinished(); ++warp) {
+        m_race->step((std::min)(dtSec, 1.0));
+        m_raceView->addRideTime((std::min)(dtSec, 1.0));
+    }
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
         m_raceView->nextFrame();
         return;

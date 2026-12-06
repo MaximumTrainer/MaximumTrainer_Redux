@@ -815,6 +815,42 @@ private slots:
               peakMb);
     }
 
+    // With MT_FAST_FORWARD set, ] runs a course faster on simulated sensors
+    // (to look it over), [ back; on real sensors or without it, nothing.
+    void race_fastForwardsOnlySimulatedRides()
+    {
+        m_account->weight_kg = kRiderKg;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/milan-sanremo.json"));
+        QVERIFY(course.has_value());
+        auto distanceRidden = [&](bool simulated, int warpKeys) {
+            auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+            dialog->setRace(*course, RaceBot::FieldSettings());
+            if (simulated)
+                dialog->showSimulatedDataNotice();
+            dialog->start_or_pause_workout();
+            ride(dialog, kThreeWattsPerKg, 3000);   // off the grid and up to speed
+            for (int press = 0; press < warpKeys; ++press)
+                QTest::keyClick(dialog, Qt::Key_BracketRight);
+            const double from = dialog->race()->you().distanceM;
+            ride(dialog, kThreeWattsPerKg, 1500);
+            const double ridden = dialog->race()->you().distanceM - from;
+            delete dialog;
+            return ridden;
+        };
+        const double hidden = distanceRidden(true, 3);
+        qputenv("MT_FAST_FORWARD", "1");
+        auto unset = qScopeGuard([]() { qunsetenv("MT_FAST_FORWARD"); });
+        const double realTime = distanceRidden(true, 0);
+        QVERIFY2(hidden < 1.5 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(hidden).arg(realTime)));
+        QVERIFY2(realTime > 5.0, qPrintable(QString::number(realTime)));
+        const double timesEight = distanceRidden(true, 3);
+        QVERIFY2(timesEight > 5.0 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(timesEight).arg(realTime)));
+        const double realSensors = distanceRidden(false, 3);
+        QVERIFY2(realSensors < 1.5 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(realSensors).arg(realTime)));
+    }
+
     void race_followsPowerAndSteersTheTrainer()
     {
         m_account->weight_kg = kRiderKg;

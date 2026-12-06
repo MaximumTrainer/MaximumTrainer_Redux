@@ -174,6 +174,12 @@ private:
     static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
+    /// Water lies level: each water cell takes the median of the water within
+    /// \a reach cells, so a lake is flat and a river flat across (the
+    /// elevation data smooths its valley into the hillside). Where it would
+    /// still step down a slope, no water could hold: dry ground there. A bank
+    /// lower than the water beside it is raised to it.
+    static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach);
     void bakeColours();
     static constexpr double kBuildingCellM = 20.0;
     static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }

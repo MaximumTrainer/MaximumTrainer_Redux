@@ -52,6 +52,8 @@ public:
     void setTopStrip(QWidget *strip);
     /// Light the ▲ (direction > 0) or ▼ button briefly after a shift.
     void flashShift(int direction);
+    /// Simulated rides only: the course runs \a factor times as fast (1 = real time).
+    void setTimeWarp(int factor) { m_timeWarp = factor; update(); }
     /// A prompt over the map (how to start or resume); empty hides it.
     void setMessage(const QString &message);
     QString message() const { return m_message; }
@@ -173,6 +175,7 @@ public:
     /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
     struct GpuProp {
         float eastM, northM, elevationM, kind;
+        float riseM = 0.0f;   // up a metre along its own length: a fence follows the ground
     };
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
@@ -187,6 +190,11 @@ public:
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
+    /// The narrowest it may be anywhere from \a fromM to \a toM.
+    double vergeRoomM(double fromM, double toM, int side) const;
+    /// Whether the edge line on \a side anywhere from \a fromM to \a toM would
+    /// lie on another stretch's asphalt (a junction), where it is left out.
+    bool edgeLineOnOtherRoad(double fromM, double toM, int side) const;
     /// How far along the road you are (from the start line; behind it on the grid).
     double yourDistanceM() const;
     /// The tufts beside the road from \a fromM to \a toM along it, as
@@ -257,6 +265,10 @@ private:
     mutable QVector<GpuProp> m_gpuProps;
     mutable QVector<GpuGrass> m_gpuGrass;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
+    mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
+    /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.
+    template<typename Visit>
+    void forVergeSamples(double fromM, double toM, int side, Visit visit) const;
     mutable QVector<quint32> m_grassBuckets;   // the first tuft of each kGrassBucketM along the road
     mutable double m_grassFromM = 0.0;
     mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene
@@ -299,6 +311,7 @@ private:
     double shownGrade(double distanceM) const;
     /// For two seconds after a shift: a small cog and the gear by your chainring.
     void paintGearBadge(QPainter &painter) const;
+    void paintTimeWarp(QPainter &painter, const QRectF &mapArea) const;
     void paintZonePanel(QPainter &painter, const QRectF &mapArea) const;
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
@@ -375,6 +388,7 @@ private:
     bool m_workoutMode = false;
     int m_targetWatts = 0;
     QString m_message;
+    int m_timeWarp = 1;
     int m_shiftDirection = 0;
     qint64 m_shiftAtMs = 0;
     mutable QRectF m_gearUpRect;

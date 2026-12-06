@@ -21,8 +21,10 @@ struct CourseTerrainMesh {
         float northM;
         float elevationM;   // as on the map; the shader scales it and curves it with the Earth
         quint32 rgba;       // the cover's colour before any light; alpha 255 on the fine grid (its colour comes from the cover picture)
-        quint32 normal;     // world axes (x east, y up, z south), each byte -1..1 as 0..255, at the drawn steepness
+        quint32 normal;     // world axes (x east, y up, z south), each byte -1..1 as 0..255, at the drawn steepness;
+                            // the top byte: a skirt corner's drop, in kSkirtStepM steps
     };
+    static constexpr float kSkirtStepM = 2.0f;
     /// Levels of detail: every corner, every second one, every fourth.
     static constexpr int kLevels = 3;
     /// A tile: its box on the map (and in elevation), and its triangles at each level.

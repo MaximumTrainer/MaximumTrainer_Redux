@@ -22,7 +22,7 @@ quint32 CourseTerrainMesh::normalAt(const RaceScenery::Surroundings &land, const
     const double z = north * kElevationScale;
     const double length = std::sqrt(x * x + 1.0 + z * z);
     auto byte = [](double value) { return static_cast<quint32>(std::clamp(std::lround((value * 0.5 + 0.5) * 255.0), 0L, 255L)); };
-    return byte(x / length) | (byte(1.0 / length) << 8) | (byte(z / length) << 16) | 0xff000000U;
+    return byte(x / length) | (byte(1.0 / length) << 8) | (byte(z / length) << 16);
 }
 
 CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land)
@@ -134,11 +134,16 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                         }
                     if (!isFine)
                         continue;
+                    // The skirt's corners keep their height and carry their drop
+                    // (kSkirtStepM a step, in the normal's spare byte): the
+                    // ground's view lowers them, the sun's leaves the skirt
+                    // flat so it casts no line of shade where it shows.
+                    const auto drop = static_cast<quint32>(std::clamp(std::ceil(skirtM / kSkirtStepM), 1.0f, 255.0f));
                     auto skirt = [&](int colA, int rowA, int colB, int rowB) {
                         const auto top = static_cast<quint32>(mesh.vertices.size());
                         for (const quint32 index : {corner(colA, rowA), corner(colB, rowB)}) {
                             Vertex hanging = mesh.vertices.at(index);
-                            hanging.elevationM -= skirtM;
+                            hanging.normal |= drop << 24;
                             mesh.vertices.append(hanging);
                         }
                         out.append({corner(colA, rowA), corner(colB, rowB), top + 1, corner(colA, rowA), top + 1, top});

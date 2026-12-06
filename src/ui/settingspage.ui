@@ -320,19 +320,6 @@
             </item>
            </layout>
           </item>
-          <item>
-           <widget class="QCheckBox" name="checkBox_stravaAutoUpload">
-            <property name="font">
-             <font>
-              <weight>50</weight>
-              <bold>false</bold>
-             </font>
-            </property>
-            <property name="text">
-             <string>Auto-upload completed activities to Strava</string>
-            </property>
-           </widget>
-          </item>
          </layout>
         </widget>
        </item>

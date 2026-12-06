@@ -3,6 +3,7 @@ layout(location = 0) in vec3 position;   // the post's or lamp's own metres
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 colour;
 layout(location = 3) in vec4 prop;       // map metres east, north; ground elevation; kind and facing (see main)
+layout(location = 4) in float rise;      // up a metre along its own length (x): sheared, its posts stay upright
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec4 vSunMap;
@@ -39,7 +40,7 @@ void main()
     vec2 flatNormal = turn * normal.xz;
     float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
-    vec3 world = foot + vec3(across.x, position.y, across.y);
+    vec3 world = foot + vec3(across.x, position.y + position.x * rise * frame.params.y, across.y);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = sunMapPoint(world, 0.3);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));

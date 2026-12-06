@@ -31,6 +31,11 @@ void main()
     float up = (tree.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(tree.x - frame.originEye.x, up, -(tree.y - frame.originEye.y));
     vec3 world = foot + vec3(across.x, position.y, across.y) * tree.w;
+    // The trunk's foot goes on into the ground: the drawn ground between its
+    // corners (and further off its coarser levels) can lie below the height
+    // the tree was given, and a tree must never stand above it.
+    if (position.y < 0.001)
+        world.y -= 1.5;
     // Crowns sway a little in the wind; the trunk stays put.
     float sway = position.y * position.y * tree.w * frame.wind.w
         * (0.012 + 0.01 * sin(frame.wind.x * 0.9 + yaw * 5.0 + dot(tree.xy, vec2(0.03, 0.02))));
