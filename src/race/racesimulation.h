@@ -146,6 +146,8 @@ private:
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
     static double laneOf(int riderIndex);
     QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it
+    int m_yourWheel = -1;               // the wheel you steer in behind (steerYou())
+    void steerYou(double dtSec);
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
     std::optional<RaceGhost> m_bestRide;

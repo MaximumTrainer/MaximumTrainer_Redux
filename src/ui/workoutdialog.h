@@ -89,6 +89,9 @@ public:
     /// until shortly after the workout starts.
     void showSimulatedDataNotice();
 
+    /// A gear up (+1) or down (-1): Zwift Click, the toolbar, the keys or the simulated trainer.
+    void shiftGear(int delta);
+
     /// Chips showing the sensors connecting for this ride (created on first use,
     /// top-left of the main graph).
     class SensorStatusStrip *sensorStrip();
@@ -339,7 +342,6 @@ private:
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
     QTimer *m_freeRideGearTimer = nullptr;
-    void shiftGear(int delta);                    // +1 up / -1 down, re-sends
     void updateGearIndicator();                   // refresh the top-bar gear UI
 
     // Zwift Click v2 RIGHT controller, read over its own BLE link (separate from
@@ -536,6 +538,10 @@ private:
     RaceView *m_raceView = nullptr;
     QTimer *m_raceTimer = nullptr;
     static constexpr int kRaceFrameMs = 33;
+    static constexpr int kRaceSmoothFrameMs = 16;       // 60 a second on a PC with room for it
+    static constexpr double kRaceSmoothCostMs = 12.0;   // a frame's CPU cost under this: 60
+    static constexpr double kRaceBackTo30CostMs = 14.5; // over this at 60: back to 30
+    double m_raceCostMs = 0.0;
     static constexpr int kRaceSlowFrameMs = 50;
     static constexpr double kRaceSlowPaintMs = 28.0;   // over this, 20 frames a second
     static constexpr double kRaceFastPaintMs = 22.0;   // back to 30 under this

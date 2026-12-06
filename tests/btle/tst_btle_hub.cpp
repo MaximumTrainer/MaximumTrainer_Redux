@@ -113,6 +113,7 @@ private slots:
     void testPowerBalance_truncated_powerOnly();
     void testPowerBalance_outOfRange_ignored();
     void testCrankStall_stopsAfterNoRevolutions();
+    void testCscCrankCount_stopsTrainerPower();
     void testPowerWithCrankData_powerStillRead();
 
     // ── FTMS Indoor Bike Data parsing ────────────────────────────────────────
@@ -450,6 +451,21 @@ void TstBtleHub::testCrankStall_stopsAfterNoRevolutions()
     QVERIFY(!crank.stopped(4000));                 // pedalling again
     crank.update(12, 7000);
     QVERIFY(!crank.stopped(13000));                // the sensor went quiet: no opinion
+}
+
+// A trainer's FTMS power winds down with its flywheel after a stop; its
+// Speed and Cadence service's crank count stops at once, and zeroes it.
+void TstBtleHub::testCscCrankCount_stopsTrainerPower()
+{
+    QSignalSpy power(hub, &BtleHub::signal_power);
+    const QByteArray ftmsCadenceAndPower = QByteArray::fromHex("4500B200C800");   // 89 rpm, 200 W
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));
+    hub->simulateNotification(BTLE_UUID_FTMS_BIKE_DATA, ftmsCadenceAndPower);
+    QCOMPARE(power.last().at(1).toInt(), 200);
+    QTest::qWait(static_cast<int>(CrankStall::kStoppedAfterMs) + 100);
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));   // no new revolution
+    hub->simulateNotification(BTLE_UUID_FTMS_BIKE_DATA, ftmsCadenceAndPower);
+    QCOMPARE(power.last().at(1).toInt(), 0);
 }
 
 // Flags 0x0020 (crank data): power, then crank revolutions and last crank event time.

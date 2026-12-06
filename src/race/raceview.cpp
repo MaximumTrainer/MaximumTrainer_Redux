@@ -32,7 +32,7 @@ using RaceColours::kSprint;
 using RaceColours::kYou;
 const QColor kProgress = RaceColours::kDraft;
 
-constexpr double kStandingsWidth = 300.0;
+constexpr double kStandingsWidth = 250.0;
 constexpr double kRowHeight = 30.0;
 constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
@@ -71,15 +71,18 @@ QString raceClock(double seconds)
     return QStringLiteral("%1:%2").arg(minutes).arg(secs, 2, 10, QLatin1Char('0'));
 }
 
-// Under 10 s apart the tenths show, so a close finish is never "0:00".
+// Under a minute apart in seconds ("+38 s"), with the tenths under 10 s so
+// a close finish is never "0 s"; a minute or more as minutes ("+1:06").
 QString gapText(double seconds)
 {
     const double apart = std::abs(seconds);
     if (apart < 0.05)
-        return QStringLiteral("0:00.0");
+        return QStringLiteral("0.0 s");
     const QString sign = seconds < 0 ? QStringLiteral("−") : QStringLiteral("+");
     if (apart < 10.0)
-        return sign + QStringLiteral("0:0%1").arg(apart, 0, 'f', 1);
+        return sign + QStringLiteral("%1 s").arg(apart, 0, 'f', 1);
+    if (std::lround(apart) < 60)
+        return sign + QStringLiteral("%1 s").arg(std::lround(apart));
     return sign + raceClock(seconds);
 }
 
@@ -386,7 +389,7 @@ double RaceView::gpuDrawMs() const
 QRectF RaceView::mapRect() const
 {
     const QRectF all = rect();
-    const double profileHeight = std::clamp(all.height() * 0.28, 110.0, 180.0);
+    const double profileHeight = std::clamp(all.height() * 0.2, 90.0, 130.0);
     const double standingsWidth = m_race->riders().size() > 1 ? std::min(kStandingsWidth, all.width() * 0.38) : 0.0;
     return {all.left(), all.top(), all.width() - standingsWidth, all.height() - profileHeight};
 }
@@ -436,7 +439,7 @@ void RaceView::paintScene(QPaintDevice *device)
     updateDisplayOrder();
 
     const QRectF all = rect();
-    const double profileHeight = std::clamp(all.height() * 0.28, 110.0, 180.0);
+    const double profileHeight = std::clamp(all.height() * 0.2, 90.0, 130.0);
     const QRectF profile(all.left(), all.bottom() - profileHeight, all.width(), profileHeight);
     const double middleTop = all.top();
     const double middleHeight = profile.top() - middleTop;
@@ -449,6 +452,7 @@ void RaceView::paintScene(QPaintDevice *device)
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
+    paintGearBadge(painter);
     paintClimbCard(painter, map);
     if (standingsWidth > 0.0)
         paintStandings(painter, standings);
@@ -487,63 +491,59 @@ void RaceView::paintMessage(QPainter &painter, const QRectF &area) const
 
 void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) const
 {
-    // Lap, distance and how much of the course is done, top left above the
-    // small map.
+    // The top of the course card (paintOverview() draws the card and its
+    // map): the course and how much of it is done, then the distance.
     const RaceCourse &course = m_race->course();
     const double done = std::clamp(m_race->you().distanceM, 0.0, course.totalDistanceM());
     const double share = done / course.totalDistanceM();
     const QRectF panel = progressPanelRect(mapArea);
-    QColor fill = palette().color(QPalette::Base);
-    fill.setAlpha(240);
-    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-    painter.setBrush(fill);
-    painter.drawRoundedRect(panel, 8, 8);
+    // The card is always dark (it sits on the scenery in either theme).
+    const QColor text(0xe8, 0xec, 0xf1);
+    const QColor quiet(0x9a, 0xa4, 0xb1);
 
     QFont nameFont = font();
     nameFont.setBold(true);
-    painter.setFont(nameFont);
-    painter.setPen(palette().color(QPalette::Text));
-    const QRectF nameRow(panel.left() + 12, panel.top() + 6, panel.width() - 24, 20);
-    painter.drawText(nameRow, Qt::AlignLeft | Qt::AlignVCenter,
-                     QFontMetrics(nameFont).elidedText(course.name(), Qt::ElideRight, static_cast<int>(nameRow.width())));
-
-    QFont big = font();
-    big.setBold(true);
-    big.setPointSizeF(font().pointSizeF() * 1.35);
-    painter.setFont(big);
-    const QRectF top(panel.left() + 12, nameRow.bottom() + 2, panel.width() - 24, 26);
+    const QRectF nameRow(panel.left() + 12, panel.top() + 8, panel.width() - 24, 20);
+    QString right;
+    QColor rightColour = text;
     if (m_workoutMode) {
-        // An endless road: the lap (or the way, up and back) and the
-        // distance, no share of a finish.
+        // An endless road: the lap (or the way, up and back), no share of a finish.
         const int leg = static_cast<int>(done / legDistanceM(course)) + 1;
-        painter.setPen(lapColour(leg));
-        const QString where = !course.isUpAndBack() ? tr("Lap %1").arg(leg)
-                                                    : (leg % 2 == 1 ? tr("Way out") : tr("Way back"));
-        painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, where);
-        painter.setPen(palette().color(QPalette::Text));
-        painter.drawText(top, Qt::AlignRight | Qt::AlignVCenter, tr("%1 km").arg(done / 1000.0, 0, 'f', 1));
-        return;
+        right = !course.isUpAndBack() ? tr("Lap %1").arg(leg) : (leg % 2 == 1 ? tr("Way out") : tr("Way back"));
+        rightColour = lapColour(leg);
+    } else {
+        right = QStringLiteral("%1 %").arg(qRound(share * 100));
+        if (course.isLoop()) {
+            const int lap = std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1);
+            right = tr("Lap %1/%2 \u00b7 %3").arg(lap).arg(course.laps()).arg(right);
+        }
     }
-    if (course.isLoop()) {
-        const int lap = std::min(course.laps(), static_cast<int>(done / course.lapDistanceM()) + 1);
-        painter.setPen(lapColour(lap));
-        painter.drawText(top, Qt::AlignLeft | Qt::AlignVCenter, tr("Lap %1/%2").arg(lap).arg(course.laps()));
-        painter.setPen(palette().color(QPalette::Text));
-    }
-    painter.drawText(top, Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("%1 %").arg(qRound(share * 100)));
+    painter.setFont(nameFont);
+    const double rightWidth = QFontMetricsF(nameFont).horizontalAdvance(right);
+    painter.setPen(rightColour);
+    painter.drawText(nameRow, Qt::AlignRight | Qt::AlignVCenter, right);
+    painter.setPen(text);
+    painter.drawText(nameRow, Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetrics(nameFont).elidedText(course.name(), Qt::ElideRight,
+                                                       static_cast<int>(nameRow.width() - rightWidth - 10)));
 
-    const QRectF bar(panel.left() + 12, top.bottom() + 6, panel.width() - 24, 9);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::Mid));
-    painter.drawRoundedRect(bar, 4.5, 4.5);
-    painter.setBrush(kProgress);
-    painter.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * share, bar.height()), 4.5, 4.5);
+    double rowTop = nameRow.bottom() + 6;
+    if (!m_workoutMode) {
+        const QRectF bar(panel.left() + 12, rowTop, panel.width() - 24, 7);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(255, 255, 255, 40));
+        painter.drawRoundedRect(bar, 3.5, 3.5);
+        painter.setBrush(kProgress);
+        painter.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * share, bar.height()), 3.5, 3.5);
+        rowTop = bar.bottom() + 3;
+    }
 
     painter.setFont(font());
-    painter.setPen(palette().color(QPalette::PlaceholderText));
-    const QRectF bottomRow(panel.left() + 12, bar.bottom() + 4, panel.width() - 24, 20);
+    painter.setPen(quiet);
+    const QRectF bottomRow(panel.left() + 12, rowTop, panel.width() - 24, 18);
     painter.drawText(bottomRow, Qt::AlignLeft | Qt::AlignVCenter,
-                     tr("%1 / %2 km").arg(done / 1000.0, 0, 'f', 1).arg(course.totalDistanceM() / 1000.0, 0, 'f', 1));
+                     m_workoutMode ? tr("%1 km").arg(done / 1000.0, 0, 'f', 1)
+                                   : tr("%1 / %2 km").arg(done / 1000.0, 0, 'f', 1).arg(course.totalDistanceM() / 1000.0, 0, 'f', 1));
     if (const std::optional<double> behind = m_race->bestRideGapSec(); behind && m_race->elapsedSec() > 0.0) {
         const QString gap = gapText(*behind);
         QFont gapFont = font();
@@ -552,8 +552,7 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
         painter.setPen(*behind > 0.5 ? kSprint : kDraft);
         painter.drawText(bottomRow, Qt::AlignRight | Qt::AlignVCenter, gap);
         painter.setFont(font());
-        const bool lightCard = palette().color(QPalette::Base).lightness() > 128;
-        painter.setPen(lightCard ? kGhost.darker(170) : kGhost);
+        painter.setPen(kGhost);
         const double gapWidth = QFontMetricsF(gapFont).horizontalAdvance(gap);
         painter.drawText(bottomRow.adjusted(0, 0, -gapWidth - 6, 0), Qt::AlignRight | Qt::AlignVCenter, tr("Your best"));
     }
@@ -561,7 +560,7 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
 
 QRectF RaceView::progressPanelRect(const QRectF &mapArea) const
 {
-    return {mapArea.left() + 12, mapArea.top() + 12, 260, m_workoutMode ? 62.0 : 100.0};
+    return {mapArea.left() + 12, mapArea.top() + 12, 260, m_workoutMode ? 54.0 : 64.0};
 }
 
 void RaceView::updateDisplayOrder()
@@ -660,13 +659,6 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
         QPainter base(&m_overviewBase);
         base.setRenderHint(QPainter::Antialiasing);
         base.translate(-framed.topLeft());
-        // Always dark and see-through: it sits on the scenery in either theme.
-        base.setPen(Qt::NoPen);
-        base.setBrush(QColor(0, 0, 0, 60));
-        base.drawRoundedRect(box.translated(0, 2), 8, 8);
-        base.setPen(QPen(QColor(255, 255, 255, 45), 1));
-        base.setBrush(QColor(0x12, 0x18, 0x22, 220));
-        base.drawRoundedRect(box, 8, 8);
         const QPainterPath road = routeBetween(0.0, legM);
         base.setBrush(Qt::NoBrush);
         base.setPen(QPen(QColor(0, 0, 0, 170), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -676,6 +668,15 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
                          Qt::RoundJoin));
         base.drawPath(road);
     }
+    // The course card, the progress on top (paintProgressPanel()) and the map
+    // under it: always dark and see-through, it sits on the scenery in either theme.
+    const QRectF card = progressPanelRect(mapArea).united(box);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 60));
+    painter.drawRoundedRect(card.translated(0, 2), 8, 8);
+    painter.setPen(QPen(QColor(255, 255, 255, 45), 1));
+    painter.setBrush(QColor(0x12, 0x18, 0x22, 220));
+    painter.drawRoundedRect(card, 8, 8);
     painter.drawPixmap(box.topLeft() - QPointF(2, 2), m_overviewBase);
     const double legStartM = (leg - 1) * legM;
     if (done > legStartM) {
@@ -708,7 +709,7 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
 
 QRectF RaceView::overviewRect(const QRectF &mapArea) const
 {
-    return {mapArea.left() + 12, progressPanelRect(mapArea).bottom() + 10, 260, 190};
+    return {mapArea.left() + 12, progressPanelRect(mapArea).bottom(), 260, 170};
 }
 
 void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
@@ -811,6 +812,16 @@ void RaceView::setFtpWattsPerKg(double wattsPerKg)
 {
     m_ftpWattsPerKg = wattsPerKg;
     update();
+}
+
+double RaceView::shownGrade(double distanceM) const
+{
+    const RaceCourse &course = m_race->course();
+    double sum = 0.0;
+    for (const double offsetM : {-20.0, -10.0, 0.0, 10.0, 20.0})
+        sum += course.gradeAt(std::max(0.0, distanceM + offsetM));
+    const double grade = sum / 5.0;
+    return std::abs(grade) < 0.0005 ? 0.0 : grade;   // never "-0.0 %"
 }
 
 bool RaceView::sprinting(int riderIndex) const
@@ -1008,6 +1019,62 @@ void RaceView::paintGearPanel(QPainter &painter, const QRectF &mapArea) const
                      Qt::AlignCenter, tr("Gear %1/%2").arg(m_gear).arg(m_gearCount));
 }
 
+void RaceView::paintGearBadge(QPainter &painter) const
+{
+    constexpr qint64 kShownMs = 2000;
+    constexpr qint64 kFadeMs = 400;
+    const qint64 sinceMs = QDateTime::currentMSecsSinceEpoch() - m_shiftAtMs;
+    if (!m_gearVisible || m_shiftAtMs == 0 || sinceMs >= kShownMs || !m_yourGroundPx)
+        return;
+    const double opacity = std::clamp(static_cast<double>(kShownMs - sinceMs) / kFadeMs, 0.0, 1.0);
+    QFont badgeFont = font();
+    badgeFont.setBold(true);
+    // The gear and which way it went: green up, orange down.
+    const QString label = QString::number(m_gear);
+    const QString arrow = m_shiftDirection > 0 ? QStringLiteral("\u25b2") : QStringLiteral("\u25bc");
+    const double arrowWidth = QFontMetricsF(badgeFont).horizontalAdvance(arrow) + 4.0;
+    const double textWidth = QFontMetricsF(badgeFont).horizontalAdvance(label) + arrowWidth;
+    constexpr double kCogR = 7.0;
+    // Beside your chainring: right of your wheels and a little up.
+    const QRectF badge(m_yourGroundPx->x() + 26.0, m_yourGroundPx->y() - 46.0, 2 * kCogR + textWidth + 16.0, 22.0);
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing);
+    // A cartoon pop: springs in a size too big over 0.3 s, then settles.
+    constexpr double kPopMs = 300.0;
+    const double popT = std::clamp(static_cast<double>(sinceMs) / kPopMs, 0.0, 1.0);
+    const double pop = 1.0 + 0.45 * std::sin(popT * M_PI) * (1.0 - 0.5 * popT);
+    painter.translate(badge.center());
+    painter.scale(pop, pop);
+    painter.translate(-badge.center());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0x1d, 0x1d, 0x1d, 200));
+    painter.drawRoundedRect(badge, 11, 11);
+    // A cog: a ring with eight teeth.
+    const QPointF hub(badge.left() + 6.0 + kCogR, badge.center().y());
+    QPainterPath cog;
+    cog.addEllipse(hub, kCogR - 1.5, kCogR - 1.5);
+    for (int tooth = 0; tooth < 8; ++tooth) {
+        QTransform turn;
+        turn.translate(hub.x(), hub.y());
+        turn.rotate(tooth * 45.0);
+        QPainterPath one;
+        one.addRect(QRectF(-1.4, -kCogR - 0.5, 2.8, 3.0));
+        cog = cog.united(turn.map(one));
+    }
+    QPainterPath hole;
+    hole.addEllipse(hub, 2.2, 2.2);
+    painter.setBrush(kProgress);
+    painter.drawPath(cog.subtracted(hole));
+    painter.setFont(badgeFont);
+    painter.setPen(Qt::white);
+    const QRectF textBox(hub.x() + kCogR + 4.0, badge.top(), textWidth + 4.0, badge.height());
+    painter.drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter, label);
+    painter.setPen(m_shiftDirection > 0 ? kDraft : kYou);
+    painter.drawText(textBox, Qt::AlignRight | Qt::AlignVCenter, arrow);
+    painter.restore();
+}
+
 void RaceView::setGear(int gear, int gearCount, bool visible)
 {
     m_gear = gear;
@@ -1082,12 +1149,20 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
     const int now = currentZone();
     for (int zone = 0; zone < zones; ++zone) {
         const double x = bars.left() + zone * (barWidth + kGap);
-        const double height = most > 0.0 ? std::max(2.0, bars.height() * m_zoneSeconds.at(zone) / most) : 2.0;
-        QColor colour = PowerZones::color(zone);
-        colour.setAlpha(255);
-        painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
-        painter.setBrush(colour);
-        painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
+        // A zone never ridden: only a faint line on the floor, no coloured bar.
+        const double seconds = m_zoneSeconds.at(zone);
+        if (seconds > 0.0 && most > 0.0) {
+            const double height = std::max(2.0, bars.height() * seconds / most);
+            QColor colour = PowerZones::color(zone);
+            colour.setAlpha(255);
+            painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
+            painter.setBrush(colour);
+            painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
+        } else {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(palette().color(QPalette::Mid));
+            painter.drawRect(QRectF(x, bars.bottom() - 1.0, barWidth, 1.0));
+        }
         painter.setPen(zone == now ? palette().color(QPalette::Text) : palette().color(QPalette::PlaceholderText));
         painter.drawText(QRectF(x - 4, bars.bottom() + 4, barWidth + 8, 16), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
     }
@@ -1283,7 +1358,7 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     painter.drawEllipse(QPointF(toX(yourDistance), toY(course.elevationAt(yourDistance)) - 3), 6.5, 6.5);
 
     // Grade and altitude where you are, riding along your line.
-    const double grade = course.gradeAt(yourDistance);
+    const double grade = shownGrade(yourDistance);
     QFont tagFont = font();
     tagFont.setBold(true);
     tagFont.setPointSizeF(font().pointSizeF() * 1.1);

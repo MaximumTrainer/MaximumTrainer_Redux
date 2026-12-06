@@ -117,6 +117,7 @@ public:
         QVector3D toSun;
         QVector3D toonSun;   // where the toon light comes from (toonSunFor())
         bool sunUp = false;
+        double sunShadowShare = 0.0;   // how strong the sun's cast shadows are: 0 under 1 degree up, 1 over 8
         QColor sunColour;
         double golden = 0.0;        // the golden hour: warm sun, cool shade (0..1)
         double night = 0.0;         // windows and street lamps lit (0..1)
@@ -293,6 +294,11 @@ private:
     void updateDisplayOrder();
     QRectF gearPanelRect(const QRectF &mapArea) const;
     void paintGearPanel(QPainter &painter, const QRectF &mapArea) const;
+    /// The grade shown where you ride (dashboard and profile alike): the
+    /// road's over 40 m round you, so it reads steadily without lagging.
+    double shownGrade(double distanceM) const;
+    /// For two seconds after a shift: a small cog and the gear by your chainring.
+    void paintGearBadge(QPainter &painter) const;
     void paintZonePanel(QPainter &painter, const QRectF &mapArea) const;
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
@@ -323,6 +329,7 @@ private:
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
+    mutable QVector<QPointF> m_poseShares;   // per rider, eased: x out of the saddle climbing, y sprinting
     mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     // The lap's route projected flat once (x east, y north, in metres).
@@ -374,6 +381,7 @@ private:
     mutable QRectF m_gearDownRect;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
     mutable double m_dashSaving = 0.0;      // the dashboard's draft line, eased in and out
+    mutable std::optional<QPointF> m_yourGroundPx;   // where your wheels touch the road on screen, last frame
     mutable double m_ghostLane = -1.0;
     mutable double m_ghostPedalPhase = 0.0;
     const CourseRecords *m_records = nullptr;

@@ -152,6 +152,10 @@ struct RiderLook {
     int number = 0;
     double pedalPhase = 0.0;   // radians
     Pose pose = Pose::Seated;
+    // How far into the pose the body is, eased so it rises out of the saddle
+    // and sits again over a moment rather than snapping (0..1 each, summing to 1 at most).
+    double climbShare = 0.0;
+    double sprintShare = 0.0;
     bool drafting = false;
     double shelterToYou = 0.0;   // a rider sheltering you: a faint ring under it
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
@@ -465,6 +469,14 @@ namespace {
 std::atomic<float> g_goldenHour{0.0f};
 
 // The golden hour (low sun, warm) and night (lights on) from the sun's height.
+// The sun's cast shadows strengthen as it climbs off the horizon rather than
+// all appearing at once: none under 1 degree up, full from 8.
+double sunShadowShareAt(double sunElevationDeg)
+{
+    const double share = std::clamp((sunElevationDeg - 1.0) / 7.0, 0.0, 1.0);
+    return share * share * (3.0 - 2.0 * share);
+}
+
 double goldenHourAt(double sunElevationDeg)
 {
     return sunElevationDeg < -3.0 ? 0.0 : std::clamp(1.0 - (sunElevationDeg - 3.0) / 22.0, 0.0, 1.0);
@@ -664,7 +676,7 @@ struct RiderMarks {
 // ghost is a glow of light in its colour.
 RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
                       const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near,
-                      QVector<RaceView::GpuVertex> *shadows = nullptr, bool sunUp = false,
+                      QVector<RaceView::GpuVertex> *shadows = nullptr, double sunShare = 0.0,
                       const QVector3D &eye = {}, float inkM = 0.0f)
 {
     // The tyres roll on the road's surface, which lies a few centimetres over the ground.
@@ -673,10 +685,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
     if (!look.ghost && opacity >= 1.0)
         mesh.ink(eye, inkM);
-    const double rockAmplitude = look.pose == Pose::Sprinting ? 0.3 : look.pose == Pose::Climbing ? 0.12 : 0.0;
-    const bool sprint = look.pose == Pose::Sprinting;
-    const bool climb = look.pose == Pose::Climbing;
-    const bool standing = sprint || climb;
+    const double sprintShare = look.sprintShare;
+    const double climbShare = look.climbShare;
+    const double seatedShare = std::max(0.0, 1.0 - sprintShare - climbShare);
+    const double standingShare = sprintShare + climbShare;
+    auto blend = [&](double seated, double climbing, double sprinting) {
+        return seatedShare * seated + climbShare * climbing + sprintShare * sprinting;
+    };
+    const double rockAmplitude = blend(0.0, 0.12, 0.3);
     const double drive = -std::cos(look.pedalPhase);
     // Out of the saddle the bike leans away from the leg pushing down, once a stroke.
     const double rock = -rockAmplitude * drive;
@@ -685,7 +701,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     };
     const QVector3D bikeUp = tilted(rock);
     // Standing, the torso stays almost still over the road while the bike swings under it.
-    const QVector3D bodyUp = tilted((standing ? -0.08 : -0.25) * rock);
+    const QVector3D bodyUp = tilted(blend(-0.25, -0.08, -0.08) * rock);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
         const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
         return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
@@ -702,13 +718,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    // In the sun the shadow map casts the rider's shadow, and a light shade
-    // grounds the wheels; without it (night) a wider pool of shade.
+    // In the sun the shadow map casts the rider's shadow, and a small light
+    // shade grounds the wheels; without it (night) a wider pool of shade,
+    // the one fading into the other as the sun rises or sets.
     if (!look.ghost) {
         QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
         RiderMesh pool(shade, opacity);
         contactShade(pool, ring(0, 0, kOverRoadM, 0), forward, QVector3D::crossProduct(forward, level).normalized(),
-                     sunUp ? 0.62 : 0.78, sunUp ? 0.24 : 0.31, sunUp ? 70 : 105);
+                     0.78 - 0.24 * sunShare, 0.31 - 0.11 * sunShare, qRound(105.0 - 60.0 * sunShare));
     }
     if (look.drafting)
         for (int step = 0; step < 24; ++step) {
@@ -776,12 +793,11 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     struct Stance {
         double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
     };
-    const Stance stance = look.pose == Pose::Sprinting ? Stance{0.0, 1.06, 0.44, 1.22, 0.2, 0.1}
-        : look.pose == Pose::Climbing                  ? Stance{0.02, 1.0, 0.33, 1.35, 0.15, 0.13}
-                                                       : Stance{-0.2, 0.88, 0.2, 1.18, 0.14, 0.16};
+    const Stance stance{blend(-0.2, 0.02, 0.0), blend(0.88, 1.0, 1.06), blend(0.2, 0.33, 0.44),
+                        blend(1.18, 1.35, 1.22), blend(0.14, 0.15, 0.2), blend(0.16, 0.13, 0.1)};
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
-    const double bob = sprint ? 0.035 * std::cos(2.0 * look.pedalPhase) : climb ? 0.022 * std::cos(2.0 * look.pedalPhase) : 0.0;
-    const double roll = sprint ? drive : climb ? 0.4 * drive : 0.0;
+    const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * look.pedalPhase);
+    const double roll = blend(0.0, 0.4, 1.0) * drive;
     const double hipAlong = stance.hipAlong;
     const double hipUp = stance.hipUp - bob;
     const double shoulderAlong = stance.shoulderAlong;
@@ -794,7 +810,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
         const double footAlong = -0.05 + kCrankM * std::cos(angle);
         const double footUp = 0.3 + kCrankM * std::sin(angle);
-        const double kneeAlong = (hipAlong + footAlong) / 2.0 + (look.pose == Pose::Seated ? 0.2 : 0.14);
+        const double kneeAlong = (hipAlong + footAlong) / 2.0 + blend(0.2, 0.14, 0.14);
         const double kneeUp = (hipUp + footUp) / 2.0 + 0.1;
         const QVector3D hip = body(hipAlong, side * 0.1, hipUp);
         const QVector3D knee = body(kneeAlong, side * 0.12, kneeUp);
@@ -819,22 +835,19 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
         // In the drops for a sprint, on the hoods for a climb, on the tops seated.
-        const QVector3D hand = sprint ? at(0.53, side * 0.2, 0.86) : climb ? at(0.55, side * 0.2, 1.0) : at(0.52, side * 0.2, 0.97);
+        const QVector3D hand = at(blend(0.52, 0.55, 0.53), side * 0.2, blend(0.97, 1.0, 0.86));
         const QColor sleeve = jersey.darker(115);
-        if (standing) {
-            const double pull = side * roll;
-            // The arm on the pushing leg's side hauls the bar up, elbow flaring out.
-            const QVector3D elbow = sprint ? body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull)
-                                           : body(0.43 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.15 + 0.02 * pull);
-            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
-            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
-        } else {
-            const QVector3D elbow = (shoulder + hand) / 2.0f - bodyUp * 0.04f;
-            mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
-            mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
-        }
+        const double pull = side * roll;
+        // Standing, the arm on the pushing leg's side hauls the bar up, elbow flaring out.
+        const QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.04f;
+        const QVector3D climbElbow = body(0.43 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.15 + 0.02 * pull);
+        const QVector3D sprintElbow = body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull);
+        const QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
+            + sprintElbow * static_cast<float>(sprintShare);
+        mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
+        mesh.tube(elbow, hand, 0.035, 0.03, near ? skin : sleeve, sides);
     }
-    const QVector3D head = point(shoulderAlong + stance.headAlong, standing ? 0.02 * roll : 0.0,
+    const QVector3D head = point(shoulderAlong + stance.headAlong, standingShare * 0.02 * roll,
                                  shoulderUp + stance.headUp + bob * 0.4, bodyUp);
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
@@ -1577,9 +1590,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
-                const double elevationM = std::abs(lateral) > kRealVergeWidthM
-                    ? land->heightAt(tuftMap)
-                    : course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+                // On the verge at the road's height, where the ground there is;
+                // where it is not (a hairpin's other leg, a cut in the hillside)
+                // on the ground itself, never floating off it.
+                const double groundM = land->heightAt(tuftMap);
+                const double roadM = course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+                const double elevationM = std::abs(lateral) <= kRealVergeWidthM && std::abs(groundM - roadM) < 0.5 ? roadM : groundM;
                 // Now and then wildflowers in a meadow: the colour's alpha picks which (255 plain grass).
                 QColor colour = QColor::fromRgb(land->smoothColourAt(tuftMap));
                 if ((cover == Cover::Meadow || cover == Cover::Park || cover == Cover::Unknown) && scatter(key, 65) < 0.05)
@@ -1693,6 +1709,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
+    frame.sunShadowShare = sunShadowShareAt(daylight.sunElevationDeg);
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
     frame.toonSun = toonSunFor(daylight);
     frame.golden = goldenHourAt(daylight.sunElevationDeg);
@@ -1767,15 +1784,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     for (const RoadWord &word : roadWords(yourDistance - kCameraBackM - 10.0, yourDistance + 230.0))
         if (std::abs(word.lateralM) < word.widthM / 2.0 + 0.2)
             centreGaps.append({word.distanceM - 0.6, word.distanceM + word.lengthM + 0.6});
-    // The edge lines' colour: the grade over 50 m round a fixed 10 m piece
-    // of road, so it never flickers as the road's slices move past, nor
-    // flips back and forth where a climb hovers round a colour's threshold.
+    // The edge lines' colour: the grade over about 50 m, blended across each
+    // colour step (gradeBlended()), so it runs smoothly along the road and
+    // never flickers where a climb hovers round a step.
     auto edgeGrade = [&course](double distanceM) {
-        constexpr double kPieceM = 10.0;
-        const double middle = (std::floor(distanceM / kPieceM) + 0.5) * kPieceM;
         double sum = 0.0;
         for (const double offsetM : {-20.0, -10.0, 0.0, 10.0, 20.0})
-            sum += course.gradeAt(middle + offsetM);
+            sum += course.gradeAt(distanceM + offsetM);
         return sum / 5.0;
     };
     for (qsizetype index = 1; index < stations.size(); ++index) {
@@ -1803,7 +1818,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             }
             quad(near, far, side * kRoadHalfWidthM, side * vergeM, 0.02, verge);
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
-                 fade(RaceColours::grade(edgeGrade(near.distance)), kHaze, haze * 0.6));
+                 fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
         }
         QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
         asphalt.setAlpha(254);   // grain in the shader
@@ -2066,7 +2081,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg)));
     // By day the card's shadow map casts every shadow; after sunset riders
     // stand in a pool of shade instead.
-    const bool sunUp = daylight.sunElevationDeg > 2.0;
+    const double sunShare = sunShadowShareAt(daylight.sunElevationDeg);
     g_toonSun = toonSunFor(daylight);
     // The fans' cached bodies are lit for the light they were built in: the
     // golden hour in twentieths, the toon sun to about a degree.
@@ -2294,7 +2309,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         RiderMesh shade(m_gpuShadows, 1.0);
                         const QVector3D facingFlat = QVector3D(facing.x(), 0.0f, facing.z()).normalized();
                         contactShade(shade, feet + QVector3D(0.0f, 0.03f, 0.0f), facingFlat,
-                                     QVector3D::crossProduct(facingFlat, QVector3D(0, 1, 0)), 0.3, 0.36, sunUp ? 70 : 105);
+                                     QVector3D::crossProduct(facingFlat, QVector3D(0, 1, 0)), 0.3, 0.36, qRound(105.0 - 50.0 * sunShare));
                     }
                     const double fromYouM = along - yourDistance;
                     const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
@@ -2414,6 +2429,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         m_yourPedalPhase = levelPedals(m_yourPedalPhase);
     if (m_pedalPhases.size() != riders.size())
         m_pedalPhases = QVector<double>(riders.size(), 0.0);
+    if (m_poseShares.size() != riders.size())
+        m_poseShares = QVector<QPointF>(riders.size(), QPointF());
     if (m_shownLateralM.size() != riders.size()) {
         m_shownLateralM.resize(riders.size());
         for (qsizetype index = 0; index < riders.size(); ++index)
@@ -2435,8 +2452,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // now and then on the steep bits, a few seconds at a time.
     const double cadenceAgeSec = m_cadenceReadMs > 0 ? (QDateTime::currentMSecsSinceEpoch() - m_cadenceReadMs) / 1000.0
                                                      : 0.0;
+    const double ftpWatts = m_ftpWattsPerKg * you.riderKg;
     m_youStanding = RacePose::youStanding(m_youStanding, m_cadenceRpm, cadenceAgeSec, you.powerW > 0.0,
-                                          you.finishTimeSec.has_value(), course.gradeAt(you.distanceM));
+                                          you.finishTimeSec.has_value(), course.gradeAt(you.distanceM),
+                                          ftpWatts > 0.0 ? you.powerW / ftpWatts : 0.0);
     auto climbingOutOfTheSaddle = [&](int index) {
         if (riders.at(index).isYou)
             return m_youStanding;
@@ -2507,6 +2526,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);
+        if (rider.isYou)
+            m_yourGroundPx = groundOnScreen ? std::optional<QPointF>(groundOnScreen->first) : std::nullopt;
         if (!groundOnScreen)
             continue;
         const double slope = (height(distance + 3.0) - height(distance - 3.0)) / 6.0;
@@ -2517,6 +2538,22 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
+        {
+            // About 0.4 s to rise out of the saddle or sit down again.
+            constexpr double kPoseChangeSec = 0.4;
+            const double step = pedalStepSec / kPoseChangeSec;
+            QPointF &shares = m_poseShares[index];
+            auto towards = [step](double value, double target) {
+                return value < target ? std::min(target, value + step) : std::max(target, value - step);
+            };
+            shares.setX(towards(shares.x(), look.pose == Pose::Climbing ? 1.0 : 0.0));
+            shares.setY(towards(shares.y(), look.pose == Pose::Sprinting ? 1.0 : 0.0));
+            auto smooth = [](double share) { return share * share * (3.0 - 2.0 * share); };
+            const double total = shares.x() + shares.y();
+            const double scale = total > 1.0 ? 1.0 / total : 1.0;
+            look.climbShare = smooth(shares.x()) * scale;
+            look.sprintShare = smooth(shares.y()) * scale;
+        }
         if (rider.isYou && (m_cadenceRpm > 0 || m_cadenceReadMs > 0)) {
             look.pedalPhase = m_yourPedalPhase;   // still at 0 rpm: coasting
         } else {
@@ -2556,7 +2593,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
         const QString name = rider.name;
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
-                                            right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunUp, eye,
+                                            right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,
                                             pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
@@ -2611,6 +2648,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             m_ghostPedalPhase = std::fmod(m_ghostPedalPhase - 88.0 / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
             look.pedalPhase = ghostSpeed > 0.5 ? m_ghostPedalPhase : 0.0;
             look.pose = course.gradeAt(distance) >= 0.08 ? Pose::Climbing : Pose::Seated;
+            look.climbShare = look.pose == Pose::Climbing ? 1.0 : 0.0;
             const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
             const double shimmer = (0.82 + 0.12 * std::sin(QDateTime::currentMSecsSinceEpoch() / 260.0)) * nearCamera;
             // Tagged only once clear ahead of you, so the tag never sits on you.

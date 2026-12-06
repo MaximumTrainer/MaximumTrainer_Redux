@@ -967,6 +967,7 @@ void MainWindow::startSimulatedWorkout(const Workout &workout)
     }
     connect(w, &WorkoutDialog::setLoad, simHub, &SimulatorHub::setLoad);
     connect(w, &WorkoutDialog::setSlope, simHub, &SimulatorHub::setSlope);
+    connect(simHub, &SimulatorHub::signal_shift, w, &WorkoutDialog::shiftGear);
     connect(w, &WorkoutDialog::stopDecodingMsgHub, simHub, &SimulatorHub::stopDecodingMsg);
     w->enableTrainerControl();
 

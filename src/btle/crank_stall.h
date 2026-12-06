@@ -4,9 +4,9 @@
 #include <QtGlobal>
 
 /// Whether the crank has stopped, from a sensor's cumulative crank
-/// revolutions. A trainer works its cadence and power out from the flywheel,
-/// which keeps spinning, so both wind down for seconds after the rider stops;
-/// the crank count stops at once.
+/// revolutions (Cycling Power or Speed and Cadence service). A trainer works
+/// its cadence and power out from the flywheel, which keeps spinning, so both
+/// wind down for seconds after the rider stops; the crank count stops at once.
 class CrankStall
 {
 public:

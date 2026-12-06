@@ -69,6 +69,7 @@ void RaceSimulation::rideOn(RaceCourse road)
     Rider you = m_riders.constFirst();
     you.finishTimeSec.reset();
     you.draftingBehind = -1;
+    m_yourWheel = -1;
     you.draftReduction = 0.0;
     you.powerSaving = 0.0;
     you.ridersSheltering = 0;
@@ -158,7 +159,12 @@ void RaceSimulation::updateDrafting()
             // Wheels overlapping (beside, not behind): no shelter, so two riders
             // side by side never pull each other along.
             const double behind = std::clamp((gap - kSideBySideM) / (kBikeLengthM - kSideBySideM), 0.0, 1.0);
-            const double shelter = behind * RacePhysics::draftFade(std::max(0.01, gap - (kWheelGapM - 1.0)))
+            // You get a wheel's full draft anywhere on its tail, as in Zwift's
+            // bunch: with nobody holding you, a draft fading behind the sweet
+            // spot would drop you off a wheel your watts can hold.
+            constexpr double kStickyTailM = 4.0;
+            const double fadeGap = rider.isYou && gap < kStickyTailM ? std::min(gap, kWheelGapM) : gap;
+            const double shelter = behind * RacePhysics::draftFade(std::max(0.01, fadeGap - (kWheelGapM - 1.0)))
                 * RacePhysics::sideFade(ahead.lateralM - rider.lateralM);
             if (shelter <= 0.0)
                 continue;
@@ -210,6 +216,10 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
                 gaps.append(m_riders.at(index).distanceM - rider.distanceM + kOnWheelGapM);
         return wattsAtSpeedOf(rider, RacePhysics::draftReduction(gaps));
     };
+    // You, as in Zwift: nobody holds you back; with the watts for more speed
+    // you ride on through (updateDrafting() keeps your draft from fading on a wheel's tail).
+    if (me.isYou)
+        return plain;
     // The nearest wheel, unless it is letting a faster one go whose draft these
     // watts fully cover (a wheel you would lose again is not worth leaving this one for).
     // A gap opening in the line: the rider just in front of it is losing the wheel.
@@ -259,9 +269,42 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
 // Across the road: tuck in behind the wheel you sit on; pull out to pass one
 // you are faster than; otherwise move over behind a rider just ahead for the
 // shelter, if nobody sits there already. Never sideways into a rider beside you.
+// You: straight in behind the nearest wheel within reach for its draft,
+// keeping to it unless another is clearly nearer (no swapping between two);
+// none near, you hold your line. Riders never block you (you ride through).
+void RaceSimulation::steerYou(double dtSec)
+{
+    constexpr double kFromM = 0.3;          // a wheel at least this far ahead
+    constexpr double kClearlyNearerM = 2.0;
+    Rider &me = m_riders[0];
+    auto gapTo = [&](int index) { return m_riders.at(index).distanceM - me.distanceM; };
+    auto usable = [&](int index) {
+        if (index <= 0 || index >= m_riders.size() || m_riders.at(index).finishTimeSec)
+            return false;
+        const double gap = gapTo(index);
+        return gap > kFromM && gap < kShelterSeekM;
+    };
+    int nearest = -1;
+    for (int index = 1; index < m_riders.size(); ++index)
+        if (usable(index) && (nearest < 0 || gapTo(index) < gapTo(nearest)))
+            nearest = index;
+    if (!usable(m_yourWheel) || (nearest >= 0 && gapTo(nearest) < gapTo(m_yourWheel) - kClearlyNearerM))
+        m_yourWheel = nearest;
+    if (m_yourWheel < 0)
+        return;
+    const double target = std::clamp(m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
+    const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / kSteerEaseSec));
+    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -kSteerMps * dtSec, kSteerMps * dtSec),
+                             -kRoadHalfWidthM, kRoadHalfWidthM);
+}
+
 void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
 {
     Rider &me = m_riders[riderIndex];
+    if (me.isYou) {
+        steerYou(dtSec);
+        return;
+    }
     const auto isFree = [&](double lateral, double fromGapM, double toGapM) {
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &rider = m_riders.at(other);

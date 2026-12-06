@@ -1111,7 +1111,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const QVector3D level(0.0f, 1.0f, 0.0f);
     const float lowest = std::sin(qDegreesToRadians(kLowestShadowSunDeg));
     QVector3D toSun = frame.toSun.normalized();
-    const bool sunShadows = frame.sunUp && toSun.y() > std::sin(qDegreesToRadians(2.0f));
+    const bool sunShadows = frame.sunUp && frame.sunShadowShare > 0.0;
     if (sunShadows && toSun.y() < lowest) {
         const QVector3D flat = QVector3D(toSun.x(), 0.0f, toSun.z()).normalized();
         toSun = flat * std::sqrt(1.0f - lowest * lowest) + level * lowest;
@@ -1169,7 +1169,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             uniforms.cascadeBias.at(cascade) = (0.03f + 1.5f * texelM * slope) / depthRangeM;
             uniforms.cascadeDepth.at(cascade) = 1.0f / depthRangeM;
         }
-        uniforms.shadow = {1.0f, 0.5f / static_cast<float>(kCascadePx), 0.0f, 0.0f};
+        uniforms.shadow = {static_cast<float>(frame.sunShadowShare), 0.5f / static_cast<float>(kCascadePx), 0.0f, 0.0f};
         for (std::size_t cascade = 0; cascade < kSunCascades; ++cascade) {
             FrameUniforms &fromSun = sunUniforms.at(cascade);
             fromSun = uniforms;

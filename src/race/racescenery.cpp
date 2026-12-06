@@ -402,6 +402,15 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
             lowestM = std::min(lowestM, heightAt(corner));
         building.baseM = std::max(building.baseM, lowestM);
         building.footM = std::min(building.baseM, lowestM);
+        // Where the ground falls away under a house (a road cut below it), it
+        // has more storeys on the low side, as houses on a Ligurian hillside
+        // do, rather than standing on a tall blank plinth.
+        constexpr double kPlinthM = 1.0;
+        const double extraM = building.baseM - building.footM - kPlinthM;
+        if (extraM > 0.0) {
+            building.baseM -= extraM;
+            building.heightM += extraM;
+        }
     }
 }
 

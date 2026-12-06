@@ -113,6 +113,7 @@ private slots:
     void surroundings_buildingsStayOffTheRoad();
     void wheel_holdsUpToTheDraftSavingOnTheFlat();
     void bunch_holdsWeakerRidersThanOneWheelDoes();
+    void wheel_youSprintPastAtOnce();
     void heavierRider_atLowerWattsPerKg_holdsTheFlatButNotTheClimb();
     void mixedWeights_holdingAWheelCostsWhatThePhysicsSays_data();
     void mixedWeights_holdingAWheelCostsWhatThePhysicsSays();
@@ -1098,6 +1099,10 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     QVERIFY(!youStanding(true, 60, 0.5, true, true, 0.06));      // finished
     QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.01));   // slow cadence on the flat: easing off
     QVERIFY(!youStanding(true, 60, 0.5, true, false, -0.05));   // downhill: coasting
+    // On the flat with real power behind a slow cadence: pushing a big gear, out of the saddle.
+    QVERIFY(youStanding(false, 60, 0.5, true, false, 0.0, 1.2));
+    QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.0, 0.5));
+    QVERIFY(!youStanding(false, 60, 0.5, true, false, -0.07, 1.2));   // a fast descent: seated
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.
@@ -1264,9 +1269,29 @@ void TstRace::wheel_holdsUpToTheDraftSavingOnTheFlat()
     QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.0 * 74, 74, 3.0), 0);
 }
 
+// Nobody holds you back (Dec 6 ride: stuck behind a wheel in the sprint):
+// on a wheel, a sprint takes you past it within a few seconds.
+void TstRace::wheel_youSprintPastAtOnce()
+{
+    for (quint32 seed = 1; seed <= 5; ++seed) {
+        RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, kBikeKg, kCda);
+        race.addBot(RaceBot(QStringLiteral("Bot"), 3.0, 74, seed));
+        lineUp(race, 2.6 * 74, {2.0, 0.0});
+        const double startSec = race.elapsedSec();
+        while (race.elapsedSec() < startSec + 20)
+            race.step(0.04);
+        QVERIFY2(race.riders().at(1).distanceM - race.you().distanceM < 6.0, "kept the wheel");
+        race.setYourPower(9.0 * 74);
+        const double jumpSec = race.elapsedSec();
+        while (race.elapsedSec() < jumpSec + 5)
+            race.step(0.04);
+        QVERIFY2(race.you().distanceM > race.riders().at(1).distanceM, qPrintable(QStringLiteral("seed %1: still behind").arg(seed)));
+    }
+}
+
 void TstRace::bunch_holdsWeakerRidersThanOneWheelDoes()
 {
-    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.1 * 74, 74, 3.0, 6), 10);
+    QCOMPARE(seedsHoldingTheWheel(0.0, 74, 2.2 * 74, 74, 3.0, 6), 10);
     QCOMPARE(seedsHoldingTheWheel(0.0, 74, 1.6 * 74, 74, 3.0, 6), 0);
 }
 

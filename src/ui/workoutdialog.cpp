@@ -3554,11 +3554,19 @@ void WorkoutDialog::stepRace() {
         m_raceView->nextFrame();
         return;
     }
-    // A PC that cannot paint 30 a second gets an even 20 rather than an uneven mix.
+    // A PC that cannot paint 30 a second gets an even 20 rather than an uneven
+    // mix; one with room to spare (painting the panels and recording the
+    // course for the graphics card well under a frame) gets 60.
     const double paintMs = m_raceView->recentPaintMs();
-    const int frameMs = paintMs > kRaceSlowPaintMs ? kRaceSlowFrameMs
-        : paintMs < kRaceFastPaintMs              ? kRaceFrameMs
-                                                  : m_raceTimer->interval();
+    const double costMs = paintMs + m_raceView->gpuRecordMs();
+    m_raceCostMs = m_raceCostMs == 0.0 ? costMs : m_raceCostMs * 0.95 + costMs * 0.05;
+    const int current = m_raceTimer->interval();
+    int frameMs = paintMs > kRaceSlowPaintMs ? kRaceSlowFrameMs
+        : paintMs < kRaceFastPaintMs        ? kRaceFrameMs
+                                            : current;
+    if (frameMs == kRaceFrameMs
+        && (m_raceCostMs < kRaceSmoothCostMs || (current == kRaceSmoothFrameMs && m_raceCostMs < kRaceBackTo30CostMs)))
+        frameMs = kRaceSmoothFrameMs;
     if (m_raceTimer->interval() != frameMs) {
         qInfo() << "Course view frame time" << frameMs << "ms, painting takes" << paintMs << "ms";
         m_raceTimer->setInterval(frameMs);

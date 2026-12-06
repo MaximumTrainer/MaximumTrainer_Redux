@@ -3,6 +3,7 @@
 
 #include "crank_stall.h"
 #include <QHash>
+#include <QSet>
 #include <QObject>
 #include <QBluetoothDeviceInfo>
 #include <QBluetoothUuid>
@@ -202,13 +203,20 @@ private:
     // twice; the dedicated service wins so the workout sees one stream.
     bool    m_cpsPowerSeen          = false;
     bool    m_cscCadenceSeen        = false;
-    CrankStall m_powerCrank;   // the Cycling Power service's crank count, when it sends one
+    CrankStall m_crank;   // the crank count from the Cycling Power or Speed and Cadence service, when one sends it
     bool    m_crankStoppedLogged    = false;
     // Logs when each source's cadence or power stops (and starts) to show
     // which one lags when you stop pedalling: the trainer's speed/cadence
     // service, its FTMS data, its power service.
     void noteStop(const QString &source, int value);
     QHash<QString, int> m_lastBySource;
+    // What each stream sends, logged once a connection; and its readings of
+    // the last 30 s, logged when one drops to 0, to see how a trainer stops.
+    void noteFields(const QString &stream, quint16 flags, const QStringList &fields);
+    QSet<QString> m_fieldsLogged;
+    struct Reading { qint64 ms; int value; };
+    QHash<QString, QVector<Reading>> m_recentBySource;
+    qint64 m_traceLoggedMs = 0;
 
     // Latched once this connection has produced a heart-rate reading (via the
     // 0x180D service), so signal_trainerProvidesHr fires only once.
