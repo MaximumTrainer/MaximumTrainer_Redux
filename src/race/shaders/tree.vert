@@ -6,7 +6,9 @@ layout(location = 3) in vec4 tree;       // map metres east, north; ground eleva
 layout(location = 4) in float picture;
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
+layout(location = 2) out vec4 vSunMap;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 #include "toon.glsl"
 
 #include "treebody.glsl"

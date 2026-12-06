@@ -1,9 +1,11 @@
 #version 440
 layout(location = 0) in vec4 vColour;
 layout(location = 1) in vec2 vMap;
+layout(location = 2) in vec4 vSunMap;
 layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D cover;
 #include "frame.glsl"
+#include "shadow.glsl"
 #include "noise.glsl"
 #include "ground.glsl"
 #include "toon.glsl"
@@ -37,5 +39,5 @@ void main()
         float grainShown = 1.0 - smoothstep(0.03, 0.2, pixelM);
         colour *= (1.0 - 0.07 * mended) * (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
-    fragColour = vec4(colour, 1.0);
+    fragColour = vec4(sunShaded(colour, sunLit(vSunMap)), 1.0);
 }
