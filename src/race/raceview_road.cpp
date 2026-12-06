@@ -1762,6 +1762,22 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
     };
     auto pavementAt = [&](double distance, int side) { return pavementBeside(distance, side); };
+    // Where the centre line stops for a word painted across it (sorted along the road).
+    QVector<QPair<double, double>> centreGaps;
+    for (const RoadWord &word : roadWords(yourDistance - kCameraBackM - 10.0, yourDistance + 230.0))
+        if (std::abs(word.lateralM) < word.widthM / 2.0 + 0.2)
+            centreGaps.append({word.distanceM - 0.6, word.distanceM + word.lengthM + 0.6});
+    // The edge lines' colour: the grade over 50 m round a fixed 10 m piece
+    // of road, so it never flickers as the road's slices move past, nor
+    // flips back and forth where a climb hovers round a colour's threshold.
+    auto edgeGrade = [&course](double distanceM) {
+        constexpr double kPieceM = 10.0;
+        const double middle = (std::floor(distanceM / kPieceM) + 0.5) * kPieceM;
+        double sum = 0.0;
+        for (const double offsetM : {-20.0, -10.0, 0.0, 10.0, 20.0})
+            sum += course.gradeAt(middle + offsetM);
+        return sum / 5.0;
+    };
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const Station &near = stations.at(index - 1);
         const Station &far = stations.at(index);
@@ -1770,8 +1786,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             QColor verge = kGrassNear;
             // The verge takes the ground's own cover and light in the shader
             // (alpha under 253), read at fixed map spots like the terrain's,
-            // so it neither seams with the land nor swims as the slices move.
-            if (land && land->coverAt(near.ground + near.right * (side * (kRoadHalfWidthM + 6.0))) != Cover::Water)
+            // so it neither seams with the land nor swims as the slices move;
+            // water beside the road too, with its surf line at the shore.
+            if (land)
                 verge.setAlpha(1);
             // On a tight bend the inside verge would reach past the bend's
             // middle and fold back over the road: there it stops short.
@@ -1786,7 +1803,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             }
             quad(near, far, side * kRoadHalfWidthM, side * vergeM, 0.02, verge);
             quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
-                 fade(RaceColours::grade(course.gradeAt(near.distance)), kHaze, haze * 0.6));
+                 fade(RaceColours::grade(edgeGrade(near.distance)), kHaze, haze * 0.6));
         }
         QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
         asphalt.setAlpha(254);   // grain in the shader
@@ -1838,8 +1855,16 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         const auto lastDash = static_cast<qint64>(std::floor(far.distance / (2 * kDashM)));
         for (qint64 dashIndex = firstDash; dashIndex <= lastDash; ++dashIndex) {
             const double dashStart = static_cast<double>(dashIndex) * 2 * kDashM;
-            const double from = std::max(near.distance, dashStart);
+            double from = std::max(near.distance, dashStart);
             const double to = std::min(far.distance, dashStart + kDashM);
+            // The line stops where a word is painted across it, so its letters read.
+            for (const auto &[gapFrom, gapTo] : std::as_const(centreGaps)) {
+                if (gapTo <= from || gapFrom >= to)
+                    continue;
+                if (gapFrom > from && from >= 0.0)
+                    quad(between(from), between(gapFrom), -0.08, 0.08, 0.06, dashColour);
+                from = std::max(from, gapTo);
+            }
             if (to > from && from >= 0.0)
                 quad(between(from), between(to), -0.08, 0.08, 0.06, dashColour);
         }
@@ -1952,6 +1977,40 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         }
     }
     return frame;
+}
+
+QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
+{
+    constexpr double kWordSpacingM = 35.0;
+    // Only on a climb's upper part: from this share of the way up.
+    constexpr double kFromShareUp = 0.45;
+    static const std::array<const char *, 5> kCheers{"ALLEZ", "VAS-Y", "GO", "FORZA", "ALLEZ ALLEZ"};
+    const RaceCourse &course = m_race->course();
+    QVector<RoadWord> words;
+    for (auto slot = static_cast<qint64>(std::ceil(std::max(0.0, fromM) / kWordSpacingM)); slot * kWordSpacingM <= toM; ++slot) {
+        const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * 20.0;
+        const RaceCourse::NamedClimb *on = nullptr;
+        for (const RaceCourse::NamedClimb &climb : course.climbs())
+            if (distance > climb.startM + 50.0 && distance < climb.endM() - 10.0)
+                on = &climb;
+        if (!on || course.gradeAt(distance) < 0.05)
+            continue;
+        const double shareUp = std::clamp((distance - on->startM) / std::max(1.0, on->lengthM), 0.0, 1.0);
+        if (shareUp < kFromShareUp
+            || scatter(slot, 41) >= 0.2 + 0.5 * (shareUp - kFromShareUp) / (1.0 - kFromShareUp))
+            continue;
+        QString text;
+        const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(kCheers.size())) % kCheers.size();
+        if (scatter(slot, 44) < 0.55 && !m_riderName.isEmpty())
+            text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"), m_riderName);
+        else
+            text = QLatin1String(kCheers.at(pickCheer));
+        const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);
+        const double widthM = std::clamp(0.55 * static_cast<double>(text.size()), 1.6, 4.2);
+        const double lateral = (scatter(slot, 47) - 0.5) * 2.0 * std::max(0.0, kRoadHalfWidthM - 0.4 - widthM / 2.0);
+        words.append({distance, 2.6, lateral, widthM, text, paint});
+    }
+    return words;
 }
 
 // The riders, their shadows, numbers and name tags, the signs and the
@@ -2278,36 +2337,18 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
     }
 
-    // Words painted on the road up the climbs, as fans do for their riders:
-    // "ALLEZ" and your name, white or yellow, stretched along the
-    // road. Each stretch of road always has the same words (or none).
+    // Words painted on the road up the climbs (roadWords()).
     {
-        constexpr double kWordSpacingM = 35.0;
         constexpr double kWordsAheadM = 220.0;
         const double from = std::max(0.0, yourDistance - kCameraBackM);
         const double to = std::min(finishLine, yourDistance + kWordsAheadM);
-        static const std::array<const char *, 5> kCheers{"ALLEZ", "VAS-Y", "GO", "FORZA", "ALLEZ ALLEZ"};
-        for (auto slot = static_cast<qint64>(std::ceil(from / kWordSpacingM)); slot * kWordSpacingM <= to; ++slot) {
-            const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * 20.0;
-            const RaceCourse::NamedClimb *on = nullptr;
-            for (const RaceCourse::NamedClimb &climb : course.climbs())
-                if (distance > climb.startM + 50.0 && distance < climb.endM() - 10.0)
-                    on = &climb;
-            if (!on || course.gradeAt(distance) < 0.05)
-                continue;
-            const double nearTop = std::clamp((distance - on->startM) / std::max(1.0, on->lengthM), 0.0, 1.0);
-            if (scatter(slot, 41) >= 0.35 + 0.4 * nearTop)
-                continue;
-            QString text;
-            const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(kCheers.size())) % kCheers.size();
-            if (scatter(slot, 44) < 0.55 && !m_riderName.isEmpty())
-                text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"), m_riderName);
-            else
-                text = QLatin1String(kCheers.at(pickCheer));
-            const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);
-            const double widthM = std::clamp(0.55 * static_cast<double>(text.size()), 1.6, 4.2);
-            const double lengthM = 2.6;
-            const double lateral = (scatter(slot, 47) - 0.5) * 2.0 * std::max(0.0, kRoadHalfWidthM - 0.4 - widthM / 2.0);
+        for (const RoadWord &word : roadWords(from, to)) {
+            const double distance = word.distanceM;
+            const double widthM = word.widthM;
+            const double lengthM = word.lengthM;
+            const double lateral = word.lateralM;
+            const QString text = word.text;
+            const QColor paint = word.paint;
             // On the asphalt, which runs straight between the slices gpuFrame()
             // cuts it in (a climb's road bends up between them): the same slices here.
             auto onAsphalt = [&](double at, double acrossM) {

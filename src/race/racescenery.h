@@ -95,6 +95,11 @@ public:
     /// height grid, carved to the nearest road point, rose over the road on
     /// hillsides and hairpins and hid it (and the riders on it).
     void fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    /// Gives the road a dry bank: the fine cells along it (\a road, its
+    /// points on the map) that the map's coarse water reaches take the land
+    /// round them instead, so a pond or river never laps at the asphalt.
+    /// Call before fitToRoad(), which bakes the colours again.
+    void keepRoadDry(const QVector<QPointF> &road);
     /// A church from the map is a plain block with its steeple at its middle:
     /// give it a pitched roof and stand the tower at the end of the nave
     /// nearest the \a road, as a church's front faces the street.
