@@ -933,19 +933,22 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     if (body) {
         mesh.tube(at(0, 0, 0.84), at(0, 0, 1.4), 0.17, 0.18, shirt, near ? 8 : far ? 4 : 5);
         const QVector3D head = at(0.01, 0, 1.58);
-        mesh.ball(head, 0.105, skin, up, 1.0, near);
-        const bool cap = !far && scatter(seed, 5) < 0.3;
-        if (cap) {
-            mesh.ball(head + up * 0.05f, 0.112, kShirts.at(pick(6, kShirts.size())), up, 0.6, near);
-        } else if (!far && scatter(seed, 15) < 0.85) {
-            static const std::array<QColor, 5> kHair{QColor(0x2a, 0x1e, 0x16), QColor(0x4a, 0x32, 0x20), QColor(0x7a, 0x52, 0x2e),
-                                                     QColor(0xc8, 0x9a, 0x52), QColor(0x9a, 0x9a, 0x96)};
-            const QColor hair = kHair.at(pick(16, kHair.size()));
-            if (near)
-                mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, hair, up, 0.75, true);
-            else   // the same crown from afar in a tenth of the triangles
-                mesh.tube(head + up * 0.01f - facing * 0.018f, head + up * 0.115f - facing * 0.018f, 0.11, 0.05, hair, 5);
-        }
+        if (far)   // a few pixels high: a short prism reads as well as a ball
+            mesh.tube(head - up * 0.1f, head + up * 0.01f, 0.09, 0.105, skin, 3);
+        else
+            mesh.ball(head, 0.105, skin, up, 1.0, near);
+        // Cap or hair at every distance, so a head never changes as it comes closer.
+        static const std::array<QColor, 5> kHair{QColor(0x2a, 0x1e, 0x16), QColor(0x4a, 0x32, 0x20), QColor(0x7a, 0x52, 0x2e),
+                                                 QColor(0xc8, 0x9a, 0x52), QColor(0x9a, 0x9a, 0x96)};
+        const bool cap = scatter(seed, 5) < 0.3;
+        const bool hasHair = !cap && scatter(seed, 15) < 0.85;
+        const QColor crown = cap ? kShirts.at(pick(6, kShirts.size())) : kHair.at(pick(16, kHair.size()));
+        if (near && cap)
+            mesh.ball(head + up * 0.05f, 0.112, crown, up, 0.6, true);
+        else if (near && hasHair)
+            mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, crown, up, 0.75, true);
+        else if (cap || hasHair)   // the same crown from afar in a tenth of the triangles
+            mesh.tube(head + up * 0.01f - facing * 0.018f, head + up * 0.115f - facing * 0.018f, 0.11, 0.05, crown, far ? 3 : 5);
         // A face towards the road: eyes, brows and a mouth close up; from
         // further off just the eyes, as flat marks, so nothing pops in.
         const QColor ink(0x24, 0x1c, 0x18);
