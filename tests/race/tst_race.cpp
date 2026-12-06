@@ -99,6 +99,7 @@ private slots:
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
     void montRoyal_followsTheOfficialProfile();
+    void montRoyal_bothPassesMeetAtOneHeight();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_botsPedalAtARealCadence();
@@ -909,7 +910,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround()
 // between a hairpin's legs, where it stays down at the lower one).
 void TstRace::surroundings_roadSitsOnTheGround()
 {
-    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux")}) {
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -988,6 +989,23 @@ void TstRace::montRoyal_followsTheOfficialProfile()
     const double lapM = course.lapDistanceM();
     const double finishRiseM = course.points().constLast().elevationM - course.elevationAt(lapM - 600.0);
     QVERIFY2(finishRiseM > 12.0, qPrintable(QString::number(finishRiseM)));
+}
+
+void TstRace::montRoyal_bothPassesMeetAtOneHeight()
+{
+    // The lap crosses its own road at 0.5 km and again at 11.06 km, 6 m
+    // apart: two heights there drew one road floating over the other.
+    const RaceCourse course = loadCourse(QStringLiteral("mont-royal"));
+    const double gapM = std::abs(course.elevationAt(500.0) - course.elevationAt(11060.0));
+    QVERIFY2(gapM < 0.5, qPrintable(QString::number(gapM)));
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    for (const double atM : {480.0, 500.0, 11060.0}) {
+        const RaceCourse::Point point = course.pointAt(atM);
+        const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+        const double underM = point.elevationM - course.surroundings()->heightAt(map);
+        QVERIFY2(underM < 1.5, qPrintable(QStringLiteral("%1 m: road %2 m over the ground").arg(atM).arg(underM)));
+    }
 }
 
 void TstRace::surroundings_longchampSeesTheEiffelTower()

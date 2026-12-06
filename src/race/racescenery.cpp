@@ -382,6 +382,8 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     constexpr double kUnderRoadM = 0.3;
     constexpr double kBelowAllowedM = 0.6;
     constexpr double kCapReachM = 30.0;
+    constexpr double kCapFlatM = 2.0;
+    constexpr double kCapBankSlope = 0.4;
     constexpr int kPasses = 16;
     constexpr int kLowerOnlyPasses = 6;
     const Grid &grid = m_roadside;
@@ -399,8 +401,12 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
                 const QPointF offset = cell - point;
                 if (offset.x() * offset.x() + offset.y() * offset.y() > kCapReachM * kCapReachM)
                     continue;
+                // A bank may rise away from a road: a flat cap at the lower
+                // road's height left a road next to it, a few metres up, on
+                // a tall embankment (Mont-Royal at 0.5 km).
+                const double awayM = std::max(0.0, std::hypot(offset.x(), offset.y()) - kCapFlatM);
                 double &capM = cap[static_cast<qsizetype>(r) * grid.cols + c];
-                capM = std::min(capM, roadHeightsM.at(index) - kUnderRoadM);
+                capM = std::min(capM, roadHeightsM.at(index) - kUnderRoadM + kCapBankSlope * awayM);
             }
     }
     QVector<double> lower(m_roadsideHeights.size());

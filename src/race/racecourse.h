@@ -91,6 +91,9 @@ private:
         double toM = 0.0;
     };
     void findClimbs(const QVector<ClimbName> &names);
+    /// Where the route meets itself (a crossing, or a street ridden twice),
+    /// eases each pass to one shared height.
+    void levelWhereRouteMeets();
 
     QString m_id;
     QString m_name;

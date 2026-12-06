@@ -79,7 +79,7 @@ For everything about **using** the app — pairing sensors, finding / importing 
 |---------------------|
 | ![Workout player — video, interval graph, and live power, heart rate, and cadence](docs/assets/screenshots/screenshot_workout_running.png) |
 
-| Courses - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
+| Courses (Beta) - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
 |---------------------------------------------------------------------------|
 | ![Course in progress - near the top of Camillien-Houde on Mont-Royal between the fans, on a bot's wheel, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
