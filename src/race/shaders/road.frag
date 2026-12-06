@@ -4,6 +4,7 @@ layout(location = 1) in vec2 vMap;
 layout(location = 2) in vec4 vSunMap;
 layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D cover;
+layout(binding = 3) uniform sampler2D coverNormals;
 #include "frame.glsl"
 #include "shadow.glsl"
 #include "noise.glsl"
@@ -12,14 +13,14 @@ layout(binding = 1) uniform sampler2D cover;
 
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
 // 253 paving, below that the verge, which takes the ground's own cover and
-// light from the cover picture.
+// slope from the cover pictures.
 void main()
 {
     float pixelM = length(fwidth(vMap));
     float kind = floor(vColour.a * 255.0 + 0.5);
     vec3 colour = vColour.rgb;
     if (kind < 252.5) {
-        colour = coverColour(vMap) * (coverLight(vMap) * frame.roadside.w);
+        colour = coverColour(vMap) * groundLight(coverNormal(vMap));
         colour = toonColour(groundDetail(colour, vMap, pixelM));
         float haze = 1.0 - exp(-length(vMap - frame.originEye.zw) / frame.params.w);
         colour = mix(colour, frame.hazeColour.rgb, haze);

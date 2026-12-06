@@ -16,7 +16,6 @@
 #include "courseterrainmesh.h"
 #include "raceview.h"
 class QRhiBuffer;
-class QRhiRenderBuffer;
 class QRhiRenderPassDescriptor;
 class QRhiTextureRenderTarget;
 class QRhiResourceUpdateBatch;
@@ -53,6 +52,9 @@ private:
         QVector<RaceView::GpuTree> trees;
     };
     void buildScene(PreparedScene prepared);
+    /// The ground tiles in view, at the detail their distance calls for, as
+    /// index ranges (first, count) to draw.
+    QVector<QPair<quint32, quint32>> visibleTerrain(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection) const;
 
     RaceView *m_view;
     QFuture<PreparedScene> m_prepared;
@@ -61,6 +63,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_skyVertices;
     std::unique_ptr<QRhiBuffer> m_terrainVertices;
     std::unique_ptr<QRhiBuffer> m_terrainIndices;
+    QVector<CourseTerrainMesh::Tile> m_terrainTiles;
     std::unique_ptr<QRhiBuffer> m_roadVertices;
     // One set over the frame's uniforms per pipeline: OpenGL sends a set's
     // uniforms again only when the set changes between draws, and pipelines
@@ -68,20 +71,23 @@ private:
     std::vector<std::unique_ptr<QRhiShaderResourceBindings>> m_pipelineBindings;
     // The ground along the road: its cover, a pixel a cell of the fine grid.
     std::unique_ptr<QRhiTexture> m_coverTexture;
+    std::unique_ptr<QRhiTexture> m_coverNormals;   // the ground's normal there, for the verge's light
     std::unique_ptr<QRhiSampler> m_coverSampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;
-    // The sun's shadow map: the depth the sun sees round you, drawn first each frame.
-    std::unique_ptr<QRhiTexture> m_sunTexture;
-    std::unique_ptr<QRhiRenderBuffer> m_sunDepthBuffer;
+    // The sun's shadow atlas, drawn first each frame: the depth the sun sees
+    // over each of four slices of the view (cascades), a square of it each.
+    static constexpr int kSunCascades = 4;
+    std::unique_ptr<QRhiTexture> m_sunTexture;   // a depth texture, read with the card's own compare
     std::unique_ptr<QRhiTextureRenderTarget> m_sunTarget;
     std::unique_ptr<QRhiRenderPassDescriptor> m_sunPass;
     std::unique_ptr<QRhiSampler> m_sunSampler;
-    std::unique_ptr<QRhiBuffer> m_sunUniforms;
-    std::unique_ptr<QRhiGraphicsPipeline> m_sunRiderPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> m_sunBuildingPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> m_sunPropPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> m_sunTreePipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> m_sunLandmarkPipeline;
+    std::array<std::unique_ptr<QRhiBuffer>, kSunCascades> m_sunUniforms;   // the frame seen from the sun, each cascade
+    // A pipeline of the sun's pass, and its set over each cascade's uniforms.
+    struct SunPipeline {
+        std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+        std::array<QRhiShaderResourceBindings *, kSunCascades> bindings{};
+    };
+    SunPipeline m_sunRiders, m_sunBuildings, m_sunProps, m_sunTrees, m_sunLandmarks, m_sunTerrain, m_sunGrass, m_sunPanels;
     std::array<float, 4> m_roadside{};
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
@@ -103,6 +109,28 @@ private:
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
     };
     std::array<TreeKindDraw, 9> m_treeKinds{};
+    // Each frame only the trees in view go to the card, near ones with their
+    // near shape, far ones with their far one; and those that may shade the
+    // sun's shadow map, for its pass. One buffer: near, far, then the sun's.
+    QVector<RaceView::GpuTree> m_trees;   // every tree, sorted by kind
+    struct TreeShapes {
+        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0;   // vertices
+    };
+    std::array<TreeShapes, 9> m_treeShapeRanges{};
+    struct TreeRun {
+        quint32 first = 0, count = 0;   // instances in m_visibleTrees
+    };
+    std::array<TreeRun, 9> m_nearTrees{}, m_farTrees{};
+    std::array<std::array<TreeRun, 9>, kSunCascades> m_sunTreeRuns{};
+    quint32 m_nearTreeTotal = 0;
+    std::unique_ptr<QRhiBuffer> m_visibleTrees;
+    quint32 m_visibleTreeCapacity = 0;
+    /// Picks this frame's trees into \a picked, filling the runs above:
+    /// those \a viewProjection sees, and those each of the first
+    /// \a sunCascades of \a sunViewProjections sees.
+    void pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
+                   const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades,
+                   QVector<RaceView::GpuTree> &picked);
     // A soft dark disc on the ground under each nearby tree, multiplied in.
     std::unique_ptr<QRhiGraphicsPipeline> m_treeShadowPipeline;
     std::unique_ptr<QRhiBuffer> m_treeShadowDisc;
@@ -110,7 +138,17 @@ private:
     quint32 m_treeCount = 0;
     quint64 m_treeTriangles = 0;   // drawn (near and far shapes both counted)
     std::unique_ptr<QRhiGraphicsPipeline> m_buildingPipeline;
-    std::unique_ptr<QRhiBuffer> m_buildingVertices;
+    std::unique_ptr<QRhiBuffer> m_buildingVertices;   // grouped by square of the map
+    // A square of the map's buildings: its box (base elevations, and the
+    // tallest wall over them) and its vertices, drawn only when in view.
+    struct BuildingBlock {
+        float minEastM = 0.0f, minNorthM = 0.0f, minBaseM = 0.0f;
+        float maxEastM = 0.0f, maxNorthM = 0.0f, maxBaseM = 0.0f, tallestM = 0.0f;
+        quint32 firstVertex = 0, vertexCount = 0;
+    };
+    QVector<BuildingBlock> m_buildingBlocks;
+    /// The blocks \a viewProjection (the camera's or a cascade's) sees, as merged vertex ranges.
+    QVector<QPair<quint32, quint32>> pickBuildings(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection) const;
     quint32 m_buildingVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_propPipeline;
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's

@@ -19,6 +19,7 @@
         <file alias="treeshadow.vert.qsb">shaders/treeshadow.vert.qsb</file>
         <file alias="treeshadow.frag.qsb">shaders/treeshadow.frag.qsb</file>
         <file alias="sundepth.frag.qsb">shaders/sundepth.frag.qsb</file>
+        <file alias="sunpanel.frag.qsb">shaders/sunpanel.frag.qsb</file>
         <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
         <file alias="tree.frag.qsb">shaders/tree.frag.qsb</file>
         <file alias="shape.vert.qsb">shaders/shape.vert.qsb</file>

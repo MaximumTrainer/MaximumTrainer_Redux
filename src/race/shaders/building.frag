@@ -115,9 +115,6 @@ void main()
         float edge = 1.0 - clamp((vLook.y - 1.4 * slopePx) / slopePx + 0.5, 0.0, 1.0);
         colour = mix(colour, vColour.rgb * 0.35, 0.7 * edge * (1.0 - smoothstep(150.0, 300.0, vDistance)));
     }
-    // The golden hour: walls facing the sun warm, the others cooler (as toonLight()).
-    if (windows > -1.5 && vWall.z > 0.0)
-        colour *= mix(vec3(1.0), mix(vec3(0.88, 0.92, 1.06), vec3(1.12, 1.0, 0.82), smoothstep(-0.2, 0.3, vLook.y)), frame.grade.x);
     // Shadows cast on it; a wall turned from the sun is in its own shade already.
     float lit = sunLit(vSunMap);
     if (windows > -1.5 && vWall.z > 0.0)

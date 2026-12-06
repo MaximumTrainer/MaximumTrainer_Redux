@@ -320,6 +320,24 @@ QVector3D skyDirection(double azimuthDeg, double elevationDeg)
             static_cast<float>(-std::cos(azimuth) * std::cos(elevation))};
 }
 
+// Where the toon light comes from: the sun, never lower than 12 degrees
+// (faces would all turn dark at once) nor higher than 65 (walls would lose
+// their lit side); after sunset a soft moonlight from the north-west.
+QVector3D toonSunFor(const DayLight &daylight)
+{
+    const QVector3D sun = skyDirection(daylight.sunAzimuthDeg, std::clamp(daylight.sunElevationDeg, 12.0, 65.0));
+    const QVector3D moon = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+    const double night = std::clamp((2.0 - daylight.sunElevationDeg) / 8.0, 0.0, 1.0);
+    return (sun * static_cast<float>(1.0 - night) + moon * static_cast<float>(night)).normalized();
+}
+
+// A unit vector's bytes for the graphics card: each axis -1..1 as 0..255.
+quint32 packNormal(const QVector3D &normal)
+{
+    auto byte = [](float value) { return static_cast<quint32>(std::clamp(std::lround((value * 0.5f + 0.5f) * 255.0f), 0L, 255L)); };
+    return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
+}
+
 enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
@@ -459,10 +477,12 @@ double nightAt(double sunElevationDeg)
 // The course's toon light (shaders/toon.glsl): a face in the sun or in a
 // cool shade, a narrow soft band between them; warm and cool in the golden
 // hour. A colour multiplier.
+// Where the toon light comes from this frame (toonSunFor()); riders and fans are lit on the GUI thread.
+QVector3D g_toonSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
+
 QVector3D toonLight(const QVector3D &normal, double golden)
 {
-    static const QVector3D kToonSun = QVector3D(-0.45f, 0.77f, -0.45f).normalized();
-    const double facing = QVector3D::dotProduct(normal, kToonSun);
+    const double facing = QVector3D::dotProduct(normal, g_toonSun);
     const double t = std::clamp((facing - 0.02) / 0.14, 0.0, 1.0);
     const double sunny = t * t * (3.0 - 2.0 * t);
     const double sky = 0.5 + 0.5 * normal.y();
@@ -606,6 +626,30 @@ private:
     float m_inkM = 0.0f;
 };
 
+// A light shade on the ground where a body meets it, \a alongR by \a acrossR
+// round \a centre: a crisp core and a fainter band round it, as a painted
+// shadow. Drawn with the shadows, so overlapping ones darken the ground once.
+template <typename Mesh>
+void contactShade(Mesh &mesh, const QVector3D &centre, const QVector3D &along, const QVector3D &across, double alongR,
+                  double acrossR, int alpha)
+{
+    constexpr int kSteps = 24;
+    constexpr double kCore = 0.72;
+    auto at = [&](double scale, int step) {
+        const double angle = step * 2.0 * M_PI / kSteps;
+        return centre + along * static_cast<float>(alongR * scale * std::cos(angle))
+            + across * static_cast<float>(acrossR * scale * std::sin(angle));
+    };
+    const QColor core(0, 0, 0, alpha);
+    const QColor rim(0, 0, 0, alpha / 2);
+    for (int step = 0; step < kSteps; ++step) {
+        mesh.flat(centre, at(kCore, step), at(kCore, step + 1), core);
+        mesh.flat(at(kCore, step), at(1.0, step), at(1.0, step + 1), rim);
+        mesh.flat(at(kCore, step), at(1.0, step + 1), at(kCore, step + 1), rim);
+    }
+}
+
+
 // Where a solid rider's race number and name tag go.
 struct RiderMarks {
     QVector3D backCentre;   // on the jersey, between the hips and the shoulders
@@ -658,16 +702,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    // In the sun the shadow map casts the rider's shadow; without it (night) a
-    // pool of shade under the bike, drawn as shadows, which darken the road
-    // only once where they overlap.
-    constexpr int kShadowAlpha = 100;
-    if (!look.ghost && !sunUp) {
+    // In the sun the shadow map casts the rider's shadow, and a light shade
+    // grounds the wheels; without it (night) a wider pool of shade.
+    if (!look.ghost) {
         QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
         RiderMesh pool(shade, opacity);
-        for (int step = 0; step < 24; ++step)
-            pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step),
-                      ring(0.75, 0.3, kOverRoadM, step + 1), QColor(0, 0, 0, kShadowAlpha));
+        contactShade(pool, ring(0, 0, kOverRoadM, 0), forward, QVector3D::crossProduct(forward, level).normalized(),
+                     sunUp ? 0.62 : 0.78, sunUp ? 0.24 : 0.31, sunUp ? 70 : 105);
     }
     if (look.drafting)
         for (int step = 0; step < 24; ++step) {
@@ -1080,11 +1121,11 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
         const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
-                          int wallFloors, double sun) {
+                          int wallFloors, double roofSlopeM, quint32 normalRgba) {
             m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
                                    rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
-                                   static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(sun),
-                                   rowHouse ? 1.0f : 0.0f, static_cast<float>(wallHeightM), shutterRgba});
+                                   static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(roofSlopeM),
+                                   rowHouse ? 1.0f : 0.0f, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
         };
         for (qsizetype index = 0; index < count; ++index) {
             if (building.hiddenWalls.value(index, false))
@@ -1095,20 +1136,20 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const double wallM = std::hypot(edge.x(), edge.y());
             if (wallM < 0.01)
                 continue;
-            const double sun = (edge.y() * -0.6 + -edge.x() * 0.8) / wallM;
             const QVector3D wallNormal(static_cast<float>(edge.y() / wallM), 0.0f, static_cast<float>(edge.x() / wallM));
-            // Built once: the golden hour is added in the shader.
-            const quint32 rgba = packColour(toonLit(wall, wallNormal, 0.0));
+            // Lit in the shader, by the sun of the moment.
+            const quint32 rgba = packColour(wall);
+            const quint32 normalRgba = packNormal(wallNormal);
             // Towers get a band of glass along each floor; houses separate windows.
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = across;
-            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, sun);
-            corner(to, rgba, wallM, belowM, wallM, windows, wallFloors, sun);
-            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
-            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, sun);
-            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, sun);
-            corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, sun);
+            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+            corner(to, rgba, wallM, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+            corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
 
             // What stands out from the wall: plain coloured faces, given by
             // (share along the wall, metres above the base, metres out).
@@ -1122,7 +1163,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                                              std::size_t(3)}) {
                     const auto &[u, upM, outM] = spots.at(at);
                     corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + 1.0, railTopM + 1.0,
-                           railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0);
+                           railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0, normalRgba);
                 }
             };
             for (const auto &shop : building.shopfronts) {
@@ -1231,7 +1272,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 const QVector3D middle = (a + b) / 2.0f;
                 if (QVector3D::dotProduct(normal, QVector3D(middle.x() - apex.x(), 0.0f, middle.z() - apex.z())) < 0.0f)
                     normal = -normal;
-                const quint32 rgba = packColour(toonLit(roof, normal.normalized(), 0.0));
+                const quint32 rgba = packColour(roof);
+                const quint32 normalRgba = packNormal(normal.normalized());
                 // Tiles: metres along the eave and up the slope (in the sun's slot); wall length -1 marks a tiled roof.
                 const QPointF eave = to - from;
                 const double eaveM = std::hypot(eave.x(), eave.y());
@@ -1240,15 +1282,15 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 const double apexAlongM = toApex.x() * eaveDirection.x() + toApex.y() * eaveDirection.y();
                 const double slopeM = std::hypot(std::hypot(toApex.x() - eaveDirection.x() * apexAlongM,
                                                             toApex.y() - eaveDirection.y() * apexAlongM), roofM);
-                corner(from, rgba, 0.0, wallHeightM, -1.0, -1.0, 0, 0.0);
-                corner(to, rgba, eaveM, wallHeightM, -1.0, -1.0, 0, 0.0);
-                corner(building.centre, rgba, apexAlongM, wallHeightM + roofM, -1.0, -1.0, 0, slopeM);
+                corner(from, rgba, 0.0, wallHeightM, -1.0, -1.0, 0, 0.0, normalRgba);
+                corner(to, rgba, eaveM, wallHeightM, -1.0, -1.0, 0, 0.0, normalRgba);
+                corner(building.centre, rgba, apexAlongM, wallHeightM + roofM, -1.0, -1.0, 0, slopeM, normalRgba);
             }
         } else {
             const quint32 rgba = packColour(roof);
             for (qsizetype index = 1; index + 1 < count; ++index)
                 for (const qsizetype at : {qsizetype(0), index, index + 1})
-                    corner(footprint.at(at), rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0);
+                    corner(footprint.at(at), rgba, 0.0, wallHeightM, 0.0, -1.0, 0, 0.0, packNormal(QVector3D(0.0f, 1.0f, 0.0f)));
         }
     }
     return m_gpuBuildings;
@@ -1652,6 +1694,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.tint = daylight.tint;
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
+    frame.toonSun = toonSunFor(daylight);
     frame.golden = goldenHourAt(daylight.sunElevationDeg);
     frame.night = nightAt(daylight.sunElevationDeg);
     const double low = std::clamp(1.0 - daylight.sunElevationDeg / 20.0, 0.0, 1.0);   // redder near the horizon
@@ -1917,6 +1960,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 {
     m_gpuRiders.clear();
     m_gpuRidersSeeThrough.clear();
+    m_gpuSeeThroughCasters = 0;
     m_gpuShadows.clear();
     m_gpuPanels.clear();
     const QRectF area(QPointF(0, 0), areaPx);
@@ -1964,8 +2008,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // By day the card's shadow map casts every shadow; after sunset riders
     // stand in a pool of shade instead.
     const bool sunUp = daylight.sunElevationDeg > 2.0;
-    // The fans' cached bodies are lit for the light they were built in.
-    const auto fanLight = static_cast<int>(std::lround(goldenHourAt(daylight.sunElevationDeg) * 20.0));
+    g_toonSun = toonSunFor(daylight);
+    // The fans' cached bodies are lit for the light they were built in: the
+    // golden hour in twentieths, the toon sun to about a degree.
+    auto rounded = [](float value) { return static_cast<qint64>(std::lround((value + 1.0f) * 50.0f)); };
+    const qint64 fanLight = static_cast<qint64>(std::lround(goldenHourAt(daylight.sunElevationDeg) * 20.0))
+        + 21 * (rounded(g_toonSun.x()) + 101 * (rounded(g_toonSun.y()) + 101 * rounded(g_toonSun.z())));
     if (fanLight != m_fanLight) {
         m_fanBodies.clear();
         m_fanLight = fanLight;
@@ -2183,6 +2231,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
+                    if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
+                        RiderMesh shade(m_gpuShadows, 1.0);
+                        const QVector3D facingFlat = QVector3D(facing.x(), 0.0f, facing.z()).normalized();
+                        contactShade(shade, feet + QVector3D(0.0f, 0.03f, 0.0f), facingFlat,
+                                     QVector3D::crossProduct(facingFlat, QVector3D(0, 1, 0)), 0.3, 0.36, sunUp ? 70 : 105);
+                    }
                     const double fromYouM = along - yourDistance;
                     const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
                     const float fromEyeM = (feet - eye).length();
@@ -2289,7 +2343,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                     fit.translate(-ink.center().x(), -ink.center().y());
                                     face.setRenderHint(QPainter::Antialiasing);
                                     face.fillPath(fit.map(path), paint);
-                                }});
+                                }, false});
         }
     }
 
@@ -2375,6 +2429,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const auto top = static_cast<float>((4.0 + heightPx) / pxPerM);
         const QVector3D upward(0, 1, 0);
         GpuPanel panel;
+        panel.casts = false;
         panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
                          over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
         panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
@@ -2469,6 +2524,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const QVector3D across = marks.across * kHalfWidthM;
             const QVector3D along = marks.backUp * kHalfHeightM;
             GpuPanel bib;
+            bib.casts = false;
             bib.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
             const int number = look.number;
             bib.key = QStringLiteral("bib|%1").arg(number);
@@ -2489,6 +2545,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (tagged && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name, false);
     }
+
+    m_gpuSeeThroughCasters = m_gpuRidersSeeThrough.size();
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM();

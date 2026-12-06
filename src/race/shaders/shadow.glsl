@@ -1,26 +1,48 @@
-// The sun's shadow map: what the sun sees, the nearest depth packed in rgb.
-// Needs frame.glsl first.
-layout(binding = 2) uniform sampler2D sunDepth;
+// The sun's shadow atlas: four cascades, each a square of it holding the
+// depth the sun sees over a slice of the view. The card compares a depth
+// with it and blends the answer between texels. Needs frame.glsl first.
+layout(binding = 2) uniform sampler2DShadow sunDepth;
 
-float sunDepthAt(vec2 at)
+// How much of the sun cascade \a cascade sees reaching a world point: four
+// compared, blended taps half a texel apart (a tent three texels wide),
+// kept inside the cascade's own square.
+float cascadeLit(int cascade, vec3 world, float ownM)
 {
-    return dot(texture(sunDepth, at).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+    vec3 at = (frame.sunShadow[cascade] * vec4(world, 1.0)).xyz;
+    if (at.z >= 1.0)
+        return 1.0;
+    float texel = frame.shadow.y;
+    float depth = at.z - frame.cascadeBias[cascade] - ownM * frame.cascadeDepth[cascade];
+    // The point's own square of the atlas: taps never reach a neighbour's.
+    vec2 square = floor(clamp(at.xy, 0.0, 0.9999) * 2.0) * 0.5;
+    vec2 lowest = square + 1.5 * texel;
+    vec2 highest = square + 0.5 - 1.5 * texel;
+    float lit = 0.0;
+    for (int across = 0; across < 2; ++across)
+        for (int up = 0; up < 2; ++up) {
+            vec2 tap = clamp(at.xy + (vec2(float(across), float(up)) - 0.5) * texel, lowest, highest);
+            lit += texture(sunDepth, vec3(tap, depth));
+        }
+    return lit / 4.0;
 }
 
-// How much of the sun reaches a point (sunMapPoint()): 1 all of it, 0 none;
-// softened over a texel each way, and fading out towards the map's edge.
+// How much of the sun reaches a receiver (sunMapPoint()): 1 all of it, 0
+// none. The cascade by the fragment's depth in the view, blending into the
+// next over the last tenth of its slice; the last fades out at its end.
 float sunLit(vec4 sunMap)
 {
-    vec2 edge = abs(sunMap.xy - 0.5) * 2.0;
-    float reach = frame.shadow.x * (1.0 - smoothstep(0.8, 0.97, max(edge.x, edge.y)));
-    if (reach <= 0.0 || sunMap.z >= 1.0)
+    if (frame.shadow.x <= 0.0 || sunMap.w < -0.5)
         return 1.0;
-    float depth = sunMap.z - frame.shadow.z - sunMap.w * frame.shadow.w;
-    float lit = 0.0;
-    for (int across = -1; across <= 1; ++across)
-        for (int up = -1; up <= 1; ++up)
-            lit += depth > sunDepthAt(sunMap.xy + vec2(float(across), float(up)) * frame.shadow.y) ? 0.0 : 1.0;
-    return mix(1.0, lit / 9.0, reach);
+    float viewDepth = 1.0 / gl_FragCoord.w;
+    if (viewDepth >= frame.cascadeFar.w)
+        return 1.0;
+    int cascade = viewDepth < frame.cascadeFar.x ? 0 : viewDepth < frame.cascadeFar.y ? 1 : viewDepth < frame.cascadeFar.z ? 2 : 3;
+    float far = frame.cascadeFar[cascade];
+    float lit = cascadeLit(cascade, sunMap.xyz, sunMap.w);
+    float blend = smoothstep(0.9 * far, far, viewDepth);
+    if (blend > 0.0)
+        lit = mix(lit, cascade < 3 ? cascadeLit(cascade + 1, sunMap.xyz, sunMap.w) : 1.0, blend);
+    return lit;
 }
 
 // A colour in the shade cast on it: the toon shade's cool tone (toonLight()).
