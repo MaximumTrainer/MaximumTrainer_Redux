@@ -143,7 +143,7 @@ private slots:
         QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.55;
         QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 0.50;
         QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 0.45;
-        QTest::newRow("milan finish crowd") << QStringLiteral("milan-sanremo") << 250.0 << 0.90;
+        QTest::newRow("milan finish crowd") << QStringLiteral("milan-sanremo") << 250.0 << 0.95;   // fans have faces
     }
 
     void paintCost() {

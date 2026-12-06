@@ -934,8 +934,40 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         mesh.tube(at(0, 0, 0.84), at(0, 0, 1.4), 0.17, 0.18, shirt, near ? 8 : far ? 4 : 5);
         const QVector3D head = at(0.01, 0, 1.58);
         mesh.ball(head, 0.105, skin, up, 1.0, near);
-        if (!far && scatter(seed, 5) < 0.3)
+        const bool cap = !far && scatter(seed, 5) < 0.3;
+        if (cap) {
             mesh.ball(head + up * 0.05f, 0.112, kShirts.at(pick(6, kShirts.size())), up, 0.6, near);
+        } else if (!far && scatter(seed, 15) < 0.85) {
+            static const std::array<QColor, 5> kHair{QColor(0x2a, 0x1e, 0x16), QColor(0x4a, 0x32, 0x20), QColor(0x7a, 0x52, 0x2e),
+                                                     QColor(0xc8, 0x9a, 0x52), QColor(0x9a, 0x9a, 0x96)};
+            const QColor hair = kHair.at(pick(16, kHair.size()));
+            if (near)
+                mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, hair, up, 0.75, true);
+            else   // the same crown from afar in a tenth of the triangles
+                mesh.tube(head + up * 0.01f - facing * 0.018f, head + up * 0.115f - facing * 0.018f, 0.11, 0.05, hair, 5);
+        }
+        // A face towards the road: eyes, brows and a mouth close up; from
+        // further off just the eyes, as flat marks, so nothing pops in.
+        const QColor ink(0x24, 0x1c, 0x18);
+        const QVector3D front = head + facing * 0.097f;
+        if (near) {
+            for (const float eye : {-1.0f, 1.0f}) {
+                mesh.ball(front + side * (eye * 0.036f) + up * 0.018f, 0.014, ink, up, 1.0, false);
+                if (!cap)
+                    mesh.tube(front + side * (eye * 0.022f) + up * 0.046f - facing * 0.004f,
+                              front + side * (eye * 0.054f) + up * 0.04f - facing * 0.012f, 0.007, 0.006, ink, 3);
+            }
+            const float smile = cheer > 0.0 ? 0.012f : 0.004f;
+            const QVector3D mouth = front + up * -0.038f - facing * 0.004f;
+            mesh.tube(mouth - side * 0.026f + up * smile, mouth, 0.007, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
+            mesh.tube(mouth, mouth + side * 0.026f + up * smile, 0.008, 0.007, QColor(0x8a, 0x3a, 0x34), 3);
+        } else if (!far) {
+            for (const float eye : {-1.0f, 1.0f}) {
+                const QVector3D centre = front + facing * 0.006f + side * (eye * 0.036f) + up * 0.018f;
+                mesh.flat(centre + up * 0.018f, centre - side * 0.014f, centre - up * 0.018f, ink);
+                mesh.flat(centre + up * 0.018f, centre - up * 0.018f, centre + side * 0.014f, ink);
+            }
+        }
     }
     if (part == FanPart::Body)
         return;
@@ -2477,7 +2509,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
-        const double from = std::max(firstDistance, yourDistance - kCameraBackM);
+        // Well behind you too: round a bend the camera still sees them.
+        constexpr double kCrowdBehindM = 40.0;
+        const QVector3D looking = (pose.target - eye).normalized();
+        const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
         // Where the world's origin (you) lies from a fixed spot on the map.
         const QVector3D fixedSpot(static_cast<float>(origin.x()), static_cast<float>(originElevation * kElevationScale),
@@ -2534,6 +2569,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
+                    // Behind the camera only matters in a bend, when they are in view.
+                    if (along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
+                        continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
                         RiderMesh shade(m_gpuShadows, 1.0);
                         const QVector3D facingFlat = QVector3D(facing.x(), 0.0f, facing.z()).normalized();
