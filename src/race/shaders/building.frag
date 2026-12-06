@@ -117,10 +117,16 @@ void main()
     float slopePx = max(fwidth(vLook.y), 1e-4);
     vec3 colour = vColour.rgb;
     float windows = vWall.w;
-    // An iron railing: bars 0.6 m apart under a top rail, once a metre is 7 pixels.
-    if (windows < -1.5 && 1.0 / alongPx >= 7.0) {
+    // An iron railing: bars 0.6 m apart under a top rail. Far off a solid
+    // panel; from 3 to 7 pixels a metre its gaps open by an ordered dither,
+    // so it turns into bars gradually rather than all at once.
+    float openShare = smoothstep(3.0, 7.0, 1.0 / alongPx);
+    if (windows < -1.5 && openShare > 0.0) {
         float barM = abs(fract(vWall.x / 0.6 + 0.5) - 0.5) * 0.6;
-        if (barM > 0.03 && vWall.y < vWall.z - 0.08)
+        ivec2 cell = ivec2(gl_FragCoord.xy) % 4;
+        const float kBayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+        float threshold = (kBayer[cell.y * 4 + cell.x] + 0.5) / 16.0;
+        if (barM > 0.03 && vWall.y < vWall.z - 0.08 && threshold < openShare)
             discard;
         if (vWall.y >= vWall.z - 0.08)
             colour = vec3(0.204, 0.212, 0.227);

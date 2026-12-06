@@ -175,6 +175,7 @@ public:
     /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
     struct GpuProp {
         float eastM, northM, elevationM, kind;
+        float riseM = 0.0f;   // up a metre along its own length: a fence follows the ground
     };
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;

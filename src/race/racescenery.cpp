@@ -1,5 +1,6 @@
 #include "racescenery.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -52,12 +53,12 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_heights = readHeights(terrain.value(QStringLiteral("heights")), *terrainGrid, 1.0);
     if (result.m_heights.isEmpty())
         return std::nullopt;
-    result.m_light = lightOf(result.m_heights, *terrainGrid);
-
     const QByteArray coarse = unpack(cover.value(QStringLiteral("classes")));
     if (coarse.size() != cells)
         return std::nullopt;
     result.m_cover = QVector<quint8>(coarse.cbegin(), coarse.cend());
+    levelWater(result.m_heights, result.m_cover, *terrainGrid, 1);
+    result.m_light = lightOf(result.m_heights, *terrainGrid);
 
     result.m_roadside = *roadsideGrid;
     const QByteArray fine = unpack(roadside.value(QStringLiteral("classes")));
@@ -67,6 +68,8 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_roadsideHeights = readHeights(roadside.value(QStringLiteral("heights")), *roadsideGrid, 0.5);
     if (result.m_roadsideHeights.isEmpty())
         return std::nullopt;
+    constexpr int kWaterReachCells = 2;   // 40 m on the 20 m grid
+    levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid, kWaterReachCells);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
     result.m_highestM = *std::max_element(result.m_heights.cbegin(), result.m_heights.cend());
@@ -222,6 +225,58 @@ QVector<float> Surroundings::readHeights(const QJsonValue &packed, const Grid &g
         }
     }
     return heights;
+}
+
+void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach)
+{
+    const auto water = static_cast<quint8>(Cover::Water);
+    if (std::find(cover.cbegin(), cover.cend(), water) == cover.cend())
+        return;
+    constexpr float kDry = std::numeric_limits<float>::max();
+    auto at = [&grid](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
+    // The lowest water in a square round each cell: along the rows, then the columns.
+    QVector<float> along(heights.size(), kDry);
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            float lowest = kDry;
+            for (int other = std::max(0, col - reach); other <= std::min(grid.cols - 1, col + reach); ++other)
+                if (cover.at(at(other, row)) == water)
+                    lowest = std::min(lowest, heights.at(at(other, row)));
+            along[at(col, row)] = lowest;
+        }
+    const QVector<float> before = heights;
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            if (cover.at(at(col, row)) != water)
+                continue;
+            float lowest = heights.at(at(col, row));
+            for (int other = std::max(0, row - reach); other <= std::min(grid.rows - 1, row + reach); ++other)
+                lowest = std::min(lowest, along.at(at(col, other)));
+            heights[at(col, row)] = lowest;
+        }
+    // Still stepping down to water beside it: a slope, dry ground as it was.
+    const auto steepestStep = static_cast<float>(0.15 * grid.step);
+    QVector<qsizetype> dry;
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype here = at(col, row);
+            if (cover.at(here) != water)
+                continue;
+            const std::array<std::array<int, 2>, 4> sides{{{col - 1, row}, {col + 1, row}, {col, row - 1}, {col, row + 1}}};
+            for (const auto &[otherCol, otherRow] : sides) {
+                if (otherCol < 0 || otherRow < 0 || otherCol >= grid.cols || otherRow >= grid.rows)
+                    continue;
+                const qsizetype other = at(otherCol, otherRow);
+                if (cover.at(other) == water && heights.at(here) - heights.at(other) > steepestStep) {
+                    dry.append(here);
+                    break;
+                }
+            }
+        }
+    for (const qsizetype cell : std::as_const(dry)) {
+        cover[cell] = static_cast<quint8>(Cover::Meadow);
+        heights[cell] = before.at(cell);
+    }
 }
 
 QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &grid)
@@ -584,7 +639,11 @@ void Surroundings::shapeChurches(const QVector<QPointF> &road)
         }
         return nearest;
     };
-    for (Landmark &tower : m_landmarks) {
+    // A church further out than the buildings are kept would be a lone
+    // tower on bare ground: it goes, with its church.
+    QVector<bool> lone(m_landmarks.size(), false);
+    for (qsizetype mark = 0; mark < m_landmarks.size(); ++mark) {
+        Landmark &tower = m_landmarks[mark];
         if (tower.kind != QLatin1String("steeple"))
             continue;
         QVector<int> pieces;
@@ -593,8 +652,10 @@ void Surroundings::shapeChurches(const QVector<QPointF> &road)
             if (inside(building.footprint, tower.position) || distanceToEdge(building.footprint, tower.position) < kNearPieceM)
                 pieces.append(index);
         }
-        if (pieces.isEmpty())
+        if (pieces.isEmpty()) {
+            lone[mark] = true;
             continue;
+        }
         // The nave's long axis, from the spread of its corners.
         QPointF mean;
         int corners = 0;
@@ -642,6 +703,11 @@ void Surroundings::shapeChurches(const QVector<QPointF> &road)
             nave.roofRgb = kTiles;
         }
     }
+    qsizetype kept = 0;
+    for (qsizetype mark = 0; mark < m_landmarks.size(); ++mark)
+        if (!lone.at(mark))
+            m_landmarks[kept++] = m_landmarks.at(mark);
+    m_landmarks.resize(kept);
 }
 
 double Surroundings::sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres)

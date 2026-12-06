@@ -791,7 +791,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     propLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
                               {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
                               {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
-                              {1, 3, QRhiVertexInputAttribute::Float4, 0}});
+                              {1, 3, QRhiVertexInputAttribute::Float4, 0},
+                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuProp, riseM)}});
     m_propPipeline = pipeline(QStringLiteral("prop"), propLayout, true);
     m_sunProps = sunPipeline(QStringLiteral("prop"), propLayout);
 

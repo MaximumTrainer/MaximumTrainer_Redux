@@ -975,7 +975,7 @@ double RaceView::vergeRoomM(double distanceM, int side) const
     // it would reach over another stretch of the same road (the other leg
     // of a hairpin, a loop passing by).
     constexpr double kStepM = 10.0;
-    constexpr double kOtherStretchM = 60.0;   // this far along the road counts as another stretch
+    constexpr double kOtherStretchM = 20.0;   // this far along the road counts as another stretch (a tight bend's far side too)
     constexpr double kClearOfItM = kRoadHalfWidthM + 1.0;
     const RaceCourse &course = m_race->course();
     const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
@@ -1490,12 +1490,19 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF railMap = mapPoint(distance, side * (kRoadHalfWidthM + 2.4));
                 if (!clearOfRoad(onFirstLap(distance, railMap), kRoadHalfWidthM + 1.6) || land->nearBuilding(railMap, 2.0))
                     continue;
+                // Each end on the ground (or the verge) under it, the rails sloping between.
+                auto groundAt = [&](double along) {
+                    return standOnVerge(roadElevation(along), land->heightAt(mapPoint(along, side * (kRoadHalfWidthM + 2.4))));
+                };
+                const double startM = groundAt(distance - kFenceRailM / 2.0);
+                const double endM = groundAt(distance + kFenceRailM / 2.0);
                 m_gpuProps.append({static_cast<float>(railMap.x()), static_cast<float>(railMap.y()),
-                                   static_cast<float>(standOnVerge(roadElevation(distance), land->heightAt(railMap))),
-                                   facing(2, alongRoad(distance))});
+                                   static_cast<float>((startM + endM) / 2.0), facing(2, alongRoad(distance)),
+                                   static_cast<float>((endM - startM) / kFenceRailM)});
             }
         }
-    // Round bales of hay left in the fields, by twos and threes, below the high pastures.
+    // Round bales of hay left in farm fields, by twos and threes, below the
+    // high pastures and away from houses (a city park's meadow is mown, not baled).
     constexpr double kBaleSlotM = 70.0;
     const auto firstBale = static_cast<qint64>(std::ceil(fromDistance / kBaleSlotM));
     const auto lastBale = static_cast<qint64>(toDistance / kBaleSlotM);
@@ -1505,9 +1512,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double start = static_cast<double>(slot) * kBaleSlotM;
             const QPointF field = mapPoint(start, side * (kRoadHalfWidthM + 15.0));
             const Cover around = land->coverAt(field);
-            const double chance = around == Cover::Farmland ? 0.4 : around == Cover::Meadow ? 0.15 : 0.0;
+            const double chance = around == Cover::Farmland ? 0.4 : 0.0;
             constexpr double kHighestHayM = 1400.0;
-            if (scatter(key, 63) > chance || land->heightAt(field) > kHighestHayM)
+            constexpr double kAwayFromHousesM = 60.0;
+            if (scatter(key, 63) > chance || land->heightAt(field) > kHighestHayM
+                || land->nearBuilding(field, kAwayFromHousesM))
                 continue;
             const int bales = 1 + static_cast<int>(scatter(key, 64) * 3.5);
             const double lateral = side * (kRoadHalfWidthM + 6.0 + scatter(key, 65) * 16.0);
@@ -1769,7 +1778,19 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     };
     QVector<Station> stations;
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
-    double station = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
+    // Behind you too, for a bend that turns the view back along it. The
+    // slices lie at fixed points on the road (multiples of their length,
+    // longer by powers of two further off), so their edges stay put as you
+    // ride rather than sliding over the land.
+    constexpr double kRoadBehindM = 300.0;
+    auto sliceAt = [yourDistance](double distance) {
+        const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
+        double slice = 2.0;
+        while (slice * 2.0 <= wanted)
+            slice *= 2.0;
+        return slice;
+    };
+    double station = std::max(firstDistance, yourDistance - kRoadBehindM);
     while (true) {
         const double clamped = std::clamp(station, firstDistance, lastDistance);
         const QPointF along = heading(clamped);
@@ -1778,7 +1799,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         if (station >= roadEnd)
             break;
         // The last slice ends right at the road's end (the finish line).
-        station = std::min(roadEnd, station + 2.0 + std::max(0.0, station - yourDistance) / 25.0);
+        const double slice = sliceAt(station);
+        station = std::min(roadEnd, (std::floor(station / slice + 1e-9) + 1.0) * slice);
     }
     auto toWorld = [&](const Station &station, double lateralM, double upM) {
         const QPointF ground = station.ground + station.right * lateralM;
@@ -1830,7 +1852,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const Station &near = stations.at(index - 1);
         const Station &far = stations.at(index);
-        const double haze = (far.distance - yourDistance) / kViewDistanceM;
+        const double haze = std::abs(far.distance - yourDistance) / kViewDistanceM;
         for (const int side : {-1, 1}) {
             QColor verge = kGrassNear;
             // The verge takes the ground's own cover and light in the shader
@@ -2159,7 +2181,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const QPointF offsetFromEye = roadside - eyeMap;
             const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
                 - QPointF::dotProduct(offsetFromEye, offsetFromEye) / (2.0 * kEarthRadiusM);
-            const QVector3D foot = toWorld(roadside, roadsideRise);
+            QVector3D foot = toWorld(roadside, roadsideRise);
             const QVector3D across(static_cast<float>(ahead.y()), 0.0f, static_cast<float>(ahead.x()));
             const QVector3D upward(0, 1, 0);
             const bool hairpin = landmark.kind == QLatin1String("hairpin");
@@ -2208,6 +2230,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                    signFont, true, Qt::black);
                 };
             }
+            // A long name's panel stands out from the road, never over it.
+            constexpr double kClearOfEdgeM = 0.6;
+            foot += across * static_cast<float>(side * std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0));
             RiderMesh posts(m_gpuRiders, 1.0);
             const QColor steel(0x9a, 0x9a, 0x9a);
             const std::array<double, 2> postsAt = hairpin ? std::array<double, 2>{0.0, 0.0} : std::array<double, 2>{-0.35, 0.35};
@@ -2295,7 +2320,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             return density;
         };
         constexpr double kFanSpacingM = 1.1;
-        constexpr double kCrowdAheadM = 130.0;
+        constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
         const double from = std::max(firstDistance, yourDistance - kCameraBackM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
