@@ -113,7 +113,7 @@ private slots:
     void testPowerBalance_truncated_powerOnly();
     void testPowerBalance_outOfRange_ignored();
     void testCrankStall_stopsAfterNoRevolutions();
-    void testFrozenCadence_stopsWhenStuckAndPowerFalls();
+    void testCscCrankCount_stopsTrainerPower();
     void testPowerWithCrankData_powerStillRead();
 
     // ── FTMS Indoor Bike Data parsing ────────────────────────────────────────
@@ -453,29 +453,19 @@ void TstBtleHub::testCrankStall_stopsAfterNoRevolutions()
     QVERIFY(!crank.stopped(13000));                // the sensor went quiet: no opinion
 }
 
-// A trainer without a crank count holds its last cadence for seconds after a
-// stop while its power winds down (Dec 6 ride: 89 rpm held 17 s).
-void TstBtleHub::testFrozenCadence_stopsWhenStuckAndPowerFalls()
+// A trainer's FTMS power winds down with its flywheel after a stop; its
+// Speed and Cadence service's crank count stops at once, and zeroes it.
+void TstBtleHub::testCscCrankCount_stopsTrainerPower()
 {
-    FrozenCadence crank;
-    crank.power(250);
-    crank.cadence(178, 0);                     // 89 rpm
-    crank.cadence(179, 500);
-    QVERIFY(!crank.stopped(500));
-    crank.power(240);
-    QVERIFY(!crank.stopped(2500));             // same reading 2 s but still pushing: steady pedalling
-    crank.power(120);
-    QVERIFY(crank.stopped(2500));              // the power has fallen away: stopped
-    crank.cadence(179, 3000);
-    QVERIFY(crank.stopped(3000));              // still the same stuck reading
-    crank.cadence(150, 3500);
-    crank.power(110);
-    QVERIFY(!crank.stopped(3600));             // pedalling again
-    crank.power(0);
-    QVERIFY(!crank.stopped(4000));             // a fresh reading is never stale at once
-    QVERIFY(crank.stopped(5100));
-    crank.cadence(0, 5200);
-    QVERIFY(!crank.stopped(9000));             // the trainer says 0 itself
+    QSignalSpy power(hub, &BtleHub::signal_power);
+    const QByteArray ftmsCadenceAndPower = QByteArray::fromHex("4500B200C800");   // 89 rpm, 200 W
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));
+    hub->simulateNotification(BTLE_UUID_FTMS_BIKE_DATA, ftmsCadenceAndPower);
+    QCOMPARE(power.last().at(1).toInt(), 200);
+    QTest::qWait(static_cast<int>(CrankStall::kStoppedAfterMs) + 100);
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));   // no new revolution
+    hub->simulateNotification(BTLE_UUID_FTMS_BIKE_DATA, ftmsCadenceAndPower);
+    QCOMPARE(power.last().at(1).toInt(), 0);
 }
 
 // Flags 0x0020 (crank data): power, then crank revolutions and last crank event time.

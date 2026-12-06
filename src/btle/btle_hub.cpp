@@ -104,9 +104,10 @@ void BtleHub::attemptConnection()
     m_crankBaselineSet      = false;
     m_cpsPowerSeen          = false;
     m_cscCadenceSeen        = false;
-    m_powerCrank.reset();
-    m_frozenCadence.reset();
+    m_crank.reset();
     m_crankStoppedLogged    = false;
+    m_fieldsLogged.clear();
+    m_recentBySource.clear();
     m_ftmsControl->reset();
     m_ftmsSetupWatchdog->stop();
 
@@ -624,6 +625,9 @@ void BtleHub::parseCscMeasurement(const QByteArray &data)
     quint8 flags = static_cast<quint8>(data[0]);
     bool wheelPresent = (flags & 0x01) != 0;
     bool crankPresent = (flags & 0x02) != 0;
+    noteFields(QStringLiteral("Speed and cadence (0x2A5B)"), flags,
+               {wheelPresent ? QStringLiteral("wheel revolutions") : QString(),
+                crankPresent ? QStringLiteral("crank revolutions") : QString()});
 
     int offset = 1;
 
@@ -650,6 +654,9 @@ void BtleHub::parseCscMeasurement(const QByteArray &data)
         m_cscCadenceSeen = true;
         crankRevs = static_cast<quint8>(data[offset])
                   | (static_cast<quint8>(data[offset+1]) << 8);
+        if (!m_crank.seen())
+            LOG_INFO("BtleHub", QStringLiteral("Speed and cadence service sends crank revolutions: power drops to 0 when the crank stops"));
+        m_crank.update(crankRevs, QDateTime::currentMSecsSinceEpoch());
         crankTime = static_cast<quint8>(data[offset+2])
                   | (static_cast<quint8>(data[offset+3]) << 8);
     }
@@ -728,26 +735,29 @@ void BtleHub::parsePowerMeasurement(const QByteArray &data)
         static_cast<quint8>(data[2]) | (static_cast<quint8>(data[3]) << 8));
 
     m_cpsPowerSeen = true;
+    noteFields(QStringLiteral("Cycling power (0x2A63)"), flags,
+               {QStringLiteral("power"), (flags & 0x0001) ? QStringLiteral("balance") : QString(),
+                (flags & 0x0010) ? QStringLiteral("wheel revolutions") : QString(),
+                (flags & 0x0020) ? QStringLiteral("crank revolutions") : QString()});
     // Crank Revolution Data (bit 5), after the balance (bit 0, 1 byte), the
     // accumulated torque (bit 2, 2 bytes) and the wheel data (bit 4, 6 bytes).
     if (flags & 0x0020) {
         const int crankAt = 4 + ((flags & 0x0001) ? 1 : 0) + ((flags & 0x0004) ? 2 : 0) + ((flags & 0x0010) ? 6 : 0);
         if (data.size() >= crankAt + 4) {
-            if (!m_powerCrank.seen())
+            if (!m_crank.seen())
                 LOG_INFO("BtleHub", QStringLiteral("Power service sends crank revolutions: cadence and power drop to 0 when the crank stops"));
             const auto revolutions = static_cast<quint16>(static_cast<quint8>(data[crankAt])
                                                           | (static_cast<quint8>(data[crankAt + 1]) << 8));
-            m_powerCrank.update(revolutions, QDateTime::currentMSecsSinceEpoch());
+            m_crank.update(revolutions, QDateTime::currentMSecsSinceEpoch());
         }
     }
-    const bool crankStopped = m_powerCrank.stopped(QDateTime::currentMSecsSinceEpoch());
+    const bool crankStopped = m_crank.stopped(QDateTime::currentMSecsSinceEpoch());
     if (crankStopped != m_crankStoppedLogged) {
         m_crankStoppedLogged = crankStopped;
         if (crankStopped && power > 0)
             LOG_INFO("BtleHub", QStringLiteral("Crank stopped: power %1 W shown as 0").arg(power));
     }
-    m_frozenCadence.power(power);
-    if (crankStopped || (!m_powerCrank.seen() && m_frozenCadence.stopped(QDateTime::currentMSecsSinceEpoch())))
+    if (crankStopped)
         power = 0;
     noteStop(QStringLiteral("Power service power"), power);
     emit signal_power(m_userID, static_cast<int>(power));
@@ -788,6 +798,9 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
                   | (static_cast<quint8>(data[1]) << 8);
 
     int offset = 2;
+    noteFields(QStringLiteral("FTMS indoor bike data (0x2AD2)"), flags,
+               {(flags & 0x0001) ? QString() : QStringLiteral("speed"), (flags & 0x0004) ? QStringLiteral("cadence") : QString(),
+                (flags & 0x0040) ? QStringLiteral("power") : QString(), (flags & 0x0200) ? QStringLiteral("heart rate") : QString()});
 
     // A field the flags announce but the packet is too short to hold ends
     // parsing: emitting it as 0 would fake a stop and trip the auto-pause.
@@ -813,9 +826,7 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
         if (!hasU16()) return;
         const quint16 raw = readU16();
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-        m_frozenCadence.cadence(raw, nowMs);
-        const bool stopped = m_powerCrank.stopped(nowMs) || (!m_powerCrank.seen() && m_frozenCadence.stopped(nowMs));
-        const int cadence = stopped ? 0 : static_cast<int>(raw * 0.5);
+        const int cadence = m_crank.stopped(nowMs) ? 0 : static_cast<int>(raw * 0.5);
         noteStop(QStringLiteral("FTMS cadence"), cadence);
         if (!m_cscCadenceSeen)
             emit signal_cadence(m_userID, cadence);
@@ -834,9 +845,7 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     if (flags & 0x0040) {
         if (!hasU16()) return;
         qint16 power = static_cast<qint16>(readU16());
-        if (!m_cpsPowerSeen)
-            m_frozenCadence.power(power);
-        if (!m_powerCrank.seen() && m_frozenCadence.stopped(QDateTime::currentMSecsSinceEpoch()))
+        if (m_crank.stopped(QDateTime::currentMSecsSinceEpoch()))
             power = 0;
         noteStop(QStringLiteral("FTMS power"), power);
         if (!m_cpsPowerSeen)
@@ -903,12 +912,48 @@ void BtleHub::parseFtmsRowerData(const QByteArray &data)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+void BtleHub::noteFields(const QString &stream, quint16 flags, const QStringList &fields)
+{
+    if (m_fieldsLogged.contains(stream))
+        return;
+    m_fieldsLogged.insert(stream);
+    QStringList present = fields;
+    present.removeAll(QString());
+    LOG_INFO("BtleHub", QStringLiteral("%1 sends: %2 (flags 0x%3)")
+                            .arg(stream, present.isEmpty() ? QStringLiteral("nothing we read") : present.join(QStringLiteral(", ")))
+                            .arg(flags, 4, 16, QLatin1Char('0')));
+}
+
 void BtleHub::noteStop(const QString &source, int value)
 {
+    constexpr qint64 kTraceMs = 30000;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    QVector<Reading> &recent = m_recentBySource[source];
+    recent.append({nowMs, value});
+    while (!recent.isEmpty() && nowMs - recent.constFirst().ms > kTraceMs)
+        recent.removeFirst();
     const int before = m_lastBySource.value(source, -1);
     m_lastBySource.insert(source, value);
-    if (before > 0 && value == 0)
+    if (before > 0 && value == 0) {
         LOG_INFO("BtleHub", source + QStringLiteral(" stopped (was %1)").arg(before));
+        // Every stream's readings before this stop, each run of one value as
+        // "value x packets from seconds ago", once per stop.
+        if (nowMs - m_traceLoggedMs > kTraceMs / 2) {
+            m_traceLoggedMs = nowMs;
+            for (auto it = m_recentBySource.cbegin(); it != m_recentBySource.cend(); ++it) {
+                QStringList runs;
+                for (qsizetype index = 0; index < it.value().size();) {
+                    qsizetype end = index;
+                    while (end < it.value().size() && it.value().at(end).value == it.value().at(index).value)
+                        ++end;
+                    runs.append(QStringLiteral("%1x%2 from %3 s").arg(it.value().at(index).value).arg(end - index)
+                                    .arg((it.value().at(index).ms - nowMs) / 1000.0, 0, 'f', 1));
+                    index = end;
+                }
+                LOG_INFO("BtleHub", QStringLiteral("Stop trace %1: %2").arg(it.key(), runs.join(QStringLiteral(", "))));
+            }
+        }
+    }
     else if (before == 0 && value > 0)
         LOG_INFO("BtleHub", source + QStringLiteral(" started (%1)").arg(value));
 }

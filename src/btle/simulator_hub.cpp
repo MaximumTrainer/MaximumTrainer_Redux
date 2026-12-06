@@ -74,10 +74,21 @@ void SimulatorHub::tick()
     if (m_secondaryPower)
         drift(m_secondaryOffset, m_secondaryOffsetDir, 3.0, -6.0, 8.0, 1.0);
 
+    // A rider, not a machine: a gear up or down every 15 s (two up, two
+    // down), and every 75 s a 6 s spell freewheeling (no cadence, no power).
+    ++m_secondsRidden;
+    constexpr int kShiftEverySec = 15;
+    constexpr int kFreewheelEverySec = 75;
+    constexpr int kFreewheelSec = 6;
+    const bool freewheeling = !m_rowing && m_secondsRidden % kFreewheelEverySec < kFreewheelSec
+        && m_secondsRidden >= kFreewheelEverySec;
+    if (!m_rowing && !freewheeling && m_secondsRidden % kShiftEverySec == 0)
+        emit signal_shift((m_secondsRidden / kShiftEverySec) % 4 < 2 ? 1 : -1);
+
     emit signal_hr(m_userID,      static_cast<int>(m_hr));
-    emit signal_cadence(m_userID, static_cast<int>(m_cadence));
+    emit signal_cadence(m_userID, freewheeling ? 0 : static_cast<int>(m_cadence));
     emit signal_speed(m_userID,   m_speed);
-    emit signal_power(m_userID,   static_cast<int>(m_power));
+    emit signal_power(m_userID,   freewheeling ? 0 : static_cast<int>(m_power));
     if (m_secondaryPower)
         emit signal_secondaryPower(m_userID, static_cast<int>(m_power + m_secondaryOffset));
     emit signal_balance(m_userID, static_cast<int>(m_balance));

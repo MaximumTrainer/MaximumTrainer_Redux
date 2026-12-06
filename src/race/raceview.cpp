@@ -34,7 +34,7 @@ const QColor kProgress = RaceColours::kDraft;
 
 constexpr double kStandingsWidth = 250.0;
 constexpr double kRowHeight = 30.0;
-constexpr double kNowCardWidth = 720.0;
+constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kSidePanelWidth = 220.0;
@@ -508,8 +508,15 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
     painter.setFont(nameFont);
     painter.setPen(palette().color(QPalette::Text));
     const QRectF nameRow(panel.left() + 12, panel.top() + 6, panel.width() - 24, 20);
-    painter.drawText(nameRow, Qt::AlignLeft | Qt::AlignVCenter,
-                     QFontMetrics(nameFont).elidedText(course.name(), Qt::ElideRight, static_cast<int>(nameRow.width())));
+    // The road's grade where you ride, at the end of the course's name row.
+    const double gradePct = 100.0 * shownGrade(std::max(0.0, m_race->you().distanceM));
+    const QString gradeText = tr("%1 %").arg(gradePct, 0, 'f', 1);
+    const double gradeWidth = QFontMetricsF(nameFont).horizontalAdvance(gradeText);
+    painter.drawText(nameRow.adjusted(0, 0, -gradeWidth - 8, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetrics(nameFont).elidedText(course.name(), Qt::ElideRight, static_cast<int>(nameRow.width() - gradeWidth - 8)));
+    painter.setPen(gradePct >= 3.0 ? RaceColours::grade(gradePct / 100.0) : palette().color(QPalette::Text));
+    painter.drawText(nameRow, Qt::AlignRight | Qt::AlignVCenter, gradeText);
+    painter.setPen(palette().color(QPalette::Text));
 
     QFont big = font();
     big.setBold(true);
@@ -817,6 +824,16 @@ void RaceView::setFtpWattsPerKg(double wattsPerKg)
     update();
 }
 
+double RaceView::shownGrade(double distanceM) const
+{
+    const RaceCourse &course = m_race->course();
+    double sum = 0.0;
+    for (const double offsetM : {-20.0, -10.0, 0.0, 10.0, 20.0})
+        sum += course.gradeAt(std::max(0.0, distanceM + offsetM));
+    const double grade = sum / 5.0;
+    return std::abs(grade) < 0.0005 ? 0.0 : grade;   // never "-0.0 %"
+}
+
 bool RaceView::sprinting(int riderIndex) const
 {
     const RaceSimulation::Rider &rider = m_race->riders().at(riderIndex);
@@ -859,21 +876,12 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     // In a workout the trainer holds the target: it goes under the power.
     const QString powerSub = m_targetWatts > 0 ? tr("Target %1 W").arg(m_targetWatts)
                                                : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
-    // The grade eased, and the number moved only by a clear change, so it
-    // reads steadily rather than flickering between tenths.
-    const double gradePct = 100.0 * m_race->course().gradeAt(std::max(0.0, you.distanceM));
-    m_dashGrade += (gradePct - m_dashGrade) * 0.06;
-    if (std::abs(m_dashGrade - m_shownGrade) >= 0.15)
-        m_shownGrade = m_dashGrade;
-    const double shownGrade = std::abs(m_shownGrade) < 0.05 ? 0.0 : m_shownGrade;
-    const QColor gradeColour = shownGrade >= 3.0 ? RaceColours::grade(shownGrade / 100.0) : text;
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
          powerSub, sprinting(0) ? kSprint : text},
         {tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
         {tr("HEART RATE"), orDash(m_heartRateBpm), tr("bpm"), text, QString(), text},
         {tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
-        {tr("GRADE"), QString::number(shownGrade, 'f', 1), tr("%"), gradeColour, QString(), text},
     };
     QFont labelFont = font();
     labelFont.setPointSizeF(font().pointSizeF() * 0.95);
@@ -1347,7 +1355,7 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     painter.drawEllipse(QPointF(toX(yourDistance), toY(course.elevationAt(yourDistance)) - 3), 6.5, 6.5);
 
     // Grade and altitude where you are, riding along your line.
-    const double grade = course.gradeAt(yourDistance);
+    const double grade = shownGrade(yourDistance);
     QFont tagFont = font();
     tagFont.setBold(true);
     tagFont.setPointSizeF(font().pointSizeF() * 1.1);

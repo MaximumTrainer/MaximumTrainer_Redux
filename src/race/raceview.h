@@ -294,6 +294,9 @@ private:
     void updateDisplayOrder();
     QRectF gearPanelRect(const QRectF &mapArea) const;
     void paintGearPanel(QPainter &painter, const QRectF &mapArea) const;
+    /// The grade shown where you ride (dashboard and profile alike): the
+    /// road's over 40 m round you, so it reads steadily without lagging.
+    double shownGrade(double distanceM) const;
     /// For two seconds after a shift: a small cog and the gear by your chainring.
     void paintGearBadge(QPainter &painter) const;
     void paintZonePanel(QPainter &painter, const QRectF &mapArea) const;
@@ -378,9 +381,7 @@ private:
     mutable QRectF m_gearDownRect;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
     mutable double m_dashSaving = 0.0;      // the dashboard's draft line, eased in and out
-    mutable double m_dashGrade = 0.0;       // the road's grade, eased (percent)
     mutable std::optional<QPointF> m_yourGroundPx;   // where your wheels touch the road on screen, last frame
-    mutable double m_shownGrade = 0.0;      // the grade the dashboard shows, moved only by a clear change
     mutable double m_ghostLane = -1.0;
     mutable double m_ghostPedalPhase = 0.0;
     const CourseRecords *m_records = nullptr;

@@ -89,6 +89,9 @@ public:
     /// until shortly after the workout starts.
     void showSimulatedDataNotice();
 
+    /// A gear up (+1) or down (-1): Zwift Click, the toolbar, the keys or the simulated trainer.
+    void shiftGear(int delta);
+
     /// Chips showing the sensors connecting for this ride (created on first use,
     /// top-left of the main graph).
     class SensorStatusStrip *sensorStrip();
@@ -339,7 +342,6 @@ private:
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
     QTimer *m_freeRideGearTimer = nullptr;
-    void shiftGear(int delta);                    // +1 up / -1 down, re-sends
     void updateGearIndicator();                   // refresh the top-bar gear UI
 
     // Zwift Click v2 RIGHT controller, read over its own BLE link (separate from
