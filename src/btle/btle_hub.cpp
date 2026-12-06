@@ -105,6 +105,7 @@ void BtleHub::attemptConnection()
     m_cpsPowerSeen          = false;
     m_cscCadenceSeen        = false;
     m_powerCrank.reset();
+    m_frozenCadence.reset();
     m_crankStoppedLogged    = false;
     m_ftmsControl->reset();
     m_ftmsSetupWatchdog->stop();
@@ -745,7 +746,8 @@ void BtleHub::parsePowerMeasurement(const QByteArray &data)
         if (crankStopped && power > 0)
             LOG_INFO("BtleHub", QStringLiteral("Crank stopped: power %1 W shown as 0").arg(power));
     }
-    if (crankStopped)
+    m_frozenCadence.power(power);
+    if (crankStopped || (!m_powerCrank.seen() && m_frozenCadence.stopped(QDateTime::currentMSecsSinceEpoch())))
         power = 0;
     noteStop(QStringLiteral("Power service power"), power);
     emit signal_power(m_userID, static_cast<int>(power));
@@ -809,7 +811,11 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     // Bit 2: Instantaneous Cadence present when set
     if (flags & 0x0004) {
         if (!hasU16()) return;
-        const int cadence = m_powerCrank.stopped(QDateTime::currentMSecsSinceEpoch()) ? 0 : static_cast<int>(readU16() * 0.5);
+        const quint16 raw = readU16();
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        m_frozenCadence.cadence(raw, nowMs);
+        const bool stopped = m_powerCrank.stopped(nowMs) || (!m_powerCrank.seen() && m_frozenCadence.stopped(nowMs));
+        const int cadence = stopped ? 0 : static_cast<int>(raw * 0.5);
         noteStop(QStringLiteral("FTMS cadence"), cadence);
         if (!m_cscCadenceSeen)
             emit signal_cadence(m_userID, cadence);
@@ -828,6 +834,10 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
     if (flags & 0x0040) {
         if (!hasU16()) return;
         qint16 power = static_cast<qint16>(readU16());
+        if (!m_cpsPowerSeen)
+            m_frozenCadence.power(power);
+        if (!m_powerCrank.seen() && m_frozenCadence.stopped(QDateTime::currentMSecsSinceEpoch()))
+            power = 0;
         noteStop(QStringLiteral("FTMS power"), power);
         if (!m_cpsPowerSeen)
             emit signal_power(m_userID, static_cast<int>(power));

@@ -203,6 +203,7 @@ private:
     bool    m_cpsPowerSeen          = false;
     bool    m_cscCadenceSeen        = false;
     CrankStall m_powerCrank;   // the Cycling Power service's crank count, when it sends one
+    FrozenCadence m_frozenCadence;   // the FTMS cadence stuck after a stop, for trainers without a crank count
     bool    m_crankStoppedLogged    = false;
     // Logs when each source's cadence or power stops (and starts) to show
     // which one lags when you stop pedalling: the trainer's speed/cadence

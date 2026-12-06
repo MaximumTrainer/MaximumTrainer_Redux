@@ -38,4 +38,42 @@ private:
     qint64 m_lastMs = 0;
 };
 
+/// Whether the crank has stopped, for a trainer that sends no crank count:
+/// some hold their last cadence for 10-20 s after the rider stops (and their
+/// power winds down with the flywheel). Pedalling never repeats the very same
+/// reading for long while the power falls away, so that is a stop.
+class FrozenCadence
+{
+public:
+    /// The same reading this long, with the power fallen this far: stopped.
+    static constexpr qint64 kFrozenAfterMs = 1500;
+    static constexpr double kPowerFallen = 0.6;
+
+    /// \a raw: the cadence exactly as the trainer sent it.
+    void cadence(int raw, qint64 nowMs)
+    {
+        if (raw != m_raw || !m_seen) {
+            m_raw = raw;
+            m_sinceMs = nowMs;
+            m_powerWhenSet = m_power;
+        }
+        m_seen = true;
+    }
+    void power(int watts) { m_power = watts; }
+    bool stopped(qint64 nowMs) const
+    {
+        if (!m_seen || m_raw <= 0 || nowMs - m_sinceMs < kFrozenAfterMs)
+            return false;
+        return m_power <= 0 || (m_powerWhenSet > 0 && m_power <= kPowerFallen * m_powerWhenSet);
+    }
+    void reset() { *this = FrozenCadence(); }
+
+private:
+    bool m_seen = false;
+    int m_raw = 0;
+    qint64 m_sinceMs = 0;
+    int m_power = 0;
+    int m_powerWhenSet = 0;
+};
+
 #endif // CRANK_STALL_H

@@ -536,6 +536,10 @@ private:
     RaceView *m_raceView = nullptr;
     QTimer *m_raceTimer = nullptr;
     static constexpr int kRaceFrameMs = 33;
+    static constexpr int kRaceSmoothFrameMs = 16;       // 60 a second on a PC with room for it
+    static constexpr double kRaceSmoothCostMs = 12.0;   // a frame's CPU cost under this: 60
+    static constexpr double kRaceBackTo30CostMs = 14.5; // over this at 60: back to 30
+    double m_raceCostMs = 0.0;
     static constexpr int kRaceSlowFrameMs = 50;
     static constexpr double kRaceSlowPaintMs = 28.0;   // over this, 20 frames a second
     static constexpr double kRaceFastPaintMs = 22.0;   // back to 30 under this
