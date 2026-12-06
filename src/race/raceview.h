@@ -196,6 +196,8 @@ public:
     QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
+    /// How many of gpuRiders() after the shadows are solid (riders and fans, not see-through): what casts shadows.
+    qsizetype gpuSolidRiderVertices() const { return m_gpuRiders.size(); }
     /// Moves the camera on to now. \a areaPx: the road view's size.
     GpuFrame gpuFrame(const QSizeF &areaPx) const;
     /// The course is drawn on the graphics card (never with MT_COURSE_GPU=0,
@@ -298,6 +300,9 @@ private:
     QRectF overviewRect(const QRectF &mapArea) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
+    /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
+    bool pavementBeside(double distance, int side) const;
+    mutable QHash<qint64, bool> m_pavementStretches;   // by 20 m stretch and side
     double gapM(int riderIndex) const;
     bool sprinting(int riderIndex) const;             // metres ahead of you (negative: behind)
     QPointF routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin = 28.0) const;

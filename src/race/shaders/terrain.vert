@@ -4,7 +4,9 @@ layout(location = 1) in vec4 colour;
 layout(location = 0) out vec4 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec2 vMap;
+layout(location = 3) out vec4 vSunMap;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 void main()
 {
     vec2 fromEye = mapPosition.xy - frame.originEye.zw;
@@ -15,4 +17,5 @@ void main()
     vColour = colour;
     vDistance = length(fromEye);
     vMap = mapPosition.xy;
+    vSunMap = sunMapPoint(world, 0.0);
 }

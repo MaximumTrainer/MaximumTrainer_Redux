@@ -11,10 +11,14 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 #include "courseterrainmesh.h"
 #include "raceview.h"
 class QRhiBuffer;
+class QRhiRenderBuffer;
+class QRhiRenderPassDescriptor;
+class QRhiTextureRenderTarget;
 class QRhiResourceUpdateBatch;
 class QRhiGraphicsPipeline;
 class QRhiSampler;
@@ -58,11 +62,26 @@ private:
     std::unique_ptr<QRhiBuffer> m_terrainVertices;
     std::unique_ptr<QRhiBuffer> m_terrainIndices;
     std::unique_ptr<QRhiBuffer> m_roadVertices;
-    std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
+    // One set over the frame's uniforms per pipeline: OpenGL sends a set's
+    // uniforms again only when the set changes between draws, and pipelines
+    // sharing one kept the first frame's (the grass and posts rode along).
+    std::vector<std::unique_ptr<QRhiShaderResourceBindings>> m_pipelineBindings;
     // The ground along the road: its cover, a pixel a cell of the fine grid.
     std::unique_ptr<QRhiTexture> m_coverTexture;
     std::unique_ptr<QRhiSampler> m_coverSampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;
+    // The sun's shadow map: the depth the sun sees round you, drawn first each frame.
+    std::unique_ptr<QRhiTexture> m_sunTexture;
+    std::unique_ptr<QRhiRenderBuffer> m_sunDepthBuffer;
+    std::unique_ptr<QRhiTextureRenderTarget> m_sunTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_sunPass;
+    std::unique_ptr<QRhiSampler> m_sunSampler;
+    std::unique_ptr<QRhiBuffer> m_sunUniforms;
+    std::unique_ptr<QRhiGraphicsPipeline> m_sunRiderPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_sunBuildingPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_sunPropPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_sunTreePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_sunLandmarkPipeline;
     std::array<float, 4> m_roadside{};
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
@@ -97,7 +116,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
-    std::array<TreeKindDraw, 2> m_propKinds{};
+    std::array<TreeKindDraw, 6> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
     std::unique_ptr<QRhiBuffer> m_landmarkVertices;

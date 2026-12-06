@@ -6,7 +6,9 @@ layout(location = 3) in vec4 grass;      // map metres east, north; ground eleva
 layout(location = 4) in vec4 ground;     // the ground's colour there
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
+layout(location = 2) out vec4 vSunMap;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 #include "toon.glsl"
 
 const float kGrassFarM = 105.0;   // tufts shrink away towards this
@@ -25,6 +27,7 @@ void main()
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
+        vSunMap = kNoSunMap;
         return;
     }
     float seed = hash(grass.xy);
@@ -43,6 +46,7 @@ void main()
     vec3 foot = vec3(grass.x - frame.originEye.x, up, -(grass.y - frame.originEye.y));
     vec3 world = foot + vec3(across.x + windWay.x * lean, tall, across.y + windWay.y * lean);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
+    vSunMap = sunMapPoint(world, 0.05);
     // Dark at the root, sunlit and a little golden at the tips, as painted grass.
     vec3 base = toonColour(ground.rgb);
     vec3 tip = base * vec3(1.22, 1.2, 0.95) + vec3(0.03, 0.03, 0.0);

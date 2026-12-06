@@ -652,12 +652,40 @@ QVector<Vertex> prop(int kind)
     if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
-    } else {
+    } else if (kind == 1) {
         const QColor iron(0x2e, 0x31, 0x36);
         shapes.tube({0, 0, 0}, {0, 4.25f, 0}, 0.09f, 0.06f, iron, 8);
         shapes.box({0, 4.2f, 0}, {0.44f, 0.12f, 0.44f}, iron);
         shapes.box({0, 4.32f, 0}, {0.3f, 0.45f, 0.3f}, QColor(0xf4, 0xe6, 0xb8));
         shapes.pyramid({0, 4.77f, 0}, 0.46f, 0.46f, 0.16f, iron);
+    } else if (kind == 2) {
+        // A 3 m length of pasture fence along x: one post, two rails.
+        const QColor wood(0x8a, 0x6a, 0x48);
+        const QColor weathered(0x9c, 0x83, 0x62);
+        shapes.box({-1.5f, 0, 0}, {0.13f, 1.15f, 0.13f}, wood);
+        shapes.box({0, 0.42f, 0.07f}, {3.0f, 0.11f, 0.05f}, weathered);
+        shapes.box({0, 0.88f, 0.07f}, {3.0f, 0.11f, 0.05f}, weathered);
+    } else if (kind == 3) {
+        // A round bale of hay on its side, its rolled ends darker.
+        const QColor straw(0xd8, 0xb6, 0x58);
+        const QColor end(0xb9, 0x91, 0x40);
+        shapes.tube({-0.6f, 0.68f, 0}, {0.6f, 0.68f, 0}, 0.68f, 0.68f, straw, 12);
+        shapes.tube({0.6f, 0.68f, 0}, {0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
+        shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
+    } else {
+        // A café table under its parasol, a chair either side.
+        const bool red = kind == 4;
+        const QColor canopy = red ? QColor(0xc8, 0x3a, 0x32) : QColor(0xee, 0xe4, 0xc8);
+        const QColor chair = red ? QColor(0x3a, 0x34, 0x30) : QColor(0x3f, 0x6b, 0x4a);
+        const QColor metal(0x4a, 0x4d, 0x52);
+        shapes.tube({0, 0, 0}, {0, 0.72f, 0}, 0.035f, 0.035f, metal, 6);
+        shapes.tube({0, 0.71f, 0}, {0, 0.75f, 0}, 0.4f, 0.4f, QColor(0xf2, 0xf0, 0xea), 12);
+        for (const float side : {-1.0f, 1.0f}) {
+            shapes.box({side * 0.68f, 0, 0}, {0.42f, 0.45f, 0.42f}, chair);
+            shapes.box({side * 0.88f, 0.45f, 0}, {0.05f, 0.45f, 0.42f}, chair);
+        }
+        shapes.tube({0, 0.75f, 0}, {0, 2.35f, 0}, 0.025f, 0.025f, metal, 6);
+        shapes.pyramid({0, 1.95f, 0}, 2.2f, 2.2f, 0.45f, canopy);
     }
     return shapes.vertices;
 }

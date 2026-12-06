@@ -9,7 +9,9 @@ layout(location = 1) out float vDistance;
 layout(location = 2) out vec4 vWall;
 layout(location = 3) out vec4 vLook;
 layout(location = 4) out vec4 vShutter;
+layout(location = 5) out vec4 vSunMap;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 void main()
 {
     vec2 fromEye = mapPosition.xy - frame.originEye.zw;
@@ -23,4 +25,5 @@ void main()
     vWall = wall;
     vLook = look;
     vShutter = shutter;
+    vSunMap = sunMapPoint(world, 0.15);
 }

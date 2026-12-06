@@ -4,8 +4,10 @@ layout(location = 1) in float vDistance;
 layout(location = 2) in vec4 vWall;
 layout(location = 3) in vec4 vLook;
 layout(location = 4) in vec4 vShutter;
+layout(location = 5) in vec4 vSunMap;
 layout(location = 0) out vec4 fragColour;
 #include "frame.glsl"
+#include "shadow.glsl"
 #include "noise.glsl"
 
 const float kFloorM = 3.4;
@@ -116,6 +118,11 @@ void main()
     // The golden hour: walls facing the sun warm, the others cooler (as toonLight()).
     if (windows > -1.5 && vWall.z > 0.0)
         colour *= mix(vec3(1.0), mix(vec3(0.88, 0.92, 1.06), vec3(1.12, 1.0, 0.82), smoothstep(-0.2, 0.3, vLook.y)), frame.grade.x);
+    // Shadows cast on it; a wall turned from the sun is in its own shade already.
+    float lit = sunLit(vSunMap);
+    if (windows > -1.5 && vWall.z > 0.0)
+        lit = mix(1.0, lit, smoothstep(-0.05, 0.15, vLook.y));
+    colour = sunShaded(colour, lit);
     float haze = 1.0 - exp(-vDistance / frame.params.w);
     fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
 }

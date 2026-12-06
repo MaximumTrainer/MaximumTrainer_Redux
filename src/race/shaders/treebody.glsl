@@ -18,6 +18,7 @@ void main()
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
+        vSunMap = kNoSunMap;
         return;
     }
     // Every tree turned its own way, a little wider or slimmer, lighter or darker.
@@ -45,9 +46,12 @@ void main()
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vColour = toonColour(colour.rgb) * 0.28;
     vDistance = distance;
+    vSunMap = kNoSunMap;
     return;
 #endif
     gl_Position = frame.viewProjection * vec4(world, 1.0);
+    // A crown shades only other things, and the ground under it.
+    vSunMap = sunMapPoint(world, 0.5 * tree.w);
     vec3 light = toonLight(turned);
     // Crowns lighter towards the top, where the sky reaches them.
     float crownTop = clamp(position.y, 0.0, 1.0);

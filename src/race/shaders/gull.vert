@@ -4,7 +4,9 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 colour;
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
+layout(location = 2) out vec4 vSunMap;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 #include "toon.glsl"
 
 // Birds as in a cel-shaded sea game. Gulls (frame.birds.y 0): white, black
@@ -26,6 +28,7 @@ void hide()
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vColour = vec3(0.0);
     vDistance = 0.0;
+    vSunMap = kNoSunMap;
 }
 
 void main()
@@ -81,6 +84,7 @@ void main()
     float up = height - dot(fromEye, fromEye) / (2.0 * frame.params.z) + body.y;
     vec3 world = vec3(placed.x - frame.originEye.x, up, -(placed.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(world, 1.0);
+    vSunMap = kNoSunMap;
     vec3 feathers = colour.rgb;
     if (small)   // brown above, the wing tips darker, the beak dull
         feathers = colour.r > 0.9 && colour.b < 0.4 ? vec3(0.55, 0.45, 0.3) : feathers * vec3(0.42, 0.36, 0.3);
