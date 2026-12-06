@@ -17,6 +17,9 @@ class Surroundings;
 class RaceCourse
 {
 public:
+    /// A course that is not a loop is drawn with its road running on
+    /// straight back from the start line this far, level: the grid lines up there.
+    static constexpr double kRoadBehindStartM = 120.0;
     struct Point {
         double distanceM = 0.0;   // along one lap
         double latitude = 0.0;

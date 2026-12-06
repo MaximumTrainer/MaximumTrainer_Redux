@@ -57,6 +57,19 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
         QVector<QPointF> road;
         QVector<double> roadHeights;
+        // The road behind the start line (RaceView::project()), so the
+        // ground there is settled under it too.
+        if (!course.m_loop) {
+            const Point ahead = course.pointAt(30.0);
+            const QPointF direction((ahead.longitude - origin.longitude) * lonScale,
+                                    (ahead.latitude - origin.latitude) * kMetresPerDegreeLat);
+            const double length = std::hypot(direction.x(), direction.y());
+            if (length > 0.01)
+                for (int sample = static_cast<int>(kRoadBehindStartM / kRoadSampleM); sample > 0; --sample) {
+                    road.append(direction * (-sample * kRoadSampleM / length));
+                    roadHeights.append(origin.elevationM);
+                }
+        }
         const int samples = static_cast<int>(course.m_lapDistanceM / kRoadSampleM);
         for (int sample = 0; sample <= samples; ++sample) {
             const Point point = course.pointAt(sample * kRoadSampleM);
