@@ -32,9 +32,9 @@ using RaceColours::kSprint;
 using RaceColours::kYou;
 const QColor kProgress = RaceColours::kDraft;
 
-constexpr double kStandingsWidth = 300.0;
+constexpr double kStandingsWidth = 250.0;
 constexpr double kRowHeight = 30.0;
-constexpr double kNowCardWidth = 600.0;
+constexpr double kNowCardWidth = 720.0;
 constexpr double kNowCardHeight = 172.0;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kSidePanelWidth = 220.0;
@@ -71,15 +71,18 @@ QString raceClock(double seconds)
     return QStringLiteral("%1:%2").arg(minutes).arg(secs, 2, 10, QLatin1Char('0'));
 }
 
-// Under 10 s apart the tenths show, so a close finish is never "0:00".
+// Under a minute apart in seconds ("+38 s"), with the tenths under 10 s so
+// a close finish is never "0 s"; a minute or more as minutes ("+1:06").
 QString gapText(double seconds)
 {
     const double apart = std::abs(seconds);
     if (apart < 0.05)
-        return QStringLiteral("0:00.0");
+        return QStringLiteral("0.0 s");
     const QString sign = seconds < 0 ? QStringLiteral("−") : QStringLiteral("+");
     if (apart < 10.0)
-        return sign + QStringLiteral("0:0%1").arg(apart, 0, 'f', 1);
+        return sign + QStringLiteral("%1 s").arg(apart, 0, 'f', 1);
+    if (std::lround(apart) < 60)
+        return sign + QStringLiteral("%1 s").arg(std::lround(apart));
     return sign + raceClock(seconds);
 }
 
@@ -386,7 +389,7 @@ double RaceView::gpuDrawMs() const
 QRectF RaceView::mapRect() const
 {
     const QRectF all = rect();
-    const double profileHeight = std::clamp(all.height() * 0.28, 110.0, 180.0);
+    const double profileHeight = std::clamp(all.height() * 0.2, 90.0, 130.0);
     const double standingsWidth = m_race->riders().size() > 1 ? std::min(kStandingsWidth, all.width() * 0.38) : 0.0;
     return {all.left(), all.top(), all.width() - standingsWidth, all.height() - profileHeight};
 }
@@ -436,7 +439,7 @@ void RaceView::paintScene(QPaintDevice *device)
     updateDisplayOrder();
 
     const QRectF all = rect();
-    const double profileHeight = std::clamp(all.height() * 0.28, 110.0, 180.0);
+    const double profileHeight = std::clamp(all.height() * 0.2, 90.0, 130.0);
     const QRectF profile(all.left(), all.bottom() - profileHeight, all.width(), profileHeight);
     const double middleTop = all.top();
     const double middleHeight = profile.top() - middleTop;
@@ -449,6 +452,7 @@ void RaceView::paintScene(QPaintDevice *device)
     paintNowPanel(painter, map);
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
+    paintGearBadge(painter);
     paintClimbCard(painter, map);
     if (standingsWidth > 0.0)
         paintStandings(painter, standings);
@@ -855,12 +859,21 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     // In a workout the trainer holds the target: it goes under the power.
     const QString powerSub = m_targetWatts > 0 ? tr("Target %1 W").arg(m_targetWatts)
                                                : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
+    // The grade eased, and the number moved only by a clear change, so it
+    // reads steadily rather than flickering between tenths.
+    const double gradePct = 100.0 * m_race->course().gradeAt(std::max(0.0, you.distanceM));
+    m_dashGrade += (gradePct - m_dashGrade) * 0.06;
+    if (std::abs(m_dashGrade - m_shownGrade) >= 0.15)
+        m_shownGrade = m_dashGrade;
+    const double shownGrade = std::abs(m_shownGrade) < 0.05 ? 0.0 : m_shownGrade;
+    const QColor gradeColour = shownGrade >= 3.0 ? RaceColours::grade(shownGrade / 100.0) : text;
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
          powerSub, sprinting(0) ? kSprint : text},
         {tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
         {tr("HEART RATE"), orDash(m_heartRateBpm), tr("bpm"), text, QString(), text},
         {tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
+        {tr("GRADE"), QString::number(shownGrade, 'f', 1), tr("%"), gradeColour, QString(), text},
     };
     QFont labelFont = font();
     labelFont.setPointSizeF(font().pointSizeF() * 0.95);
@@ -1008,6 +1021,49 @@ void RaceView::paintGearPanel(QPainter &painter, const QRectF &mapArea) const
                      Qt::AlignCenter, tr("Gear %1/%2").arg(m_gear).arg(m_gearCount));
 }
 
+void RaceView::paintGearBadge(QPainter &painter) const
+{
+    constexpr qint64 kShownMs = 2000;
+    constexpr qint64 kFadeMs = 400;
+    const qint64 sinceMs = QDateTime::currentMSecsSinceEpoch() - m_shiftAtMs;
+    if (!m_gearVisible || m_shiftAtMs == 0 || sinceMs >= kShownMs || !m_yourGroundPx)
+        return;
+    const double opacity = std::clamp(static_cast<double>(kShownMs - sinceMs) / kFadeMs, 0.0, 1.0);
+    QFont badgeFont = font();
+    badgeFont.setBold(true);
+    const QString label = QString::number(m_gear);
+    const double textWidth = QFontMetricsF(badgeFont).horizontalAdvance(label);
+    constexpr double kCogR = 7.0;
+    // Beside your chainring: right of your wheels and a little up.
+    const QRectF badge(m_yourGroundPx->x() + 26.0, m_yourGroundPx->y() - 46.0, 2 * kCogR + textWidth + 16.0, 22.0);
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0x1d, 0x1d, 0x1d, 200));
+    painter.drawRoundedRect(badge, 11, 11);
+    // A cog: a ring with eight teeth.
+    const QPointF hub(badge.left() + 6.0 + kCogR, badge.center().y());
+    QPainterPath cog;
+    cog.addEllipse(hub, kCogR - 1.5, kCogR - 1.5);
+    for (int tooth = 0; tooth < 8; ++tooth) {
+        QTransform turn;
+        turn.translate(hub.x(), hub.y());
+        turn.rotate(tooth * 45.0);
+        QPainterPath one;
+        one.addRect(QRectF(-1.4, -kCogR - 0.5, 2.8, 3.0));
+        cog = cog.united(turn.map(one));
+    }
+    QPainterPath hole;
+    hole.addEllipse(hub, 2.2, 2.2);
+    painter.setBrush(kProgress);
+    painter.drawPath(cog.subtracted(hole));
+    painter.setFont(badgeFont);
+    painter.setPen(Qt::white);
+    painter.drawText(QRectF(hub.x() + kCogR + 4.0, badge.top(), textWidth + 4.0, badge.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
+    painter.restore();
+}
+
 void RaceView::setGear(int gear, int gearCount, bool visible)
 {
     m_gear = gear;
@@ -1082,12 +1138,20 @@ void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
     const int now = currentZone();
     for (int zone = 0; zone < zones; ++zone) {
         const double x = bars.left() + zone * (barWidth + kGap);
-        const double height = most > 0.0 ? std::max(2.0, bars.height() * m_zoneSeconds.at(zone) / most) : 2.0;
-        QColor colour = PowerZones::color(zone);
-        colour.setAlpha(255);
-        painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
-        painter.setBrush(colour);
-        painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
+        // A zone never ridden: only a faint line on the floor, no coloured bar.
+        const double seconds = m_zoneSeconds.at(zone);
+        if (seconds > 0.0 && most > 0.0) {
+            const double height = std::max(2.0, bars.height() * seconds / most);
+            QColor colour = PowerZones::color(zone);
+            colour.setAlpha(255);
+            painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
+            painter.setBrush(colour);
+            painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
+        } else {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(palette().color(QPalette::Mid));
+            painter.drawRect(QRectF(x, bars.bottom() - 1.0, barWidth, 1.0));
+        }
         painter.setPen(zone == now ? palette().color(QPalette::Text) : palette().color(QPalette::PlaceholderText));
         painter.drawText(QRectF(x - 4, bars.bottom() + 4, barWidth + 8, 16), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
     }

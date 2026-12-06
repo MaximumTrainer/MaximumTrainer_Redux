@@ -42,7 +42,8 @@ float sunLit(vec4 sunMap)
     float blend = smoothstep(0.9 * far, far, viewDepth);
     if (blend > 0.0)
         lit = mix(lit, cascade < 3 ? cascadeLit(cascade + 1, sunMap.xyz, sunMap.w) : 1.0, blend);
-    return lit;
+    // Shadows strengthen as the sun climbs off the horizon (shadow.x, 0..1).
+    return mix(1.0, lit, frame.shadow.x);
 }
 
 // A colour in the shade cast on it: the toon shade's cool tone (toonLight()).

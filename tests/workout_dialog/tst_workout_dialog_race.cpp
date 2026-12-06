@@ -455,12 +455,12 @@ private slots:
     {
         QCOMPARE(CourseSummaryWidget::verdict(540.0, std::nullopt), QStringLiteral("First time"));
         QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).startsWith(QStringLiteral("New best!")));
-        QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).contains(QStringLiteral("0:13")));
+        QVERIFY(CourseSummaryWidget::verdict(540.0, 553.0).contains(QStringLiteral("13 s")));
         QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).endsWith(QStringLiteral("on your best")));
         QCOMPARE(CourseSummaryWidget::verdict(553.0, 553.0), QStringLiteral("Equals your best"));
-        QCOMPARE(CourseSummaryWidget::verdict(552.6, 553.0), QStringLiteral("New best! \u22120:00.4"));
-        QCOMPARE(CourseSummaryWidget::verdict(600.0, 553.0), QStringLiteral("+0:47 on your best"));
-        QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).contains(QStringLiteral("+0:07")));
+        QCOMPARE(CourseSummaryWidget::verdict(552.6, 553.0), QStringLiteral("New best! \u22120.4 s"));
+        QCOMPARE(CourseSummaryWidget::verdict(600.0, 553.0), QStringLiteral("+47 s on your best"));
+        QVERIFY(CourseSummaryWidget::verdict(560.0, 553.0).contains(QStringLiteral("+7.0 s")));
     }
 
     // Picking a course shows its preview: the route and the lap's profile,
