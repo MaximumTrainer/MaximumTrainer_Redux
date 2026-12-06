@@ -626,6 +626,30 @@ private:
     float m_inkM = 0.0f;
 };
 
+// A light shade on the ground where a body meets it, \a alongR by \a acrossR
+// round \a centre: a crisp core and a fainter band round it, as a painted
+// shadow. Drawn with the shadows, so overlapping ones darken the ground once.
+template <typename Mesh>
+void contactShade(Mesh &mesh, const QVector3D &centre, const QVector3D &along, const QVector3D &across, double alongR,
+                  double acrossR, int alpha)
+{
+    constexpr int kSteps = 24;
+    constexpr double kCore = 0.72;
+    auto at = [&](double scale, int step) {
+        const double angle = step * 2.0 * M_PI / kSteps;
+        return centre + along * static_cast<float>(alongR * scale * std::cos(angle))
+            + across * static_cast<float>(acrossR * scale * std::sin(angle));
+    };
+    const QColor core(0, 0, 0, alpha);
+    const QColor rim(0, 0, 0, alpha / 2);
+    for (int step = 0; step < kSteps; ++step) {
+        mesh.flat(centre, at(kCore, step), at(kCore, step + 1), core);
+        mesh.flat(at(kCore, step), at(1.0, step), at(1.0, step + 1), rim);
+        mesh.flat(at(kCore, step), at(1.0, step + 1), at(kCore, step + 1), rim);
+    }
+}
+
+
 // Where a solid rider's race number and name tag go.
 struct RiderMarks {
     QVector3D backCentre;   // on the jersey, between the hips and the shoulders
@@ -678,16 +702,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    // In the sun the shadow map casts the rider's shadow; without it (night) a
-    // pool of shade under the bike, drawn as shadows, which darken the road
-    // only once where they overlap.
-    constexpr int kShadowAlpha = 100;
-    if (!look.ghost && !sunUp) {
+    // In the sun the shadow map casts the rider's shadow, and a light shade
+    // grounds the wheels; without it (night) a wider pool of shade.
+    if (!look.ghost) {
         QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
         RiderMesh pool(shade, opacity);
-        for (int step = 0; step < 24; ++step)
-            pool.flat(ring(0, 0, kOverRoadM, 0), ring(0.75, 0.3, kOverRoadM, step),
-                      ring(0.75, 0.3, kOverRoadM, step + 1), QColor(0, 0, 0, kShadowAlpha));
+        contactShade(pool, ring(0, 0, kOverRoadM, 0), forward, QVector3D::crossProduct(forward, level).normalized(),
+                     sunUp ? 0.62 : 0.78, sunUp ? 0.24 : 0.31, sunUp ? 70 : 105);
     }
     if (look.drafting)
         for (int step = 0; step < 24; ++step) {
@@ -2210,6 +2231,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
+                    if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
+                        RiderMesh shade(m_gpuShadows, 1.0);
+                        const QVector3D facingFlat = QVector3D(facing.x(), 0.0f, facing.z()).normalized();
+                        contactShade(shade, feet + QVector3D(0.0f, 0.03f, 0.0f), facingFlat,
+                                     QVector3D::crossProduct(facingFlat, QVector3D(0, 1, 0)), 0.3, 0.36, sunUp ? 70 : 105);
+                    }
                     const double fromYouM = along - yourDistance;
                     const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
                     const float fromEyeM = (feet - eye).length();
