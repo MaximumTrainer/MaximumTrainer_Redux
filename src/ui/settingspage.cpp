@@ -162,7 +162,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
 
     // Everything applies as it changes. clicked / activated / editingFinished
     // only fire on user input, so loading values never saves them back.
-    for (QCheckBox *box : {ui->checkBox_stravaAutoUpload, ui->checkBox_forceOnTop, ui->checkBox_rowingMode,
+    for (QCheckBox *box : {ui->checkBox_forceOnTop, ui->checkBox_rowingMode,
                            ui->checkBox_intervalsAutoUpload, m_checkFileLogging})
         connect(box, &QCheckBox::clicked, this, &SettingsPage::apply);
     for (QComboBox *box : {ui->comboBox_distance, ui->comboBox_theme, m_comboLogLevel})
@@ -191,8 +191,6 @@ void SettingsPage::initUI() {
         stravaLinked(false);
     }
 
-    ui->checkBox_stravaAutoUpload->setChecked(account->strava_auto_upload);
-
     if (account->distance_in_km)
         ui->comboBox_distance->setCurrentIndex(0);
     else //MPH
@@ -220,7 +218,6 @@ void SettingsPage::initUI() {
 
 void SettingsPage::stravaLinked(bool linked) {
 
-    ui->checkBox_stravaAutoUpload->setEnabled(linked);
     ui->label_stravaConnected->setVisible(linked);
 
     if (linked) {
@@ -521,7 +518,6 @@ void SettingsPage::updateProfileSyncLabel() {
 
 void SettingsPage::apply() {
 
-    account->strava_auto_upload = ui->checkBox_stravaAutoUpload->isChecked();
     account->force_workout_window_on_top = ui->checkBox_forceOnTop->isChecked();
     const bool rowingWas = account->rowing_mode;
     account->rowing_mode = ui->checkBox_rowingMode->isChecked();

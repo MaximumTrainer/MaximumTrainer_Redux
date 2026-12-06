@@ -239,9 +239,9 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
         return !linked ? QStringLiteral("not linked")
                        : autoUpload ? QStringLiteral("auto-upload") : QStringLiteral("manual button");
     };
+    // Strava is linked only to upload, so a linked Strava always uploads.
     LOG_INFO("PostWorkoutPanel", QStringLiteral("Uploads: Strava %1, Intervals.icu %2")
-             .arg(uploadMode(hasStrava, account->strava_auto_upload),
-                  uploadMode(hasIcu, account->intervals_icu_auto_upload)));
+             .arg(uploadMode(hasStrava, true), uploadMode(hasIcu, account->intervals_icu_auto_upload)));
 
     if (hasStrava || hasIcu) {
         auto *upHeader = new QLabel(tr("Upload activity"), this);
@@ -250,15 +250,7 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
         side->addWidget(upHeader);
 
         if (hasStrava) {
-            // Manual mode (auto-upload off) shows a button to trigger the upload;
-            // both modes share a word-wrapped status label that shows progress
-            // and the full error text on failure.
-            if (!account->strava_auto_upload) {
-                auto *btn = new QPushButton(tr("Upload to Strava"), this);
-                btn->setObjectName("btnStrava");
-                connect(btn, &QPushButton::clicked, this, &PostWorkoutPanel::uploadToStrava);
-                side->addWidget(btn);
-            }
+            // A word-wrapped status label shows progress and the full error text on failure.
             auto *lbl = new QLabel(this);
             lbl->setObjectName("lblStrava");
             lbl->setWordWrap(true);
@@ -266,12 +258,10 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
             // Allow the "View on Strava" link (shown on success) to open the
             // activity in the user's browser.
             lbl->setOpenExternalLinks(true);
-            if (account->strava_auto_upload)
-                lbl->setText(tr("Uploading to Strava…"));
+            lbl->setText(tr("Uploading to Strava…"));
             lbl->setVisible(!lbl->text().isEmpty());
             side->addWidget(lbl);
-            if (account->strava_auto_upload)
-                QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToStrava);
+            QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToStrava);
         }
         if (hasIcu) {
             if (!account->intervals_icu_auto_upload) {
@@ -618,17 +608,25 @@ void PostWorkoutPanel::acceptFtp(int ftpWatts)
     sync->start();
 }
 
-// Updates the post-workout Strava status — the manual button (auto-upload off)
-// or the status label (auto-upload on), whichever is present.
+// Updates the post-workout Strava status label; after a failure a retry
+// makes sense for, a Retry button shows under it.
 void PostWorkoutPanel::setStravaPostStatus(const QString &text, bool retryable)
 {
-    if (auto *lbl = findChild<QLabel*>("lblStrava")) {
+    auto *lbl = findChild<QLabel*>("lblStrava");
+    if (lbl) {
         lbl->setText(text);
         lbl->setVisible(!text.isEmpty());
     }
-    // The manual button (if any) is re-enabled only when a retry makes sense.
-    if (auto *btn = findChild<QPushButton*>("btnStrava"))
-        btn->setEnabled(retryable);
+    auto *retry = findChild<QPushButton*>("btnStravaRetry");
+    if (retryable && !retry && lbl) {
+        retry = new QPushButton(tr("Retry upload to Strava"), this);
+        retry->setObjectName("btnStravaRetry");
+        connect(retry, &QPushButton::clicked, this, &PostWorkoutPanel::uploadToStrava);
+        if (auto *box = qobject_cast<QBoxLayout *>(lbl->parentWidget()->layout()))
+            box->insertWidget(box->indexOf(lbl) + 1, retry);
+    }
+    if (retry)
+        retry->setVisible(retryable);
     fitToContents();
 }
 
@@ -672,7 +670,7 @@ void PostWorkoutPanel::doStravaUpload()
                                                m_virtualRide ? QStringLiteral("VirtualRide") : QStringLiteral("Ride"),
                                                m_activityKind);
     if (!replyPostStravaUpload) {
-        setStravaPostStatus(tr("Upload to Strava (Failed — Retry)"), true);
+        setStravaPostStatus(tr("✗ Strava upload could not start"), true);
         return;
     }
     connect(replyPostStravaUpload, &QNetworkReply::finished,

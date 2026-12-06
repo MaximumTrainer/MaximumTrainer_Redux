@@ -1396,7 +1396,7 @@
           <div class="guide-card">
             <div class="card-icon">🟠</div>
             <h4>Strava</h4>
-            <p>Authenticate once via your system browser (OAuth). Completed rides upload to your Strava feed — automatically if you enable auto-upload.</p>
+            <p>Authenticate once via your system browser (OAuth). Once linked, every completed ride uploads to your Strava feed on its own.</p>
           </div>
           <div class="guide-card">
             <div class="card-icon">📅</div>
@@ -1416,10 +1416,9 @@
         <h3>Uploading after a workout</h3>
         <p>On a normal finish, the <strong>Workout Complete!</strong> panel handles uploads:</p>
         <ul>
-          <li><strong>Auto-upload on</strong> — the activity uploads on its own and the panel shows the status; nothing to click.</li>
-          <li><strong>Auto-upload off</strong> — the panel shows an <strong>Upload to Strava</strong> / <strong>Upload to Intervals.icu</strong> button; click it to upload the <code>.fit</code> file.</li>
+          <li><strong>Strava</strong> - a linked Strava always uploads on its own and the panel shows the status; if it fails, a <strong>Retry upload to Strava</strong> button appears. To stop uploading, unlink Strava.</li>
+          <li><strong>Intervals.icu</strong> - with auto-upload on it uploads on its own; with it off the panel shows an <strong>Upload to Intervals.icu</strong> button. Toggle it in <strong>Settings → Accounts</strong>.</li>
         </ul>
-        <p>Toggle auto-upload per platform in <strong>Settings → Accounts</strong>.</p>
 
       </section>
 
@@ -1442,7 +1441,7 @@
             <thead><tr><th>Section</th><th>What you can configure</th></tr></thead>
             <tbody>
               <tr><td><strong>Profile</strong></td><td>Your FTP (W), LTHR (bpm), and weight (kg) — used for training zones, W/kg, and ERG targets. Read-only when signed in with Intervals.icu (they come from your Intervals.icu profile).</td></tr>
-              <tr><td><strong>Accounts</strong></td><td>Intervals.icu and Strava, auto-upload, and Log Out</td></tr>
+              <tr><td><strong>Accounts</strong></td><td>Intervals.icu (with its auto-upload) and Strava, and Log Out</td></tr>
               <tr><td><strong>Start &amp; alerts</strong></td><td>How a workout starts, interval messages and summary, sensor dropout, battery warning</td></tr>
               <tr><td><strong>Ride screen</strong></td><td>Top bar, bottom panels and graph lines</td></tr>
               <tr><td><strong>Sounds</strong></td><td>Workout sounds, off-target alerts and volume</td></tr>

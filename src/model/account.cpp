@@ -208,7 +208,6 @@ void Account::loadDisplayPrefs() {
     use_simulated_sensors        = AppSettings::read(settings, Keys::UseSimulatedSensors);
     distance_in_km               = AppSettings::read(settings, Keys::DistanceInKm);
     force_workout_window_on_top  = AppSettings::read(settings, Keys::ForceWorkoutWindowOnTop);
-    strava_auto_upload           = AppSettings::read(settings, Keys::StravaAutoUpload);
 
     // Power-meter / virtual-speed / included-content preferences.
     use_pm_for_cadence    = AppSettings::read(settings, Keys::UsePmForCadence);
@@ -287,7 +286,6 @@ void Account::saveDisplayPrefs() {
     AppSettings::write(settings, Keys::UseSimulatedSensors, use_simulated_sensors);
     AppSettings::write(settings, Keys::DistanceInKm, distance_in_km);
     AppSettings::write(settings, Keys::ForceWorkoutWindowOnTop, force_workout_window_on_top);
-    AppSettings::write(settings, Keys::StravaAutoUpload, strava_auto_upload);
 
     // Power-meter / virtual-speed / included-content preferences.
     // Formerly server-saved; persisted locally so they survive a restart.
