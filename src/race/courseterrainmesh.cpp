@@ -26,10 +26,11 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
     const QRectF fineArea = fine.cols > 1 && fine.rows > 1
         ? QRectF(sampleAt(fine, 0, 0), sampleAt(fine, fine.cols - 1, fine.rows - 1))
         : QRectF();
+    std::array<QVector<quint32>, kLevels> levelIndices;
 
     // The fine grid's colour comes from its cover picture in the shader: its
     // corners carry only how the light shades them, in their alpha.
-    auto addGrid = [&](const Grid &grid, bool skipFine) {
+    auto addGrid = [&](const Grid &grid, bool isFine) {
         if (grid.cols < 2 || grid.rows < 2)
             return;
         const auto first = static_cast<quint32>(mesh.vertices.size());
@@ -37,7 +38,7 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
             for (int col = 0; col < grid.cols; ++col) {
                 const QPointF map = sampleAt(grid, col, row);
                 quint32 rgba = packRgb(land.colourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
-                if (!skipFine) {
+                if (isFine) {
                     const double shade = RaceScenery::Surroundings::lightFactor(land.lightAt(map)) / kMaxLightFactor;
                     const auto alpha = static_cast<quint32>(std::clamp(std::lround(shade * 255.0), 1L, 255L));
                     rgba = (rgba & 0x00ffffffU) | (alpha << 24);
@@ -45,19 +46,124 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()),
                                       static_cast<float>(land.heightAt(map)), rgba});
             }
-        for (int row = 0; row + 1 < grid.rows; ++row)
-            for (int col = 0; col + 1 < grid.cols; ++col) {
-                if (skipFine && !fineArea.isNull()
-                    && fineArea.contains(sampleAt(grid, col, row) + QPointF(grid.step / 2, grid.step / 2)))
+        auto corner = [&](int col, int row) { return first + static_cast<quint32>(row * grid.cols + col); };
+        auto heightAt = [&](int col, int row) { return mesh.vertices.at(corner(col, row)).elevationM; };
+        // About 640 m a tile on the fine grid, 1.6 km on the coarse one.
+        const int tileCells = isFine ? 32 : 16;
+        const int levels = isFine ? kLevels : 1;
+        for (int row0 = 0; row0 + 1 < grid.rows; row0 += tileCells)
+            for (int col0 = 0; col0 + 1 < grid.cols; col0 += tileCells) {
+                const int col1 = std::min(col0 + tileCells, grid.cols - 1);
+                const int row1 = std::min(row0 + tileCells, grid.rows - 1);
+                Tile tile;
+                const QPointF south = sampleAt(grid, col0, row0);
+                const QPointF north = sampleAt(grid, col1, row1);
+                tile.minEastM = static_cast<float>(south.x());
+                tile.minNorthM = static_cast<float>(south.y());
+                tile.maxEastM = static_cast<float>(north.x());
+                tile.maxNorthM = static_cast<float>(north.y());
+                tile.minElevationM = heightAt(col0, row0);
+                tile.maxElevationM = tile.minElevationM;
+                for (int row = row0; row <= row1; ++row)
+                    for (int col = col0; col <= col1; ++col) {
+                        tile.minElevationM = std::min(tile.minElevationM, heightAt(col, row));
+                        tile.maxElevationM = std::max(tile.maxElevationM, heightAt(col, row));
+                    }
+                // The corners a level keeps along one side: every step-th, and the last.
+                auto kept = [](int from, int to, int step) {
+                    QVector<int> at;
+                    for (int index = from; index < to; index += step)
+                        at.append(index);
+                    at.append(to);
+                    return at;
+                };
+                // Where a coarser level cuts the corners off a side, the ground
+                // sags or bulges against its neighbour: a skirt hangs from each
+                // side, deeper than the most it can differ, so no crack shows.
+                float skirtM = 0.0f;
+                if (isFine) {
+                    for (int level = 1; level < levels; ++level) {
+                        const int step = 1 << level;
+                        auto sag = [&](const QVector<int> &along, auto heightOn) {
+                            for (qsizetype index = 0; index + 1 < along.size(); ++index) {
+                                const int from = along.at(index);
+                                const int to = along.at(index + 1);
+                                for (int at = from + 1; at < to; ++at) {
+                                    const float share = static_cast<float>(at - from) / static_cast<float>(to - from);
+                                    const float straight = heightOn(from) + (heightOn(to) - heightOn(from)) * share;
+                                    skirtM = std::max(skirtM, std::abs(straight - heightOn(at)));
+                                }
+                            }
+                        };
+                        const QVector<int> cols = kept(col0, col1, step);
+                        const QVector<int> rows = kept(row0, row1, step);
+                        for (const int row : {row0, row1})
+                            sag(cols, [&](int col) { return heightAt(col, row); });
+                        for (const int col : {col0, col1})
+                            sag(rows, [&](int row) { return heightAt(col, row); });
+                    }
+                    skirtM += 2.0f;
+                    tile.minElevationM -= skirtM;
+                }
+                std::array<QVector<quint32>, kLevels> tileIndices;
+                for (int level = 0; level < levels; ++level) {
+                    const int step = 1 << level;
+                    const QVector<int> cols = kept(col0, col1, step);
+                    const QVector<int> rows = kept(row0, row1, step);
+                    QVector<quint32> &out = tileIndices.at(static_cast<std::size_t>(level));
+                    for (qsizetype r = 0; r + 1 < rows.size(); ++r)
+                        for (qsizetype c = 0; c + 1 < cols.size(); ++c) {
+                            const int col = cols.at(c);
+                            const int row = rows.at(r);
+                            const int nextCol = cols.at(c + 1);
+                            const int nextRow = rows.at(r + 1);
+                            if (!isFine && !fineArea.isNull()
+                                && fineArea.contains(sampleAt(grid, col, row) + QPointF(grid.step / 2, grid.step / 2)))
+                                continue;
+                            out.append({corner(col, row), corner(nextCol, row), corner(nextCol, nextRow),
+                                        corner(col, row), corner(nextCol, nextRow), corner(col, nextRow)});
+                        }
+                    if (!isFine)
+                        continue;
+                    auto skirt = [&](int colA, int rowA, int colB, int rowB) {
+                        const auto top = static_cast<quint32>(mesh.vertices.size());
+                        for (const quint32 index : {corner(colA, rowA), corner(colB, rowB)}) {
+                            Vertex hanging = mesh.vertices.at(index);
+                            hanging.elevationM -= skirtM;
+                            mesh.vertices.append(hanging);
+                        }
+                        out.append({corner(colA, rowA), corner(colB, rowB), top + 1, corner(colA, rowA), top + 1, top});
+                    };
+                    for (qsizetype c = 0; c + 1 < cols.size(); ++c) {
+                        skirt(cols.at(c), row0, cols.at(c + 1), row0);
+                        skirt(cols.at(c), row1, cols.at(c + 1), row1);
+                    }
+                    for (qsizetype r = 0; r + 1 < rows.size(); ++r) {
+                        skirt(col0, rows.at(r), col0, rows.at(r + 1));
+                        skirt(col1, rows.at(r), col1, rows.at(r + 1));
+                    }
+                }
+                if (tileIndices.front().isEmpty())
                     continue;
-                const quint32 southWest = first + static_cast<quint32>(row * grid.cols + col);
-                const quint32 southEast = southWest + 1;
-                const quint32 northWest = southWest + static_cast<quint32>(grid.cols);
-                const quint32 northEast = northWest + 1;
-                mesh.indices.append({southWest, southEast, northEast, southWest, northEast, northWest});
+                for (int level = 0; level < kLevels; ++level) {
+                    // A coarse tile draws its one level at every distance.
+                    const QVector<quint32> &own = tileIndices.at(static_cast<std::size_t>(level < levels ? level : 0));
+                    QVector<quint32> &all = levelIndices.at(static_cast<std::size_t>(level));
+                    tile.firstIndex.at(static_cast<std::size_t>(level)) = static_cast<quint32>(all.size());
+                    tile.indexCount.at(static_cast<std::size_t>(level)) = static_cast<quint32>(own.size());
+                    all += own;
+                }
+                mesh.tiles.append(tile);
             }
     };
-    addGrid(coarse, true);
-    addGrid(fine, false);
+    addGrid(coarse, false);
+    addGrid(fine, true);
+    // One index list: the first level's, then the second's, then the third's.
+    for (int level = 0; level < kLevels; ++level) {
+        const auto offset = static_cast<quint32>(mesh.indices.size());
+        for (Tile &tile : mesh.tiles)
+            tile.firstIndex.at(static_cast<std::size_t>(level)) += offset;
+        mesh.indices += levelIndices.at(static_cast<std::size_t>(level));
+    }
     return mesh;
 }
