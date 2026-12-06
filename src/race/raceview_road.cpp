@@ -1517,6 +1517,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (!clearOfRoad(onFirstLap(distance, baleMap), kTreeClearanceM) || land->nearBuilding(baleMap, 3.0)
                     || land->coverAt(baleMap) != around)
                     continue;
+                // A round bale is left only where it would not roll: near-flat ground.
+                constexpr double kProbeM = 3.0;
+                constexpr double kSteepestBaleGrade = 0.08;
+                const double eastRise = land->heightAt(baleMap + QPointF(kProbeM, 0)) - land->heightAt(baleMap - QPointF(kProbeM, 0));
+                const double northRise = land->heightAt(baleMap + QPointF(0, kProbeM)) - land->heightAt(baleMap - QPointF(0, kProbeM));
+                if (std::hypot(eastRise, northRise) / (2.0 * kProbeM) > kSteepestBaleGrade)
+                    continue;
                 const bool onVerge = std::abs(lateral) < kRealVergeWidthM;
                 m_gpuProps.append({static_cast<float>(baleMap.x()), static_cast<float>(baleMap.y()),
                                    static_cast<float>(onVerge ? standOnVerge(roadElevation(distance), land->heightAt(baleMap))
