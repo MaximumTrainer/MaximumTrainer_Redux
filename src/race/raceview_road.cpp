@@ -64,7 +64,8 @@ constexpr double kPostSpacingM = 50.0;   // delineators on European roads
 constexpr double kTreeSlotM = 13.0;
 constexpr double kTreeClearanceM = kRoadHalfWidthM + 2.5;
 constexpr double kPostClearanceM = kRoadHalfWidthM + 0.3;
-constexpr double kRealVergeWidthM = 14.0;   // with real ground around the road, less made-up grass
+constexpr double kRealVergeWidthM = 14.0;
+constexpr double kVergeTableStepM = 2.0;    // the verge's room is worked out this finely along the road   // with real ground around the road, less made-up grass
 // The verge banks from the road's edge down (or up) to the ground this far
 // out, then lies on the ground itself; what stands on it does the same.
 constexpr double kVergeBankM = 2.0;
@@ -971,11 +972,21 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
 
 double RaceView::vergeRoomM(double distanceM, int side) const
 {
-    // Built once: every 10 m of the road, how wide each verge may be before
+    return vergeRoomM(distanceM, distanceM, side);
+}
+
+double RaceView::vergeRoomM(double fromM, double toM, int side) const
+{
+    // Built once: every 2 m of the road (finer, a road joining at an angle
+    // could slip in between), how wide each verge may be before
     // it would reach over another stretch of the same road (the other leg
     // of a hairpin, a loop passing by).
-    constexpr double kStepM = 10.0;
-    constexpr double kOtherStretchM = 20.0;   // this far along the road counts as another stretch (a tight bend's far side too)
+    constexpr double kStepM = kVergeTableStepM;
+    // Another stretch: much further along the road than in a straight line
+    // (a hairpin's other leg, a loop passing by); a bend's arc is never more
+    // than about a fifth longer than its chord until it turns right back.
+    constexpr double kWindingShare = 1.25;
+    constexpr double kWindingSlackM = 3.0;
     constexpr double kClearOfItM = kRoadHalfWidthM + 1.0;
     const RaceCourse &course = m_race->course();
     const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
@@ -1007,10 +1018,13 @@ double RaceView::vergeRoomM(double distanceM, int side) const
                 double apart = apartBy(0.0);
                 if (course.isLoop())
                     apart = std::min({apart, apartBy(roadM), apartBy(-roadM)});
-                if (apart < kOtherStretchM)
-                    continue;
-                const QPointF offset = onMap.at(index) - here;
-                if (offset.x() * offset.x() + offset.y() * offset.y() < 60.0 * 60.0)
+                const QPointF from = onMap.at(index);
+                const QPointF segment = onMap.at(index + 1) - from;
+                const double lengthSq = std::max(1e-9, QPointF::dotProduct(segment, segment));
+                const double share = std::clamp(QPointF::dotProduct(here - from, segment) / lengthSq, 0.0, 1.0);
+                const QPointF gap = here - (from + segment * share);
+                const double straightM = std::hypot(gap.x(), gap.y());
+                if (straightM < 60.0 && apart > kWindingShare * straightM + kWindingSlackM)
                     nearby.append(index);
             }
             for (const int sideIndex : {0, 1}) {
@@ -1057,29 +1071,42 @@ double RaceView::vergeRoomM(double distanceM, int side) const
             }
         }
     }
-    double along = distanceM;
-    if (course.isLoop())
-        along = std::fmod(std::fmod(along, roadM) + roadM, roadM);
-    along = std::clamp(along, 0.0, roadM);
-    const auto sample = std::min(static_cast<qsizetype>(along / kStepM), m_vergeRoom.size() / 2 - 2);
-    const qsizetype column = side < 0 ? 0 : 1;
-    // The narrower of the two samples either side, so a verge never reaches over before its sample says so.
-    return std::min(m_vergeRoom.at(sample * 2 + column), m_vergeRoom.at((sample + 1) * 2 + column));
+    // The narrowest sample over the stretch, and the ones either side of it,
+    // so a verge never reaches over before a sample says so.
+    double room = kRealVergeWidthM;
+    forVergeSamples(fromM, toM, side, [&](qsizetype at) { room = std::min(room, static_cast<double>(m_vergeRoom.at(at))); });
+    return room;
 }
 
-bool RaceView::edgeLineOnOtherRoad(double distanceM, int side) const
+template<typename Visit>
+void RaceView::forVergeSamples(double fromM, double toM, int side, Visit visit) const
 {
-    constexpr double kStepM = 10.0;   // as vergeRoomM's table
-    vergeRoomM(distanceM, side);
     const RaceCourse &course = m_race->course();
     const double roadM = course.isLoop() ? course.lapDistanceM() : course.totalDistanceM();
-    double along = distanceM;
-    if (course.isLoop())
-        along = std::fmod(std::fmod(along, roadM) + roadM, roadM);
-    along = std::clamp(along, 0.0, roadM);
-    const auto sample = std::min(static_cast<qsizetype>(along / kStepM), m_edgeOnOtherRoad.size() / 2 - 2);
+    const qsizetype lastSample = m_vergeRoom.size() / 2 - 1;
     const qsizetype column = side < 0 ? 0 : 1;
-    return m_edgeOnOtherRoad.at(sample * 2 + column) || m_edgeOnOtherRoad.at((sample + 1) * 2 + column);
+    auto sampleOf = [&](double distanceM) {
+        double along = distanceM;
+        if (course.isLoop())
+            along = std::fmod(std::fmod(along, roadM) + roadM, roadM);
+        along = std::clamp(along, 0.0, roadM);
+        return std::min(static_cast<qsizetype>(along / kVergeTableStepM), lastSample - 1);
+    };
+    const double spanM = std::max(0.0, toM - fromM);
+    const auto steps = static_cast<qsizetype>(std::ceil(spanM / kVergeTableStepM));
+    for (qsizetype step = 0; step <= steps; ++step) {
+        const qsizetype sample = sampleOf(std::min(toM, fromM + static_cast<double>(step) * kVergeTableStepM));
+        visit(sample * 2 + column);
+        visit((sample + 1) * 2 + column);
+    }
+}
+
+bool RaceView::edgeLineOnOtherRoad(double fromM, double toM, int side) const
+{
+    vergeRoomM(fromM, side);
+    bool onOther = false;
+    forVergeSamples(fromM, toM, side, [&](qsizetype at) { onOther = onOther || m_edgeOnOtherRoad.at(at); });
+    return onOther;
 }
 
 const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
@@ -1922,9 +1949,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 verge.setAlpha(1);
             // On a tight bend the inside verge would reach past the bend's
             // middle and fold back over the road: there it stops short.
-            double vergeM = vergeRoomM(near.distance, side);
+            double vergeM = vergeRoomM(near.distance, far.distance, side);
             // At a junction no edge line across the other stretch's asphalt.
-            const bool merged = edgeLineOnOtherRoad(near.distance, side) || edgeLineOnOtherRoad(far.distance, side);
+            const bool merged = edgeLineOnOtherRoad(near.distance, far.distance, side);
             const QPointF along = far.ground - near.ground;
             const QPointF towardsFar = along / std::max(1e-6, std::hypot(along.x(), along.y()));
             const QPointF turn = far.right - near.right;
