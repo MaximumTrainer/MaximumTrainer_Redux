@@ -2582,7 +2582,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const bool still = detail == FanDetail::Far && cheer <= 0.0;
                     if (detail == FanDetail::Near) {
                         // Near ones are inked round as seen from here: built afresh.
-                        fans.ink(eye, 0.018f);
+                        // The ink grows in as they come closer rather than switching on.
+                        fans.ink(eye, 0.018f * std::clamp((18.0f - fromEyeM) / 8.0f, 0.0f, 1.0f));
                         buildSpectator(fans, feet, facing, seed, cheer, raceSec, detail, FanPart::All);
                     } else {
                         fans.ink(eye, 0.0f);

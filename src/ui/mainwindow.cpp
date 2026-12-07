@@ -501,8 +501,12 @@ void MainWindow::loadSettings() {
     const bool wasMaximized = AppSettings::read(settings, SettingKeys::MainWindow::Maximized);
     // Back on the page it was closed on (Courses, Settings...).
     const int page = AppSettings::read(settings, SettingKeys::MainWindow::Page);
+    // Once start-up is done, or the page beside the bar is set back under it.
     if (page > 0 && page < ftb->count() && ftb->isTabEnabled(page))
-        ftb->setCurrentIndex(page);
+        QTimer::singleShot(0, this, [this, page]() {
+            ftb->setCurrentIndex(page);
+            leftMenuChanged(page);
+        });
 
 
     if (wasMaximized) {
