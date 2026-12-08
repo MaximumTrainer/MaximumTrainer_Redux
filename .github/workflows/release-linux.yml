@@ -120,6 +120,7 @@ jobs:
         setup-python: false
 
     - name: Install system dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y \
