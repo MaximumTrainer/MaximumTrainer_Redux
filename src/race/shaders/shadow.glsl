@@ -54,3 +54,12 @@ vec3 sunShaded(vec3 colour, float lit)
     vec3 sunlight = mix(vec3(1.0), vec3(1.04, 1.01, 0.93), frame.sun.w);
     return colour * mix(shade, sunlight, lit);
 }
+
+// How much the ground takes cast shadows, by its slope: none once it is in
+// the toon shade, nor where the real sun only skims it (the toon light stays
+// higher), where a post or a tuft would cast a shadow tens of metres long.
+float groundTakesShadow(vec3 normal)
+{
+    return smoothstep(0.3, 0.6, dot(normal, frame.toonSun.xyz) / max(frame.toonSun.y, 0.2))
+        * smoothstep(0.04, 0.18, dot(normal, frame.sun.xyz));
+}

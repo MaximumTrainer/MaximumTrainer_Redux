@@ -596,6 +596,8 @@ public:
         m_eye = eye;
         m_inkM = inkM;
     }
+    float inkWidth() const { return m_inkM; }
+    void setInkWidth(float inkM) { m_inkM = inkM; }
 
     /// A face of a shape around \a inside, lit on its outer side.
     void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
@@ -1123,12 +1125,16 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
                       QColor(0x3a, 0x2a, 0x1e), sides + 2);
-        // The head: big, a touch egg-shaped.
+        // The head: big, a touch egg-shaped. Its ink line thinner than usual,
+        // so it stays under the hair or hat over it.
+        const float inkM = mesh.inkWidth();
+        mesh.setInkWidth(inkM * 0.4f);
         if (far)
             mesh.tube(head - up * (static_cast<float>(shape.headR) * 0.95f), head + up * (static_cast<float>(shape.headR) * 0.3f),
                       shape.headR * 0.85, shape.headR, skin, 3);
         else
             mesh.ball(head, shape.headR, skin, up, 1.06, true);
+        mesh.setInkWidth(inkM);
         // Hair, cap, beanie or headscarf at every distance, so a head never changes as it comes closer.
         const double hat = scatter(seed, 5);
         const bool scarf = dress && hat < 0.35;
@@ -1160,8 +1166,10 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                 mesh.ball(head + side * (static_cast<float>(ear) * headR * 0.82f) - facing * (headR * 0.25f), shape.headR * 0.38, hair,
                           up, 1.0, false);
         }
-        // The face, towards the road: big round eyes, brows, a nose, a mouth.
+        // The face, towards the road: big round eyes, brows, a nose, a mouth;
+        // too small for an ink line.
         if (!far) {
+            mesh.setInkWidth(0.0f);
             const QVector3D front = head + facing * (headR * 0.9f);
             const QColor white(0xfa, 0xf8, 0xf2);
             for (const float eye : {-1.0f, 1.0f}) {
@@ -1184,6 +1192,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const QVector3D mouth = front - up * (headR * 0.45f) - facing * (headR * 0.08f);
             mesh.tube(mouth - side * (headR * 0.18f) + up * smile, mouth, 0.008, 0.009, QColor(0x8a, 0x3a, 0x34), 3);
             mesh.tube(mouth, mouth + side * (headR * 0.18f) + up * smile, 0.009, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
+            mesh.setInkWidth(inkM);
         }
     }
     if (part == FanPart::Body)
