@@ -269,11 +269,6 @@ void myCreatorPlot::drawGraphIntervals() {
     QPointF topLeftBg;
     QPointF topRightBg;
     QPointF btnRightBg;
-    QList<QPointF> lstPointsPower;
-    QPointF btnLeft;
-    QPointF topLeft;
-    QPointF topRight;
-    QPointF btnRight;
     QList<QPointF> lstPointsCadence;
     QPointF btnLeftC;
     QPointF topLeftC;
@@ -314,26 +309,12 @@ void myCreatorPlot::drawGraphIntervals() {
 
 
         /// POWER SHAPE
-        lstPointsPower.clear();
         if (val.getPowerStepType() != Interval::NONE) {
-            const QColor zoneColor = PowerZones::color(
-                PowerZones::zoneForPct((val.getFTP_start() + val.getFTP_end()) * 50.0, zoneBounds));
-            const QBrush zoneBrush = PowerZones::brush(val.getFTP_start() * 100.0, val.getFTP_end() * 100.0, zoneBounds, 200);
-            /// POWER PARALLELOGRAM --------------------------------------------------------
-            btnLeft = QPointF(time, val.getFTP_start()*ftp - val.getFTP_range() );
-            topLeft = QPointF(time, val.getFTP_start()*ftp + val.getFTP_range() );
-
-            btnRight = QPointF(time + secInterval, val.getFTP_end()*ftp - val.getFTP_range() );
-            topRight = QPointF(time + secInterval, val.getFTP_end()*ftp + val.getFTP_range() );
-
-            lstPointsPower.append(btnLeft);
-            lstPointsPower.append(topLeft);
-            lstPointsPower.append(topRight);
-            lstPointsPower.append(btnRight);
-            if (val.getPowerStepType() == Interval::PROGRESSIVE)
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, true, false, zoneBrush);
-            else
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, false, false, zoneBrush);
+            const QList<QwtPlotShapeItem *> blocks
+                = ZoneBlock::shapes(time, secInterval, val, ftp, zoneBounds, ZoneBlock::Shape::Block, 170, 9)
+                  + ZoneBlock::targetLines(time, secInterval, val, ftp, zoneBounds, 11);
+            for (QwtPlotShapeItem *block : blocks)
+                block->attach(this);
         }
 
 
@@ -476,13 +457,12 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
     }
     else {
         item->setBrush(zoneBrush.style() == Qt::NoBrush ? QBrush(fillColor) : zoneBrush);
-        if (title == QLatin1String("PARALLELOGRAM_POWER")) {
-            item->setShape(ZoneBlock::blockPath(lstPoints));
+        if (outline) {
+            // A target line, not a box over the power blocks.
+            item->setShape(ZoneBlock::midline(lstPoints));
             item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
-            item->setPen(QPen(Qt::NoPen));
-            item->setBrush(ZoneBlock::withAlpha(item->brush(), 170));
-            item->setZ(positionZ - 2);
-            ZoneBlock::targetLine(lstPoints, color, positionZ)->attach(this);
+            item->setBrush(Qt::NoBrush);
+            item->setPen(QPen(color, 1.5, Qt::DotLine));
         }
     }
 

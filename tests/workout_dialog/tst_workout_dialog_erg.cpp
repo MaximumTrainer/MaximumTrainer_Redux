@@ -37,6 +37,7 @@
 #include "workoutdialog.h"
 #include "workoutplotzoomer.h"
 #include "workoutprofile.h"
+#include "zoneblock.h"
 #include "delegaterowhover.h"
 #include "powerzones.h"
 
@@ -486,6 +487,29 @@ private slots:
         painter.end();
         for (int x = 95; x <= 105; ++x)
             QCOMPARE(image.pixelColor(x, 60).alpha(), 255);
+    }
+
+    // A ramp crossing zones is cut into solid pieces at each bound (a gradient
+    // relative to the shape shifted on QWT's partial repaints).
+    void zoneBlock_rampIsCutAtTheZoneBounds()
+    {
+        const QVector<int> bounds = PowerZones::boundsPct({});   // 55/75/90/...
+        const QVector<ZoneBlock::Piece> ramp = ZoneBlock::pieces(50.0, 80.0, bounds);
+        QCOMPARE(ramp.size(), 3);
+        QCOMPARE(ramp.at(0).zone, 0);
+        QCOMPARE(ramp.at(1).zone, 1);
+        QCOMPARE(ramp.at(2).zone, 2);
+        QVERIFY(qFuzzyCompare(ramp.at(0).to, 5.0 / 30.0));
+        QVERIFY(qFuzzyCompare(ramp.at(1).to, 25.0 / 30.0));
+        QCOMPARE(ramp.at(2).to, 1.0);
+        const QVector<ZoneBlock::Piece> steady = ZoneBlock::pieces(55.0, 55.0, bounds);
+        QCOMPARE(steady.size(), 1);
+        QCOMPARE(steady.at(0).zone, 0);
+        const QList<QwtPlotShapeItem *> items = ZoneBlock::shapes(0, 600, flatAt(0.6, 600), 250, bounds,
+                                                                  ZoneBlock::Shape::Block, 150, 9);
+        QCOMPARE(items.size(), 1);
+        QCOMPARE(items.first()->brush().style(), Qt::SolidPattern);
+        qDeleteAll(items);
     }
 
     // Selection fills the whole row in every column (native styles left

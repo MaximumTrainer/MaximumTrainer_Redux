@@ -367,12 +367,6 @@ void WorkoutPlotZoomer::drawGraphIntervalsPower() {
     QColor colorTarget = Qt::white;
 
 
-    QList<QPointF> lstPointsPower;
-    QPointF btnLeft;
-    QPointF topLeft;
-    QPointF topRight;
-    QPointF btnRight;
-
     QList<QPointF> lstPointsPowerTarget;
     QPointF btnLeftT;
     QPointF topLeftT;
@@ -391,25 +385,15 @@ void WorkoutPlotZoomer::drawGraphIntervalsPower() {
         double secInterval = Util::convertQTimeToSecD(val.getDurationQTime());
 
 
-        lstPointsPower.clear();
         lstPointsPowerTarget.clear();
         if (val.getPowerStepType() != Interval::NONE) {
-            /// POWER PARALLELOGRAM --------------------------------------------------------
-            btnLeft = QPointF(time, val.getFTP_start()*FTP - val.getFTP_range() );
-            topLeft = QPointF(time, val.getFTP_start()*FTP + val.getFTP_range() );
-
-            btnRight = QPointF(time + secInterval, val.getFTP_end()*FTP - val.getFTP_range() );
-            topRight = QPointF(time + secInterval, val.getFTP_end()*FTP + val.getFTP_range() );
-
-            lstPointsPower.append(btnLeft);
-            lstPointsPower.append(topLeft);
-            lstPointsPower.append(topRight);
-            lstPointsPower.append(btnRight);
-            const QColor zoneColor = PowerZones::color(
-                PowerZones::zoneForPct((val.getFTP_start() + val.getFTP_end()) * 50.0, zoneBounds));
-            const QBrush zoneBrush = PowerZones::brush(val.getFTP_start() * 100.0, val.getFTP_end() * 100.0, zoneBounds, 200);
-            addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 10,
-                               val.getPowerStepType() == Interval::PROGRESSIVE, zoneBrush);
+            const QList<QwtPlotShapeItem *> blocks
+                = ZoneBlock::shapes(time, secInterval, val, FTP, zoneBounds, ZoneBlock::Shape::Band, 200, 10)
+                  + ZoneBlock::shapes(time, secInterval, val, FTP, zoneBounds, ZoneBlock::Shape::FillUnder, 70, 9);
+            for (QwtPlotShapeItem *block : blocks) {
+                block->attach(this);
+                lstTargetShape.append(block);
+            }
 
 
             /// POWER TARGET LINE
@@ -854,11 +838,6 @@ void WorkoutPlotZoomer::addShapeFromPoints(const QString &title, const QColor &c
     item->attach(this);
 
     lstTargetShape.append(item);
-    if (title == QLatin1String("PARALLELOGRAM_POWER")) {
-        QwtPlotShapeItem *fill = ZoneBlock::fillUnder(lstPoints, item->brush(), 70, positionZ - 1);
-        fill->attach(this);
-        lstTargetShape.append(fill);
-    }
 }
 
 

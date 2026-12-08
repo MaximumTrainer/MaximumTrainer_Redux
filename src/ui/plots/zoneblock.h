@@ -1,83 +1,117 @@
 #ifndef ZONEBLOCK_H
 #define ZONEBLOCK_H
 
-#include <QBrush>
-#include <QLinearGradient>
+#include <QColor>
 #include <QList>
 #include <QPainterPath>
 #include <QPen>
 #include <QPointF>
+#include <QVector>
+#include <algorithm>
 
+#include "interval.h"
+#include "powerzones.h"
 #include "qwt_plot_shapeitem.h"
 
-/// A power target drawn as a zone-coloured block from 0 W up to the target,
-/// one colour throughout as in the workout list, with a bright line on the
-/// target. \a band is the target range: bottom-left, top-left, top-right,
-/// bottom-right.
+/// A power target drawn on a QWT graph as zone-coloured shapes. A ramp that
+/// crosses zones is cut into solid pieces where it crosses each bound: QWT
+/// clips shapes to the area being repainted, so a gradient relative to the
+/// shape (QGradient::ObjectMode) would shift with every partial repaint.
 namespace ZoneBlock {
 
-inline QPointF targetAt(const QPointF &low, const QPointF &high)
-{
-    return {low.x(), (low.y() + high.y()) / 2.0};
-}
+enum class Shape {
+    Block,      ///< 0 W up to the target, one colour, as in the workout list
+    Band,       ///< the target range, target ± range (zoomed mini plots)
+    FillUnder,  ///< 0 W up to the band (under a Band, lighter)
+};
 
-inline QPainterPath blockPath(const QList<QPointF> &band)
-{
-    const QPointF left = targetAt(band.at(0), band.at(1));
-    const QPointF right = targetAt(band.at(3), band.at(2));
-    QPainterPath path(QPointF(left.x(), 0.0));
-    path.lineTo(left);
-    path.lineTo(right);
-    path.lineTo(right.x(), 0.0);
-    path.closeSubpath();
-    return path;
-}
+struct Piece {
+    double from;   ///< fraction of the interval
+    double to;
+    int zone;
+};
 
-inline QBrush withAlpha(const QBrush &brush, int alpha)
+inline QVector<Piece> pieces(double startPct, double endPct, const QVector<int> &bounds)
 {
-    if (const QGradient *gradient = brush.gradient()) {
-        QLinearGradient faded(0, 0, 1, 0);
-        faded.setCoordinateMode(QGradient::ObjectMode);
-        for (QGradientStop stop : gradient->stops()) {
-            stop.second.setAlpha(alpha);
-            faded.setColorAt(stop.first, stop.second);
-        }
-        return {faded};
+    QVector<double> cuts {0.0, 1.0};
+    const double lowPct = std::min(startPct, endPct);
+    const double highPct = std::max(startPct, endPct);
+    for (const int bound : bounds) {
+        if (bound > lowPct && bound < highPct)
+            cuts.append((bound - startPct) / (endPct - startPct));
     }
-    QColor color = brush.color();
-    color.setAlpha(alpha);
-    return {color};
+    std::sort(cuts.begin(), cuts.end());
+    QVector<Piece> result;
+    for (qsizetype cut = 0; cut + 1 < cuts.size(); ++cut) {
+        const double middle = (cuts.at(cut) + cuts.at(cut + 1)) / 2.0;
+        result.append({cuts.at(cut), cuts.at(cut + 1),
+                       PowerZones::zoneForPct(startPct + (endPct - startPct) * middle, bounds)});
+    }
+    return result;
 }
 
-inline QwtPlotShapeItem *targetLine(const QList<QPointF> &band, const QColor &zoneColor, double z)
+inline QList<QwtPlotShapeItem *> shapes(double startSec, double durationSec, const Interval &interval, double ftpWatts,
+                                        const QVector<int> &bounds, Shape shape, int alpha, double z)
 {
-    QPainterPath line(targetAt(band.at(0), band.at(1)));
-    line.lineTo(targetAt(band.at(3), band.at(2)));
-    auto *item = new QwtPlotShapeItem(QStringLiteral("ZONE_TARGET_LINE"));
-    item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
-    item->setShape(line);
-    item->setPen(QPen(zoneColor.lighter(135), 2.0));
-    item->setBrush(Qt::NoBrush);
-    item->setZ(z);
-    return item;
+    const double startPct = interval.getFTP_start() * 100.0;
+    const double endPct = interval.getFTP_end() * 100.0;
+    const double range = interval.getFTP_range();
+    const auto xAt = [&](double fraction) { return startSec + durationSec * fraction; };
+    const auto wattsAt = [&](double fraction) {
+        return ftpWatts * (interval.getFTP_start() + (interval.getFTP_end() - interval.getFTP_start()) * fraction);
+    };
+    QList<QwtPlotShapeItem *> items;
+    for (const Piece &piece : pieces(startPct, endPct, bounds)) {
+        const double low = shape == Shape::Band ? -range : 0.0;
+        const double high = shape == Shape::Band ? range : (shape == Shape::FillUnder ? -range : 0.0);
+        const auto bottomAt = [&](double fraction) { return shape == Shape::Band ? wattsAt(fraction) + low : 0.0; };
+        QPainterPath path(QPointF(xAt(piece.from), bottomAt(piece.from)));
+        path.lineTo(xAt(piece.from), wattsAt(piece.from) + high);
+        path.lineTo(xAt(piece.to), wattsAt(piece.to) + high);
+        path.lineTo(xAt(piece.to), bottomAt(piece.to));
+        path.closeSubpath();
+        QColor color = PowerZones::color(piece.zone);
+        color.setAlpha(alpha);
+        auto *item = new QwtPlotShapeItem(QStringLiteral("ZONE_BLOCK"));
+        item->setRenderHint(QwtPlotItem::RenderAntialiased, startPct != endPct);
+        item->setShape(path);
+        item->setPen(QPen(Qt::NoPen));
+        item->setBrush(color);
+        item->setZ(z);
+        items.append(item);
+    }
+    return items;
 }
 
-/// The zoomed mini plots keep the target band; under it, a lighter fill down
-/// to 0 W shows it is the same block.
-inline QwtPlotShapeItem *fillUnder(const QList<QPointF> &band, const QBrush &zoneBrush, int alpha, double z)
+/// A bright line on the target, in each piece's zone colour.
+inline QList<QwtPlotShapeItem *> targetLines(double startSec, double durationSec, const Interval &interval,
+                                             double ftpWatts, const QVector<int> &bounds, double z)
 {
-    QPainterPath path(QPointF(band.at(0).x(), 0.0));
-    path.lineTo(band.at(0));
-    path.lineTo(band.at(3));
-    path.lineTo(band.at(3).x(), 0.0);
-    path.closeSubpath();
-    auto *item = new QwtPlotShapeItem(QStringLiteral("ZONE_BLOCK_FILL"));
-    item->setRenderHint(QwtPlotItem::RenderAntialiased, band.at(1).y() != band.at(2).y());
-    item->setShape(path);
-    item->setPen(QPen(Qt::NoPen));
-    item->setBrush(withAlpha(zoneBrush, alpha));
-    item->setZ(z);
-    return item;
+    const auto wattsAt = [&](double fraction) {
+        return ftpWatts * (interval.getFTP_start() + (interval.getFTP_end() - interval.getFTP_start()) * fraction);
+    };
+    QList<QwtPlotShapeItem *> items;
+    for (const Piece &piece : pieces(interval.getFTP_start() * 100.0, interval.getFTP_end() * 100.0, bounds)) {
+        QPainterPath line(QPointF(startSec + durationSec * piece.from, wattsAt(piece.from)));
+        line.lineTo(startSec + durationSec * piece.to, wattsAt(piece.to));
+        auto *item = new QwtPlotShapeItem(QStringLiteral("ZONE_TARGET_LINE"));
+        item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
+        item->setShape(line);
+        item->setPen(QPen(PowerZones::color(piece.zone).lighter(135), 2.0));
+        item->setBrush(Qt::NoBrush);
+        item->setZ(z);
+        items.append(item);
+    }
+    return items;
+}
+
+/// The middle of a target range (points: bottom-left, top-left, top-right,
+/// bottom-right), for cadence and heart-rate targets drawn as a line.
+inline QPainterPath midline(const QList<QPointF> &band)
+{
+    QPainterPath line(QPointF(band.at(0).x(), (band.at(0).y() + band.at(1).y()) / 2.0));
+    line.lineTo(band.at(3).x(), (band.at(3).y() + band.at(2).y()) / 2.0);
+    return line;
 }
 
 } // namespace ZoneBlock
