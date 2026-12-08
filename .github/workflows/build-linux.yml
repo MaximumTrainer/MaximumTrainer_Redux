@@ -119,6 +119,7 @@ jobs:
         setup-python: false
 
     - name: Install system dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y \
@@ -279,6 +280,7 @@ jobs:
         cache-key-prefix: qt-linux
 
     - name: Install build dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y libssl-dev ninja-build
@@ -383,6 +385,7 @@ jobs:
         cache-key-prefix: qt-linux
 
     - name: Install runtime dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y \
@@ -477,6 +480,7 @@ jobs:
         cache-key-prefix: qt-linux
 
     - name: Install X11 runtime dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y \
@@ -631,6 +635,7 @@ jobs:
         cache-key-prefix: qt-linux
 
     - name: Install X11 runtime dependencies
+      timeout-minutes: 8   # a hung mirror fails the step (and auto-retry reruns it) instead of the whole job timing out
       run: |
         sudo apt-get update -y
         sudo apt-get install -y \
