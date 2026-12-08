@@ -1,3 +1,4 @@
+#include "zoneblock.h"
 #include "powerzones.h"
 #include "mycreatorplot.h"
 #include "setting_keys.h"
@@ -268,11 +269,6 @@ void myCreatorPlot::drawGraphIntervals() {
     QPointF topLeftBg;
     QPointF topRightBg;
     QPointF btnRightBg;
-    QList<QPointF> lstPointsPower;
-    QPointF btnLeft;
-    QPointF topLeft;
-    QPointF topRight;
-    QPointF btnRight;
     QList<QPointF> lstPointsCadence;
     QPointF btnLeftC;
     QPointF topLeftC;
@@ -287,7 +283,8 @@ void myCreatorPlot::drawGraphIntervals() {
 
     int ftp = account->FTP;
     int lthr = account->LTHR;
-    int maxPower = workout.getMaxPowerPourcent() * ftp + 200;
+    // The selection box stops at the top of the axis, so its top edge shows.
+    const double selectionTop = axisScaleDiv(QwtPlot::yLeft).upperBound();
     double time = 0;
     int i=0;
     Interval lastVal;
@@ -301,9 +298,9 @@ void myCreatorPlot::drawGraphIntervals() {
         /// BACKGROUND SHAPE
         lstPointsBg.clear();
         btnLeftBg = QPointF(time, 0 );
-        topLeftBg = QPointF(time, maxPower );
+        topLeftBg = QPointF(time, selectionTop );
         btnRightBg = QPointF(time + secInterval, 0 );
-        topRightBg = QPointF(time + secInterval, maxPower );
+        topRightBg = QPointF(time + secInterval, selectionTop );
         lstPointsBg.append(btnLeftBg);
         lstPointsBg.append(topLeftBg);
         lstPointsBg.append(topRightBg);
@@ -313,26 +310,12 @@ void myCreatorPlot::drawGraphIntervals() {
 
 
         /// POWER SHAPE
-        lstPointsPower.clear();
         if (val.getPowerStepType() != Interval::NONE) {
-            const QColor zoneColor = PowerZones::color(
-                PowerZones::zoneForPct((val.getFTP_start() + val.getFTP_end()) * 50.0, zoneBounds));
-            const QBrush zoneBrush = PowerZones::brush(val.getFTP_start() * 100.0, val.getFTP_end() * 100.0, zoneBounds, 200);
-            /// POWER PARALLELOGRAM --------------------------------------------------------
-            btnLeft = QPointF(time, val.getFTP_start()*ftp - val.getFTP_range() );
-            topLeft = QPointF(time, val.getFTP_start()*ftp + val.getFTP_range() );
-
-            btnRight = QPointF(time + secInterval, val.getFTP_end()*ftp - val.getFTP_range() );
-            topRight = QPointF(time + secInterval, val.getFTP_end()*ftp + val.getFTP_range() );
-
-            lstPointsPower.append(btnLeft);
-            lstPointsPower.append(topLeft);
-            lstPointsPower.append(topRight);
-            lstPointsPower.append(btnRight);
-            if (val.getPowerStepType() == Interval::PROGRESSIVE)
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, true, false, zoneBrush);
-            else
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, false, false, zoneBrush);
+            const QList<QwtPlotShapeItem *> blocks
+                = ZoneBlock::shapes(time, secInterval, val, ftp, zoneBounds, ZoneBlock::Shape::Block, 170, 9)
+                  + ZoneBlock::targetLines(time, secInterval, val, ftp, zoneBounds, 11);
+            for (QwtPlotShapeItem *block : blocks)
+                block->attach(this);
         }
 
 
@@ -461,22 +444,37 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
     item->attach(this);
 
 
-    QLinearGradient linearGrad(lstPoints.at(0), lstPoints.at(1));
-    linearGrad.setColorAt(0, Qt::white);
-    linearGrad.setColorAt(1, color);
-    QBrush brush(linearGrad);
-
     if (isBackgroundItem) {
-        item->setBrush(brush);
-        lstBackgroundShape.append(item);
-        if (setSelectedInterval.contains(item->title().text()))
-            item->setVisible(true);
-        else
-            item->setVisible(false);
+        // A selected interval: a box over the graph with a bar along its top.
+        const QColor selectionColor(120, 170, 255);
+        QColor tint = selectionColor;
+        tint.setAlpha(40);
+        item->setBrush(tint);
+        item->setPen(QPen(selectionColor, 2.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        item->setZ(20);
+        auto *topBar = new QwtPlotShapeItem(title);
+        QPainterPath barPath(lstPoints.at(1));
+        barPath.lineTo(lstPoints.at(2));
+        topBar->setShape(barPath);
+        topBar->setPen(QPen(selectionColor, 10.0, Qt::SolidLine, Qt::FlatCap));   // half clipped by the canvas
+        topBar->setZ(21);
+        topBar->attach(this);
+        const bool selected = setSelectedInterval.contains(title);
+        for (QwtPlotShapeItem *selectionItem : {item, topBar}) {
+            lstBackgroundShape.append(selectionItem);
+            selectionItem->setVisible(selected);
+        }
 
     }
     else {
         item->setBrush(zoneBrush.style() == Qt::NoBrush ? QBrush(fillColor) : zoneBrush);
+        if (outline) {
+            // A target line, not a box over the power blocks.
+            item->setShape(ZoneBlock::midline(lstPoints));
+            item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
+            item->setBrush(Qt::NoBrush);
+            item->setPen(QPen(color, 1.5, Qt::DotLine));
+        }
     }
 
 

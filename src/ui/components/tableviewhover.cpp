@@ -1,7 +1,6 @@
 #include "tableviewhover.h"
 
-#include <QDebug>
-#include <QHeaderView>
+#include <QPainter>
 #include <QScrollBar>
 #include <QEvent>
 
@@ -11,11 +10,8 @@ TableViewHover::TableViewHover(QWidget *parent) :
 
     curr_row_selected = -1;
     curr_row_hovered = -1;
-    bandHover = new QRubberBand(QRubberBand::Rectangle, this);
-    bandHover->setVisible(false);
 
     this->setMouseTracking(true);
-    //    installEventFilter(this);
 }
 
 
@@ -25,10 +21,8 @@ bool TableViewHover::eventFilter(QObject *watched, QEvent *event) {
     ///Check if mouse is on the scroll bar, remove hover effect on the rows
     QScrollBar *ptrScroll = qobject_cast<QScrollBar*>(watched);
 
-    if (ptrScroll != nullptr && (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverMove) ) {
-        bandHover->setVisible(false);
-        curr_row_hovered = -1;
-    }
+    if (ptrScroll != nullptr && (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverMove) )
+        setHoveredRow(-1);
 
     return false;
 }
@@ -54,53 +48,32 @@ void TableViewHover::selectionChanged (const QItemSelection & selected, const QI
 }
 
 
+// The hovered row is painted under the cells across the whole row, the same on
+// every platform.
+void TableViewHover::paintEvent(QPaintEvent *event) {
+
+    if (curr_row_hovered >= 0 && curr_row_hovered != curr_row_selected && model()) {
+        const int top = rowViewportPosition(curr_row_hovered);
+        QPainter painter(viewport());
+        painter.fillRect(QRect(0, top, viewport()->width(), rowHeight(curr_row_hovered)),
+                         palette().color(QPalette::Midlight));
+    }
+    QTableView::paintEvent(event);
+}
+
+
+void TableViewHover::setHoveredRow(int row) {
+
+    if (row == curr_row_hovered)
+        return;
+    curr_row_hovered = row;
+    viewport()->update();
+}
+
+
 void TableViewHover::mouseMoveEvent(QMouseEvent* event) {
 
-
-    //fdsafsdfdsaf fix rectangle map to parent grid only not header?
-
-    QPoint pos = event->pos();
-    QModelIndex index = indexAt(pos);
-    int row = index.row();
-
-    /// Hover row
-    if (index.isValid() && row != curr_row_hovered) {
-
-
-        if (row ==  curr_row_selected) {
-            bandHover->setVisible(false);
-            return;
-        }
-
-        QModelIndex newIndex =  this->model()->index(row, 0,  QModelIndex());
-        int headerHeight = this->horizontalHeader()->size().height();
-
-        QRect recIndex(this->visualRect(newIndex));
-
-#ifdef Q_OS_MAC
-        recIndex.setWidth(this->width());
-#else
-        if (this->verticalScrollBar()->isVisible())
-            recIndex.setWidth(this->width()-20);
-        else
-            recIndex.setWidth(this->width());
-#endif
-        QPoint topLeft = recIndex.topLeft();
-        QPoint tempPt(topLeft);
-        topLeft.setY(tempPt.y() + headerHeight);
-
-
-        curr_row_hovered = row;
-        bandHover->move(topLeft);
-        bandHover->resize(recIndex.size().width(), recIndex.size().height());
-        bandHover->setVisible(true);
-    }
-    else if (!index.isValid() && curr_row_hovered != -1 ){
-
-        curr_row_hovered = -1;
-        bandHover->setVisible(false);
-    }
-
+    setHoveredRow(indexAt(event->pos()).row());
     QTableView::mouseMoveEvent(event);
 }
 
@@ -108,14 +81,7 @@ void TableViewHover::mouseMoveEvent(QMouseEvent* event) {
 /// leaveEvent - Fire when mouse leave the widget
 void TableViewHover::leaveEvent(QEvent *event) {
 
-
-    if (curr_row_hovered != -1) {
-        bandHover->setVisible(false);
-        curr_row_hovered = -1;
-
-    }
-
-
+    setHoveredRow(-1);
     QTableView::leaveEvent(event);
 }
 
@@ -132,10 +98,7 @@ void TableViewHover::focusOutEvent(QFocusEvent* event) {
         this->selectionModel()->clearSelection();
         curr_row_selected = -1;
     }
-    if (curr_row_hovered != -1) {
-        bandHover->setVisible(false);
-        curr_row_hovered = -1;
-    }
+    setHoveredRow(-1);
 
 
     QTableView::focusOutEvent(event);

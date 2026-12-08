@@ -1,3 +1,4 @@
+#include "zoneblock.h"
 #include "powerzones.h"
 #include "workoutplot.h"
 
@@ -614,11 +615,6 @@ void WorkoutPlot::drawGraphIntervals() {
     QColor colorCadence = Util::getColor(Util::SQUARE_CADENCE);
     QColor colorHr = Util::getColor(Util::SQUARE_HEARTRATE);
 
-    QList<QPointF> lstPointsPower;
-    QPointF btnLeft;
-    QPointF topLeft;
-    QPointF topRight;
-    QPointF btnRight;
     QList<QPointF> lstPointsCadence;
     QPointF btnLeftC;
     QPointF topLeftC;
@@ -642,26 +638,14 @@ void WorkoutPlot::drawGraphIntervals() {
 
 
         /// POWER SHAPE
-        lstPointsPower.clear();
         if (val.getPowerStepType() != Interval::NONE) {
-            const QColor zoneColor = PowerZones::color(
-                PowerZones::zoneForPct((val.getFTP_start() + val.getFTP_end()) * 50.0, zoneBounds));
-            const QBrush zoneBrush = PowerZones::brush(val.getFTP_start() * 100.0, val.getFTP_end() * 100.0, zoneBounds, 200);
-            /// POWER PARALLELOGRAM --------------------------------------------------------
-            btnLeft = QPointF(time, val.getFTP_start()*FTP - val.getFTP_range() );
-            topLeft = QPointF(time, val.getFTP_start()*FTP + val.getFTP_range() );
-
-            btnRight = QPointF(time + secInterval, val.getFTP_end()*FTP - val.getFTP_range() );
-            topRight = QPointF(time + secInterval, val.getFTP_end()*FTP + val.getFTP_range() );
-
-            lstPointsPower.append(btnLeft);
-            lstPointsPower.append(topLeft);
-            lstPointsPower.append(topRight);
-            lstPointsPower.append(btnRight);
-            if (val.getPowerStepType() == Interval::PROGRESSIVE)
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, true, zoneBrush);
-            else
-                addShapeFromPoints("PARALLELOGRAM_POWER", zoneColor, lstPointsPower, 11, false, zoneBrush);
+            const QList<QwtPlotShapeItem *> blocks
+                = ZoneBlock::shapes(time, secInterval, val, FTP, zoneBounds, ZoneBlock::Shape::Block, 150, 9)
+                  + ZoneBlock::targetLines(time, secInterval, val, FTP, zoneBounds, 11);
+            for (QwtPlotShapeItem *block : blocks) {
+                block->attach(this);
+                lstTargetPower.append(block);
+            }
         }
 
 
@@ -1040,10 +1024,15 @@ void WorkoutPlot::addShapeFromPoints(const QString &title, const QColor &color, 
     item->setZ(positionZ);
     item->attach(this);
 
-    if (title == "PARALLELOGRAM_POWER") {
-        lstTargetPower.append(item);
+    if (outline) {
+        // A target line, not a box over the power blocks.
+        item->setShape(ZoneBlock::midline(lstPoints));
+        item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
+        item->setBrush(Qt::NoBrush);
+        item->setPen(QPen(color, 1.5, Qt::DotLine));
     }
-    else if (title == "PARALLELOGRAM_CADENCE") {
+
+    if (title == "PARALLELOGRAM_CADENCE") {
         lstTargetCadence.append(item);
     }
     else if (title == "PARALLELOGRAM_HR") {
