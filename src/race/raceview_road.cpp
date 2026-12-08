@@ -1057,6 +1057,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
     const bool near = detail == FanDetail::Near;
     const bool far = detail == FanDetail::Far;
+    // Near and middle fans look the same (only rounder limbs near by), so
+    // nothing pops in as one comes closer; far off the face goes.
+    const bool shown = !far;
     const int sides = near ? 6 : far ? 3 : 4;
     auto at = [&](double alongM, double acrossM, double upM) {
         return feet + facing * static_cast<float>(alongM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM));
@@ -1080,7 +1083,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                     mesh.tube(at(0, across, 0.04), at(0, across, shape.hipUp + 0.02), shape.legR * 0.95, shape.legR * 1.15,
                               dress ? skin : trousers, sides);
                 }
-                if (near)
+                if (shown)
                     mesh.tube(at(-0.03, across, 0.04), at(0.11, across, 0.04), shape.legR * 1.4, shape.legR * 1.2, shoes, 5);
             }
         }
@@ -1097,8 +1100,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         } else {
             mesh.tube(at(0, 0, shape.hipUp - 0.02), at(0, 0, middleUp), shape.hipR, shape.chestR * belly, coat, near ? 8 : 5);
             mesh.tube(at(0, 0, middleUp), at(0, 0, shape.shoulderUp - 0.05), shape.chestR * belly, shape.chestR, coat, near ? 8 : 5);
-            if (near)
-                mesh.tube(at(0, 0, shape.shoulderUp - 0.05), at(0, 0, shape.shoulderUp + 0.02), shape.chestR, shape.chestR * 0.45, coat, 8);
+            mesh.tube(at(0, 0, shape.shoulderUp - 0.05), at(0, 0, shape.shoulderUp + 0.02), shape.chestR, shape.chestR * 0.45, coat, 8);
         }
         // A vest open over the shirt, or braces, and a belt.
         const double outfit = scatter(seed, 23);
@@ -1118,7 +1120,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                           at(shape.chestR * 0.7, half * shape.chestR * 0.42, shape.shoulderUp - 0.02), 0.014, 0.014, ink, 3);
             }
         }
-        if (near && !dress)
+        if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
                       QColor(0x3a, 0x2a, 0x1e), sides + 2);
         // The head: big, a touch egg-shaped.
@@ -1126,7 +1128,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             mesh.tube(head - up * (static_cast<float>(shape.headR) * 0.95f), head + up * (static_cast<float>(shape.headR) * 0.3f),
                       shape.headR * 0.85, shape.headR, skin, 3);
         else
-            mesh.ball(head, shape.headR, skin, up, 1.06, near);
+            mesh.ball(head, shape.headR, skin, up, 1.06, true);
         // Hair, cap, beanie or headscarf at every distance, so a head never changes as it comes closer.
         const double hat = scatter(seed, 5);
         const bool scarf = dress && hat < 0.35;
@@ -1140,19 +1142,18 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                 mesh.tube(head + up * (headR * 0.1f) - facing * (headR * 0.15f), head + up * (headR * 1.08f) - facing * (headR * 0.15f),
                           shape.headR * 1.05, shape.headR * 0.45, crown, 3);
         } else if (cap) {
-            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.07, crown, up, 0.66, near);
+            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.07, crown, up, 0.66, true);
             const QVector3D brim = head + up * (headR * 0.42f) + facing * (headR * 0.95f);
             mesh.ball(brim, shape.headR * 0.62, crown, up, 0.12, false);
         } else if (beanie) {
-            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.08, crown, up, 0.76, near);
-            if (near)
-                mesh.ball(head + up * (headR * 1.12f), shape.headR * 0.28, QColor(0xf4, 0xf0, 0xe4), up, 1.0, false);
+            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.08, crown, up, 0.76, true);
+            mesh.ball(head + up * (headR * 1.12f), shape.headR * 0.28, QColor(0xf4, 0xf0, 0xe4), up, 1.0, false);
         } else if (scarf) {
-            mesh.ball(head + up * (headR * 0.14f) - facing * (headR * 0.14f), shape.headR * 1.09, crown, up, 0.92, near);
+            mesh.ball(head + up * (headR * 0.14f) - facing * (headR * 0.14f), shape.headR * 1.09, crown, up, 0.92, true);
             mesh.ball(head - facing * (headR * 1.0f) - up * (headR * 0.35f), shape.headR * 0.3, crown, up, 1.0, false);
         } else if (!bald) {
-            mesh.ball(head + up * (headR * 0.12f) - facing * (headR * 0.13f), shape.headR * 1.07, hair, up, 0.93, near);
-            if (near && (dress || (child && scatter(seed, 25) < 0.5)))   // a bun
+            mesh.ball(head + up * (headR * 0.12f) - facing * (headR * 0.13f), shape.headR * 1.07, hair, up, 0.93, true);
+            if (dress || (child && scatter(seed, 25) < 0.5))   // a bun
                 mesh.ball(head + up * (headR * 0.95f) - facing * (headR * 0.55f), shape.headR * 0.4, hair, up, 1.0, false);
         } else {
             for (const int ear : {-1, 1})   // a fringe of hair over the ears
@@ -1165,22 +1166,16 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const QColor white(0xfa, 0xf8, 0xf2);
             for (const float eye : {-1.0f, 1.0f}) {
                 const QVector3D eyeAt = front + side * (eye * headR * 0.36f) + up * (headR * 0.08f) - facing * (headR * 0.06f);
-                if (near) {
-                    mesh.tube(eyeAt - facing * (headR * 0.04f), eyeAt + facing * (headR * 0.1f), shape.headR * 0.25, shape.headR * 0.22, white, 6);
-                    const QVector3D pupil = eyeAt + facing * (headR * 0.1f) + side * (eye * headR * -0.03f);
-                    mesh.tube(pupil, pupil + facing * (headR * 0.03f), shape.headR * 0.14, shape.headR * 0.12, ink, 5);
-                } else {   // a dot of ink from further off
-                    const QVector3D dot = eyeAt + facing * (headR * 0.08f);
-                    mesh.tube(dot - up * (headR * 0.12f), dot + up * (headR * 0.12f), shape.headR * 0.12, shape.headR * 0.12, ink, 3);
-                }
+                mesh.tube(eyeAt - facing * (headR * 0.04f), eyeAt + facing * (headR * 0.1f), shape.headR * 0.25, shape.headR * 0.22, white, 6);
+                const QVector3D pupil = eyeAt + facing * (headR * 0.1f) + side * (eye * headR * -0.03f);
+                mesh.tube(pupil, pupil + facing * (headR * 0.03f), shape.headR * 0.14, shape.headR * 0.12, ink, 5);
                 if (!cap && !beanie)
                     mesh.tube(front + side * (eye * headR * 0.18f) + up * (headR * 0.38f) - facing * (headR * 0.04f),
                               front + side * (eye * headR * 0.52f) + up * (headR * 0.33f) - facing * (headR * 0.12f),
                               0.011, 0.009, build == Build::Stout ? hair.darker(130) : ink, 3);
             }
             const bool bigNose = !child && scatter(seed, 26) < 0.55;
-            if (near)
-                mesh.ball(front - up * (headR * 0.12f) + facing * (headR * 0.06f), shape.headR * (bigNose ? 0.22 : 0.13), skin.darker(108),
+            mesh.ball(front - up * (headR * 0.12f) + facing * (headR * 0.06f), shape.headR * (bigNose ? 0.22 : 0.13), skin.darker(108),
                           up, 1.0, false);
             if (!child && !dress && scatter(seed, 27) < 0.25)   // a moustache
                 mesh.tube(front - up * (headR * 0.3f) - side * (headR * 0.28f), front - up * (headR * 0.3f) + side * (headR * 0.28f),
@@ -1226,8 +1221,8 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const QVector3D elbow = akimbo ? at(-0.02, arm * (shoulderAcross + 0.16), (shape.hipUp + shape.shoulderUp) / 2.0)
                                            : (shoulder + hand) / 2.0f + side * static_cast<float>(arm * 0.05) - up * 0.03f;
             mesh.tube(shoulder, elbow, shape.armR * 1.15, shape.armR, shirt, sides);
-            mesh.tube(elbow, hand, shape.armR, shape.armR * 0.9, near && !child ? shirt : skin, sides);
-            if (near)   // a mitten of a hand
+            mesh.tube(elbow, hand, shape.armR, shape.armR * 0.9, !child ? shirt : skin, sides);
+            // a mitten of a hand
                 mesh.tube(hand - (hand - elbow).normalized() * static_cast<float>(shape.armR * 0.6),
                           hand + (hand - elbow).normalized() * static_cast<float>(shape.armR * 1.6), shape.armR * 1.3, shape.armR * 1.1,
                           skin.lighter(118), 5);
@@ -2866,13 +2861,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double fromYouM = along - yourDistance;
                     const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
                     const float fromEyeM = (feet - eye).length();
-                    const FanDetail detail = fromEyeM < 18.0f ? FanDetail::Near : fromEyeM < 55.0f ? FanDetail::Middle : FanDetail::Far;
+                    const FanDetail detail = fromEyeM < 12.0f ? FanDetail::Near : fromEyeM < 55.0f ? FanDetail::Middle : FanDetail::Far;
                     // Far off and not cheering, a fan stands still: built once, arms and all.
                     const bool still = detail == FanDetail::Far && cheer <= 0.0;
                     if (detail == FanDetail::Near) {
                         // Near ones are inked round as seen from here: built afresh.
                         // The ink grows in as they come closer rather than switching on.
-                        fans.ink(eye, 0.018f * std::clamp((18.0f - fromEyeM) / 8.0f, 0.0f, 1.0f));
+                        fans.ink(eye, 0.018f * std::clamp((12.0f - fromEyeM) / 6.0f, 0.0f, 1.0f));
                         buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::All);
                     } else {
                         fans.ink(eye, 0.0f);
