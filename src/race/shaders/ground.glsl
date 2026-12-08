@@ -42,6 +42,40 @@ float paintedStep(float edge, float value)
     return smoothstep(edge - soft, edge + soft, value);
 }
 
+// Scree, from close to far: stones a hand or two across, each
+// its own shade with a dark gap round it; patches of cooler rubble; grass tufts.
+vec3 scree(vec3 colour, vec2 map, float pixelM)
+{
+    vec3 painted = colour * vec3(0.98, 1.0, 1.03);
+    float rubble = paintedStep(0.6, valueNoise(map / 6.5 + 23.0) * 0.7 + valueNoise(map / 2.2 + 9.0) * 0.3);
+    painted = mix(painted, colour * vec3(0.8, 0.84, 0.93), rubble * (1.0 - smoothstep(1.0, 6.0, pixelM)));
+    float stonesShown = 1.0 - smoothstep(0.015, 0.04, pixelM);
+    if (stonesShown > 0.0) {
+        vec2 at = map / 0.24;
+        vec2 cell = floor(at);
+        float nearest = 8.0, second = 8.0;
+        vec2 nearestCell = cell;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec2 other = cell + vec2(float(x), float(y));
+                vec2 middle = other + vec2(hash12(other), hash12(other + 5.7)) * 0.8 + 0.1;
+                float away = length(at - middle);
+                if (away < nearest) {
+                    second = nearest;
+                    nearest = away;
+                    nearestCell = other;
+                } else if (away < second) {
+                    second = away;
+                }
+            }
+        float shade = 0.82 + 0.26 * hash12(nearestCell + 2.3);
+        float gap = 1.0 - smoothstep(0.02, 0.07, second - nearest);
+        painted = mix(painted, painted * shade * (1.0 - 0.2 * gap), stonesShown);
+    }
+    float tuft = paintedStep(0.84, valueNoise(map / 1.6 + 90.0)) * (1.0 - smoothstep(0.1, 0.6, pixelM));
+    return mix(painted, vec3(0.5, 0.56, 0.34), tuft * 0.85);
+}
+
 // pixelM: how many metres of ground one pixel spans there.
 // Painted, not photographed: the cover colour in two or three flat tones
 // with crisp, wandering edges (sunlit and shaded patches), and short light
@@ -65,6 +99,32 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, stroke) * strokeShown * 0.8);
     // A faint broad swell under it all, so a field is never one flat colour.
     painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
+    // Fields of colour, as a painter blocks them in: grass turns warm
+    // meadow, dry ochre or deep cool green over wide wandering patches
+    // with soft edges, so no two slopes are the same lime.
+    vec2 fieldWarp = vec2(valueNoise(map / 60.0 + 11.0), valueNoise(map / 60.0 + 29.0)) - 0.5;
+    vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
+    float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
+    float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
+    float deep = smoothstep(0.55, 0.65, valueNoise(fieldAt * 1.3 + 71.0)) * (1.0 - meadow);
+    // Tinted from a softened colour, so a bright green never turns neon.
+    vec3 soft = mix(vec3(dot(painted, vec3(0.3, 0.55, 0.15))), painted, 0.7);
+    vec3 fields = painted;
+    fields = mix(fields, soft * vec3(1.12, 1.06, 0.66), meadow);
+    fields = mix(fields, soft * vec3(1.3, 1.02, 0.58), ochre);
+    fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
+    painted = mix(painted, fields, greenness);
+    // Bare rock and limestone (pale, a touch redder than green, unlike town
+    // grey; snow is bluish): broken scree, cool rubble patches, grass tufts.
+    // Tested on the cover itself: the colour here is already lit.
+    float stone = 0.0;
+    if (dot(colour, vec3(0.3, 0.55, 0.15)) > 0.45 && greenness < 0.5) {
+        vec3 cover = coverColour(map);
+        stone = smoothstep(0.5, 0.56, dot(cover, vec3(0.3, 0.55, 0.15))) * smoothstep(0.004, 0.011, cover.r - cover.g)
+            * smoothstep(-0.01, 0.02, cover.r - cover.b);
+    }
+    if (stone > 0.0)
+        painted = mix(painted, scree(painted, map, pixelM), stone);
     // Water, Wind Waker style: a flat saturated blue with crisp white foam
     // drifting on it, a foam line breaking where it meets the shore (the
     // cover blends from land to water there), sparkles near by, and the

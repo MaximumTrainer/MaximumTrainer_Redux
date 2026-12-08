@@ -24,6 +24,5 @@ void main()
     // A slope already in the toon shade takes no cast shadow on top.
     float sunny = smoothstep(0.3, 0.6, dot(normal, frame.toonSun.xyz) / max(frame.toonSun.y, 0.2));
     colour = sunShaded(toonColour(groundDetail(colour, vMap, pixelM)), mix(1.0, sunLit(vSunMap), sunny));
-    float haze = 1.0 - exp(-vDistance / frame.params.w);
-    fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
+    fragColour = vec4(aerial(colour, vDistance), 1.0);
 }

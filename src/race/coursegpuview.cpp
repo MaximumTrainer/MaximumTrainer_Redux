@@ -30,7 +30,7 @@ constexpr float kFarM = 40000.0f;
 constexpr float kFovDeg = 60.0f;
 constexpr float kElevationScale = 1.5f;
 constexpr float kEarthRadiusM = 6371000.0f;
-constexpr float kHazeM = 11000.0f;
+constexpr float kHazeM = 1300.0f;
 const QColor kGroundHaze(0xa9, 0xc2, 0xd6);
 
 // The shaders' Frame block (std140).
@@ -1086,7 +1086,11 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.originEye = {static_cast<float>(frame.originMap.x()), static_cast<float>(frame.originMap.y()),
                           static_cast<float>(frame.eyeMap.x()), static_cast<float>(frame.eyeMap.y())};
     uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, kHazeM};
-    uniforms.hazeColour = rgb(kGroundHaze);
+    // The haze takes on the sky's colour at its horizon, a little of it.
+    const QColor haze = QColor::fromRgbF(0.55f * kGroundHaze.redF() + 0.45f * frame.skyHorizon.redF(),
+                                         0.55f * kGroundHaze.greenF() + 0.45f * frame.skyHorizon.greenF(),
+                                         0.55f * kGroundHaze.blueF() + 0.45f * frame.skyHorizon.blueF());
+    uniforms.hazeColour = rgb(haze);
     uniforms.skyTop = rgb(frame.skyTop);
     uniforms.skyHorizon = rgb(frame.skyHorizon);
     uniforms.skyBand = {static_cast<float>(frame.horizonShare), 0.0f, 0.0f, 0.0f};

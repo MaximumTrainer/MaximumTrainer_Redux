@@ -622,10 +622,10 @@ QVector<Vertex> tree(int kind, bool near)
                   QVector3D(0.34f, 0.27f, 0.34f), 47);
         break;
     case 3:
-        conifer(shapes, near, QColor(0x1f, 0x4f, 0x2c), 1.0f, 5);
+        conifer(shapes, near, QColor(0x2c, 0x66, 0x44), 1.0f, 5);
         break;
     case 4:
-        conifer(shapes, near, QColor(0x1d, 0x45, 0x2a), 0.85f, 9);
+        conifer(shapes, near, QColor(0x33, 0x6e, 0x3e), 0.85f, 9);
         break;
     case 5:
         olive(shapes, near);
