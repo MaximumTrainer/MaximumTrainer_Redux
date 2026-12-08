@@ -52,7 +52,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     xmlUtil = new XmlUtil(this);
 
 
-    delegateRow = new delegateRowHover(false, this);
+    delegateRow = new delegateRowHover(this);
     ui->tableView_workout->setItemDelegate(delegateRow);
 
 
@@ -121,9 +121,12 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         workoutHeader->resizeSection(column, qMax(workoutHeader->sectionSize(column),
                                                   headerMetrics.horizontalAdvance(title) + 16));
     }
-    // Let the Graph column fill the remaining width (it used to be the last
-    // section; the new Done column is last now, so stretch the Graph explicitly).
-    ui->tableView_workout->horizontalHeader()->setSectionResizeMode(10, QHeaderView::Stretch);
+    // The graph leads the row, as the profile does in the Courses list; the
+    // name takes the remaining width.
+    workoutHeader->moveSection(delegateRowHover::kGraphColumn, 0);
+    workoutHeader->setSectionResizeMode(delegateRowHover::kGraphColumn, QHeaderView::Fixed);
+    workoutHeader->resizeSection(delegateRowHover::kGraphColumn, 220);
+    workoutHeader->setSectionResizeMode(0, QHeaderView::Stretch);
     ui->tableView_workout->setSelectionMode(QAbstractItemView::ExtendedSelection);
     ui->tableView_workout->setSelectionBehavior(QAbstractItemView::SelectRows);
 

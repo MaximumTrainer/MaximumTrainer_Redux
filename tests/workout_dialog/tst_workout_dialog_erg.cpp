@@ -36,6 +36,14 @@
 #include "workout.h"
 #include "workoutdialog.h"
 #include "workoutplotzoomer.h"
+#include "workoutprofile.h"
+#include "delegaterowhover.h"
+#include "powerzones.h"
+
+#include <QImage>
+#include <QPainter>
+#include <QStandardItemModel>
+#include <QTableView>
 
 #include <qwt_scale_div.h>
 #ifndef Q_OS_WASM
@@ -80,6 +88,14 @@ Workout makeErgSprintErgWorkout()
     sprint.setPowerStepType(Interval::NONE);
     return Workout("erg_sprint.workout", Workout::USER_MADE, {ergInterval(3), sprint, ergInterval(600)},
                    "ERG sprint", "MaximumTrainer", "ERG - gears - ERG", "Base", Workout::T_ENDURANCE);
+}
+
+Interval flatAt(double shareOfFtp, int seconds)
+{
+    Interval interval = ergInterval(seconds);
+    interval.setTargetFTP_start(shareOfFtp);
+    interval.setTargetFTP_end(shareOfFtp);
+    return interval;
 }
 
 double lastLoad(const QSignalSpy &spy)
@@ -442,6 +458,61 @@ private slots:
             auto *label = editor->findChild<QLabel *>(labelName);
             QVERIFY2(label && label->isVisible(), qPrintable(labelName));
             QVERIFY2(label->width() >= label->sizeHint().width(), qPrintable(labelName));
+        }
+    }
+
+    // The list graph: one zone-coloured block per interval, height = % FTP.
+    void workoutProfile_drawsZoneBlocksAndMergesSteadySteps()
+    {
+        const QVector<int> bounds = PowerZones::boundsPct({});
+        const Workout steps("p.workout", Workout::USER_MADE, {flatAt(0.5, 600), flatAt(1.0, 600)}, "Steps",
+                            "MaximumTrainer", "", "Base", Workout::T_THRESHOLD);
+        QImage image(200, 64, QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        WorkoutProfile::paint(&painter, QRectF(0, 0, 200, 64), steps, bounds);
+        painter.end();
+        QCOMPARE(image.pixelColor(50, 60).rgb(), PowerZones::color(0).rgb());     // 50 %: Z1
+        QCOMPARE(image.pixelColor(150, 60).rgb(), PowerZones::color(3).rgb());    // 100 %: Z4
+        QCOMPARE(image.pixelColor(50, 30).alpha(), 0);                            // the easy block is lower
+        QVERIFY(image.pixelColor(150, 30).alpha() > 0);
+
+        // Steps that only change cadence stay one block, with no seam.
+        const Workout steady("s.workout", Workout::USER_MADE, {flatAt(0.6, 600), flatAt(0.6, 600)}, "Steady",
+                             "MaximumTrainer", "", "Base", Workout::T_ENDURANCE);
+        image.fill(Qt::transparent);
+        painter.begin(&image);
+        WorkoutProfile::paint(&painter, QRectF(0, 0, 200, 64), steady, bounds);
+        painter.end();
+        for (int x = 95; x <= 105; ++x)
+            QCOMPARE(image.pixelColor(x, 60).alpha(), 255);
+    }
+
+    // Selection fills the whole row in every column (native styles left
+    // half-selected rows on Windows).
+    void workoutList_selectionFillsEveryCell()
+    {
+        QStandardItemModel model(1, 3);
+        model.setItem(0, 0, new QStandardItem(QStringLiteral("Camp 1-1")));
+        model.setItem(0, 1, new QStandardItem(QStringLiteral("Base")));
+        model.setItem(0, 2, new QStandardItem(QStringLiteral("0:40")));
+        QTableView view;
+        view.setModel(&model);
+        delegateRowHover delegate;
+        const QColor highlight = view.palette().color(QPalette::Active, QPalette::Highlight);
+        for (int column = 0; column < 3; ++column) {
+            QImage cell(120, 40, QImage::Format_ARGB32);
+            cell.fill(Qt::black);
+            QPainter painter(&cell);
+            QStyleOptionViewItem option;
+            option.initFrom(&view);
+            option.rect = cell.rect();
+            option.state |= QStyle::State_Selected | QStyle::State_HasFocus;
+            option.widget = &view;
+            delegate.paint(&painter, option, model.index(0, column));
+            painter.end();
+            QCOMPARE(cell.pixelColor(1, 1).rgb(), highlight.rgb());
+            QCOMPARE(cell.pixelColor(118, 38).rgb(), highlight.rgb());
         }
     }
 

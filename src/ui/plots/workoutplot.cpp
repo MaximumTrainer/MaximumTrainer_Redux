@@ -1,3 +1,4 @@
+#include "zoneblockfill.h"
 #include "powerzones.h"
 #include "workoutplot.h"
 
@@ -1042,6 +1043,9 @@ void WorkoutPlot::addShapeFromPoints(const QString &title, const QColor &color, 
 
     if (title == "PARALLELOGRAM_POWER") {
         lstTargetPower.append(item);
+        QwtPlotShapeItem *fill = zoneBlockFill(lstPoints, item->brush(), 115, positionZ - 1);
+        fill->attach(this);
+        lstTargetPower.append(fill);
     }
     else if (title == "PARALLELOGRAM_CADENCE") {
         lstTargetCadence.append(item);

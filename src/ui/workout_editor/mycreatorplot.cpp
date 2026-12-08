@@ -1,3 +1,4 @@
+#include "zoneblockfill.h"
 #include "powerzones.h"
 #include "mycreatorplot.h"
 #include "setting_keys.h"
@@ -477,6 +478,8 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
     }
     else {
         item->setBrush(zoneBrush.style() == Qt::NoBrush ? QBrush(fillColor) : zoneBrush);
+        if (title == QLatin1String("PARALLELOGRAM_POWER"))
+            zoneBlockFill(lstPoints, item->brush(), 110, positionZ - 1)->attach(this);
     }
 
 

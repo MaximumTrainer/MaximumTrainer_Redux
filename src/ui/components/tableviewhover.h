@@ -4,7 +4,6 @@
 #include <QTableView>
 #include <QEvent>
 #include <QMouseEvent>
-#include <QRubberBand>
 #include <QItemSelection>
 
 class TableViewHover : public QTableView
@@ -13,6 +12,9 @@ class TableViewHover : public QTableView
 
 public:
     explicit TableViewHover(QWidget *parent = nullptr);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
 
 
 private :
@@ -27,7 +29,7 @@ private :
 
     int curr_row_hovered;
     int curr_row_selected;
-    QRubberBand *bandHover;
+    void setHoveredRow(int row);
 
 };
 

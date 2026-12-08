@@ -1,83 +1,44 @@
 #include "delegaterowhover.h"
 
-#include <QTableView>
-#include <QDebug>
+#include <QApplication>
 #include <QPainter>
 
-#include "qwt_plot_renderer.h"
-#include "interval.h"
+#include "account.h"
+#include "powerzones.h"
 #include "workout.h"
-#include "sortfilterproxymodel.h"
-#include "workouttablemodel.h"
-#include "workoutplotlist.h"
-#include "util.h"
-#include "workoutplot.h"
+#include "workoutprofile.h"
 
+delegateRowHover::delegateRowHover(QObject *parent) : QStyledItemDelegate(parent) {}
 
-delegateRowHover::delegateRowHover(bool hovered, QObject *parent) :QStyledItemDelegate(parent) {
-
-    this->hovered = hovered;
-}
-
-
-void delegateRowHover::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const {
-
+void delegateRowHover::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
     QStyleOptionViewItem opt = option;
     initStyleOption(&opt, index);
 
-    /// Keep trace of last edited workout when coming back to Workout List
-    if (option.state & QStyle::State_HasFocus) {
-
-         if (option.state & QStyle::State_Selected) {
-         }
-         else {
-             painter->setPen(QColor(Qt::red));
-             painter->drawRect(option.rect);
-         }
-
+    const bool selected = option.state & QStyle::State_Selected;
+    if (selected) {
+        painter->fillRect(option.rect, option.palette.color(QPalette::Active, QPalette::Highlight));
+        opt.palette.setColor(QPalette::Text, option.palette.color(QPalette::Active, QPalette::HighlightedText));
     }
+    opt.state &= ~(QStyle::State_Selected | QStyle::State_HasFocus | QStyle::State_MouseOver);
+    opt.backgroundBrush = Qt::NoBrush;
 
-
-    /// Name
+    if (index.column() == kGraphColumn) {
+        const Workout workout = index.data(Qt::UserRole).value<Workout>();
+        const auto *account = qApp->property("Account").value<Account *>();
+        const QVector<int> bounds = PowerZones::boundsPct(account ? account->power_zones_pct : QList<int>{});
+        const QRect area = option.rect.adjusted(6, 8, -6, -8);
+        const qreal dpr = option.widget ? option.widget->devicePixelRatioF() : 1.0;
+        painter->drawPixmap(area.topLeft(), WorkoutProfile::pixmap(workout, bounds, area.size(), dpr));
+        return;
+    }
     if (index.column() == 0) {
         opt.font.setBold(true);
-
 #if defined(Q_OS_MAC)
         opt.font.setPointSize(12);
 #else
         opt.font.setPointSize(10);
 #endif
-        QStyledItemDelegate::paint(painter, opt, index);
     }
-    /// Graph, special painting to do
-    else if(index.column() == 10)
-    {
-
-
-        QVariant variant = index.data(Qt::UserRole);;
-        Workout workout;
-        workout = variant.value<Workout>();
-
-
-        WorkoutPlotList plot;
-        plot.setWorkoutData(workout);
-
-        QwtPlotRenderer plotRender;
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardBackground, true);
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardCanvasBackground, true);
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardCanvasFrame, true);
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardLegend,true);
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardTitle,true);
-        plotRender.setDiscardFlag(QwtPlotRenderer::DiscardFooter,true);
-        QStyledItemDelegate::paint(painter, option, index);  /// To get grey background when row select, etc.
-        plotRender.render(&plot, painter, option.rect);
-
-
-    }
-
-    else {
-        QStyledItemDelegate::paint(painter, opt, index);
-    }
-
-
+    QStyledItemDelegate::paint(painter, opt, index);
 }
