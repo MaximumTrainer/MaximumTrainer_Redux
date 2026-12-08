@@ -24,6 +24,5 @@ void main()
     // The back of a sign is bare metal.
     vec3 colour = vFront >= 0.0 ? texel.rgb / texel.a : vec3(0.55, 0.56, 0.58);
     colour = sunShaded(colour, sunLit(vSunMap));
-    float haze = 1.0 - exp(-vDistance / frame.params.w);
-    fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
+    fragColour = vec4(aerial(colour, vDistance), 1.0);
 }

@@ -240,6 +240,5 @@ void main()
     if (windows > -1.5 && vWall.z > 0.0)
         lit = mix(1.0, lit, smoothstep(-0.05, 0.15, vLook.y));
     colour = sunShaded(colour, lit);
-    float haze = 1.0 - exp(-vDistance / frame.params.w);
-    fragColour = vec4(mix(colour, frame.hazeColour.rgb, haze), 1.0);
+    fragColour = vec4(aerial(colour, vDistance), 1.0);
 }

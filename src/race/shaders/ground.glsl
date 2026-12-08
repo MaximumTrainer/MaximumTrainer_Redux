@@ -65,6 +65,21 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, stroke) * strokeShown * 0.8);
     // A faint broad swell under it all, so a field is never one flat colour.
     painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
+    // Fields of colour, as a painter blocks them in: grass turns warm
+    // meadow, dry ochre or deep cool green over wide wandering patches
+    // with soft edges, so no two slopes are the same lime.
+    vec2 fieldWarp = vec2(valueNoise(map / 60.0 + 11.0), valueNoise(map / 60.0 + 29.0)) - 0.5;
+    vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
+    float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
+    float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
+    float deep = smoothstep(0.55, 0.65, valueNoise(fieldAt * 1.3 + 71.0)) * (1.0 - meadow);
+    // Tinted from a softened colour, so a bright green never turns neon.
+    vec3 soft = mix(vec3(dot(painted, vec3(0.3, 0.55, 0.15))), painted, 0.7);
+    vec3 fields = painted;
+    fields = mix(fields, soft * vec3(1.12, 1.06, 0.66), meadow);
+    fields = mix(fields, soft * vec3(1.3, 1.02, 0.58), ochre);
+    fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
+    painted = mix(painted, fields, greenness);
     // Water, Wind Waker style: a flat saturated blue with crisp white foam
     // drifting on it, a foam line breaking where it meets the shore (the
     // cover blends from land to water there), sparkles near by, and the

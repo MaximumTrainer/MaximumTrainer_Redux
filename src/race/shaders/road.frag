@@ -22,8 +22,6 @@ void main()
     if (kind < 252.5) {
         colour = coverColour(vMap) * groundLight(coverNormal(vMap));
         colour = toonColour(groundDetail(colour, vMap, pixelM));
-        float haze = 1.0 - exp(-length(vMap - frame.originEye.zw) / frame.params.w);
-        colour = mix(colour, frame.hazeColour.rgb, haze);
     } else if (kind < 253.5) {
         // Paving: flags in staggered rows, a darker joint between them, each flag its own shade.
         vec2 flag = vMap / vec2(0.9, 0.6);
@@ -46,5 +44,5 @@ void main()
         colour = mix(colour, colour * 1.14, 0.8 * seam);
         colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
-    fragColour = vec4(sunShaded(colour, sunLit(vSunMap)), 1.0);
+    fragColour = vec4(aerial(sunShaded(colour, sunLit(vSunMap)), length(vMap - frame.originEye.zw)), 1.0);
 }

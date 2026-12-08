@@ -7,7 +7,5 @@ layout(location = 0) out vec4 fragColour;
 #include "shadow.glsl"
 void main()
 {
-    // Veiled towards the haze, never all the way.
-    float veil = min(0.9, (1.0 - exp(-vDistance / frame.params.w)) * 0.85);
-    fragColour = vec4(mix(sunShaded(min(vColour, vec3(1.0)), sunLit(vSunMap)), frame.hazeColour.rgb, veil), 1.0);
+    fragColour = vec4(aerial(sunShaded(min(vColour, vec3(1.0)), sunLit(vSunMap)), vDistance), 1.0);
 }

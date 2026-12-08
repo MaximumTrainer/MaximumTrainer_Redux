@@ -29,3 +29,15 @@ layout(std140, binding = 0) uniform Frame {
     vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the sun's own pass (z)
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
 } frame;
+
+// Distance as a painter shows it: crisp up close, then colours cool and
+// lose their saturation before fading into the haze (params.w: the
+// distance at which about two thirds of a colour is gone).
+vec3 aerial(vec3 colour, float distanceM)
+{
+    float far = max(0.0, distanceM - 60.0);
+    float haze = 1.0 - exp(-far / frame.params.w);
+    float grey = dot(colour, vec3(0.3, 0.55, 0.15));
+    vec3 cooled = mix(colour, vec3(grey) * vec3(0.92, 0.98, 1.1), min(1.0, haze * 1.6) * 0.55);
+    return mix(cooled, frame.hazeColour.rgb, haze);
+}
