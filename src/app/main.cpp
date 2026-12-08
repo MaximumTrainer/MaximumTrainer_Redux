@@ -36,6 +36,8 @@
 #include "groupsimtest.h"
 #include "racesimulation.h"
 #include "raceview.h"
+#include "workout.h"
+#include "interval.h"
 #include "powerzones.h"
 #include "apptheme.h"
 #endif
@@ -346,6 +348,36 @@ int main(int argc, char *argv[]) {
             race.setYourPower(3.0 * kRiderKg * (1.0 + 0.35 * std::sin(tick / 40.0)));
             race.step(0.25);
             view.addRideTime(0.25);
+        }
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR")) {
+            RaceView::TopBar bar;
+            bar.start = RaceView::TopBar::Start::Pause;
+            bar.startText = QStringLiteral("Pause");
+            bar.rideTime = QStringLiteral("10:00");
+            view.setTopBar(bar);
+            view.setTopBarShown(true);
+            view.setGear(7, 24, true);
+            view.setRadioStatus(QStringLiteral("<b>Radio Paradise</b>"));
+        }
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT")) {
+            auto step = [](double share, int seconds) {
+                Interval interval;
+                interval.setTime(QTime(0, 0, 0).addSecs(seconds));
+                interval.setPowerStepType(Interval::FLAT);
+                interval.setTargetFTP_start(share);
+                interval.setTargetFTP_end(share);
+                return interval;
+            };
+            const Workout workout(QStringLiteral("preview.workout"), Workout::USER_MADE,
+                                  {step(0.55, 600), step(0.95, 480), step(0.55, 180), step(1.05, 480), step(0.5, 600)},
+                                  QStringLiteral("MT4 Opener"), QStringLiteral("MaximumTrainer"), QString(), QStringLiteral("Base"),
+                                  Workout::T_THRESHOLD);
+            view.setWorkoutMode(true);
+            view.setWorkoutProfile(workout);
+            view.setWorkoutCard({2, 5, QStringLiteral("Z4 THRESHOLD"), 3, 238, 95, 102, QStringLiteral("Next 3:00 @ 55 %"), 0.41, 960, 2340});
+            RaceView::TopBar bar = view.topBar();
+            bar.title = QStringLiteral("MT4 Opener");
+            view.setTopBar(bar);
         }
         view.resize(1350, 640);
         constexpr int kSettleFrames = 50;   // dots glide to their place frame by frame

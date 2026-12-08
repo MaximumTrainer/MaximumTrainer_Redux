@@ -295,6 +295,9 @@ private slots:
         // road cannot be drawn (no graphics card here): then the graph stays.
         QCOMPARE(dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->isVisible(), !view->drawsRoad());
         QCOMPARE(view->showsWorkoutCard(), view->drawsRoad());
+        // The graph's layout keeps its bar; the road draws it over the scenery.
+        QCOMPARE(dialog->findChild<QWidget *>(QStringLiteral("widget_topMenu"))->isVisible(), !view->drawsRoad());
+        QCOMPARE(view->topBarShown(), view->drawsRoad());
         if (!view->drawsRoad())
             QVERIFY(!view->roadUnavailableReason().isEmpty());
         QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("widget_allSpeedo"))->isVisible());
@@ -366,7 +369,18 @@ private slots:
         QCOMPARE(view->workoutCard().intervalCount, 3);
         QCOMPARE(view->workoutCard().targetWatts, 125);
 
-        dialog->start_or_pause_workout();
+        // No black bar: start, the workout and the buttons are on the road.
+        QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("widget_topMenu"))->isVisible());
+        QVERIFY(view->topBarShown());
+        QCOMPARE(view->topBar().title, QStringLiteral("Card"));
+        QCOMPARE(view->topBar().start, RaceView::TopBar::Start::Start);
+        view->grab();
+        const QRectF startButton = view->topBarButtonRect(RaceView::TopBarButton::Start);
+        QVERIFY(!startButton.isEmpty());
+        QVERIFY(!view->topBarButtonRect(RaceView::TopBarButton::RadioNext).isEmpty());
+        QTest::mouseClick(view, Qt::LeftButton, {}, startButton.center().toPoint());
+        QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
+
         QTRY_COMPARE(view->cue(), QStringLiteral("Easy spin"));
         QCOMPARE(view->intervalMessage(), QStringLiteral("Easy spin"));
         QCOMPARE(view->workoutCard().next, QStringLiteral("Next 8:00 @ 95 %"));
@@ -379,12 +393,16 @@ private slots:
         QCOMPARE(card.next, QStringLiteral("Next 3:00 @ 55 %"));
         QVERIFY(card.secondsLeft > 470 && card.secondsLeft <= 480);
         QVERIFY(card.zoneLabel.startsWith(QStringLiteral("Z4")));
+        QCOMPARE(card.totalSec, 664);
+        QVERIFY(card.elapsedSec >= 4 && card.elapsedSec < 20);
         QTRY_COMPARE(view->cue(), QStringLiteral("Threshold block"));
         QCOMPARE(view->intervalMessage(), QStringLiteral("Threshold block"));
 
         // One click folds it, even when the press arrives twice (it does with
         // the road on the GPU).
-        const QPointF toggle(243, 256);
+        view->grab();
+        const QPointF toggle = view->workoutCardToggleRect().center();
+        QVERIFY(!toggle.isNull());
         QMouseEvent press(QEvent::MouseButtonPress, toggle, view->mapToGlobal(toggle), Qt::LeftButton, Qt::LeftButton, {});
         press.setTimestamp(4242);
         QApplication::sendEvent(view, &press);
@@ -541,9 +559,17 @@ private slots:
         const QString elapsedBefore = elapsed->text();
         QTRY_VERIFY_WITH_TIMEOUT(elapsed->text() != elapsedBefore, 3000);
         auto *finishExit = dialog->findChild<QPushButton *>(QStringLiteral("pushButton_start"));
-        QVERIFY(finishExit && finishExit->isVisible());
+        QVERIFY(finishExit);
         QCOMPARE(finishExit->text(), QStringLiteral("Finish && exit"));
-        finishExit->click();
+        auto *view = dialog->findChild<RaceView *>();
+        QCOMPARE(finishExit->isVisible(), !view->topBarShown());
+        if (view->topBarShown()) {
+            QCOMPARE(view->topBar().start, RaceView::TopBar::Start::FinishExit);
+            view->grab();
+            QTest::mouseClick(view, Qt::LeftButton, {}, view->topBarButtonRect(RaceView::TopBarButton::Start).center().toPoint());
+        } else {
+            finishExit->click();
+        }
         QTRY_VERIFY(!dialog->isVisible());
         QCOMPARE(dialog->result(), int(QDialog::Accepted));
         delete dialog;

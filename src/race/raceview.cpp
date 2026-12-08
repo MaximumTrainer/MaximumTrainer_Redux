@@ -18,6 +18,9 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QLocale>
+#include <QRegularExpression>
+#include <QTime>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -42,7 +45,6 @@ constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kSidePanelWidth = 220.0;
-constexpr double kZonePanelHeight = 132.0;
 constexpr double kProfileMinSegmentM = 100.0;
 constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
@@ -153,6 +155,7 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     setObjectName(QStringLiteral("raceView"));
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
+    setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves
 
     const QVector<RaceCourse::Point> &points = m_race->course().points();
     const double originLat = points.constFirst().latitude;
@@ -494,8 +497,6 @@ void RaceView::paintScene(QPaintDevice *device)
     paintRoad(painter, map);
     paintProgressPanel(painter, map);
     paintNowPanel(painter, map);
-    paintZonePanel(painter, map);
-    paintGearPanel(painter, map);
     paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
         paintWorkoutCard(painter, map);
@@ -504,6 +505,8 @@ void RaceView::paintScene(QPaintDevice *device)
     }
     paintTimeWarp(painter, map);
     paintClimbCard(painter, map);
+    if (m_topBarShown)
+        paintTopBar(painter, map);
     if (standingsWidth > 0.0)
         paintStandings(painter, standings);
     paintProfile(painter, profile);
@@ -610,7 +613,8 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
 
 QRectF RaceView::progressPanelRect(const QRectF &mapArea) const
 {
-    return {mapArea.left() + 12, mapArea.top() + 12, 260, m_workoutMode ? 54.0 : 64.0};
+    const double top = mapArea.top() + (m_topBarShown ? 52.0 : 12.0);
+    return {mapArea.left() + 12, top, 260, m_workoutMode ? 54.0 : 64.0};
 }
 
 void RaceView::updateDisplayOrder()
@@ -979,10 +983,16 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
             painter.drawText(QRectF(valueBox.right() + 4, valueBox.top() + 8, unitWidth, valueBox.height()),
                              Qt::AlignLeft | Qt::AlignVCenter, cell.unit);
         }
+        double subTop = valueBox.bottom();
+        if (index == 0 && !m_zoneSeconds.isEmpty()) {
+            const double barWidth = std::min(120.0, box.width() - 24);
+            paintZoneShareBar(painter, QRectF(box.center().x() - barWidth / 2, valueBox.bottom() - 4, barWidth, 7));
+            subTop += 6;
+        }
         if (!cell.sub.isEmpty()) {
             painter.setFont(subFont);
             painter.setPen(cell.subColour);
-            painter.drawText(QRectF(box.left(), valueBox.bottom(), box.width(), 28), Qt::AlignHCenter | Qt::AlignVCenter, cell.sub);
+            painter.drawText(QRectF(box.left(), subTop, box.width(), 28), Qt::AlignHCenter | Qt::AlignVCenter, cell.sub);
         }
     }
 
@@ -995,7 +1005,41 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     draftFont.setPointSizeF(font().pointSizeF() * 1.3);
     draftFont.setBold(inDraft);
     painter.setFont(draftFont);
-    const QRectF draftCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
+    QRectF draftCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
+    if (m_gearVisible) {
+        // The gear sits at the end of the draft line: ▼ Gear 7/24 ▲.
+        constexpr double kButton = 26.0;
+        QFont gearFont = font();
+        gearFont.setBold(true);
+        const QString gearText = tr("Gear %1/%2").arg(m_gear).arg(m_gearCount);
+        const double labelWidth = QFontMetricsF(gearFont).horizontalAdvance(tr("Gear %1/%2").arg(88).arg(88)) + 12;
+        const double right = card.right() - 12;
+        const double middle = draftCell.center().y();
+        m_gearUpRect = QRectF(right - kButton, middle - kButton / 2, kButton, kButton);
+        const QRectF label(m_gearUpRect.left() - labelWidth, middle - kButton / 2, labelWidth, kButton);
+        m_gearDownRect = QRectF(label.left() - kButton, middle - kButton / 2, kButton, kButton);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        constexpr qint64 kFlashMs = 350;
+        auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
+            const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kFlashMs;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
+            painter.drawRoundedRect(button, 6, 6);
+            painter.setFont(font());
+            painter.setPen(lit ? QColor(0x1d, 0x1d, 0x1d) : palette().color(QPalette::Text));
+            painter.drawText(button, Qt::AlignCenter, arrow);
+        };
+        drawButton(m_gearDownRect, QStringLiteral("\u25bc"), -1);
+        drawButton(m_gearUpRect, QStringLiteral("\u25b2"), 1);
+        painter.setFont(gearFont);
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(label, Qt::AlignCenter, gearText);
+        draftCell.setRight(m_gearDownRect.left() - 8);
+        painter.setFont(draftFont);
+    } else {
+        m_gearUpRect = QRectF();
+        m_gearDownRect = QRectF();
+    }
     if (inDraft) {
         painter.setPen(kDraft);
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
@@ -1023,52 +1067,6 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
                          : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
                                         : tr("Next wheel %1 m ahead \u00b7 close the gap to draft").arg(qRound(gapM(nearest))));
     }
-}
-
-QRectF RaceView::gearPanelRect(const QRectF &mapArea) const
-{
-    // Under Time in zone, top right.
-    return {mapArea.right() - kSidePanelWidth - 12, mapArea.top() + 12 + kZonePanelHeight + 10, kSidePanelWidth,
-            m_gearVisible ? 46.0 : 0.0};
-}
-
-void RaceView::paintGearPanel(QPainter &painter, const QRectF &mapArea) const
-{
-    if (!m_gearVisible)
-        return;
-    const QRectF panel = gearPanelRect(mapArea);
-    QColor fill = palette().color(QPalette::Base);
-    fill.setAlpha(240);
-    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-    painter.setBrush(fill);
-    painter.drawRoundedRect(panel, 8, 8);
-
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    constexpr qint64 kFlashMs = 350;
-    m_gearDownRect = QRectF(panel.left() + 6, panel.top() + 6, 34, panel.height() - 12);
-    m_gearUpRect = QRectF(panel.right() - 40, panel.top() + 6, 34, panel.height() - 12);
-    auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
-        const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kFlashMs;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
-        painter.drawRoundedRect(button, 6, 6);
-        QFont arrowFont = font();
-        arrowFont.setBold(true);
-        arrowFont.setPointSizeF(font().pointSizeF() * 1.2);
-        painter.setFont(arrowFont);
-        painter.setPen(lit ? QColor(0x1d, 0x1d, 0x1d) : palette().color(QPalette::Text));
-        painter.drawText(button, Qt::AlignCenter, arrow);
-    };
-    drawButton(m_gearDownRect, QStringLiteral("\u25bc"), -1);
-    drawButton(m_gearUpRect, QStringLiteral("\u25b2"), 1);
-
-    QFont gearFont = font();
-    gearFont.setBold(true);
-    gearFont.setPointSizeF(font().pointSizeF() * 1.25);
-    painter.setFont(gearFont);
-    painter.setPen(palette().color(QPalette::Text));
-    painter.drawText(QRectF(m_gearDownRect.right(), panel.top(), m_gearUpRect.left() - m_gearDownRect.right(), panel.height()),
-                     Qt::AlignCenter, tr("Gear %1/%2").arg(m_gear).arg(m_gearCount));
 }
 
 void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
@@ -1197,51 +1195,6 @@ void RaceView::addRideTime(double seconds)
         m_zoneSeconds[zone] += seconds;
 }
 
-void RaceView::paintZonePanel(QPainter &painter, const QRectF &mapArea) const
-{
-    if (m_zoneSeconds.isEmpty())
-        return;
-    // Time in each zone so far, Zwift style: one bar per zone, tallest = most time.
-    const int zones = static_cast<int>(m_zoneSeconds.size());
-    const QRectF panel(mapArea.right() - kSidePanelWidth - 12, mapArea.top() + 12, kSidePanelWidth, kZonePanelHeight);
-    constexpr double kGap = 6.0;
-    const double barWidth = (panel.width() - 24 - (zones - 1) * kGap) / zones;
-    QColor fill = palette().color(QPalette::Base);
-    fill.setAlpha(240);
-    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-    painter.setBrush(fill);
-    painter.drawRoundedRect(panel, 8, 8);
-
-    QFont small = font();
-    small.setPointSizeF(font().pointSizeF() * 0.85);
-    painter.setFont(small);
-    painter.setPen(palette().color(QPalette::PlaceholderText));
-    painter.drawText(QRectF(panel.left(), panel.top() + 6, panel.width(), 16), Qt::AlignHCenter, tr("TIME IN ZONE"));
-
-    const double most = *std::max_element(m_zoneSeconds.cbegin(), m_zoneSeconds.cend());
-    const QRectF bars(panel.left() + 12, panel.top() + 26, panel.width() - 24, kZonePanelHeight - 50);
-    const int now = currentZone();
-    for (int zone = 0; zone < zones; ++zone) {
-        const double x = bars.left() + zone * (barWidth + kGap);
-        // A zone never ridden: only a faint line on the floor, no coloured bar.
-        const double seconds = m_zoneSeconds.at(zone);
-        if (seconds > 0.0 && most > 0.0) {
-            const double height = std::max(2.0, bars.height() * seconds / most);
-            QColor colour = PowerZones::color(zone);
-            colour.setAlpha(255);
-            painter.setPen(zone == now ? QPen(palette().color(QPalette::Text), 2) : Qt::NoPen);
-            painter.setBrush(colour);
-            painter.drawRoundedRect(QRectF(x, bars.bottom() - height, barWidth, height), 3, 3);
-        } else {
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(palette().color(QPalette::Mid));
-            painter.drawRect(QRectF(x, bars.bottom() - 1.0, barWidth, 1.0));
-        }
-        painter.setPen(zone == now ? palette().color(QPalette::Text) : palette().color(QPalette::PlaceholderText));
-        painter.drawText(QRectF(x - 4, bars.bottom() + 4, barWidth + 8, 16), Qt::AlignHCenter, tr("Z%1").arg(zone + 1));
-    }
-}
-
 void RaceView::noteCadenceReading()
 {
     m_cadenceReadMs = QDateTime::currentMSecsSinceEpoch();
@@ -1261,6 +1214,14 @@ void RaceView::mousePressEvent(QMouseEvent *event)
         return;
     }
     m_lastPressTimestamp = event->timestamp();
+    if (m_topBarShown) {
+        for (std::size_t index = 0; index < m_topBarRects.size(); ++index) {
+            if (m_topBarRects.at(index).contains(event->position())) {
+                emit topBarClicked(static_cast<TopBarButton>(index));
+                return;
+            }
+        }
+    }
     if (m_workoutMode && m_workout && m_workoutCardToggleRect.contains(event->position()))
         setWorkoutCardHidden(!m_workoutCardHidden);
     else if (m_gearVisible && m_gearUpRect.contains(event->position()))
@@ -1535,7 +1496,7 @@ void RaceView::showCue(const QString &message, int seconds)
 }
 
 namespace {
-constexpr double kWorkoutCardHeight = 168.0;
+constexpr double kWorkoutCardHeight = 204.0;
 constexpr double kWorkoutPillHeight = 34.0;
 
 QString targetText(const RaceView::WorkoutCard &card)
@@ -1608,31 +1569,40 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
 
     QFont big = font();
     big.setBold(true);
-    big.setPointSizeF(font().pointSizeF() * 2.6);
+    big.setPointSizeF(font().pointSizeF() * 2.3);
     painter.setFont(big);
     painter.setPen(text);
     const QString watts = targetText(m_workoutCard);
-    const QRectF bigRow(inner.left(), headingRow.bottom() + 2, inner.width(), 44);
-    painter.drawText(bigRow, Qt::AlignLeft | Qt::AlignVCenter, watts);
+    // Two columns: the target over its % FTP, the time left over its label.
+    const QRectF bigRow(inner.left(), headingRow.bottom() + 2, inner.width(), 56);
+    painter.drawText(bigRow.adjusted(0, -4, 0, -10), Qt::AlignLeft | Qt::AlignVCenter, watts);
     QFont pctFont = font();
     pctFont.setBold(true);
-    pctFont.setPointSizeF(font().pointSizeF() * 1.25);
     painter.setFont(pctFont);
     painter.setPen(zoneColour);
-    const double wattsWidth = QFontMetricsF(big).horizontalAdvance(watts);
     if (m_workoutCard.targetWatts > 0)
-        painter.drawText(bigRow.adjusted(wattsWidth + 12, 4, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
+        painter.drawText(QRectF(bigRow.left(), bigRow.bottom() - 14, bigRow.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
                          tr("%1 % FTP").arg(m_workoutCard.targetPctFtp));
 
-    painter.setFont(font());
-    const QRectF timeRow(inner.left(), bigRow.bottom() + 2, inner.width(), 20);
-    painter.setPen(text);
-    painter.drawText(timeRow, Qt::AlignLeft | Qt::AlignVCenter, tr("%1 left").arg(clockText(m_workoutCard.secondsLeft)));
+    // The interval's time left, large, on the right of the target.
+    QFont timerFont = font();
+    timerFont.setBold(true);
+    timerFont.setPointSizeF(font().pointSizeF() * 2.3);
+    painter.setFont(timerFont);
+    painter.setPen(QColor(0xff, 0xb0, 0x1f));
+    painter.drawText(bigRow.adjusted(0, -4, 0, -10), Qt::AlignRight | Qt::AlignVCenter, clockText(m_workoutCard.secondsLeft));
+    painter.setFont(labelFont);
     painter.setPen(muted);
-    painter.drawText(timeRow, Qt::AlignRight | Qt::AlignVCenter,
+    painter.drawText(QRectF(bigRow.left(), bigRow.bottom() - 14, bigRow.width(), 16), Qt::AlignRight | Qt::AlignVCenter, tr("INTERVAL LEFT"));
+
+    painter.setFont(font());
+    const QRectF nextRow(inner.left(), bigRow.bottom() + 4, inner.width(), 18);
+    painter.setPen(muted);
+    painter.drawText(nextRow, Qt::AlignLeft | Qt::AlignVCenter,
                      m_workoutCard.next.isEmpty() ? tr("Last interval") : m_workoutCard.next);
 
-    const QRectF profile(inner.left(), timeRow.bottom() + 8, inner.width(), inner.bottom() - timeRow.bottom() - 8);
+    const QRectF elapsedRow(inner.left(), inner.bottom() - 18, inner.width(), 18);
+    const QRectF profile(inner.left(), nextRow.bottom() + 6, inner.width(), elapsedRow.top() - nextRow.bottom() - 12);
     const qreal ratio = devicePixelRatioF();
     if (m_workoutProfile.isNull() || m_workoutProfile.deviceIndependentSize() != profile.size()) {
         m_workoutProfile = QPixmap((profile.size() * ratio).toSize());
@@ -1651,6 +1621,16 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     painter.drawRect(QRectF(profile.left(), profile.top(), nowX - profile.left(), profile.height()));
     painter.setBrush(text);
     painter.drawRect(QRectF(nowX - 1.0, profile.top() - 2, 2.0, profile.height() + 2));
+
+    // How far through the workout: elapsed and share, and what is left.
+    painter.setFont(font());
+    painter.setPen(text);
+    const int sharePct = m_workoutCard.totalSec > 0 ? qRound(100.0 * m_workoutCard.elapsedSec / m_workoutCard.totalSec) : 0;
+    painter.drawText(elapsedRow, Qt::AlignLeft | Qt::AlignVCenter,
+                     tr("%1 elapsed \u00b7 %2 %").arg(clockText(m_workoutCard.elapsedSec)).arg(sharePct));
+    painter.setPen(muted);
+    painter.drawText(elapsedRow, Qt::AlignRight | Qt::AlignVCenter,
+                     tr("%1 to go").arg(clockText(std::max(0, m_workoutCard.totalSec - m_workoutCard.elapsedSec))));
     return card.bottom();
 }
 
@@ -1696,5 +1676,253 @@ void RaceView::paintCue(QPainter &painter, const QRectF &mapArea) const
         painter.drawText(area.translated(offset), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_cue);
     painter.setPen(Qt::white);
     painter.drawText(area, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_cue);
+    painter.restore();
+}
+
+void RaceView::paintZoneShareBar(QPainter &painter, const QRectF &bar) const
+{
+    double total = 0.0;
+    for (const double seconds : m_zoneSeconds)
+        total += seconds;
+    if (total <= 0.0)
+        return;
+    // Only the zones ridden so far, each as long as its share of the time; a
+    // zone appears the first time you ride in it.
+    constexpr double kGap = 2.0;
+    int ridden = 0;
+    for (const double seconds : m_zoneSeconds)
+        ridden += seconds > 0.0 ? 1 : 0;
+    const double width = bar.width() - kGap * (ridden - 1);
+    const int now = currentZone();
+    double x = bar.left();
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    for (int zone = 0; zone < m_zoneSeconds.size(); ++zone) {
+        const double seconds = m_zoneSeconds.at(zone);
+        if (seconds <= 0.0)
+            continue;
+        const QRectF piece(x, bar.top(), std::max(1.0, width * seconds / total), bar.height());
+        QColor colour = PowerZones::color(zone);
+        colour.setAlpha(255);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawRect(piece);
+        if (zone == now) {
+            painter.setPen(QPen(Qt::white, 1.5));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(piece.adjusted(0.75, 0.75, -0.75, -0.75));
+        }
+        x = piece.right() + kGap;
+    }
+    painter.restore();
+}
+
+void RaceView::setTopBarShown(bool shown)
+{
+    m_topBarShown = shown;
+    if (!shown)
+        m_topBarRects.fill(QRectF());
+    update();
+}
+
+void RaceView::setRadioStatus(const QString &status)
+{
+    QString plain = status;
+    plain.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+    plain = plain.trimmed();
+    if (plain == m_radioStatus)
+        return;
+    m_radioStatus = plain;
+    m_radioStatusAtMs = QDateTime::currentMSecsSinceEpoch();
+    update();
+}
+
+namespace {
+constexpr qint64 kRadioStatusShownMs = 5000;
+constexpr qint64 kRadioStatusFadeMs = 600;
+constexpr qint64 kTopBarAwakeMs = 3000;
+} // namespace
+
+bool RaceView::radioStatusShown() const
+{
+    return !m_radioStatus.isEmpty() && QDateTime::currentMSecsSinceEpoch() - m_radioStatusAtMs < kRadioStatusShownMs;
+}
+
+void RaceView::mouseMoveEvent(QMouseEvent *event)
+{
+    m_mouseMovedAtMs = QDateTime::currentMSecsSinceEpoch();
+    QWidget::mouseMoveEvent(event);
+}
+
+void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
+{
+    m_topBarRects.fill(QRectF());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr double kRow = 32.0;
+    const QColor shadow(0, 0, 0, 150);
+    auto textWithShadow = [&](const QRectF &box, int flags, const QString &text, const QColor &colour) {
+        painter.setPen(shadow);
+        painter.drawText(box.translated(0, 1.5), flags, text);
+        painter.setPen(colour);
+        painter.drawText(box, flags, text);
+    };
+    painter.save();
+
+    // Top left: start / pause, then the workout (or the ride time).
+    double x = mapArea.left() + 12;
+    const double top = mapArea.top() + 12;
+    QFont buttonFont = font();
+    buttonFont.setBold(true);
+    if (m_topBar.start != TopBar::Start::Hidden) {
+        const QString text = m_topBar.startText;
+        const double width = QFontMetricsF(buttonFont).horizontalAdvance(text) + 46;
+        const QRectF button(x, top, width, kRow);
+        painter.setPen(QPen(QColor(0x4f, 0x8f, 0x5e), 1));
+        painter.setBrush(QColor(0x2e, 0x52, 0x35, 235));
+        painter.drawRoundedRect(button, 7, 7);
+        // The icon: pause bars, a play triangle or a stop square.
+        const QRectF icon(button.left() + 12, button.center().y() - 6, 12, 12);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0xe6, 0xe6, 0xe6));
+        if (m_topBar.start == TopBar::Start::Pause) {
+            painter.drawRect(QRectF(icon.left() + 1, icon.top(), 3.5, icon.height()));
+            painter.drawRect(QRectF(icon.right() - 4.5, icon.top(), 3.5, icon.height()));
+        } else if (m_topBar.start == TopBar::Start::FinishExit) {
+            painter.drawRect(icon.adjusted(1, 1, -1, -1));
+        } else {
+            painter.drawPolygon(QPolygonF({icon.topLeft(), QPointF(icon.right(), icon.center().y()), icon.bottomLeft()}));
+        }
+        painter.setFont(buttonFont);
+        painter.setPen(QColor(0xf2, 0xf2, 0xf2));
+        painter.drawText(button.adjusted(30, 0, -10, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
+        m_topBarRects[static_cast<std::size_t>(TopBarButton::Start)] = button;
+        x = button.right() + 12;
+    }
+    const double titleRight = nowCardRect(mapArea).left() - 12;
+    if (!m_topBar.rideTime.isEmpty() && !showsWorkoutCard()) {
+        QFont timeFont = font();
+        timeFont.setBold(true);
+        timeFont.setPointSizeF(font().pointSizeF() * 1.6);
+        painter.setFont(timeFont);
+        const double width = QFontMetricsF(timeFont).horizontalAdvance(m_topBar.rideTime) + 4;
+        textWithShadow(QRectF(x, top - 2, width, kRow + 4), Qt::AlignLeft | Qt::AlignVCenter, m_topBar.rideTime, QColor(0xff, 0xb0, 0x1f));
+        x += width + 10;
+    }
+    if (!m_topBar.title.isEmpty() && titleRight - x > 40) {
+        QFont titleFont = font();
+        titleFont.setBold(true);
+        titleFont.setPointSizeF(font().pointSizeF() * 1.1);
+        painter.setFont(titleFont);
+        const QString title = QFontMetricsF(titleFont).elidedText(m_topBar.title, Qt::ElideRight, titleRight - x);
+        textWithShadow(QRectF(x, top, titleRight - x, kRow), Qt::AlignLeft | Qt::AlignVCenter, title, Qt::white);
+    }
+
+    // Top right: the window, then the music under it; dimmed until the mouse
+    // moves, so they stay out of the way of the road.
+    const bool awake = now - m_mouseMovedAtMs < kTopBarAwakeMs;
+    painter.setOpacity(awake ? 1.0 : 0.4);
+    constexpr double kIcon = 30.0;
+    constexpr double kGap = 6.0;
+    double right = mapArea.right() - 12;
+    const QColor iconFill(16, 18, 22, 190);
+    const QColor glyph(0xf0, 0xf0, 0xf0);
+    auto iconButton = [&](TopBarButton which, double left, double y, bool filled) {
+        const QRectF box(left, y, kIcon, kIcon);
+        if (filled) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(iconFill);
+            painter.drawRoundedRect(box, 7, 7);
+        }
+        m_topBarRects[static_cast<std::size_t>(which)] = box;
+        return box;
+    };
+    // Close, full screen, settings: drawn, so each sits in the middle of its button.
+    QRectF box = iconButton(TopBarButton::Exit, right - kIcon, top, true);
+    painter.setPen(QPen(glyph, 1.8, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(box.center() + QPointF(-5, -5), box.center() + QPointF(5, 5));
+    painter.drawLine(box.center() + QPointF(5, -5), box.center() + QPointF(-5, 5));
+    right = box.left() - kGap;
+    box = iconButton(TopBarButton::Expand, right - kIcon, top, true);
+    {
+        const QPointF c = box.center();
+        painter.setPen(QPen(glyph, 1.6));
+        painter.setBrush(Qt::NoBrush);
+        for (const QPointF corner : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)}) {
+            const QPointF tip = c + QPointF(corner.x() * 6, corner.y() * 6);
+            painter.drawLine(tip, tip - QPointF(corner.x() * 4, 0));
+            painter.drawLine(tip, tip - QPointF(0, corner.y() * 4));
+        }
+    }
+    right = box.left() - kGap;
+    box = iconButton(TopBarButton::Config, right - kIcon, top, true);
+    {
+        const QPointF c = box.center();
+        painter.setPen(QPen(glyph, 2.4, Qt::SolidLine, Qt::FlatCap));
+        for (int tooth = 0; tooth < 8; ++tooth) {
+            const double angle = tooth * M_PI / 4.0;
+            painter.drawLine(c + QPointF(std::cos(angle) * 5.0, std::sin(angle) * 5.0),
+                             c + QPointF(std::cos(angle) * 7.5, std::sin(angle) * 7.5));
+        }
+        painter.setPen(QPen(glyph, 2.0));
+        painter.drawEllipse(c, 4.6, 4.6);
+    }
+    right = box.left() - kGap - 4;
+    painter.setFont(buttonFont);
+    const QString clock = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
+    const double clockWidth = QFontMetricsF(buttonFont).horizontalAdvance(clock) + 4;
+    textWithShadow(QRectF(right - clockWidth, top, clockWidth, kIcon), Qt::AlignRight | Qt::AlignVCenter, clock, Qt::white);
+
+    // The music: previous, play / pause, next, and the station for a while
+    // after it changes.
+    const double musicTop = top + kIcon + 8;
+    const qint64 sinceStatus = now - m_radioStatusAtMs;
+    const double statusOpacity = radioStatusShown()
+        ? std::clamp(static_cast<double>(kRadioStatusShownMs - sinceStatus) / kRadioStatusFadeMs, 0.0, 1.0) : 0.0;
+    QFont stationFont = font();
+    stationFont.setBold(true);
+    constexpr double kStationWidth = 150.0;
+    const QString station = QFontMetricsF(stationFont).elidedText(m_radioStatus, Qt::ElideRight, kStationWidth);
+    const double stationWidth = statusOpacity > 0.0 ? QFontMetricsF(stationFont).horizontalAdvance(station) + 12 : 0.0;
+    const double pillWidth = 3 * kIcon + 2 * 2 + 8 + stationWidth;
+    const QRectF pill(mapArea.right() - 12 - pillWidth, musicTop, pillWidth, kIcon + 4);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(iconFill);
+    painter.drawRoundedRect(pill, 9, 9);
+    double musicX = pill.left() + 4;
+    box = iconButton(TopBarButton::RadioPrevious, musicX, musicTop + 2, false);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(glyph);
+    {
+        const QPointF c = box.center();
+        painter.drawRect(QRectF(c.x() - 5.5, c.y() - 5, 2, 10));
+        painter.drawPolygon(QPolygonF({c + QPointF(5, -5), c + QPointF(-3, 0), c + QPointF(5, 5)}));
+    }
+    musicX += kIcon + 2;
+    box = iconButton(TopBarButton::RadioPlayPause, musicX, musicTop + 2, false);
+    painter.setBrush(QColor(255, 255, 255, 36));
+    painter.drawRoundedRect(box, 7, 7);
+    painter.setBrush(glyph);
+    {
+        const QPointF c = box.center();
+        if (m_topBar.radioPlaying) {
+            painter.drawRect(QRectF(c.x() - 4.5, c.y() - 5.5, 3, 11));
+            painter.drawRect(QRectF(c.x() + 1.5, c.y() - 5.5, 3, 11));
+        } else {
+            painter.drawPolygon(QPolygonF({c + QPointF(-3.5, -6), c + QPointF(5.5, 0), c + QPointF(-3.5, 6)}));
+        }
+    }
+    musicX += kIcon + 2;
+    box = iconButton(TopBarButton::RadioNext, musicX, musicTop + 2, false);
+    {
+        const QPointF c = box.center();
+        painter.drawRect(QRectF(c.x() + 3.5, c.y() - 5, 2, 10));
+        painter.drawPolygon(QPolygonF({c + QPointF(-5, -5), c + QPointF(3, 0), c + QPointF(-5, 5)}));
+    }
+    if (statusOpacity > 0.0) {
+        painter.setOpacity(statusOpacity);   // fully shown while new, even when the buttons are dimmed
+        painter.setFont(stationFont);
+        painter.setPen(Qt::white);
+        painter.drawText(QRectF(box.right() + 8, musicTop, stationWidth, kIcon + 4), Qt::AlignLeft | Qt::AlignVCenter, station);
+    }
     painter.restore();
 }

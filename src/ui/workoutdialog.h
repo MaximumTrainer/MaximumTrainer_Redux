@@ -325,6 +325,9 @@ private:
     void showIntervalMessage(bool next, const QString &message);
     /// A workout on a course whose road cannot be drawn: a notice that fades.
     void showCourseUnavailableNotice(const QString &why);
+    /// A course: the window's bar drawn over the road (\a overTheRoad), or the bar itself.
+    void setCourseTopBar(bool overTheRoad);
+    void pushCourseTopBar();
     void adjustTargets(Interval interval);
 
     void sureYouWantToQuit();

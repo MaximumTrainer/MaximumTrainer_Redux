@@ -3462,6 +3462,23 @@ void WorkoutDialog::showRaceView() {
     connect(m_raceView, &RaceView::gearUpClicked, this, [this]() { shiftGear(1); });
     connect(m_raceView, &RaceView::gearDownClicked, this, [this]() { shiftGear(-1); });
     updateGearIndicator();
+    // On a course the window's bar is drawn over the road (setCourseTopBar).
+    connect(ui->widget_topMenu, &TopMenuWorkout::courseStateChanged, this, &WorkoutDialog::pushCourseTopBar);
+    connect(dconfig, &DialogConfig::radioStatus, m_raceView, &RaceView::setRadioStatus);
+    connect(m_raceView, &RaceView::topBarClicked, this, [this](RaceView::TopBarButton button) {
+        switch (button) {
+        case RaceView::TopBarButton::Start: ui->widget_topMenu->clickStart(); break;
+        case RaceView::TopBarButton::RadioPrevious: emit F6previous(); break;
+        case RaceView::TopBarButton::RadioPlayPause: emit F7playPause(); break;
+        case RaceView::TopBarButton::RadioNext: emit F8next(); break;
+        case RaceView::TopBarButton::Config: showConfig(); break;
+        case RaceView::TopBarButton::Expand: expandWindow(); break;
+        case RaceView::TopBarButton::Exit: closeWindow(); break;
+        }
+    });
+    // Only over a drawn road: the fallback picture keeps the window's bar.
+    setCourseTopBar(m_raceView->drawsRoad());
+    connect(m_raceView, &RaceView::roadUnavailable, this, [this]() { setCourseTopBar(false); });
     showVideoPlayer(0);
 
     // 30 frames a second, each held for exactly two refreshes of a 60 Hz
@@ -3500,6 +3517,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
             return;
         m_courseCard = false;
         m_raceView->clearWorkout();
+        setCourseTopBar(false);
         ui->widget_workoutPlot->show();
         showCourseUnavailableNotice(why);
     });
@@ -3707,6 +3725,8 @@ void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
     card.intervalCount = static_cast<int>(intervals.size());
     card.secondsLeft = static_cast<int>(std::max(0.0, startSec + durationSec - elapsedSec));
     card.progress = totalSec > 0.0 ? elapsedSec / totalSec : 0.0;
+    card.elapsedSec = elapsedSec;
+    card.totalSec = static_cast<int>(totalSec);
     if (now.getPowerStepType() != Interval::NONE) {
         const double ftpShare = now.getFTP_start() + (now.getFTP_end() - now.getFTP_start()) * share;
         card.targetWatts = qRound(ftpShare * account->FTP);
@@ -3735,4 +3755,23 @@ void WorkoutDialog::showCourseUnavailableNotice(const QString &why) {
     ui->widget_workoutPlot->showNotice(why.isEmpty() ? tr("Could not load the course: riding with the workout graph")
                                                      : tr("Could not load the course (%1): riding with the workout graph").arg(why));
     QTimer::singleShot(kShownMs, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
+}
+
+void WorkoutDialog::setCourseTopBar(bool overTheRoad) {
+    ui->widget_topMenu->setVisible(!overTheRoad);
+    m_raceView->setTopBarShown(overTheRoad);
+    pushCourseTopBar();
+}
+
+void WorkoutDialog::pushCourseTopBar() {
+    if (!m_raceView || !m_raceView->topBarShown())
+        return;
+    const TopMenuWorkout::CourseState state = ui->widget_topMenu->courseState();
+    RaceView::TopBar bar;
+    bar.start = static_cast<RaceView::TopBar::Start>(state.start);
+    bar.startText = state.startText;
+    bar.title = m_workoutOnCourse ? state.workoutName : QString();
+    bar.rideTime = state.elapsed;
+    bar.radioPlaying = state.radioPlaying;
+    m_raceView->setTopBar(bar);
 }
