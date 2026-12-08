@@ -283,7 +283,8 @@ void myCreatorPlot::drawGraphIntervals() {
 
     int ftp = account->FTP;
     int lthr = account->LTHR;
-    int maxPower = workout.getMaxPowerPourcent() * ftp + 200;
+    // The selection box stops at the top of the axis, so its top edge shows.
+    const double selectionTop = axisScaleDiv(QwtPlot::yLeft).upperBound();
     double time = 0;
     int i=0;
     Interval lastVal;
@@ -297,9 +298,9 @@ void myCreatorPlot::drawGraphIntervals() {
         /// BACKGROUND SHAPE
         lstPointsBg.clear();
         btnLeftBg = QPointF(time, 0 );
-        topLeftBg = QPointF(time, maxPower );
+        topLeftBg = QPointF(time, selectionTop );
         btnRightBg = QPointF(time + secInterval, 0 );
-        topRightBg = QPointF(time + secInterval, maxPower );
+        topRightBg = QPointF(time + secInterval, selectionTop );
         lstPointsBg.append(btnLeftBg);
         lstPointsBg.append(topLeftBg);
         lstPointsBg.append(topRightBg);
@@ -444,15 +445,25 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
 
 
     if (isBackgroundItem) {
-        // A selected interval gets a border over the graph, not a wash under it.
-        item->setBrush(Qt::NoBrush);
-        item->setPen(QPen(QColor(120, 170, 255), 2.0));
+        // A selected interval: a box over the graph with a bar along its top.
+        const QColor selectionColor(120, 170, 255);
+        QColor tint = selectionColor;
+        tint.setAlpha(40);
+        item->setBrush(tint);
+        item->setPen(QPen(selectionColor, 2.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
         item->setZ(20);
-        lstBackgroundShape.append(item);
-        if (setSelectedInterval.contains(item->title().text()))
-            item->setVisible(true);
-        else
-            item->setVisible(false);
+        auto *topBar = new QwtPlotShapeItem(title);
+        QPainterPath barPath(lstPoints.at(1));
+        barPath.lineTo(lstPoints.at(2));
+        topBar->setShape(barPath);
+        topBar->setPen(QPen(selectionColor, 10.0, Qt::SolidLine, Qt::FlatCap));   // half clipped by the canvas
+        topBar->setZ(21);
+        topBar->attach(this);
+        const bool selected = setSelectedInterval.contains(title);
+        for (QwtPlotShapeItem *selectionItem : {item, topBar}) {
+            lstBackgroundShape.append(selectionItem);
+            selectionItem->setVisible(selected);
+        }
 
     }
     else {
