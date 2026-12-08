@@ -145,6 +145,8 @@ private:
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
     static double laneOf(int riderIndex);
+    double groupLaneOf(int riderIndex) const;
+    std::optional<double> groupCentreFor(int riderIndex) const;
     QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it
     int m_yourWheel = -1;               // the wheel you steer in behind (steerYou())
     void steerYou(double dtSec);
