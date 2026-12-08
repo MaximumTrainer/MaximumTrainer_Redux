@@ -15,7 +15,7 @@ class IdleCursor : public QObject
     Q_OBJECT
 
 public:
-    static constexpr int kIdleMs = 10000;
+    static constexpr int kIdleMs = 3000;
 
     explicit IdleCursor(QWidget *window, int idleMs = kIdleMs);
     ~IdleCursor() override;

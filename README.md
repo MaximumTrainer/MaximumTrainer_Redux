@@ -81,7 +81,7 @@ For everything about **using** the app — pairing sensors, finding / importing 
 
 | Courses (Beta) - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
 |---------------------------------------------------------------------------|
-| ![Course in progress - near the top of Camillien-Houde on Mont-Royal between the fans, on a bot's wheel, with the standings, live metrics, and the profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| ![Course in progress - near the top of Camillien-Houde on Mont-Royal between the fans, with the standings over the road, live metrics, and the profile coloured by gradient under the map](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 

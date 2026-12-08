@@ -26,6 +26,19 @@ public:
     void setButtonFinishExit();
     void setWorkoutNameLabel(QString label);
 
+    /// What the course view draws in place of this bar (hidden on a course).
+    struct CourseState {
+        enum class Start { Hidden, Start, Pause, Resume, FinishExit };
+        Start start = Start::Start;
+        QString startText;
+        QString workoutName;
+        QString elapsed;        ///< "12:34"
+        bool radioPlaying = false;
+    };
+    CourseState courseState() const;
+    /// The start button, clicked from the course view.
+    void clickStart() { on_pushButton_start_clicked(); }
+
 
 
 
@@ -69,6 +82,8 @@ public:
 
 
 signals :
+    /// courseState() changed.
+    void courseStateChanged();
     void expand();
     void config();
     void exit();
@@ -145,6 +160,8 @@ private:
 
     bool dontShowRemainingTime;
     bool m_startButtonExits = false;
+    CourseState::Start m_startKind = CourseState::Start::Start;
+    bool m_radioPlaying = false;
 
 };
 

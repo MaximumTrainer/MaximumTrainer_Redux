@@ -99,7 +99,7 @@ void TstConfigBootstrap::testFirstRun_writesDefaults()
     QCOMPARE(settings.value("account/FTP").toInt(), 150);
     QCOMPARE(settings.value("account/LTHR").toInt(), 150);
     QCOMPARE(settings.value("account/weight_kg").toDouble(), 70.0);
-    QCOMPARE(settings.value("account/nb_sec_show_interval").toInt(), 5);
+    QCOMPARE(settings.value("account/nb_sec_show_interval").toInt(), 8);
     QCOMPARE(settings.value("account/nb_sec_show_interval_before").toInt(), 4);
     QCOMPARE(settings.value("account/erg_smoothing_duration_s").toInt(), 5);
     QCOMPARE(settings.value("account/sensor_dropout_enabled").toBool(), true);

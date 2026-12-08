@@ -169,7 +169,8 @@ int DialogConfig::radioVolume() const
 
 
 void DialogConfig::playNextOrPreviousRadio(bool next) {
-
+    if (ui->tableView_radio->model()->rowCount() == 0)
+        return;
 
     QModelIndex indexToSelect;
 

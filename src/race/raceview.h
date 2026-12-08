@@ -1,6 +1,7 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include <QDateTime>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -102,21 +103,53 @@ public:
         int secondsLeft = 0;       ///< in the interval
         QString next;              ///< "Next 3:00 @ 55 %"; empty on the last interval
         double progress = 0.0;     ///< 0..1 through the workout
+        int elapsedSec = 0;
+        int totalSec = 0;
+        bool canSkip = false;      ///< a button skips to the next interval
     };
     void setWorkoutCard(const WorkoutCard &card) { m_workoutCard = card; }
     const WorkoutCard &workoutCard() const { return m_workoutCard; }
     bool showsWorkoutCard() const { return m_workoutMode && m_workout != nullptr; }
     /// The workout drawn on the card (zone blocks, as in the workout list).
     void setWorkoutProfile(const Workout &workout);
-    /// The interval's own message, kept under the metrics card for the interval.
-    void setIntervalMessage(const QString &message) { m_intervalMessage = message; }
     /// A message in large white type over the road for \a seconds.
     void showCue(const QString &message, int seconds);
-    const QString &intervalMessage() const { return m_intervalMessage; }
     const QString &cue() const { return m_cue; }
+    QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
+    QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
     bool workoutCardHidden() const { return m_workoutCardHidden; }
     /// The workout is over (you ride on): no card, message or cue.
     void clearWorkout();
+
+    /// The window's top bar, drawn over the course: start / pause and what you
+    /// ride at the top left, the window and music buttons top right (dimmed
+    /// until the mouse moves). The dialog hides its own bar meanwhile.
+    struct TopBar {
+        enum class Start { Hidden, Start, Pause, Resume, FinishExit };
+        Start start = Start::Start;
+        QString startText;
+        QString title;        ///< the workout; empty on a course ride (the map card names it)
+        QString rideTime;     ///< beside the title when no workout card shows it
+        bool radioPlaying = false;
+    };
+    static constexpr qint64 kTopBarFlashMs = 350;
+    enum class TopBarButton { Start, RadioPrevious, RadioPlayPause, RadioNext, Config, Expand, Exit };
+    /// Light a top bar button green for a moment: it was pressed.
+    void flashTopBarButton(TopBarButton button);
+    bool topBarFlashing(TopBarButton button) const
+    {
+        return QDateTime::currentMSecsSinceEpoch() - m_topBarFlashAtMs.at(static_cast<std::size_t>(button)) < kTopBarFlashMs;
+    }
+    void setTopBar(const TopBar &bar) { m_topBar = bar; }
+    const TopBar &topBar() const { return m_topBar; }
+    void setTopBarShown(bool shown);
+    bool topBarShown() const { return m_topBarShown; }
+    /// The radio's status (station, or "Connecting to ..."; may hold HTML):
+    /// shown under the music buttons.
+    void setRadioStatus(const QString &status);
+    const QString &radioStatus() const { return m_radioStatus; }
+    /// Where \a button was drawn last (empty when not drawn).
+    QRectF topBarButtonRect(TopBarButton button) const { return m_topBarRects.at(static_cast<std::size_t>(button)); }
     void setWorkoutCardHidden(bool hidden);
     /// You topped \a climbName in \a seconds; \a previousBest is what your
     /// best was before (none: the first time up). Shown under the map for a while.
@@ -275,12 +308,15 @@ public:
 signals:
     void gearUpClicked();
     void gearDownClicked();
+    void topBarClicked(RaceView::TopBarButton button);
+    void workoutSkipClicked();
     /// The graphics card could not draw the road after all, and why.
     void roadUnavailable(const QString &why);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
 
@@ -342,15 +378,16 @@ private:
     void paintProgressPanel(QPainter &painter, const QRectF &mapArea) const;
     QRectF progressPanelRect(const QRectF &mapArea) const;
     void updateDisplayOrder();
-    QRectF gearPanelRect(const QRectF &mapArea) const;
-    void paintGearPanel(QPainter &painter, const QRectF &mapArea) const;
+    void paintTopBar(QPainter &painter, const QRectF &mapArea) const;
+    void paintGearButtons(QPainter &painter, const QPointF &centre) const;
     /// The grade shown where you ride (dashboard and profile alike): the
     /// road's over 40 m round you, so it reads steadily without lagging.
     double shownGrade(double distanceM) const;
     /// For two seconds after a shift: a small cog and the gear by your chainring.
     void paintGearBadge(QPainter &painter) const;
     void paintTimeWarp(QPainter &painter, const QRectF &mapArea) const;
-    void paintZonePanel(QPainter &painter, const QRectF &mapArea) const;
+    /// Time in each zone ridden so far, as one bar (only zones ridden, by share).
+    void paintZoneShareBar(QPainter &painter, const QRectF &bar) const;
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
     void paintNowPanel(QPainter &painter, const QRectF &mapArea) const;
@@ -363,9 +400,10 @@ private:
     /// bottom, for the climb card under it.
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
     QRectF workoutCardRect(const QRectF &mapArea) const;
-    void paintIntervalMessage(QPainter &painter, const QRectF &mapArea) const;
     void paintCue(QPainter &painter, const QRectF &mapArea) const;
     QRectF overviewRect(const QRectF &mapArea) const;
+    /// The elevation strip at the bottom of the course card.
+    QRectF profileRect(const QRectF &mapArea) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
@@ -434,13 +472,19 @@ private:
     WorkoutCard m_workoutCard;
     std::shared_ptr<const Workout> m_workout;
     mutable QPixmap m_workoutProfile;   // drawn once per size
-    QString m_intervalMessage;
     QString m_cue;
     qint64 m_cueUntilMs = 0;
     bool m_workoutCardHidden = false;
     mutable QRectF m_workoutCardToggleRect;
+    mutable QRectF m_workoutCardSkipRect;
     quint64 m_lastPressTimestamp = 0;
     QString m_gpuFailReason;
+    TopBar m_topBar;
+    bool m_topBarShown = false;
+    QString m_radioStatus;
+    qint64 m_mouseMovedAtMs = 0;
+    mutable std::array<QRectF, 7> m_topBarRects;
+    std::array<qint64, 7> m_topBarFlashAtMs {};
     QString m_message;
     int m_timeWarp = 1;
     int m_shiftDirection = 0;

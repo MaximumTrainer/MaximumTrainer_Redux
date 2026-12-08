@@ -292,11 +292,15 @@ void TopMenuWorkout::flashRadioPlayPause() { flashWidget(ui->pushButton_playPaus
 
 
 void TopMenuWorkout::radioStartedPlaying() {
+    m_radioPlaying = true;
+    emit courseStateChanged();
     ui->pushButton_playPauseRadio->setIcon(
         tintedStandardIcon(style(), QStyle::SP_MediaPause, QSize(20, 20), QColor(230, 230, 230)));
 }
 
 void TopMenuWorkout::radioStoppedPlaying() {
+    m_radioPlaying = false;
+    emit courseStateChanged();
     ui->pushButton_playPauseRadio->setIcon(
         tintedStandardIcon(style(), QStyle::SP_MediaPlay, QSize(20, 20), QColor(230, 230, 230)));
 }
@@ -395,6 +399,7 @@ void TopMenuWorkout::changeConfigIcon(bool insideConfig) {
 
 void TopMenuWorkout::setButtonStartReady(bool ready) {
     ui->pushButton_start->setVisible(ready);
+    emit courseStateChanged();
 }
 
 void TopMenuWorkout::setButtonFinishExit() {
@@ -405,10 +410,23 @@ void TopMenuWorkout::setButtonFinishExit() {
     ui->pushButton_start->setIconSize(iconSize);
     ui->pushButton_start->setToolTip(tr("End the ride and close this window (Esc)"));
     ui->pushButton_start->setVisible(true);
+    m_startKind = CourseState::Start::FinishExit;
+    emit courseStateChanged();
 }
 
 void TopMenuWorkout::setWorkoutNameLabel(QString label) {
     ui->label_nameWorkout->setText(label);
+    emit courseStateChanged();
+}
+
+TopMenuWorkout::CourseState TopMenuWorkout::courseState() const {
+    CourseState state;
+    state.start = ui->pushButton_start->isHidden() ? CourseState::Start::Hidden : m_startKind;
+    state.startText = ui->pushButton_start->text().replace(QStringLiteral("&&"), QStringLiteral("&"));
+    state.workoutName = ui->label_nameWorkout->text();
+    state.elapsed = ui->label_timeElapsed->text();
+    state.radioPlaying = m_radioPlaying;
+    return state;
 }
 
 
@@ -422,6 +440,7 @@ void TopMenuWorkout::setCourseMode() {
 
 void TopMenuWorkout::setStartLabel(const QString &label) {
     ui->pushButton_start->setText(label);
+    emit courseStateChanged();
 }
 
 
@@ -441,6 +460,8 @@ void TopMenuWorkout::setButtonStartPaused(bool showPause) {
     ui->pushButton_start->setIconSize(startIconSize);
 
 
+    m_startKind = showPause ? CourseState::Start::Pause : CourseState::Start::Resume;
+    emit courseStateChanged();
 }
 
 void TopMenuWorkout::on_pushButton_start_clicked()
@@ -497,6 +518,7 @@ void TopMenuWorkout::setWorkoutRemainingTime(QTime time) {
 void TopMenuWorkout::setWorkoutTime(QTime time) {
 
     setTimerText(ui->label_timeElapsed, Util::showQTimeAsString(time));
+    emit courseStateChanged();
 }
 
 

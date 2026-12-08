@@ -969,7 +969,7 @@
           <em>Smart Trainer</em> section of the <strong>Devices</strong> tab. Upgrading keeps your existing setting.
         </p>
         <ul>
-          <li>A <strong>gear indicator (▼ N / 30 ▲)</strong> appears on the workout top bar.</li>
+          <li>A <strong>gear indicator (▼ N / 30 ▲)</strong> appears on the workout top bar (on a course, in the card at the top).</li>
           <li>Shift with the <strong>Up / Down arrow keys</strong> or by clicking the on-screen
               <strong>▲ / ▼</strong> arrows (or a <a href="#zwift-click">Zwift Click</a>) - a harder gear
               instantly raises resistance, like a real drivetrain.</li>
@@ -1034,7 +1034,7 @@
           <li>Double-clicking asks <strong>Graph only</strong> or <strong>A course</strong>: on a course the workout
               still sets the trainer, with the road and bots (you can also pick a
               <strong>Workout</strong> at the top of the Courses page). A card under the map shows the target,
-              the time left and what comes next; click its arrow to fold it to one line.</li>
+              the interval time left, what comes next and how far through you are; click its arrow to fold it to one line.</li>
           <li>Your saved sensors connect inside the workout window, each shown as a chip at the top left of
               the graph (or, with <strong>Devices &rarr; Simulated Sensors</strong> on, the simulator starts).</li>
           <li>The workout player opens and waits at the start line.</li>
@@ -1064,7 +1064,7 @@
             <thead><tr><th>Control</th><th>Action</th></tr></thead>
             <tbody>
               <tr><td><strong>Pause / Resume</strong></td><td>Temporarily pauses the workout timer and data recording. Press again to resume.</td></tr>
-              <tr><td><strong>Skip / jump interval</strong></td><td>Press <kbd>→</kbd> to skip to the next interval — or <strong>click any block in the interval graph</strong> to jump straight to it (the intervals in between are skipped). Not available during tests.</td></tr>
+              <tr><td><strong>Skip / jump interval</strong></td><td>Press <kbd>→</kbd> to skip to the next interval, or <strong>click any block in the interval graph</strong> to jump straight to it (the intervals in between are skipped); on a course, the skip button on the workout card asks, then moves on. Not available during tests.</td></tr>
               <tr><td><strong>+ Difficulty</strong></td><td>Raises every interval's power (and HR) target by 1 % of FTP per press (stacks). The <kbd>+</kbd> key steps 5 % at a time.</td></tr>
               <tr><td><strong>− Difficulty</strong></td><td>Lowers every interval's power (and HR) target by 1 % of FTP per press (stacks). The <kbd>-</kbd> key steps 5 % at a time.</td></tr>
               <tr><td><strong>Exit</strong></td><td>Leaves the session — see <a href="#saving-activity">Saving Your Activity</a> for what happens on a normal finish vs. an early exit.</td></tr>
@@ -1222,7 +1222,7 @@
         <figure class="guide-screenshot">
           <img src="assets/screenshots/screenshot_course_race.png"
                alt="A course in progress: the road in 3D from behind you with the riders around you, the standings, and the whole course coloured by gradient" />
-          <figcaption>Near the top of Camillien-Houde on Mont-Royal, on a bot's wheel between the fans</figcaption>
+          <figcaption>Near the top of Camillien-Houde on Mont-Royal, between the fans</figcaption>
         </figure>
 
         <h3>Riding a course</h3>
@@ -1240,8 +1240,9 @@
         <h3>On the road</h3>
         <ul>
           <li><strong>The card</strong> in the middle shows your power with its zone and W/kg, cadence, heart
-              rate and speed, and how much the draft saves you. <strong>Time in zone</strong>, top right of
-              the map, shows how long you have ridden in each power zone.</li>
+              rate and speed, and how much the draft saves you; the bar under your power shows your time in each
+              zone so far, and the gear sits on the right of the draft line. Start / pause is top left; the
+              window and music buttons are top right and light up when you move the mouse.</li>
           <li><strong>Drafting.</strong> Ride right behind another rider to save effort (a shoulder to the side of them saves a little, side by side nothing): the closer, the more you save
               (most at 1 m or less, nothing beyond 10 m), and more riders in front shelter you more. It is worth a lot on
               the flat and downhill, and little on a steep climb. Lighter riders push less air, so on the flat they
@@ -1251,8 +1252,9 @@
               FTP or more), their W/kg turns red and they get out of the saddle and sprint.</li>
           <li><strong>The road</strong> is shown in 3D from just behind you (the orange rider), with the riders
               around you; banners mark the start, each lap, the foot and top of every climb, the last kilometre and the
-              finish, and fans line the road at the finish and the top of each climb, with your name painted on the road up the climbs. The light follows your clock: low and golden in the morning and evening, lit windows and street lamps at night. The course card, top left, shows how far you are and a small map of the whole course. The <strong>gradient profile</strong> along the bottom colours
-              the course from green (flat) to red (over 9 %).</li>
+              finish, and fans line the road at the finish and the top of each climb, with your name painted on the road up the climbs. The light follows your clock: low and golden in the morning and evening, lit windows and street lamps at night. The course card, top left, shows how far you are, a small map of the whole course and,
+              under it, the <strong>gradient profile</strong> with the grade where you are, coloured from green (flat) to red (over 9 %).
+              The standings float on the right, headed by your place.</li>
           <li><strong>Bots</strong> are spread across the <strong>Bot strength</strong> range you set. About a third
               form a group, at 3.0 W/kg when your range includes it, otherwise at the end of your range closest to it.
               They ride in a bunch a few abreast, where whoever is at the front is in the wind, sit on wheels, ease off
