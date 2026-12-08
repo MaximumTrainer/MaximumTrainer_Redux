@@ -397,6 +397,16 @@ void TopMenuWorkout::setButtonStartReady(bool ready) {
     ui->pushButton_start->setVisible(ready);
 }
 
+void TopMenuWorkout::setButtonFinishExit() {
+    m_startButtonExits = true;
+    const QSize iconSize(16, 16);
+    ui->pushButton_start->setText(tr("Finish && exit"));
+    ui->pushButton_start->setIcon(tintedStandardIcon(style(), QStyle::SP_MediaStop, iconSize, QColor(230, 230, 230)));
+    ui->pushButton_start->setIconSize(iconSize);
+    ui->pushButton_start->setToolTip(tr("End the ride and close this window (Esc)"));
+    ui->pushButton_start->setVisible(true);
+}
+
 void TopMenuWorkout::setWorkoutNameLabel(QString label) {
     ui->label_nameWorkout->setText(label);
 }
@@ -435,6 +445,10 @@ void TopMenuWorkout::setButtonStartPaused(bool showPause) {
 
 void TopMenuWorkout::on_pushButton_start_clicked()
 {
+    if (m_startButtonExits) {
+        emit exit();
+        return;
+    }
     emit startOrPause();
 
 

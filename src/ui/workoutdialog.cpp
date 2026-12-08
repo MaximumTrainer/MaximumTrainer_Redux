@@ -1338,6 +1338,8 @@ void WorkoutDialog::startWorkout() {
 void WorkoutDialog::workoutOver() {
 
     isWorkoutOver = true;
+    m_elapsedAtFinish = timeElapsedTotal;
+    m_sinceFinish.start();
     stopErgSmoothing();
     startFreeRideAfterWorkout();
 
@@ -1379,6 +1381,8 @@ void WorkoutDialog::workoutOver() {
 void WorkoutDialog::endRideEarly() {
 
     isWorkoutOver = true;
+    m_elapsedAtFinish = timeElapsedTotal;
+    m_sinceFinish.start();
     stopErgSmoothing();
     startFreeRideAfterWorkout();
     ui->widget_topMenu->setButtonStartReady(false);
@@ -3028,6 +3032,7 @@ void WorkoutDialog::showPostWorkoutPanel()
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
         minimizePostWorkoutPanel();
         rideOnAfterCourse();
+        startRideOnClock();
         if (m_freeRideAfterWorkout && !m_race)   // on a road, the road says it all
             ui->widget_workoutPlot->setDisplayIntervalMessage(
                 true, virtualShiftingActive() ? tr("Free ride - shift gears with ▲ / ▼")
@@ -3037,6 +3042,23 @@ void WorkoutDialog::showPostWorkoutPanel()
     placePostWorkoutOverlays();
     widgetPostWorkout->show();
     widgetPostWorkout->raise();
+}
+
+// Riding on after the finish: the elapsed time counts on from the finish (the
+// FIT file is already closed), and the start button becomes the way out.
+void WorkoutDialog::startRideOnClock()
+{
+    ui->widget_topMenu->setButtonFinishExit();
+    if (m_rideOnClockTimer || !m_sinceFinish.isValid())
+        return;
+    ui->widget_topMenu->setCourseMode();
+    const auto showElapsed = [this]() {
+        ui->widget_topMenu->setWorkoutTime(m_elapsedAtFinish.addSecs(static_cast<int>(m_sinceFinish.elapsed() / 1000)));
+    };
+    showElapsed();
+    m_rideOnClockTimer = new QTimer(this);
+    connect(m_rideOnClockTimer, &QTimer::timeout, this, showElapsed);
+    m_rideOnClockTimer->start(250);
 }
 
 // "Keep riding" folds the summary into a small tab at the bottom of the window;

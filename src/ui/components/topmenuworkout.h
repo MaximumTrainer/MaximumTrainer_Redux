@@ -22,6 +22,8 @@ public:
 
     void setButtonStartPaused(bool showPause);
     void setButtonStartReady(bool ready);
+    /// After the workout, riding on: the start button closes the ride instead.
+    void setButtonFinishExit();
     void setWorkoutNameLabel(QString label);
 
 
@@ -142,6 +144,7 @@ private:
     QTimer *timeUpdateTime;
 
     bool dontShowRemainingTime;
+    bool m_startButtonExits = false;
 
 };
 
