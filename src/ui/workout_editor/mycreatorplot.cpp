@@ -1,4 +1,4 @@
-#include "zoneblockfill.h"
+#include "zoneblock.h"
 #include "powerzones.h"
 #include "mycreatorplot.h"
 #include "setting_keys.h"
@@ -462,13 +462,11 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
     item->attach(this);
 
 
-    QLinearGradient linearGrad(lstPoints.at(0), lstPoints.at(1));
-    linearGrad.setColorAt(0, Qt::white);
-    linearGrad.setColorAt(1, color);
-    QBrush brush(linearGrad);
-
     if (isBackgroundItem) {
-        item->setBrush(brush);
+        // A selected interval gets a border over the graph, not a wash under it.
+        item->setBrush(Qt::NoBrush);
+        item->setPen(QPen(QColor(120, 170, 255), 2.0));
+        item->setZ(20);
         lstBackgroundShape.append(item);
         if (setSelectedInterval.contains(item->title().text()))
             item->setVisible(true);
@@ -478,8 +476,14 @@ void myCreatorPlot::addShapeFromPoints(const QString &title, const QColor &color
     }
     else {
         item->setBrush(zoneBrush.style() == Qt::NoBrush ? QBrush(fillColor) : zoneBrush);
-        if (title == QLatin1String("PARALLELOGRAM_POWER"))
-            zoneBlockFill(lstPoints, item->brush(), 110, positionZ - 1)->attach(this);
+        if (title == QLatin1String("PARALLELOGRAM_POWER")) {
+            item->setShape(ZoneBlock::blockPath(lstPoints));
+            item->setRenderHint(QwtPlotItem::RenderAntialiased, true);
+            item->setPen(QPen(Qt::NoPen));
+            item->setBrush(ZoneBlock::withAlpha(item->brush(), 170));
+            item->setZ(positionZ - 2);
+            ZoneBlock::targetLine(lstPoints, color, positionZ)->attach(this);
+        }
     }
 
 

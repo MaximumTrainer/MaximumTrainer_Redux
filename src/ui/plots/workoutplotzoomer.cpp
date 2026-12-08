@@ -1,4 +1,4 @@
-#include "zoneblockfill.h"
+#include "zoneblock.h"
 #include "workoutplotzoomer.h"
 #include "account.h"
 #include "powerzones.h"
@@ -855,7 +855,7 @@ void WorkoutPlotZoomer::addShapeFromPoints(const QString &title, const QColor &c
 
     lstTargetShape.append(item);
     if (title == QLatin1String("PARALLELOGRAM_POWER")) {
-        QwtPlotShapeItem *fill = zoneBlockFill(lstPoints, item->brush(), 70, positionZ - 1);
+        QwtPlotShapeItem *fill = ZoneBlock::fillUnder(lstPoints, item->brush(), 70, positionZ - 1);
         fill->attach(this);
         lstTargetShape.append(fill);
     }
