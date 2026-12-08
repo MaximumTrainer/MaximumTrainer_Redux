@@ -27,6 +27,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -1702,7 +1703,7 @@ void RaceView::setRadioStatus(const QString &status)
     plain = plain.trimmed();
     if (plain == m_radioStatus)
         return;
-    m_radioStatus = plain;
+    m_radioStatus = std::move(plain);
     update();
 }
 
