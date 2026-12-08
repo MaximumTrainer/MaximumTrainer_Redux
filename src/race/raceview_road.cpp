@@ -50,10 +50,13 @@ constexpr double kRoadHalfWidthM = 3.6;
 constexpr double kLaneSpacingM = 1.0;
 constexpr int kLanes = 6;
 constexpr double kElevationScale = 1.5;   // climbs drawn steeper than they are, so they read as climbs
-constexpr double kCameraBackM = 8.0;
-constexpr double kCameraUpM = 3.4;
-constexpr double kLookAheadM = 18.0;
-constexpr double kTurnChordM = 22.0;      // the camera faces where the road is 22 m on
+// A chase camera close behind you, on your line, as in a game.
+constexpr double kCameraBackM = 5.0;
+constexpr double kCameraUpM = 2.3;
+constexpr double kLookAheadM = 14.0;
+constexpr double kLookAtUpM = 1.0;        // aims a little above the road, so you sit in the lower third
+constexpr double kTurnChordM = 12.0;      // the camera faces where the road is 12 m on
+constexpr double kCameraSideSec = 0.7;    // how quickly the camera follows you across the road
 constexpr double kCameraTurnSec = 0.6;    // how quickly the camera follows a bend
 constexpr double kPitchShare = 0.6;       // tilts with 60 % of the slope, so climbs look like ramps
 constexpr double kViewDistanceM = 400.0;
@@ -462,20 +465,27 @@ RaceView::CameraPose RaceView::moveCamera() const
                                                                     : std::atan2(here.y(), here.x());
     const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
     const double cameraStepSec = raceSec - m_cameraRaceSec;
+    const double yourLateral = m_race->riders().constFirst().lateralM;
     if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
         m_cameraYaw = wantedYaw;
         m_cameraPitch = wantedPitch;
+        m_cameraLateral = yourLateral;
     } else {
         const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
         m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
         m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
+        m_cameraLateral += (yourLateral - m_cameraLateral) * (1.0 - std::exp(-cameraStepSec / kCameraSideSec));
     }
     m_cameraRaceSec = raceSec;
     const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
-    const QVector3D eye = -facing * static_cast<float>(kCameraBackM)
+    // Behind you on your line, not on the middle of the road.
+    const QPointF along = heading(yourDistance);
+    const QVector3D onYourLine = QVector3D(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()))
+        * static_cast<float>(m_cameraLateral);
+    const QVector3D eye = onYourLine - facing * static_cast<float>(kCameraBackM)
         + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
-    const QVector3D target = facing * static_cast<float>(kLookAheadM)
-        + QVector3D(0.0f, static_cast<float>(0.4 + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
+    const QVector3D target = onYourLine + facing * static_cast<float>(kLookAheadM)
+        + QVector3D(0.0f, static_cast<float>(kLookAtUpM + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
     // For checking how riders move (--race-video): a camera at your side, level with you.
     static const bool sideCamera = qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIDE_CAMERA");
     if (sideCamera) {
@@ -1902,11 +1912,11 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     };
     QVector<Station> stations;
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
-    // Behind you too, for a bend that turns the view back along it. The
+    // A little behind the camera, which follows you round every bend. The
     // slices lie at fixed points on the road (multiples of their length,
     // longer by powers of two further off), so their edges stay put as you
     // ride rather than sliding over the land.
-    constexpr double kRoadBehindM = 300.0;
+    constexpr double kRoadBehindM = 20.0;
     auto sliceAt = [yourDistance](double distance) {
         const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
         double slice = 2.0;
@@ -2505,8 +2515,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
-        // Well behind you too: round a bend the camera still sees them.
-        constexpr double kCrowdBehindM = 40.0;
+        // Just behind the camera: it follows you round every bend.
+        constexpr double kCrowdBehindM = 10.0;
         const QVector3D looking = (pose.target - eye).normalized();
         const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
@@ -2565,7 +2575,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
-                    // Behind the camera only matters in a bend, when they are in view.
                     if (along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
                         continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
