@@ -26,6 +26,7 @@
 #include <QScopeGuard>
 #include <functional>
 #include <QLabel>
+#include <QTableView>
 
 #include "util.h"
 #include "bottombar.h"
@@ -376,6 +377,33 @@ void MainWindow::screenshotNextStep()
         ftb->setCurrentIndex(0);
         ui->tabWidget_workout->setCurrentIndex(0);
         QCoreApplication::processEvents();
+        // Down to the stretch of the list with the most hard workouts, so the
+        // graphs show their orange and red zones, not only endurance blue.
+        if (auto *workoutTable = findChild<QTableView *>(QStringLiteral("tableView_workout")); workoutTable && workoutTable->model()) {
+            const QAbstractItemModel *workoutModel = workoutTable->model();
+            int maxFtpColumn = -1;
+            for (int column = 0; column < workoutModel->columnCount(); ++column)
+                if (workoutModel->headerData(column, Qt::Horizontal).toString() == tr("Max FTP"))
+                    maxFtpColumn = column;
+            constexpr int kRowsShown = 8;
+            constexpr int kHardPercent = 106;   // orange zones
+            constexpr int kRedPercent = 120;    // red beyond
+            int bestRow = 0;
+            int bestHard = -1;
+            for (int row = 0; maxFtpColumn >= 0 && row + kRowsShown <= workoutModel->rowCount(); ++row) {
+                int hard = 0;
+                for (int shown = row; shown < row + kRowsShown; ++shown) {
+                    const int maxFtp = workoutModel->index(shown, maxFtpColumn).data().toInt();
+                    hard += (maxFtp >= kHardPercent ? 1 : 0) + (maxFtp > kRedPercent ? 2 : 0);
+                }
+                if (hard > bestHard) {
+                    bestHard = hard;
+                    bestRow = row;
+                }
+            }
+            workoutTable->scrollTo(workoutModel->index(bestRow, 0), QAbstractItemView::PositionAtTop);
+            QCoreApplication::processEvents();
+        }
         grab().save(m_ssOutputDir + QLatin1String("/screenshot_main_window.png"), "PNG");
         qInfo() << "Screenshot: main_window";
         ftb->setCurrentIndex(m_tabs.settings);
