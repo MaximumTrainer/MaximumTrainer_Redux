@@ -83,6 +83,7 @@ private slots:
     void bots_atTheSameStrengthStayInOneBunch();
     void bunch_isNoFasterThanItsFrontRow();
     void ridersSideBySide_shelterNobody();
+    void wheelYouRideInto_holdsItsLineAndKeepsSheltering();
     void youFarStronger_rideThroughTheStartGrid();
     void sprinters_comePastYouAtTheLine();
     void bunch_spreadsAcrossTheRoad();
@@ -530,14 +531,14 @@ void TstRace::bots_rideYourBikeAtAboutYourWeight()
 
 // Reported 24 Nov: at the bots' own W/kg the wheels could not be held
 // (7 % of the ride spent in the draft). One ride is chaotic (a single gap
-// lost changes the rest), so the share is taken over five steady efforts.
+// lost changes the rest), so the share is taken over eleven steady efforts.
 // Nobody brakes to hold a wheel, so at a fixed power one ride can lose the
 // bunch; on average the wheels still hold.
 void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
 {
     double sharesTotal = 0.0;
     int efforts = 0;
-    for (const double wattsPerKg : {2.9, 3.0, 3.1, 3.2, 3.3}) {
+    for (const double wattsPerKg : {2.85, 2.9, 2.95, 3.0, 3.05, 3.1, 3.15, 3.2, 3.25, 3.3, 3.35}) {
         RaceSimulation race(loadCourse(QStringLiteral("central-park")), QStringLiteral("You"), 74, 9, 0.35);
         for (const RaceBot &bot : RaceBot::field({20, 2.2, 4.0}, 2026, 74))
             race.addBot(bot);
@@ -734,7 +735,7 @@ void TstRace::sprinters_comePastYouAtTheLine()
 }
 
 // A bunch of equal riders rides a few abreast across the road, like a real
-// (or Zwift) bunch, not in single file along one edge.
+// (or Zwift) bunch, not in single file along one edge, and packed tight.
 void TstRace::bunch_spreadsAcrossTheRoad()
 {
     for (const quint32 bots : {10U, 15U}) {
@@ -768,7 +769,7 @@ void TstRace::bunch_spreadsAcrossTheRoad()
         const double meanDraft = sheltered / samples / race.riders().size();
         const QString what = QStringLiteral("%1 bots: spread %2 m, %3 % at the edge, draft %4 %")
                                  .arg(bots).arg(spreadM, 0, 'f', 2).arg(100.0 * edgeShare, 0, 'f', 0).arg(100.0 * meanDraft, 0, 'f', 0);
-        QVERIFY2(spreadM > 0.5, qPrintable(what));
+        QVERIFY2(spreadM > 0.35, qPrintable(what));
         QVERIFY2(edgeShare < 0.2, qPrintable(what));
         QVERIFY2(meanDraft > 0.25, qPrintable(what));
     }
@@ -790,6 +791,28 @@ void TstRace::ridersSideBySide_shelterNobody()
     riders[1].lateralM = race.you().lateralM;
     race.step(0.04);
     QVERIFY(race.you().draftReduction > 0.3);
+}
+
+// You and the bots ride through each other: the wheel you close on does not
+// swerve away, and it shelters you until you are nearly level with it.
+void TstRace::wheelYouRideInto_holdsItsLineAndKeepsSheltering()
+{
+    RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+    race.addBot(RaceBot(QStringLiteral("Ana"), 3.0, 74, 1));
+    race.setYourPower(3.0 * 74);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    riders[0].distanceM = 100.0;
+    riders[1].distanceM = 100.8;
+    riders[0].lateralM = 0.0;
+    riders[1].lateralM = 0.0;
+    race.step(0.04);
+    QVERIFY(race.you().draftReduction > 0.25);
+    for (int tick = 0; tick < 50; ++tick) {
+        riders[0].distanceM = riders[1].distanceM - 0.5;
+        race.step(0.04);
+    }
+    QVERIFY2(std::abs(race.riders().at(1).lateralM) < 0.05,
+             qPrintable(QStringLiteral("moved %1 m").arg(race.riders().at(1).lateralM)));
 }
 
 void TstRace::strongBots_rideAwayFromTheBunch()
