@@ -1,6 +1,7 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include <QDateTime>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -131,16 +132,22 @@ public:
         QString rideTime;     ///< beside the title when no workout card shows it
         bool radioPlaying = false;
     };
+    static constexpr qint64 kTopBarFlashMs = 350;
     enum class TopBarButton { Start, RadioPrevious, RadioPlayPause, RadioNext, Config, Expand, Exit };
+    /// Light a top bar button green for a moment: it was pressed.
+    void flashTopBarButton(TopBarButton button);
+    bool topBarFlashing(TopBarButton button) const
+    {
+        return QDateTime::currentMSecsSinceEpoch() - m_topBarFlashAtMs.at(static_cast<std::size_t>(button)) < kTopBarFlashMs;
+    }
     void setTopBar(const TopBar &bar) { m_topBar = bar; }
     const TopBar &topBar() const { return m_topBar; }
     void setTopBarShown(bool shown);
     bool topBarShown() const { return m_topBarShown; }
     /// The radio's status (station, or "Connecting to ..."; may hold HTML):
-    /// shown beside the music buttons for 5 s after it changes.
+    /// shown under the music buttons.
     void setRadioStatus(const QString &status);
     const QString &radioStatus() const { return m_radioStatus; }
-    bool radioStatusShown() const;
     /// Where \a button was drawn last (empty when not drawn).
     QRectF topBarButtonRect(TopBarButton button) const { return m_topBarRects.at(static_cast<std::size_t>(button)); }
     void setWorkoutCardHidden(bool hidden);
@@ -475,9 +482,9 @@ private:
     TopBar m_topBar;
     bool m_topBarShown = false;
     QString m_radioStatus;
-    qint64 m_radioStatusAtMs = 0;
     qint64 m_mouseMovedAtMs = 0;
     mutable std::array<QRectF, 7> m_topBarRects;
+    std::array<qint64, 7> m_topBarFlashAtMs {};
     QString m_message;
     int m_timeWarp = 1;
     int m_shiftDirection = 0;

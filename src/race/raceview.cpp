@@ -1133,6 +1133,12 @@ void RaceView::setTopStrip(QWidget *strip)
     strip->setHidden(hidden);
 }
 
+void RaceView::flashTopBarButton(TopBarButton button)
+{
+    m_topBarFlashAtMs.at(static_cast<std::size_t>(button)) = QDateTime::currentMSecsSinceEpoch();
+    update();
+}
+
 void RaceView::flashShift(int direction)
 {
     m_shiftDirection = direction;
@@ -1184,6 +1190,7 @@ void RaceView::mousePressEvent(QMouseEvent *event)
     if (m_topBarShown) {
         for (std::size_t index = 0; index < m_topBarRects.size(); ++index) {
             if (m_topBarRects.at(index).contains(event->position())) {
+                flashTopBarButton(static_cast<TopBarButton>(index));
                 emit topBarClicked(static_cast<TopBarButton>(index));
                 return;
             }
@@ -1625,10 +1632,9 @@ void RaceView::paintCue(QPainter &painter, const QRectF &mapArea) const
         return;
     constexpr qint64 kFadeMs = 600;
     const double opacity = std::clamp(static_cast<double>(leftMs) / kFadeMs, 0.0, 1.0);
-    // Large white type over the road, as in a game, under the metrics card.
-    const QRectF card = nowCardRect(mapArea);
-    const double top = card.bottom() + 24.0;
-    const QRectF area(card.left() - 40, top, card.width() + 80, 90);
+    // Large white type over the road, as in a game: in the middle, just above you.
+    const double width = std::min(680.0, mapArea.width() - 2 * kStandingsWidth - 48);
+    const QRectF area(mapArea.center().x() - width / 2, mapArea.top() + mapArea.height() * 0.46, width, 90);
     QFont cueFont = font();
     cueFont.setBold(true);
     cueFont.setPointSizeF(font().pointSizeF() * 2.2);
@@ -1697,20 +1703,12 @@ void RaceView::setRadioStatus(const QString &status)
     if (plain == m_radioStatus)
         return;
     m_radioStatus = plain;
-    m_radioStatusAtMs = QDateTime::currentMSecsSinceEpoch();
     update();
 }
 
 namespace {
-constexpr qint64 kRadioStatusShownMs = 5000;
-constexpr qint64 kRadioStatusFadeMs = 600;
 constexpr qint64 kTopBarAwakeMs = 3000;
 } // namespace
-
-bool RaceView::radioStatusShown() const
-{
-    return !m_radioStatus.isEmpty() && QDateTime::currentMSecsSinceEpoch() - m_radioStatusAtMs < kRadioStatusShownMs;
-}
 
 void RaceView::mouseMoveEvent(QMouseEvent *event)
 {
@@ -1845,9 +1843,6 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
     // The music: previous, play / pause, next, and the station for a while
     // after it changes.
     const double musicTop = top + kIcon + 8;
-    const qint64 sinceStatus = now - m_radioStatusAtMs;
-    const double statusOpacity = radioStatusShown()
-        ? std::clamp(static_cast<double>(kRadioStatusShownMs - sinceStatus) / kRadioStatusFadeMs, 0.0, 1.0) : 0.0;
     QFont stationFont = font();
     stationFont.setBold(true);
     constexpr double kStationWidth = 150.0;
@@ -1887,12 +1882,24 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
         painter.drawRect(QRectF(c.x() + 3.5, c.y() - 5, 2, 10));
         painter.drawPolygon(QPolygonF({c + QPointF(-5, -5), c + QPointF(3, 0), c + QPointF(-5, 5)}));
     }
-    if (statusOpacity > 0.0) {
-        // Under the buttons, so they stay put; shown even while they are dimmed.
-        painter.setOpacity(statusOpacity);
+    if (!m_radioStatus.isEmpty()) {
+        // Under the buttons, so they stay put; dimmed with them.
         painter.setFont(stationFont);
         const QRectF stationRow(pill.right() - kStationWidth, pill.bottom() + 4, kStationWidth, 20);
         textWithShadow(stationRow, Qt::AlignRight | Qt::AlignVCenter, station, Qt::white);
+    }
+    // A pressed button lights green for a moment, as the gear buttons do,
+    // whatever pressed it (mouse, keys or a Zwift Click).
+    painter.setOpacity(1.0);
+    for (std::size_t index = 0; index < m_topBarRects.size(); ++index) {
+        if (index == static_cast<std::size_t>(TopBarButton::Start) || m_topBarRects.at(index).isEmpty()
+            || now - m_topBarFlashAtMs.at(index) >= kTopBarFlashMs)
+            continue;
+        QColor glow = kProgress;
+        glow.setAlpha(110);
+        painter.setPen(QPen(kProgress, 2));
+        painter.setBrush(glow);
+        painter.drawRoundedRect(m_topBarRects.at(index).adjusted(1, 1, -1, -1), 7, 7);
     }
     painter.restore();
 }

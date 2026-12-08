@@ -1167,8 +1167,20 @@ void WorkoutDialog::moveToInterval(int nbInterval, double secWorkout, double sta
     //ask confirmation (async: exec() is fatal on WASM)
     if (showConfirmation) {
         isAskingUserQuestion = true;
+        QString target;
+        if (nbInterval < workout.getNbInterval()) {
+            const Interval &next = workout.getInterval(nbInterval);
+            if (next.getPowerStepType() != Interval::NONE) {
+                const int startPct = qRound(next.getFTP_start() * 100.0);
+                const int endPct = qRound(next.getFTP_end() * 100.0);
+                const int startWatts = qRound(next.getFTP_start() * account->FTP);
+                const int endWatts = qRound(next.getFTP_end() * account->FTP);
+                target = startPct == endPct ? tr(" (%1 % FTP - %2 W)").arg(startPct).arg(startWatts)
+                                            : tr(" (%1-%2 % FTP - %3-%4 W)").arg(startPct).arg(endPct).arg(startWatts).arg(endWatts);
+            }
+        }
         auto *msgBox = new QMessageBox(QMessageBox::Question, QString(),
-                                       tr("Move to the interval starting at: ") + timeStartInterval + "?",
+                                       tr("Move to the interval starting at: ") + timeStartInterval + target + "?",
                                        QMessageBox::Yes | QMessageBox::No, this);
         msgBox->setDefaultButton(QMessageBox::No);
         msgBox->setAttribute(Qt::WA_DeleteOnClose);
@@ -3461,6 +3473,9 @@ void WorkoutDialog::showRaceView() {
     // On a course the window's bar is drawn over the road (setCourseTopBar).
     connect(ui->widget_topMenu, &TopMenuWorkout::courseStateChanged, this, &WorkoutDialog::pushCourseTopBar);
     connect(dconfig, &DialogConfig::radioStatus, m_raceView, &RaceView::setRadioStatus);
+    connect(this, &WorkoutDialog::F6previous, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioPrevious); });
+    connect(this, &WorkoutDialog::F7playPause, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioPlayPause); });
+    connect(this, &WorkoutDialog::F8next, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioNext); });
     connect(m_raceView, &RaceView::workoutSkipClicked, this, [this]() {
         if (!canSkipInterval())
             return;

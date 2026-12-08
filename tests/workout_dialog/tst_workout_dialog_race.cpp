@@ -378,6 +378,9 @@ private slots:
         const QRectF startButton = view->topBarButtonRect(RaceView::TopBarButton::Start);
         QVERIFY(!startButton.isEmpty());
         QVERIFY(!view->topBarButtonRect(RaceView::TopBarButton::RadioNext).isEmpty());
+        QVERIFY(!view->topBarFlashing(RaceView::TopBarButton::RadioNext));
+        dialog->F8next();   // a key or a Zwift Click: the button lights up
+        QVERIFY(view->topBarFlashing(RaceView::TopBarButton::RadioNext));
         QTest::mouseClick(view, Qt::LeftButton, {}, startButton.center().toPoint());
         QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
 
@@ -404,8 +407,13 @@ private slots:
         QMessageBox *confirm = nullptr;
         QTRY_VERIFY((confirm = dialog->findChild<QMessageBox *>()) != nullptr);
         QCOMPARE(view->workoutCard().interval, 2);
+        QVERIFY2(confirm->text().contains(QStringLiteral("(55 % FTP - 138 W)")), qPrintable(confirm->text()));
+        const RaceView::WorkoutCard beforeSkip = view->workoutCard();
         confirm->button(QMessageBox::Yes)->click();
         QTRY_COMPARE_WITH_TIMEOUT(view->workoutCard().interval, 3, 3000);
+        // What was skipped leaves the workout: less to go, further through.
+        QVERIFY(view->workoutCard().totalSec < beforeSkip.totalSec - 400);
+        QVERIFY(view->workoutCard().progress > beforeSkip.progress);
         QCOMPARE(view->workoutCard().targetPctFtp, 55);
         QVERIFY(!view->workoutCard().canSkip);
 
