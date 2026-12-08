@@ -46,6 +46,10 @@ void main()
     float up = (grass.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(grass.x - frame.originEye.x, up, -(grass.y - frame.originEye.y));
     vec3 world = foot + vec3(across.x + windWay.x * lean, tall, across.y + windWay.y * lean);
+    // To a sun low over the horizon a tuft is lower than it is, so its
+    // shadow is a short dab, not long swaying fingers across the field.
+    if (frame.shadow.z > 0.5)
+        world.y = foot.y + (world.y - foot.y) * clamp(frame.sun.y / 0.26, 0.0, 1.0);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = sunMapPoint(world, 0.05);
     // Dark at the root, sunlit and a little golden at the tips, as painted grass.

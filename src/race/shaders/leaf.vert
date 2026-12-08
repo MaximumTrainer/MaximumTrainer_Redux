@@ -1,5 +1,5 @@
 #version 440
-layout(location = 0) in vec3 position;   // a small diamond in its own x, z
+layout(location = 0) in vec3 position;   // a leaf in its own x, z, the tip to +z
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 colour;
 layout(location = 3) in vec4 home;       // map metres east, north; ground elevation; a leaf: the crown's height, a petal: below 0
@@ -70,7 +70,7 @@ void main()
     float up = (home.z - frame.params.x) * frame.params.y - dot(eyeTo, eyeTo) / (2.0 * frame.params.z) + heightM + own.y;
     vec3 world = vec3(placed.x - frame.originEye.x, up, -(placed.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(world, 1.0);
-    vColour = toonColour(tint.rgb) * mix(0.85, 1.0, toonLight(vec3(0.0, 1.0, 0.0)).g);
+    vColour = toonColour(tint.rgb) * colour.rgb * mix(0.85, 1.0, toonLight(vec3(0.0, 1.0, 0.0)).g);
     vDistance = length(eyeTo);
     vSunMap = sunMapPoint(world, 0.1);
 }

@@ -357,6 +357,7 @@ private:
     mutable QVector<GpuGrass> m_gpuButterflies;
     mutable QVector<GpuGrass> m_gpuGroundBirds;
     mutable QVector<GpuGrass> m_gpuLeaves;
+    mutable QVector<bool> m_treeInWoods;   // per gpuTrees(): two or more others within reach, so light streams through
     mutable QVector<GpuGrass> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it

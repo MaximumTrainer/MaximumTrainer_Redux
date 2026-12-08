@@ -111,6 +111,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_leafShape;
     std::unique_ptr<QRhiBuffer> m_leafInstances;
     quint32 m_leafCount = 0;
+    quint32 m_leafVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_leafPipeline;
     std::unique_ptr<QRhiBuffer> m_animalShape;
     std::unique_ptr<QRhiBuffer> m_animalInstances;

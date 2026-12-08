@@ -250,6 +250,7 @@ void CourseGpuView::releaseResources()
     m_leafShape.reset();
     m_leafInstances.reset();
     m_leafCount = 0;
+    m_leafVertexCount = 0;
     m_leafPipeline.reset();
     m_animalShape.reset();
     m_animalInstances.reset();
@@ -509,18 +510,28 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         m_butterflyInstances->create();
         uploads->uploadStaticBuffer(m_butterflyInstances.get(), butterflies.constData());
     }
-    // A leaf or petal: a small diamond (leaf.vert sizes and tumbles it).
+    // A leaf or petal: a pointed oval on a short stem, the one half a shade
+    // darker as if folded on the midrib (leaf.vert sizes, tints and tumbles it).
     const QVector<RaceView::GpuGrass> &leaves = m_view->gpuLeaves();
     if (!leaves.isEmpty()) {
-        const std::array<GpuShapes::Vertex, 6> diamond{{{-0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0xffffffffU},
-                                                        {0.0f, 0.0f, 0.5f, 0.0f, 1.0f, 0.0f, 0xffffffffU},
-                                                        {0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0xffffffffU},
-                                                        {-0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0xffffffffU},
-                                                        {0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0xffffffffU},
-                                                        {0.0f, 0.0f, -0.5f, 0.0f, 1.0f, 0.0f, 0xffffffffU}}};
-        m_leafShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(diamond)));
+        QVector<GpuShapes::Vertex> leaf;
+        constexpr std::array<std::array<float, 2>, 8> kRim{{{0.0f, 0.5f}, {0.19f, 0.3f}, {0.25f, 0.02f}, {0.17f, -0.28f},
+                                                            {0.0f, -0.42f}, {-0.17f, -0.28f}, {-0.25f, 0.02f}, {-0.19f, 0.3f}}};
+        for (std::size_t corner = 0; corner < kRim.size(); ++corner) {
+            const auto &from = kRim.at(corner);
+            const auto &to = kRim.at((corner + 1) % kRim.size());
+            const quint32 rgba = corner < 4 ? 0xffffffffU : 0xffd8d8d8U;
+            leaf.append({0.0f, 0.0f, 0.04f, 0.0f, 1.0f, 0.0f, rgba});
+            leaf.append({from.at(0), 0.0f, from.at(1), 0.0f, 1.0f, 0.0f, rgba});
+            leaf.append({to.at(0), 0.0f, to.at(1), 0.0f, 1.0f, 0.0f, rgba});
+        }
+        for (const auto &corner : {std::array<float, 2>{0.02f, -0.4f}, std::array<float, 2>{-0.02f, -0.4f}, std::array<float, 2>{0.0f, -0.6f}})
+            leaf.append({corner.at(0), 0.0f, corner.at(1), 0.0f, 1.0f, 0.0f, 0xff707070U});
+        m_leafVertexCount = static_cast<quint32>(leaf.size());
+        m_leafShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                           static_cast<quint32>(leaf.size() * sizeof(GpuShapes::Vertex))));
         m_leafShape->create();
-        uploads->uploadStaticBuffer(m_leafShape.get(), diamond.data());
+        uploads->uploadStaticBuffer(m_leafShape.get(), leaf.constData());
         m_leafCount = static_cast<quint32>(leaves.size());
         m_leafInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                                static_cast<quint32>(leaves.size() * sizeof(RaceView::GpuGrass))));
@@ -1726,7 +1737,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput leafInput[] = {{m_leafShape.get(), 0}, {m_leafInstances.get(), 0}};
         commands->setVertexInput(0, 2, leafInput);
-        commands->draw(6, m_leafCount);
+        commands->draw(m_leafVertexCount, m_leafCount);
     }
     if (m_animalFirstInstance.at(3) > 0) {
         commands->setGraphicsPipeline(m_animalPipeline.get());
