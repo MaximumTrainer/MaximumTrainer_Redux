@@ -11,7 +11,7 @@ layout(location = 2) out vec4 vSunMap;
 #include "shadowspace.glsl"
 #include "toon.glsl"
 
-const float kGrassFarM = 105.0;   // tufts shrink away towards this
+const float kGrassFarM = 140.0;   // tufts shrink away towards this
 
 float hash(vec2 point)
 {

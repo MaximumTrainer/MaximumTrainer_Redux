@@ -96,6 +96,8 @@ constexpr double kPavementM = 2.6;          // and reaches this far out from its
 constexpr double kGrassBucketM = 10.0;       // grass is looked up along the road this finely
 constexpr int kGrassTuftsPerMetre = 13;       // each side of the road
 constexpr double kGrassReachM = 22.0;        // out from the road's edge
+constexpr int kOuterTuftsPerMetre = 4;        // sparser, beyond that
+constexpr double kOuterReachM = 60.0;
 const QPointF kAround[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7, 0.7}, {-0.7, 0.7}, {0.7, -0.7}, {-0.7, -0.7}};
 constexpr double kEarthRadiusM = 6371000.0;
 constexpr double kHairpinSignRangeM = 350.0;
@@ -1816,31 +1818,31 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         if (metre % static_cast<qint64>(kGrassBucketM) == 0)
             m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
         const double along = fromDistance + static_cast<double>(metre);
-        // Now and then a few birds out in the open at the road's edge, beside
-        // open land (in the grass they would be hidden), startled up as you come.
+        // Now and then a few birds roaming the open land beside the road (never on it).
         for (const int side : {-1, 1}) {
             const qint64 spotKey = metre * 2 + (side > 0 ? 1 : 0);
-            if (scatter(spotKey, 72) >= 0.06)
+            if (scatter(spotKey, 72) >= 0.05)
                 continue;
-            const Cover beside = land->coverAt(mapPoint(along, side * (kRoadHalfWidthM + 3.0)));
-            if (beside != Cover::Meadow && beside != Cover::Park && beside != Cover::Farmland && beside != Cover::Unknown
-                && beside != Cover::Scrub && beside != Cover::Vineyard)
+            const QPointF home = mapPoint(along, side * (kRoadHalfWidthM + 6.0 + 6.0 * scatter(spotKey, 75)));
+            const Cover cover = land->coverAt(home);
+            if (cover != Cover::Meadow && cover != Cover::Park && cover != Cover::Farmland && cover != Cover::Unknown
+                && cover != Cover::Scrub && cover != Cover::Vineyard)
                 continue;
-            const double roadHereM = course.elevationAt(std::clamp(along, firstDistance, lastDistance));
-            const int flock = 2 + static_cast<int>(scatter(spotKey, 73) * 2.999);
-            for (int bird = 0; bird < flock; ++bird) {
-                const qint64 birdKey = spotKey * 7 + bird;
-                const QPointF spot = mapPoint(along + (scatter(birdKey, 74) - 0.5) * 2.0,
-                                              side * (kRoadHalfWidthM - 0.9 + 1.2 * scatter(birdKey, 75)));
-                m_gpuGroundBirds.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(roadHereM),
-                                         static_cast<float>(scatter(birdKey, 76) * 100.0), 0U});
-            }
+            const int flock = 1 + static_cast<int>(scatter(spotKey, 73) * 2.999);
+            for (int bird = 0; bird < flock; ++bird)
+                m_gpuGroundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
+                                         static_cast<float>(land->heightAt(home)),
+                                         static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), 0U});
         }
         for (const int side : {-1, 1})
-            for (int tuft = 0; tuft < kGrassTuftsPerMetre; ++tuft) {
-                const qint64 key = (metre * 2 + (side > 0 ? 1 : 0)) * kGrassTuftsPerMetre + tuft;
+            for (int tuft = 0; tuft < kGrassTuftsPerMetre + kOuterTuftsPerMetre; ++tuft) {
+                const bool outer = tuft >= kGrassTuftsPerMetre;
+                constexpr qint64 kOuterKeys = qint64{1} << 40;
+                const qint64 key = outer ? kOuterKeys + (metre * 2 + (side > 0 ? 1 : 0)) * kOuterTuftsPerMetre + tuft - kGrassTuftsPerMetre
+                                         : (metre * 2 + (side > 0 ? 1 : 0)) * kGrassTuftsPerMetre + tuft;
                 const double distance = along + scatter(key, 61);
-                const double out = kGrassReachM * std::pow(scatter(key, 62), 1.8);
+                const double out = outer ? kGrassReachM + (kOuterReachM - kGrassReachM) * scatter(key, 62)
+                                         : kGrassReachM * std::pow(scatter(key, 62), 1.8);
                 const double lateral = side * (kRoadHalfWidthM + 0.5 + out);
                 const QPointF tuftMap = mapPoint(distance, lateral);
                 const Cover cover = land->coverAt(tuftMap);

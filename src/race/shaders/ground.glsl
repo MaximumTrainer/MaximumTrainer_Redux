@@ -114,6 +114,13 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     fields = mix(fields, soft * vec3(1.3, 1.02, 0.58), ochre);
     fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
     painted = mix(painted, fields, greenness);
+    // Far off, past the tufts, a wildflower drift shows as a soft wash of its colour.
+    float drift = smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
+    if (drift > 0.0) {
+        float kind = hash12(floor(map / 40.0) + 7.0);
+        vec3 petal = kind < 0.4 ? vec3(0.97, 0.95, 0.88) : kind < 0.75 ? vec3(0.98, 0.84, 0.25) : vec3(0.74, 0.62, 0.96);
+        painted = mix(painted, petal * max(colour.g, max(colour.r, colour.b)) * 1.6, drift * 0.3 * smoothstep(0.08, 0.2, pixelM));
+    }
     // Bare rock and limestone (pale, a touch redder than green, unlike town
     // grey; snow is bluish): broken scree, cool rubble patches, grass tufts.
     // Tested on the cover itself: the colour here is already lit.
