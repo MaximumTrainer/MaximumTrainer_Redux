@@ -46,9 +46,11 @@ float sunLit(vec4 sunMap)
     return mix(1.0, lit, frame.shadow.x);
 }
 
-// A colour in the shade cast on it: the toon shade's cool tone (toonLight()).
+// A colour in the shade cast on it: the toon shade's cool tone (toonLight()),
+// and in the sun a touch warm, as a painter lights a scene.
 vec3 sunShaded(vec3 colour, float lit)
 {
     vec3 shade = mix(vec3(0.62, 0.66, 0.8), vec3(0.55, 0.6, 0.84), 0.7 * frame.grade.x);
-    return colour * mix(shade, vec3(1.0), lit);
+    vec3 sunlight = mix(vec3(1.0), vec3(1.04, 1.01, 0.93), frame.sun.w);
+    return colour * mix(shade, sunlight, lit);
 }
