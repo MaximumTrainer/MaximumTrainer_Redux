@@ -265,7 +265,7 @@ private slots:
     }
 
     // A workout ridden on a course: it looks like a course ride (bots, the
-    // metrics card) with the workout's graph under the road, and your power
+    // metrics card) with the workout's card under the map, and your power
     // moves you along the road.
     void workoutOnACourse_keepsTheWorkoutAndRidesTheRoad()
     {
@@ -291,9 +291,13 @@ private slots:
 
         auto *view = dialog->findChild<RaceView *>();
         QVERIFY(view && view->isVisible());
-        QVERIFY(dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->isVisible());
+        // The card under the map stands in for the workout graph, unless the
+        // road cannot be drawn (no graphics card here): then the graph stays.
+        QCOMPARE(dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->isVisible(), !view->drawsRoad());
+        QCOMPARE(view->showsWorkoutCard(), view->drawsRoad());
+        if (!view->drawsRoad())
+            QVERIFY(!view->roadUnavailableReason().isEmpty());
         QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("widget_allSpeedo"))->isVisible());
-        QTRY_VERIFY(view->height() > dialog->findChild<QWidget *>(QStringLiteral("widget_workoutPlot"))->height());
         QVERIFY(!view->message().contains(QStringLiteral("course")));
         auto *startButton = dialog->findChild<QPushButton *>(QStringLiteral("pushButton_start"));
         QVERIFY(!startButton->text().contains(QStringLiteral("Course")));
@@ -306,8 +310,7 @@ private slots:
         if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));
 
-        // The workout ends (saved early here): you ride on along the road,
-        // which takes the workout graph's room.
+        // The workout ends (saved early here): you ride on along the road.
         dialog->reject();
         auto *question = dialog->findChild<QMessageBox *>();
         QVERIFY(question);
@@ -348,6 +351,8 @@ private slots:
                                step(0.55, 180, QString())},
                               "Card", "MaximumTrainer", "", "Base", Workout::T_THRESHOLD);
         QSettings().remove(QStringLiteral("WorkoutDialog/courseWorkoutCardHidden"));
+        RaceView::assumeRoadDrawnForTesting(true);
+        const auto roadBack = qScopeGuard([] { RaceView::assumeRoadDrawnForTesting(false); });
         auto *dialog = new WorkoutDialog(workout, QList<Radio>(), nullptr);
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
         QVERIFY(course.has_value());

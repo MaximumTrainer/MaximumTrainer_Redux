@@ -2043,8 +2043,8 @@ bool WorkoutDialog::gearsDriveNow() const {
 // leaves ERG for the virtual gears, or a flat road without virtual shifting.
 // Nothing after the finish is recorded.
 void WorkoutDialog::startFreeRideAfterWorkout() {
-    // A workout on a course: you ride on along the road, which takes the
-    // workout graph's room.
+    // A workout on a course: you ride on along the road, without the card
+    // (or the graph, when the road is not drawn).
     if (m_workoutOnCourse) {
         m_raceView->setTargetWatts(0);
         m_raceView->clearWorkout();
@@ -2820,26 +2820,9 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
     QDialog::keyPressEvent(event);
 }
 
-// A workout on a course: the road takes most of the window, the workout's
-// graph the rest, as the rider last left them (once laid out, in pixels).
-// A fullscreen window is already showing when the course is set.
-void WorkoutDialog::applyWorkoutCourseSplit() {
-    if (!m_workoutOnCourse || m_workoutCourseSplitDone || !isVisible())
-        return;
-    m_workoutCourseSplitDone = true;
-    QTimer::singleShot(0, this, [this]() {
-        const int share = std::clamp(AppSettings::read(QSettings(), SettingKeys::WorkoutDialog::CourseRoadShare), 100, 950);
-        const QList<int> sizes = ui->splitter->sizes();
-        const int below = sizes.at(1) + sizes.at(2) + sizes.at(3);
-        ui->splitter->setSizes({sizes.at(0), below * share / 1000, below * (1000 - share) / 1000, sizes.at(3)});
-    });
-}
-
 void WorkoutDialog::showEvent(QShowEvent *event) {
 
     QDialog::showEvent(event);
-
-    applyWorkoutCourseSplit();
 
 
     // Build and load the web player once, in the background, just after the
@@ -2956,13 +2939,8 @@ void WorkoutDialog::saveInterface() {
     AppSettings::write(settings, Keys::Size, size());
     AppSettings::write(settings, Keys::Pos, pos());
 
-    // A course hides the graph and the bottom pane: keep the workout layout,
-    // and for a workout on a course how the road and its graph are shared.
+    // A course hides the graph and the bottom pane: keep the workout layout.
     if (m_race) {
-        const QList<int> sizes = ui->splitter->sizes();
-        const int roadAndGraph = sizes.at(1) + sizes.at(2);
-        if (m_workoutOnCourse && m_workoutCourseSplitDone && roadAndGraph > 0)
-            AppSettings::write(settings, Keys::CourseRoadShare, sizes.at(1) * 1000 / roadAndGraph);
         AppSettings::write(settings, Keys::Fullscreen, isFullScreen());
         return;
     }
@@ -3511,6 +3489,20 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_dataWorkout->setVirtualRoute(true);
     showRaceView();
     m_raceView->setWorkoutMode(true);
+    // The card under the map stands in for the graph, unless the road cannot
+    // be drawn: then you ride with the graph, as without a course.
+    m_courseCard = m_raceView->drawsRoad();
+    ui->widget_workoutPlot->setVisible(!m_courseCard);
+    if (!m_courseCard)
+        showCourseUnavailableNotice(m_raceView->roadUnavailableReason());
+    connect(m_raceView, &RaceView::roadUnavailable, this, [this](const QString &why) {
+        if (isWorkoutOver || m_freeRideAfterWorkout)
+            return;
+        m_courseCard = false;
+        m_raceView->clearWorkout();
+        ui->widget_workoutPlot->show();
+        showCourseUnavailableNotice(why);
+    });
     refreshCourseWorkoutProfile();
     updateCourseWorkoutCard(0);
     ui->widget_allSpeedo->hide();   // power, cadence and heart rate are on the race card
@@ -3518,7 +3510,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
         m_raceView->setTopStrip(m_sensorStrip);
     setMessagePlot();
     qInfo() << "Workout on course" << course.id() << "," << bots.count << "bots"
-            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";    applyWorkoutCourseSplit();
+            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
 void WorkoutDialog::noteCourseRecords() {
@@ -3671,20 +3663,20 @@ void WorkoutDialog::setGroupSession(GroupSession *session) {
 
 void WorkoutDialog::showIntervalMessage(bool next, const QString &message) {
     const QString shown = next ? tr("Next Interval: ") + message : message;
-    // On a course it goes over the road; the graph under it is only a strip.
-    if (m_workoutOnCourse && m_raceView)
+    // On a course it goes over the road.
+    if (m_courseCard && m_raceView)
         m_raceView->showCue(shown, account->nb_sec_show_interval);
     else
         ui->widget_workoutPlot->setDisplayIntervalMessage(next, shown, account->nb_sec_show_interval);
 }
 
 void WorkoutDialog::refreshCourseWorkoutProfile() {
-    if (m_workoutOnCourse && m_raceView)
+    if (m_courseCard && m_raceView)
         m_raceView->setWorkoutProfile(workout);
 }
 
 void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
-    if (!m_workoutOnCourse || !m_raceView || isWorkoutOver)
+    if (!m_courseCard || !m_raceView || isWorkoutOver)
         return;
     const QList<Interval> &intervals = workout.getLstInterval();
     if (intervals.isEmpty())
@@ -3736,4 +3728,11 @@ void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
     }
     m_raceView->setWorkoutCard(card);
     m_raceView->setIntervalMessage(now.getDisplayMessage());
+}
+
+void WorkoutDialog::showCourseUnavailableNotice(const QString &why) {
+    constexpr int kShownMs = 10000;
+    ui->widget_workoutPlot->showNotice(why.isEmpty() ? tr("Could not load the course: riding with the workout graph")
+                                                     : tr("Could not load the course (%1): riding with the workout graph").arg(why));
+    QTimer::singleShot(kShownMs, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
 }

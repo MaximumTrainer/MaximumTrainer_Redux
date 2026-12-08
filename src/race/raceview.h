@@ -258,6 +258,12 @@ public:
     void nextFrame();
     /// Whether a shown course view will try the graphics card.
     static bool gpuWanted();
+    /// The road is drawn in 3D (else a note says to ride with the graph).
+    bool drawsRoad() const;
+    /// Why the road is not drawn ("" when it is).
+    QString roadUnavailableReason() const;
+    /// Tests run without a graphics card: treat the road as drawn.
+    static void assumeRoadDrawnForTesting(bool drawn);
     /// Stops drawing the course for good (no graphics card, or only a software one).
     void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
@@ -269,6 +275,8 @@ public:
 signals:
     void gearUpClicked();
     void gearDownClicked();
+    /// The graphics card could not draw the road after all, and why.
+    void roadUnavailable(const QString &why);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -432,6 +440,7 @@ private:
     bool m_workoutCardHidden = false;
     mutable QRectF m_workoutCardToggleRect;
     quint64 m_lastPressTimestamp = 0;
+    QString m_gpuFailReason;
     QString m_message;
     int m_timeWarp = 1;
     int m_shiftDirection = 0;

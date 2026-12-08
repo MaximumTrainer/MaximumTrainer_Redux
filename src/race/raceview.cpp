@@ -187,6 +187,44 @@ bool RaceView::gpuWanted()
 #endif
 }
 
+namespace {
+bool s_assumeRoadDrawn = false;
+} // namespace
+
+void RaceView::assumeRoadDrawnForTesting(bool drawn)
+{
+    s_assumeRoadDrawn = drawn;
+}
+
+bool RaceView::drawsRoad() const
+{
+    if (s_assumeRoadDrawn)
+        return true;
+    return gpuWanted() && !m_gpuFailed && m_race->course().surroundings();
+}
+
+QString RaceView::roadUnavailableReason() const
+{
+    if (m_gpuFailed)
+        return m_gpuFailReason;
+    if (!m_race->course().surroundings())
+        return tr("this course has no 3D scenery");
+    if (gpuWanted())
+        return QString();
+#ifndef MT_COURSE_GPU
+    return tr("this version cannot draw courses");
+#else
+    bool given = false;
+    if (qEnvironmentVariableIntValue("MT_COURSE_GPU", &given) != 1 && given)
+        return tr("the 3D view is turned off (MT_COURSE_GPU=0)");
+#ifdef Q_OS_WASM
+    return tr("courses are not drawn in the browser");
+#else
+    return tr("there is no display to draw on");
+#endif
+#endif
+}
+
 RaceView::~RaceView()
 {
     // The 3D view may still be building the world from this view's caches on another thread: it waits for that first.
@@ -229,6 +267,8 @@ void RaceView::leaveGpu(const QString &why)
         return;
     qWarning().noquote() << QStringLiteral("Course view not drawn: %1").arg(why);
     m_gpuFailed = true;
+    m_gpuFailReason = why;
+    emit roadUnavailable(why);
     m_gpuView->hide();
     m_gpuView->deleteLater();
     m_gpuView = nullptr;
