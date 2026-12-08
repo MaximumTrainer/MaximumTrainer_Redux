@@ -448,6 +448,18 @@ private slots:
         QVERIFY(dialog->race()->course().gradeAt(rodeOnM) < 0.0);
         QCOMPARE(fitReady.size(), 1);
         QCOMPARE(QFileInfo(fitPath).size(), fitSize);
+
+        // Riding on, the ride time keeps counting and the start button ends the ride.
+        auto *elapsed = dialog->findChild<QLabel *>(QStringLiteral("label_timeElapsed"));
+        QVERIFY(elapsed);
+        const QString elapsedBefore = elapsed->text();
+        QTRY_VERIFY_WITH_TIMEOUT(elapsed->text() != elapsedBefore, 3000);
+        auto *finishExit = dialog->findChild<QPushButton *>(QStringLiteral("pushButton_start"));
+        QVERIFY(finishExit && finishExit->isVisible());
+        QCOMPARE(finishExit->text(), QStringLiteral("Finish && exit"));
+        finishExit->click();
+        QTRY_VERIFY(!dialog->isVisible());
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
         delete dialog;
     }
 

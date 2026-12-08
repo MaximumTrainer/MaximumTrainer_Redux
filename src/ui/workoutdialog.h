@@ -404,6 +404,7 @@ private:
     // Post-workout upload panel and stored FIT file info
     class PostWorkoutPanel *widgetPostWorkout = nullptr;
     class QPushButton *m_summaryTab = nullptr;   ///< minimized post-workout panel
+    void startRideOnClock();
     void minimizePostWorkoutPanel();
     void restorePostWorkoutPanel();
     void placePostWorkoutOverlays();
@@ -506,6 +507,9 @@ private:
 
     QTime timeWorkoutRemaining;
     QTime timeElapsedTotal;
+    QTime m_elapsedAtFinish;
+    QElapsedTimer m_sinceFinish;          ///< riding on after the finish: the elapsed time keeps going
+    QTimer *m_rideOnClockTimer = nullptr;
     QTime timeInterval;
 
 
