@@ -60,6 +60,12 @@ void main()
     vec3 light = toonLight(turned);
     // Crowns lighter towards the top, where the sky reaches them.
     float crownTop = clamp(position.y, 0.0, 1.0);
-    vColour = toonColour(colour.rgb) * light * tone * (0.9 + 0.2 * crownTop);
+    // Leaves, not bark, take a hue of their own: from cool blue-green to warm yellow-green.
+    vec3 leaf = colour.rgb;
+    float green = clamp((leaf.g - max(leaf.r, leaf.b)) * 5.0, 0.0, 1.0);
+    float hue = hash(tree.xy + 13.1) * 2.0 - 1.0;
+    vec3 shifted = hue < 0.0 ? mix(leaf, leaf * vec3(0.84, 0.98, 1.16), -hue) : mix(leaf, leaf * vec3(1.18, 1.08, 0.72), hue);
+    leaf = mix(leaf, shifted, green);
+    vColour = toonColour(leaf) * light * tone * (0.9 + 0.2 * crownTop);
     vDistance = distance;
 }
