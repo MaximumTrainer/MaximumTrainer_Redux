@@ -4,6 +4,9 @@
 #include "powerzones.h"
 #include "racecolours.h"
 #include "racesimulation.h"
+#include "setting_keys.h"
+#include "workout.h"
+#include "workoutprofile.h"
 #ifdef MT_COURSE_GPU
 #include "coursegpuview.h"
 #endif
@@ -15,6 +18,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QSettings>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -183,6 +187,44 @@ bool RaceView::gpuWanted()
 #endif
 }
 
+namespace {
+bool s_assumeRoadDrawn = false;
+} // namespace
+
+void RaceView::assumeRoadDrawnForTesting(bool drawn)
+{
+    s_assumeRoadDrawn = drawn;
+}
+
+bool RaceView::drawsRoad() const
+{
+    if (s_assumeRoadDrawn)
+        return true;
+    return gpuWanted() && !m_gpuFailed && m_race->course().surroundings();
+}
+
+QString RaceView::roadUnavailableReason() const
+{
+    if (m_gpuFailed)
+        return m_gpuFailReason;
+    if (!m_race->course().surroundings())
+        return tr("this course has no 3D scenery");
+    if (gpuWanted())
+        return QString();
+#ifndef MT_COURSE_GPU
+    return tr("this version cannot draw courses");
+#else
+    bool given = false;
+    if (qEnvironmentVariableIntValue("MT_COURSE_GPU", &given) != 1 && given)
+        return tr("the 3D view is turned off (MT_COURSE_GPU=0)");
+#ifdef Q_OS_WASM
+    return tr("courses are not drawn in the browser");
+#else
+    return tr("there is no display to draw on");
+#endif
+#endif
+}
+
 RaceView::~RaceView()
 {
     // The 3D view may still be building the world from this view's caches on another thread: it waits for that first.
@@ -225,6 +267,8 @@ void RaceView::leaveGpu(const QString &why)
         return;
     qWarning().noquote() << QStringLiteral("Course view not drawn: %1").arg(why);
     m_gpuFailed = true;
+    m_gpuFailReason = why;
+    emit roadUnavailable(why);
     m_gpuView->hide();
     m_gpuView->deleteLater();
     m_gpuView = nullptr;
@@ -453,6 +497,11 @@ void RaceView::paintScene(QPaintDevice *device)
     paintZonePanel(painter, map);
     paintGearPanel(painter, map);
     paintGearBadge(painter);
+    if (m_workoutMode && m_workout) {
+        paintWorkoutCard(painter, map);
+        paintIntervalMessage(painter, map);
+        paintCue(painter, map);
+    }
     paintTimeWarp(painter, map);
     paintClimbCard(painter, map);
     if (standingsWidth > 0.0)
@@ -718,7 +767,8 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     // The climb you are on, timed from its foot, against your best up it;
     // then for a while after the top, how that went.
     constexpr qint64 kResultShownMs = 12000;
-    const QRectF card(mapArea.left() + 12, overviewRect(mapArea).bottom() + 10, 260, 66);
+    const double above = m_workoutMode && m_workout ? workoutCardRect(mapArea).bottom() : overviewRect(mapArea).bottom();
+    const QRectF card(mapArea.left() + 12, above + 10, 260, 66);
     if (card.bottom() > mapArea.bottom() - 8)
         return;
     const QVector<RaceCourse::NamedClimb> &climbs = m_race->course().climbs();
@@ -865,7 +915,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     auto orDash = [](int value) { return value > 0 ? QString::number(value) : QStringLiteral("-"); };
     // W/kg sits under the power, in the power cell.
     // In a workout the trainer holds the target: it goes under the power.
-    const QString powerSub = m_targetWatts > 0 ? tr("Target %1 W").arg(m_targetWatts)
+    // The workout card shows the target when there is one.
+    const QString powerSub = m_targetWatts > 0 && !m_workout ? tr("Target %1 W").arg(m_targetWatts)
                                                : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
@@ -1029,7 +1080,8 @@ void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
     const QString label = QStringLiteral("\u25b6\u25b6 \u00d7%1").arg(m_timeWarp);
     const double width = QFontMetricsF(chipFont).horizontalAdvance(label) + 24.0;
     const QRectF card = nowCardRect(mapArea);
-    const QRectF chip(card.center().x() - width / 2.0, card.bottom() + 8.0, width, 26.0);
+    const double below = card.bottom() + (m_workoutMode && !m_intervalMessage.isEmpty() ? 46.0 : 8.0);
+    const QRectF chip(card.center().x() - width / 2.0, below, width, 26.0);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
@@ -1203,7 +1255,15 @@ void RaceView::setLiveMetrics(int cadenceRpm, int heartRateBpm)
 
 void RaceView::mousePressEvent(QMouseEvent *event)
 {
-    if (m_gearVisible && m_gearUpRect.contains(event->position()))
+    // With the road on the GPU each press arrives twice: act on it once.
+    if (event->timestamp() == m_lastPressTimestamp) {
+        event->accept();
+        return;
+    }
+    m_lastPressTimestamp = event->timestamp();
+    if (m_workoutMode && m_workout && m_workoutCardToggleRect.contains(event->position()))
+        setWorkoutCardHidden(!m_workoutCardHidden);
+    else if (m_gearVisible && m_gearUpRect.contains(event->position()))
         emit gearUpClicked();
     else if (m_gearVisible && m_gearDownRect.contains(event->position()))
         emit gearDownClicked();
@@ -1379,7 +1439,10 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
     painter.drawEllipse(QPointF(toX(yourDistance), toY(course.elevationAt(yourDistance)) - 3), 6.5, 6.5);
 
-    // Grade and altitude where you are, riding along your line.
+    // Grade where you are, riding along your line; not in a workout, where
+    // the trainer holds the target whatever the road does.
+    if (m_workoutMode)
+        return;
     const double grade = shownGrade(yourDistance);
     QFont tagFont = font();
     tagFont.setBold(true);
@@ -1438,4 +1501,200 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
     painter.setFont(bold);
     painter.setPen(colour);
     painter.drawText(box.adjusted(0, 0, 0, -16), Qt::AlignHCenter | Qt::AlignBottom, verdict);
+}
+
+void RaceView::setWorkoutProfile(const Workout &workout)
+{
+    m_workout = std::make_shared<const Workout>(workout);
+    m_workoutProfile = QPixmap();
+    m_workoutCardHidden = AppSettings::read(QSettings(), SettingKeys::WorkoutDialog::CourseWorkoutCardHidden);
+    update();
+}
+
+void RaceView::clearWorkout()
+{
+    m_workout.reset();
+    m_intervalMessage.clear();
+    m_cue.clear();
+    update();
+}
+
+void RaceView::setWorkoutCardHidden(bool hidden)
+{
+    m_workoutCardHidden = hidden;
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::WorkoutDialog::CourseWorkoutCardHidden, hidden);
+    update();
+}
+
+void RaceView::showCue(const QString &message, int seconds)
+{
+    m_cue = message;
+    m_cueUntilMs = QDateTime::currentMSecsSinceEpoch() + 1000LL * std::max(1, seconds);
+    update();
+}
+
+namespace {
+constexpr double kWorkoutCardHeight = 168.0;
+constexpr double kWorkoutPillHeight = 34.0;
+
+QString targetText(const RaceView::WorkoutCard &card)
+{
+    return card.targetWatts > 0 ? RaceView::tr("%1 W").arg(card.targetWatts) : RaceView::tr("Free");
+}
+
+QString workoutPillText(const RaceView::WorkoutCard &card)
+{
+    return QStringLiteral("\u25b8  ") + RaceView::tr("%1 \u00b7 %2 left").arg(targetText(card), RaceView::clockText(card.secondsLeft));
+}
+} // namespace
+
+QRectF RaceView::workoutCardRect(const QRectF &mapArea) const
+{
+    const double top = overviewRect(mapArea).bottom() + 10;
+    if (!m_workoutCardHidden)
+        return {mapArea.left() + 12, top, 260, kWorkoutCardHeight};
+    QFont pillFont = font();
+    pillFont.setBold(true);
+    const double width = QFontMetricsF(pillFont).horizontalAdvance(workoutPillText(m_workoutCard)) + 28;
+    return {mapArea.left() + 12, top, std::min(260.0, width), kWorkoutPillHeight};
+}
+
+double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const
+{
+    const QRectF card = workoutCardRect(mapArea);
+    QColor fill = palette().color(QPalette::Base);
+    fill.setAlpha(235);
+    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+    painter.setBrush(fill);
+    painter.drawRoundedRect(card, 10, 10);
+    const QColor text = palette().color(QPalette::Text);
+    const QColor muted = palette().color(QPalette::PlaceholderText);
+    const QColor zoneColour = m_workoutCard.zone >= 0 ? PowerZones::color(m_workoutCard.zone) : kProgress;
+
+    if (m_workoutCardHidden) {
+        // One line: click it to bring the card back.
+        m_workoutCardToggleRect = card;
+        QFont pillFont = font();
+        pillFont.setBold(true);
+        painter.setFont(pillFont);
+        painter.setPen(text);
+        painter.drawText(card, Qt::AlignCenter, workoutPillText(m_workoutCard));
+        painter.setFont(font());
+        return card.bottom();
+    }
+
+    const QRectF inner = card.adjusted(14, 10, -14, -12);
+    m_workoutCardToggleRect = QRectF(inner.right() - 30, inner.top() - 2, 30, 24);
+    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(m_workoutCardToggleRect, 5, 5);
+    QFont arrowFont = font();
+    arrowFont.setPointSizeF(font().pointSizeF() * 1.3);
+    painter.setFont(arrowFont);
+    painter.setPen(muted);
+    painter.drawText(m_workoutCardToggleRect, Qt::AlignCenter, QStringLiteral("\u25be"));
+
+    QFont labelFont = font();
+    labelFont.setPointSizeF(font().pointSizeF() * 0.9);
+    labelFont.setLetterSpacing(QFont::PercentageSpacing, 106);
+    painter.setFont(labelFont);
+    QString heading = tr("INTERVAL %1 / %2").arg(m_workoutCard.interval).arg(m_workoutCard.intervalCount);
+    if (!m_workoutCard.zoneLabel.isEmpty())
+        heading += QStringLiteral(" \u00b7 ") + m_workoutCard.zoneLabel.toUpper();
+    const QRectF headingRow(inner.left(), inner.top(), inner.width() - 38, 20);
+    painter.drawText(headingRow, Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetricsF(labelFont).elidedText(heading, Qt::ElideRight, headingRow.width()));
+
+    QFont big = font();
+    big.setBold(true);
+    big.setPointSizeF(font().pointSizeF() * 2.6);
+    painter.setFont(big);
+    painter.setPen(text);
+    const QString watts = targetText(m_workoutCard);
+    const QRectF bigRow(inner.left(), headingRow.bottom() + 2, inner.width(), 44);
+    painter.drawText(bigRow, Qt::AlignLeft | Qt::AlignVCenter, watts);
+    QFont pctFont = font();
+    pctFont.setBold(true);
+    pctFont.setPointSizeF(font().pointSizeF() * 1.25);
+    painter.setFont(pctFont);
+    painter.setPen(zoneColour);
+    const double wattsWidth = QFontMetricsF(big).horizontalAdvance(watts);
+    if (m_workoutCard.targetWatts > 0)
+        painter.drawText(bigRow.adjusted(wattsWidth + 12, 4, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                         tr("%1 % FTP").arg(m_workoutCard.targetPctFtp));
+
+    painter.setFont(font());
+    const QRectF timeRow(inner.left(), bigRow.bottom() + 2, inner.width(), 20);
+    painter.setPen(text);
+    painter.drawText(timeRow, Qt::AlignLeft | Qt::AlignVCenter, tr("%1 left").arg(clockText(m_workoutCard.secondsLeft)));
+    painter.setPen(muted);
+    painter.drawText(timeRow, Qt::AlignRight | Qt::AlignVCenter,
+                     m_workoutCard.next.isEmpty() ? tr("Last interval") : m_workoutCard.next);
+
+    const QRectF profile(inner.left(), timeRow.bottom() + 8, inner.width(), inner.bottom() - timeRow.bottom() - 8);
+    const qreal ratio = devicePixelRatioF();
+    if (m_workoutProfile.isNull() || m_workoutProfile.deviceIndependentSize() != profile.size()) {
+        m_workoutProfile = QPixmap((profile.size() * ratio).toSize());
+        m_workoutProfile.setDevicePixelRatio(ratio);
+        m_workoutProfile.fill(Qt::transparent);
+        QPainter profilePainter(&m_workoutProfile);
+        WorkoutProfile::paint(&profilePainter, QRectF(QPointF(0, 0), profile.size()), *m_workout, m_zoneBoundsPct);
+    }
+    painter.drawPixmap(profile.topLeft(), m_workoutProfile);
+    // What is done is dimmed; a white line is where you are.
+    const double nowX = profile.left() + std::clamp(m_workoutCard.progress, 0.0, 1.0) * profile.width();
+    painter.setPen(Qt::NoPen);
+    QColor done = fill;
+    done.setAlpha(140);
+    painter.setBrush(done);
+    painter.drawRect(QRectF(profile.left(), profile.top(), nowX - profile.left(), profile.height()));
+    painter.setBrush(text);
+    painter.drawRect(QRectF(nowX - 1.0, profile.top() - 2, 2.0, profile.height() + 2));
+    return card.bottom();
+}
+
+void RaceView::paintIntervalMessage(QPainter &painter, const QRectF &mapArea) const
+{
+    if (m_intervalMessage.isEmpty() || m_race->youFinished())
+        return;
+    // The interval's message stays under the metrics card while it lasts.
+    const QRectF card = nowCardRect(mapArea);
+    const QFontMetricsF metrics(font());
+    const QString shown = metrics.elidedText(m_intervalMessage, Qt::ElideRight, card.width() - 28);
+    const double width = metrics.horizontalAdvance(shown) + 28;
+    const QRectF box(card.center().x() - width / 2, card.bottom() + 8, width, 30);
+    QColor fill = palette().color(QPalette::Base);
+    fill.setAlpha(200);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(fill);
+    painter.drawRoundedRect(box, 8, 8);
+    painter.setPen(palette().color(QPalette::Text));
+    painter.setFont(font());
+    painter.drawText(box, Qt::AlignCenter, shown);
+}
+
+void RaceView::paintCue(QPainter &painter, const QRectF &mapArea) const
+{
+    const qint64 leftMs = m_cueUntilMs - QDateTime::currentMSecsSinceEpoch();
+    if (m_cue.isEmpty() || leftMs <= 0)
+        return;
+    constexpr qint64 kFadeMs = 600;
+    const double opacity = std::clamp(static_cast<double>(leftMs) / kFadeMs, 0.0, 1.0);
+    // Large white type over the road, as in a game, under the metrics card.
+    const QRectF card = nowCardRect(mapArea);
+    const double top = card.bottom() + (m_intervalMessage.isEmpty() ? 24.0 : 56.0);
+    const QRectF area(card.left() - 40, top, card.width() + 80, 90);
+    QFont cueFont = font();
+    cueFont.setBold(true);
+    cueFont.setPointSizeF(font().pointSizeF() * 2.2);
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setFont(cueFont);
+    painter.setPen(QColor(0, 0, 0, 150));
+    for (const QPointF offset : {QPointF(0, 2), QPointF(1, 2), QPointF(-1, 2), QPointF(0, 3)})
+        painter.drawText(area.translated(offset), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_cue);
+    painter.setPen(Qt::white);
+    painter.drawText(area, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_cue);
+    painter.restore();
 }

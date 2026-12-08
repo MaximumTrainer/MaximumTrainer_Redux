@@ -13,12 +13,14 @@
 #include <QPixmap>
 #include <QWidget>
 
+#include <memory>
 #include <optional>
 #include <functional>
 #include <QVector4D>
 #include <array>
 
 class CourseRecords;
+class Workout;
 class RaceSimulation;
 
 /// The race screen: progress bar, the road in 3D from a camera behind you with
@@ -88,6 +90,34 @@ public:
     void rideOn();
     /// The workout's power target (ERG); 0 for none.
     void setTargetWatts(int watts) { m_targetWatts = watts; }
+
+    /// A workout on the course: the card under the map.
+    struct WorkoutCard {
+        int interval = 0;          ///< 1-based
+        int intervalCount = 0;
+        QString zoneLabel;         ///< "Z4 Threshold"
+        int zone = -1;
+        int targetWatts = 0;
+        int targetPctFtp = 0;
+        int secondsLeft = 0;       ///< in the interval
+        QString next;              ///< "Next 3:00 @ 55 %"; empty on the last interval
+        double progress = 0.0;     ///< 0..1 through the workout
+    };
+    void setWorkoutCard(const WorkoutCard &card) { m_workoutCard = card; }
+    const WorkoutCard &workoutCard() const { return m_workoutCard; }
+    bool showsWorkoutCard() const { return m_workoutMode && m_workout != nullptr; }
+    /// The workout drawn on the card (zone blocks, as in the workout list).
+    void setWorkoutProfile(const Workout &workout);
+    /// The interval's own message, kept under the metrics card for the interval.
+    void setIntervalMessage(const QString &message) { m_intervalMessage = message; }
+    /// A message in large white type over the road for \a seconds.
+    void showCue(const QString &message, int seconds);
+    const QString &intervalMessage() const { return m_intervalMessage; }
+    const QString &cue() const { return m_cue; }
+    bool workoutCardHidden() const { return m_workoutCardHidden; }
+    /// The workout is over (you ride on): no card, message or cue.
+    void clearWorkout();
+    void setWorkoutCardHidden(bool hidden);
     /// You topped \a climbName in \a seconds; \a previousBest is what your
     /// best was before (none: the first time up). Shown under the map for a while.
     void showClimbResult(const QString &climbName, double seconds, std::optional<double> previousBest);
@@ -228,6 +258,12 @@ public:
     void nextFrame();
     /// Whether a shown course view will try the graphics card.
     static bool gpuWanted();
+    /// The road is drawn in 3D (else a note says to ride with the graph).
+    bool drawsRoad() const;
+    /// Why the road is not drawn ("" when it is).
+    QString roadUnavailableReason() const;
+    /// Tests run without a graphics card: treat the road as drawn.
+    static void assumeRoadDrawnForTesting(bool drawn);
     /// Stops drawing the course for good (no graphics card, or only a software one).
     void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
@@ -239,6 +275,8 @@ public:
 signals:
     void gearUpClicked();
     void gearDownClicked();
+    /// The graphics card could not draw the road after all, and why.
+    void roadUnavailable(const QString &why);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -321,6 +359,12 @@ private:
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;
     void paintClimbCard(QPainter &painter, const QRectF &mapArea) const;
+    /// The workout card under the map (or its one-line pill when hidden); its
+    /// bottom, for the climb card under it.
+    double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
+    QRectF workoutCardRect(const QRectF &mapArea) const;
+    void paintIntervalMessage(QPainter &painter, const QRectF &mapArea) const;
+    void paintCue(QPainter &painter, const QRectF &mapArea) const;
     QRectF overviewRect(const QRectF &mapArea) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
@@ -387,6 +431,16 @@ private:
     bool m_gearVisible = false;
     bool m_workoutMode = false;
     int m_targetWatts = 0;
+    WorkoutCard m_workoutCard;
+    std::shared_ptr<const Workout> m_workout;
+    mutable QPixmap m_workoutProfile;   // drawn once per size
+    QString m_intervalMessage;
+    QString m_cue;
+    qint64 m_cueUntilMs = 0;
+    bool m_workoutCardHidden = false;
+    mutable QRectF m_workoutCardToggleRect;
+    quint64 m_lastPressTimestamp = 0;
+    QString m_gpuFailReason;
     QString m_message;
     int m_timeWarp = 1;
     int m_shiftDirection = 0;

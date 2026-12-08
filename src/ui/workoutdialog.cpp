@@ -930,7 +930,7 @@ void WorkoutDialog::update1sec(double totalTimeElapsed_sec) {
         ui->widget_topMenu->setIntervalTime(timeInterval);
         timeWorkoutRemaining = timeWorkoutRemaining.addSecs(-1);
         ui->widget_topMenu->setWorkoutRemainingTime(timeWorkoutRemaining);
-
+        updateCourseWorkoutCard(totalTimeElapsed_sec_i);
     }
 
     // Early exit
@@ -977,7 +977,7 @@ void WorkoutDialog::update1sec(double totalTimeElapsed_sec) {
                 //show next interval message
                 Interval newInterval = workout.getLstInterval().at(currentInterval+1);
                 if (newInterval.getDisplayMessage() != "")
-                    ui->widget_workoutPlot->setDisplayIntervalMessage(true, tr("Next Interval: ") + newInterval.getDisplayMessage(), account->nb_sec_show_interval);
+                    showIntervalMessage(true, newInterval.getDisplayMessage());
             }
             else if (timeInterval.second()==3 || timeInterval.second()==2 || timeInterval.second()==1) {
                 if (account->enable_sound && account->sound_interval)
@@ -1077,6 +1077,7 @@ void WorkoutDialog::adjustWorkoutDifficulty(int percentageIncrease) {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1134,6 +1135,7 @@ void WorkoutDialog::insertInterval() {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1250,6 +1252,7 @@ void WorkoutDialog::applyMoveToInterval(int nbIntervalToDelete) {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1270,7 +1273,7 @@ void WorkoutDialog::applyMoveToInterval(int nbIntervalToDelete) {
     adjustTargets(currentIntervalObj);
 
     if (currentIntervalObj.getDisplayMessage() != "")
-        ui->widget_workoutPlot->setDisplayIntervalMessage(false, currentIntervalObj.getDisplayMessage(), account->nb_sec_show_interval);
+        showIntervalMessage(false, currentIntervalObj.getDisplayMessage());
 
 
     //-- Update Timers
@@ -1303,7 +1306,7 @@ void WorkoutDialog::moveToNextInterval() {
         return;   // already on the last interval — no next to preview (at() would crash)
     Interval newInterval = workout.getLstInterval().at(currentInterval+1);
     if (newInterval.getDisplayMessage() != "")
-        ui->widget_workoutPlot->setDisplayIntervalMessage(false, newInterval.getDisplayMessage(), account->nb_sec_show_interval);
+        showIntervalMessage(false, newInterval.getDisplayMessage());
 
     ui->widget_topMenu->setIntervalTime(newInterval.getDurationQTime());
 
@@ -1492,7 +1495,7 @@ void WorkoutDialog::start_or_pause_workout() {
         if (m_sensorStrip)
             m_sensorStrip->rideStarted();
         if (this->workout.getInterval(0).getDisplayMessage() != "")
-            ui->widget_workoutPlot->setDisplayIntervalMessage(true, this->workout.getInterval(0).getDisplayMessage(), account->nb_sec_show_interval);
+            showIntervalMessage(false, this->workout.getInterval(0).getDisplayMessage());
         setWidgetsStopped(false);
         startWorkout();
         emit playPlayer();
@@ -2040,10 +2043,11 @@ bool WorkoutDialog::gearsDriveNow() const {
 // leaves ERG for the virtual gears, or a flat road without virtual shifting.
 // Nothing after the finish is recorded.
 void WorkoutDialog::startFreeRideAfterWorkout() {
-    // A workout on a course: you ride on along the road, which takes the
-    // workout graph's room.
+    // A workout on a course: you ride on along the road, without the card
+    // (or the graph, when the road is not drawn).
     if (m_workoutOnCourse) {
         m_raceView->setTargetWatts(0);
+        m_raceView->clearWorkout();
         ui->widget_workoutPlot->hide();
     }
     if (trainerControlUserId == -1)
@@ -2816,26 +2820,9 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
     QDialog::keyPressEvent(event);
 }
 
-// A workout on a course: the road takes most of the window, the workout's
-// graph the rest, as the rider last left them (once laid out, in pixels).
-// A fullscreen window is already showing when the course is set.
-void WorkoutDialog::applyWorkoutCourseSplit() {
-    if (!m_workoutOnCourse || m_workoutCourseSplitDone || !isVisible())
-        return;
-    m_workoutCourseSplitDone = true;
-    QTimer::singleShot(0, this, [this]() {
-        const int share = std::clamp(AppSettings::read(QSettings(), SettingKeys::WorkoutDialog::CourseRoadShare), 100, 950);
-        const QList<int> sizes = ui->splitter->sizes();
-        const int below = sizes.at(1) + sizes.at(2) + sizes.at(3);
-        ui->splitter->setSizes({sizes.at(0), below * share / 1000, below * (1000 - share) / 1000, sizes.at(3)});
-    });
-}
-
 void WorkoutDialog::showEvent(QShowEvent *event) {
 
     QDialog::showEvent(event);
-
-    applyWorkoutCourseSplit();
 
 
     // Build and load the web player once, in the background, just after the
@@ -2952,13 +2939,8 @@ void WorkoutDialog::saveInterface() {
     AppSettings::write(settings, Keys::Size, size());
     AppSettings::write(settings, Keys::Pos, pos());
 
-    // A course hides the graph and the bottom pane: keep the workout layout,
-    // and for a workout on a course how the road and its graph are shared.
+    // A course hides the graph and the bottom pane: keep the workout layout.
     if (m_race) {
-        const QList<int> sizes = ui->splitter->sizes();
-        const int roadAndGraph = sizes.at(1) + sizes.at(2);
-        if (m_workoutOnCourse && m_workoutCourseSplitDone && roadAndGraph > 0)
-            AppSettings::write(settings, Keys::CourseRoadShare, sizes.at(1) * 1000 / roadAndGraph);
         AppSettings::write(settings, Keys::Fullscreen, isFullScreen());
         return;
     }
@@ -3507,12 +3489,28 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_dataWorkout->setVirtualRoute(true);
     showRaceView();
     m_raceView->setWorkoutMode(true);
+    // The card under the map stands in for the graph, unless the road cannot
+    // be drawn: then you ride with the graph, as without a course.
+    m_courseCard = m_raceView->drawsRoad();
+    ui->widget_workoutPlot->setVisible(!m_courseCard);
+    if (!m_courseCard)
+        showCourseUnavailableNotice(m_raceView->roadUnavailableReason());
+    connect(m_raceView, &RaceView::roadUnavailable, this, [this](const QString &why) {
+        if (isWorkoutOver || m_freeRideAfterWorkout)
+            return;
+        m_courseCard = false;
+        m_raceView->clearWorkout();
+        ui->widget_workoutPlot->show();
+        showCourseUnavailableNotice(why);
+    });
+    refreshCourseWorkoutProfile();
+    updateCourseWorkoutCard(0);
     ui->widget_allSpeedo->hide();   // power, cadence and heart rate are on the race card
     if (m_sensorStrip)
         m_raceView->setTopStrip(m_sensorStrip);
     setMessagePlot();
     qInfo() << "Workout on course" << course.id() << "," << bots.count << "bots"
-            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";    applyWorkoutCourseSplit();
+            << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
 void WorkoutDialog::noteCourseRecords() {
@@ -3660,4 +3658,81 @@ void WorkoutDialog::setGroupSession(GroupSession *session) {
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
     m_groupRide->begin();
     setMessagePlot();
+}
+
+
+void WorkoutDialog::showIntervalMessage(bool next, const QString &message) {
+    const QString shown = next ? tr("Next Interval: ") + message : message;
+    // On a course it goes over the road.
+    if (m_courseCard && m_raceView)
+        m_raceView->showCue(shown, account->nb_sec_show_interval);
+    else
+        ui->widget_workoutPlot->setDisplayIntervalMessage(next, shown, account->nb_sec_show_interval);
+}
+
+void WorkoutDialog::refreshCourseWorkoutProfile() {
+    if (m_courseCard && m_raceView)
+        m_raceView->setWorkoutProfile(workout);
+}
+
+void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
+    if (!m_courseCard || !m_raceView || isWorkoutOver)
+        return;
+    const QList<Interval> &intervals = workout.getLstInterval();
+    if (intervals.isEmpty())
+        return;
+    // The interval the top bar counts down: on an interval's last second it
+    // already shows the next one, so look one second ahead.
+    double totalSec = 0.0;
+    for (const Interval &interval : intervals)
+        totalSec += Util::convertQTimeToSecD(interval.getDurationQTime());
+    const double aheadSec = elapsedSec + 1.0;
+    qsizetype index = intervals.size() - 1;
+    double startSec = 0.0;
+    for (qsizetype position = 0; position < intervals.size(); ++position) {
+        const double durationSec = Util::convertQTimeToSecD(intervals.at(position).getDurationQTime());
+        if (aheadSec <= startSec + durationSec) {
+            index = position;
+            break;
+        }
+        startSec += durationSec;
+    }
+    const Interval &now = intervals.at(index);
+    const double durationSec = Util::convertQTimeToSecD(now.getDurationQTime());
+    const double share = durationSec > 0.0 ? std::clamp((elapsedSec - startSec) / durationSec, 0.0, 1.0) : 0.0;
+    const QVector<int> bounds = PowerZones::boundsPct(account->power_zones_pct);
+
+    RaceView::WorkoutCard card;
+    card.interval = static_cast<int>(index) + 1;
+    card.intervalCount = static_cast<int>(intervals.size());
+    card.secondsLeft = static_cast<int>(std::max(0.0, startSec + durationSec - elapsedSec));
+    card.progress = totalSec > 0.0 ? elapsedSec / totalSec : 0.0;
+    if (now.getPowerStepType() != Interval::NONE) {
+        const double ftpShare = now.getFTP_start() + (now.getFTP_end() - now.getFTP_start()) * share;
+        card.targetWatts = qRound(ftpShare * account->FTP);
+        card.targetPctFtp = qRound(ftpShare * 100.0);
+        card.zone = PowerZones::zoneForPct(card.targetPctFtp, bounds);
+        card.zoneLabel = PowerZones::label(card.zone, int(bounds.size()) + 1, account->power_zone_names);
+    }
+    if (index + 1 < intervals.size()) {
+        const Interval &following = intervals.at(index + 1);
+        const QString length = RaceView::clockText(Util::convertQTimeToSecD(following.getDurationQTime()));
+        if (following.getPowerStepType() == Interval::NONE) {
+            card.next = tr("Next %1").arg(length);
+        } else {
+            const int fromPct = qRound(following.getFTP_start() * 100.0);
+            const int toPct = qRound(following.getFTP_end() * 100.0);
+            card.next = fromPct == toPct ? tr("Next %1 @ %2 %").arg(length).arg(fromPct)
+                                         : tr("Next %1 @ %2-%3 %").arg(length).arg(fromPct).arg(toPct);
+        }
+    }
+    m_raceView->setWorkoutCard(card);
+    m_raceView->setIntervalMessage(now.getDisplayMessage());
+}
+
+void WorkoutDialog::showCourseUnavailableNotice(const QString &why) {
+    constexpr int kShownMs = 10000;
+    ui->widget_workoutPlot->showNotice(why.isEmpty() ? tr("Could not load the course: riding with the workout graph")
+                                                     : tr("Could not load the course (%1): riding with the workout graph").arg(why));
+    QTimer::singleShot(kShownMs, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
 }

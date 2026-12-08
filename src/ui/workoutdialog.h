@@ -318,6 +318,13 @@ private:
 
 
     void sendLastSecondData(int seconds);
+    /// A workout on a course: the card under the map follows the workout.
+    void updateCourseWorkoutCard(int elapsedSec);
+    void refreshCourseWorkoutProfile();
+    /// An interval's message: on the workout graph, and over the road on a course.
+    void showIntervalMessage(bool next, const QString &message);
+    /// A workout on a course whose road cannot be drawn: a notice that fades.
+    void showCourseUnavailableNotice(const QString &why);
     void adjustTargets(Interval interval);
 
     void sureYouWantToQuit();
@@ -341,6 +348,7 @@ private:
     void sendGearLoad();                          // emit setLoad for current gear
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
+    bool m_courseCard = false;   // a workout on a course drawn in 3D: the card under the map, messages over the road
     QTimer *m_freeRideGearTimer = nullptr;
     void updateGearIndicator();                   // refresh the top-bar gear UI
 
@@ -528,9 +536,7 @@ private:
     bool m_courseRidingOn = false;   // "Keep riding" after a course's finish
     void rideOnAfterCourse();
     void followRoadSlope();
-    bool m_workoutCourseSplitDone = false;
     bool isCourseRide() const { return m_race && !m_workoutOnCourse; }
-    void applyWorkoutCourseSplit();
     void showRaceView();
     std::unique_ptr<CourseRecords> m_courseRecords;   // your bests on the course: the ghost and climb times
     qsizetype m_climbEffortsSeen = 0;
