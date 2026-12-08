@@ -1140,18 +1140,18 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                 mesh.tube(head + up * (headR * 0.1f) - facing * (headR * 0.15f), head + up * (headR * 1.08f) - facing * (headR * 0.15f),
                           shape.headR * 1.05, shape.headR * 0.45, crown, 3);
         } else if (cap) {
-            mesh.ball(head + up * (headR * 0.32f), shape.headR * 1.04, crown, up, 0.62, false);
+            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.07, crown, up, 0.66, near);
             const QVector3D brim = head + up * (headR * 0.42f) + facing * (headR * 0.95f);
             mesh.ball(brim, shape.headR * 0.62, crown, up, 0.12, false);
         } else if (beanie) {
-            mesh.ball(head + up * (headR * 0.3f), shape.headR * 1.06, crown, up, 0.75, false);
+            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.08, crown, up, 0.76, near);
             if (near)
                 mesh.ball(head + up * (headR * 1.12f), shape.headR * 0.28, QColor(0xf4, 0xf0, 0xe4), up, 1.0, false);
         } else if (scarf) {
-            mesh.ball(head + up * (headR * 0.22f) - facing * (headR * 0.12f), shape.headR * 1.08, crown, up, 0.85, false);
+            mesh.ball(head + up * (headR * 0.14f) - facing * (headR * 0.14f), shape.headR * 1.09, crown, up, 0.92, near);
             mesh.ball(head - facing * (headR * 1.0f) - up * (headR * 0.35f), shape.headR * 0.3, crown, up, 1.0, false);
         } else if (!bald) {
-            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.07f), shape.headR * 1.05, hair, up, 0.74, false);
+            mesh.ball(head + up * (headR * 0.12f) - facing * (headR * 0.13f), shape.headR * 1.07, hair, up, 0.93, near);
             if (near && (dress || (child && scatter(seed, 25) < 0.5)))   // a bun
                 mesh.ball(head + up * (headR * 0.95f) - facing * (headR * 0.55f), shape.headR * 0.4, hair, up, 1.0, false);
         } else {
