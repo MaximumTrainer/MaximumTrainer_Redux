@@ -1162,11 +1162,6 @@ void WorkoutDialog::moveToInterval(int nbInterval, double secWorkout, double sta
         nbIntervalToDelete = nbInterval - currentInterval -1;
     }
 
-    // pause workout if not paused and manually clicked
-    if (!isWorkoutPaused && showConfirmation) {
-        start_or_pause_workout();
-    }
-
     QString timeStartInterval = Util::showQTimeAsString(Util::convertMinutesToQTime(startIntervalSec/60.0));
 
     //ask confirmation (async: exec() is fatal on WASM)
@@ -1178,10 +1173,11 @@ void WorkoutDialog::moveToInterval(int nbInterval, double secWorkout, double sta
         msgBox->setDefaultButton(QMessageBox::No);
         msgBox->setAttribute(Qt::WA_DeleteOnClose);
         connect(msgBox, &QDialog::finished, this, [this](int) { isAskingUserQuestion = false; });
+        // The ride goes on while it asks: count again on Yes, as the interval may have ended meanwhile.
         connect(msgBox, &QMessageBox::buttonClicked, this,
-                [this, msgBox, nbIntervalToDelete](QAbstractButton *button) {
-            if (msgBox->standardButton(button) == QMessageBox::Yes)
-                applyMoveToInterval(nbIntervalToDelete);
+                [this, msgBox, nbInterval](QAbstractButton *button) {
+            if (msgBox->standardButton(button) == QMessageBox::Yes && currentInterval < nbInterval && !isWorkoutOver)
+                applyMoveToInterval(nbInterval - currentInterval - 1);
         });
         msgBox->open();
         return;
@@ -3465,6 +3461,15 @@ void WorkoutDialog::showRaceView() {
     // On a course the window's bar is drawn over the road (setCourseTopBar).
     connect(ui->widget_topMenu, &TopMenuWorkout::courseStateChanged, this, &WorkoutDialog::pushCourseTopBar);
     connect(dconfig, &DialogConfig::radioStatus, m_raceView, &RaceView::setRadioStatus);
+    connect(m_raceView, &RaceView::workoutSkipClicked, this, [this]() {
+        if (!canSkipInterval())
+            return;
+        // Asks first, as clicking the interval on the graph does.
+        double nextStartSec = 0.0;
+        for (int position = 0; position <= currentInterval; ++position)
+            nextStartSec += Util::convertQTimeToSecD(workout.getInterval(position).getDurationQTime());
+        moveToInterval(currentInterval + 1, -1, nextStartSec, true);
+    });
     connect(m_raceView, &RaceView::topBarClicked, this, [this](RaceView::TopBarButton button) {
         switch (button) {
         case RaceView::TopBarButton::Start: ui->widget_topMenu->clickStart(); break;
@@ -3726,6 +3731,7 @@ void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
     card.secondsLeft = static_cast<int>(std::max(0.0, startSec + durationSec - elapsedSec));
     card.progress = totalSec > 0.0 ? elapsedSec / totalSec : 0.0;
     card.elapsedSec = elapsedSec;
+    card.canSkip = canSkipInterval();
     card.totalSec = static_cast<int>(totalSec);
     if (now.getPowerStepType() != Interval::NONE) {
         const double ftpShare = now.getFTP_start() + (now.getFTP_end() - now.getFTP_start()) * share;
@@ -3747,7 +3753,6 @@ void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
         }
     }
     m_raceView->setWorkoutCard(card);
-    m_raceView->setIntervalMessage(now.getDisplayMessage());
 }
 
 void WorkoutDialog::showCourseUnavailableNotice(const QString &why) {
@@ -3774,4 +3779,9 @@ void WorkoutDialog::pushCourseTopBar() {
     bar.rideTime = state.elapsed;
     bar.radioPlaying = state.radioPlaying;
     m_raceView->setTopBar(bar);
+}
+
+bool WorkoutDialog::canSkipInterval() const {
+    return isWorkoutStarted && !isWorkoutOver && !isTestWorkout && !bignoreClickPlot
+           && workout.getWorkoutNameEnum() != Workout::OPEN_RIDE && currentInterval + 1 < workout.getNbInterval();
 }

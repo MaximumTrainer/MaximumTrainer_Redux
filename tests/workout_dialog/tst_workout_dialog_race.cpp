@@ -382,7 +382,6 @@ private slots:
         QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
 
         QTRY_COMPARE(view->cue(), QStringLiteral("Easy spin"));
-        QCOMPARE(view->intervalMessage(), QStringLiteral("Easy spin"));
         QCOMPARE(view->workoutCard().next, QStringLiteral("Next 8:00 @ 95 %"));
 
         ride(dialog, kThreeWattsPerKg, 1500);
@@ -396,7 +395,19 @@ private slots:
         QCOMPARE(card.totalSec, 664);
         QVERIFY(card.elapsedSec >= 4 && card.elapsedSec < 20);
         QTRY_COMPARE(view->cue(), QStringLiteral("Threshold block"));
-        QCOMPARE(view->intervalMessage(), QStringLiteral("Threshold block"));
+
+        // The skip button moves on to the next interval.
+        QTRY_VERIFY(view->workoutCard().canSkip);
+        view->grab();
+        QVERIFY(!view->workoutCardSkipRect().isEmpty());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardSkipRect().center().toPoint());
+        QMessageBox *confirm = nullptr;
+        QTRY_VERIFY((confirm = dialog->findChild<QMessageBox *>()) != nullptr);
+        QCOMPARE(view->workoutCard().interval, 2);
+        confirm->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(view->workoutCard().interval, 3, 3000);
+        QCOMPARE(view->workoutCard().targetPctFtp, 55);
+        QVERIFY(!view->workoutCard().canSkip);
 
         // One click folds it, even when the press arrives twice (it does with
         // the road on the GPU).
@@ -420,7 +431,7 @@ private slots:
         question->button(QMessageBox::Yes)->click();
         QTRY_VERIFY(dialog->findChild<PostWorkoutPanel *>() != nullptr);
         QVERIFY(!view->showsWorkoutCard());
-        QVERIFY(view->intervalMessage().isEmpty());
+        QVERIFY(view->cue().isEmpty());
         delete dialog;
         QSettings().remove(QStringLiteral("WorkoutDialog/courseWorkoutCardHidden"));
     }

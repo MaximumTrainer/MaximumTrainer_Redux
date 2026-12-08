@@ -104,19 +104,18 @@ public:
         double progress = 0.0;     ///< 0..1 through the workout
         int elapsedSec = 0;
         int totalSec = 0;
+        bool canSkip = false;      ///< a button skips to the next interval
     };
     void setWorkoutCard(const WorkoutCard &card) { m_workoutCard = card; }
     const WorkoutCard &workoutCard() const { return m_workoutCard; }
     bool showsWorkoutCard() const { return m_workoutMode && m_workout != nullptr; }
     /// The workout drawn on the card (zone blocks, as in the workout list).
     void setWorkoutProfile(const Workout &workout);
-    /// The interval's own message, kept under the metrics card for the interval.
-    void setIntervalMessage(const QString &message) { m_intervalMessage = message; }
     /// A message in large white type over the road for \a seconds.
     void showCue(const QString &message, int seconds);
-    const QString &intervalMessage() const { return m_intervalMessage; }
     const QString &cue() const { return m_cue; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
+    QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
     bool workoutCardHidden() const { return m_workoutCardHidden; }
     /// The workout is over (you ride on): no card, message or cue.
     void clearWorkout();
@@ -303,6 +302,7 @@ signals:
     void gearUpClicked();
     void gearDownClicked();
     void topBarClicked(RaceView::TopBarButton button);
+    void workoutSkipClicked();
     /// The graphics card could not draw the road after all, and why.
     void roadUnavailable(const QString &why);
 
@@ -392,9 +392,10 @@ private:
     /// bottom, for the climb card under it.
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
     QRectF workoutCardRect(const QRectF &mapArea) const;
-    void paintIntervalMessage(QPainter &painter, const QRectF &mapArea) const;
     void paintCue(QPainter &painter, const QRectF &mapArea) const;
     QRectF overviewRect(const QRectF &mapArea) const;
+    /// The elevation strip at the bottom of the course card.
+    QRectF profileRect(const QRectF &mapArea) const;
 
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
@@ -463,11 +464,11 @@ private:
     WorkoutCard m_workoutCard;
     std::shared_ptr<const Workout> m_workout;
     mutable QPixmap m_workoutProfile;   // drawn once per size
-    QString m_intervalMessage;
     QString m_cue;
     qint64 m_cueUntilMs = 0;
     bool m_workoutCardHidden = false;
     mutable QRectF m_workoutCardToggleRect;
+    mutable QRectF m_workoutCardSkipRect;
     quint64 m_lastPressTimestamp = 0;
     QString m_gpuFailReason;
     TopBar m_topBar;
