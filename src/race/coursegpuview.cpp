@@ -183,7 +183,22 @@ void CourseGpuView::releaseResources()
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
     m_riderPipeline.reset();
-    m_lightPipeline.reset();
+    m_shaftSkyPipeline.reset();
+    m_shaftTerrainPipeline.reset();
+    m_shaftBuildingPipeline.reset();
+    m_shaftTreePipeline.reset();
+    m_shaftRaysPipeline.reset();
+    m_shaftAddPipeline.reset();
+    m_shaftRaysBindings.reset();
+    m_shaftAddBindings.reset();
+    m_shaftMaskTarget.reset();
+    m_shaftRaysTarget.reset();
+    m_shaftMaskPass.reset();
+    m_shaftRaysPass.reset();
+    m_shaftMask.reset();
+    m_shaftRays.reset();
+    m_shaftSampler.reset();
+    m_shaftSize = QSize();
     m_shadowPipeline.reset();
     m_landmarkPipeline.reset();
     m_landmarkVertices.reset();
@@ -903,24 +918,6 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     riderBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
     m_riderPipeline->setTargetBlends({riderBlend});
     m_riderPipeline->create();
-    m_lightPipeline.reset(m_rhi->newGraphicsPipeline());
-    m_lightPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},
-                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("light.frag"))}});
-    m_lightPipeline->setVertexInputLayout(meshLayout);
-    m_lightPipeline->setShaderResourceBindings(ownBindings());
-    m_lightPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_lightPipeline->setSampleCount(sampleCount());
-    m_lightPipeline->setDepthTest(true);
-    m_lightPipeline->setDepthWrite(false);
-    m_lightPipeline->setCullMode(QRhiGraphicsPipeline::None);
-    QRhiGraphicsPipeline::TargetBlend added;
-    added.enable = true;
-    added.srcColor = QRhiGraphicsPipeline::One;
-    added.dstColor = QRhiGraphicsPipeline::One;
-    added.srcAlpha = QRhiGraphicsPipeline::Zero;
-    added.dstAlpha = QRhiGraphicsPipeline::One;
-    m_lightPipeline->setTargetBlends({added});
-    m_lightPipeline->create();
     m_sunRiders = sunPipeline(QStringLiteral("world"), meshLayout);
     // Their shadows: each pixel of the road darkened once, however many fall on it.
     m_shadowPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -1055,6 +1052,69 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_treePipeline->setDepthWrite(true);
     m_treePipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_treePipeline->create();
+
+    // Sun shafts: at a quarter of the screen, how far off the ground, trees
+    // and buildings stand, then the sunlit air marched to them through the
+    // sun's shadow map; sized when first drawn (render()).
+    m_shaftMask.reset(m_rhi->newTexture(QRhiTexture::RGBA16F, QSize(16, 16), 1, QRhiTexture::RenderTarget));
+    m_shaftMask->create();
+    m_shaftRays.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(16, 16), 1, QRhiTexture::RenderTarget));
+    m_shaftRays->create();
+    m_shaftMaskTarget.reset(m_rhi->newTextureRenderTarget({QRhiColorAttachment(m_shaftMask.get())}));
+    m_shaftMaskPass.reset(m_shaftMaskTarget->newCompatibleRenderPassDescriptor());
+    m_shaftMaskTarget->setRenderPassDescriptor(m_shaftMaskPass.get());
+    m_shaftMaskTarget->create();
+    m_shaftRaysTarget.reset(m_rhi->newTextureRenderTarget({QRhiColorAttachment(m_shaftRays.get())}));
+    m_shaftRaysPass.reset(m_shaftRaysTarget->newCompatibleRenderPassDescriptor());
+    m_shaftRaysTarget->setRenderPassDescriptor(m_shaftRaysPass.get());
+    m_shaftRaysTarget->create();
+    m_shaftSize = QSize(16, 16);
+    m_shaftSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                           QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_shaftSampler->create();
+    auto shaftBindings = [&](QRhiTexture *texture) {
+        std::unique_ptr<QRhiShaderResourceBindings> made(m_rhi->newShaderResourceBindings());
+        made->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, everyStage, m_frameUniforms.get()),
+                           QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, texture,
+                                                                     m_shaftSampler.get()),
+                           sunDepth});
+        made->create();
+        return made;
+    };
+    m_shaftRaysBindings = shaftBindings(m_shaftMask.get());
+    m_shaftAddBindings = shaftBindings(m_shaftRays.get());
+    auto shaftPipeline = [&](const QString &vertexShader, const QString &fragmentShader, const QRhiVertexInputLayout &layout,
+                             QRhiRenderPassDescriptor *pass, QRhiShaderResourceBindings *bindings) {
+        std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
+        made->setShaderStages({{QRhiShaderStage::Vertex, loadShader(vertexShader + QStringLiteral(".vert"))},
+                               {QRhiShaderStage::Fragment, loadShader(fragmentShader + QStringLiteral(".frag"))}});
+        made->setVertexInputLayout(layout);
+        made->setShaderResourceBindings(bindings);
+        made->setRenderPassDescriptor(pass);
+        made->setCullMode(QRhiGraphicsPipeline::None);
+        return made;
+    };
+    m_shaftSkyPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftsky"), skyLayout, m_shaftMaskPass.get(), ownBindings());
+    m_shaftTerrainPipeline = shaftPipeline(QStringLiteral("terrain"), QStringLiteral("shaftmask"), terrainLayout, m_shaftMaskPass.get(),
+                                           m_terrainBindings.get());
+    m_shaftBuildingPipeline = shaftPipeline(QStringLiteral("building"), QStringLiteral("shaftmask"), buildingLayout,
+                                            m_shaftMaskPass.get(), ownBindings());
+    m_shaftTreePipeline = shaftPipeline(QStringLiteral("tree"), QStringLiteral("shaftmask"), treeLayout, m_shaftMaskPass.get(), ownBindings());
+    m_shaftRaysPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftmarch"), skyLayout, m_shaftRaysPass.get(),
+                                        m_shaftRaysBindings.get());
+    m_shaftAddPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftadd"), skyLayout, renderTarget()->renderPassDescriptor(),
+                                       m_shaftAddBindings.get());
+    m_shaftAddPipeline->setSampleCount(sampleCount());
+    QRhiGraphicsPipeline::TargetBlend added;
+    added.enable = true;
+    added.srcColor = QRhiGraphicsPipeline::One;
+    added.dstColor = QRhiGraphicsPipeline::One;
+    added.srcAlpha = QRhiGraphicsPipeline::Zero;
+    added.dstAlpha = QRhiGraphicsPipeline::One;
+    m_shaftAddPipeline->setTargetBlends({added});
+    for (auto *made : {m_shaftSkyPipeline.get(), m_shaftTerrainPipeline.get(), m_shaftBuildingPipeline.get(), m_shaftTreePipeline.get(),
+                       m_shaftRaysPipeline.get(), m_shaftAddPipeline.get()})
+        made->create();
     m_sunTrees = sunPipeline(QStringLiteral("tree"), treeLayout);
     m_treeOutlinePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treeOutlinePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeoutline.vert"))},
@@ -1368,6 +1428,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // A steady breeze from the west-south-west, by the wall clock: the grass moves while you stand still too.
     const QVector2D windWay = QVector2D(0.85f, -0.53f).normalized();
     uniforms.birds = m_birds;
+    uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);
@@ -1650,12 +1711,72 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->endPass();
     }
 
+    // Sun shafts, only looking towards a low sun (as shaftStrength() and
+    // shaftPhase() in shafts.glsl).
+    const QVector3D forwardFlat = QVector3D(forward.x(), 0.0f, forward.z()).normalized();
+    const QVector3D sunFlat = QVector3D(frame.toSun.x(), 0.0f, frame.toSun.z()).normalized();
+    const float sunElevationDeg = qRadiansToDegrees(std::asin(std::clamp(frame.toSun.normalized().y(), -1.0f, 1.0f)));
+    const bool shafts = sunShadows && QVector3D::dotProduct(forwardFlat, sunFlat) > 0.0f && sunElevationDeg > 0.5f
+        && sunElevationDeg < 48.0f;
+    const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
+    if (shafts) {
+        const QSize shaftSize(std::max(16, pixels.width() / 4), std::max(16, pixels.height() / 4));
+        if (shaftSize != m_shaftSize) {
+            m_shaftSize = shaftSize;
+            for (QRhiTexture *texture : {m_shaftMask.get(), m_shaftRays.get()}) {
+                texture->setPixelSize(shaftSize);
+                texture->create();
+            }
+            m_shaftMaskTarget->create();
+            m_shaftRaysTarget->create();
+            m_shaftRaysBindings->create();
+            m_shaftAddBindings->create();
+        }
+        const QRhiViewport shaftView(0.0f, 0.0f, static_cast<float>(shaftSize.width()), static_cast<float>(shaftSize.height()));
+        commands->beginPass(m_shaftMaskTarget.get(), Qt::black, {1.0f, 0}, updates);
+        updates = nullptr;
+        commands->setViewport(shaftView);
+        commands->setGraphicsPipeline(m_shaftSkyPipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+        if (m_terrainIndexCount > 0) {
+            commands->setGraphicsPipeline(m_shaftTerrainPipeline.get());
+            commands->setShaderResources();
+            const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
+            commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+            for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
+                commands->drawIndexed(count, 1, first);
+        }
+        if (m_buildingVertexCount > 0) {
+            commands->setGraphicsPipeline(m_shaftBuildingPipeline.get());
+            commands->setShaderResources();
+            const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
+            commands->setVertexInput(0, 1, &buildingInput);
+            for (const auto &[first, count] : pickBuildings(frame, projection * frame.view))
+                commands->draw(count, 1, first);
+        }
+        if (!pickedTrees.isEmpty()) {
+            commands->setGraphicsPipeline(m_shaftTreePipeline.get());
+            commands->setShaderResources();
+            drawTrees(commands, m_nearTrees, true);
+            drawTrees(commands, m_farTrees, false);
+        }
+        commands->endPass();
+        commands->beginPass(m_shaftRaysTarget.get(), Qt::black, {1.0f, 0});
+        commands->setViewport(shaftView);
+        commands->setGraphicsPipeline(m_shaftRaysPipeline.get());
+        commands->setShaderResources(m_shaftRaysBindings.get());
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+        commands->endPass();
+    }
+
     commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0}, updates);
     commands->setViewport({0.0f, 0.0f, static_cast<float>(pixels.width()), static_cast<float>(pixels.height())});
 
     commands->setGraphicsPipeline(m_skyPipeline.get());
     commands->setShaderResources();
-    const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
     commands->setVertexInput(0, 1, &sky);
     commands->draw(6);
 
@@ -1782,20 +1903,18 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &panelInput);
         commands->draw(panelCount);
     }
-    const auto shaftCount = static_cast<quint32>(m_view->gpuLightShaftVertices());
-    if (riderCount > shadowCount + shaftCount) {
+    if (riderCount > shadowCount) {
         commands->setGraphicsPipeline(m_riderPipeline.get());
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
-        commands->draw(riderCount - shadowCount - shaftCount, 1, shadowCount);
+        commands->draw(riderCount - shadowCount, 1, shadowCount);
     }
-    if (shaftCount > 0) {
-        commands->setGraphicsPipeline(m_lightPipeline.get());
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput shaftInput(m_riderVertices.get(), 0);
-        commands->setVertexInput(0, 1, &shaftInput);
-        commands->draw(shaftCount, 1, riderCount - shaftCount);
+    if (shafts) {
+        commands->setGraphicsPipeline(m_shaftAddPipeline.get());
+        commands->setShaderResources(m_shaftAddBindings.get());
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());

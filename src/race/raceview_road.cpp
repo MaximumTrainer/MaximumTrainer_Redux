@@ -1795,24 +1795,6 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
-    {
-        constexpr double kCellM = 10.0;
-        QHash<qint64, QVector<qsizetype>> cells;
-        auto cellOf = [](double metres) { return static_cast<qint64>(std::floor(metres / kCellM)); };
-        for (qsizetype index = 0; index < m_gpuTrees.size(); ++index)
-            cells[cellOf(m_gpuTrees.at(index).eastM) * 1000003 + cellOf(m_gpuTrees.at(index).northM)].append(index);
-        m_treeInWoods.fill(false, m_gpuTrees.size());
-        for (qsizetype index = 0; index < m_gpuTrees.size(); ++index) {
-            const GpuTree &tree = m_gpuTrees.at(index);
-            int others = 0;
-            for (qint64 x = cellOf(tree.eastM) - 1; x <= cellOf(tree.eastM) + 1; ++x)
-                for (qint64 y = cellOf(tree.northM) - 1; y <= cellOf(tree.northM) + 1; ++y)
-                    for (const qsizetype other : cells.value(x * 1000003 + y))
-                        if (other != index && std::hypot(m_gpuTrees.at(other).eastM - tree.eastM, m_gpuTrees.at(other).northM - tree.northM) < kCellM)
-                            ++others;
-            m_treeInWoods[index] = others >= 2;
-        }
-    }
     // Leaves falling from the broadleaf trees by the road, from inside the crown.
     for (qsizetype index = 0; index < m_gpuTrees.size(); ++index) {
         const GpuTree &tree = m_gpuTrees.at(index);
@@ -2670,7 +2652,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 {
     m_gpuRiders.clear();
     m_gpuRidersSeeThrough.clear();
-    m_gpuLightShafts.clear();
     m_gpuSeeThroughCasters = 0;
     m_gpuShadows.clear();
     m_gpuPanels.clear();
@@ -2720,8 +2701,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // stand in a pool of shade instead.
     const double sunShare = sunShadowShareAt(daylight.sunElevationDeg);
     g_toonSun = toonSunFor(daylight);
-    buildLightShafts(eye, (pose.target - eye).normalized(), origin, originElevation, daylight.sunAzimuthDeg,
-                     daylight.sunElevationDeg, sunShare);
     // The fans' cached bodies are lit for the light they were built in: the
     // golden hour in twentieths, the toon sun to about a degree.
     auto rounded = [](float value) { return static_cast<qint64>(std::lround((value + 1.0f) * 50.0f)); };
@@ -3401,83 +3380,4 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     }
     painter.restore();
     paintOverview(painter, area);
-}
-
-// Sun shafts through the trees: soft beams of light from the crowns of the
-// trees ahead down to the ground along the sun's rays, added onto what is
-// behind them. Strongest with a low sun and looking towards it; none at night.
-void RaceView::buildLightShafts(const QVector3D &eye, const QVector3D &looking, const QPointF &origin, double originElevation,
-                                double sunAzimuthDeg, double sunElevationDeg, double sunShare) const
-{
-    if (sunShare <= 0.0 || sunElevationDeg <= 2.0)
-        return;
-    const double azimuth = qDegreesToRadians(sunAzimuthDeg);
-    const double elevation = qDegreesToRadians(sunElevationDeg);
-    const QVector3D toSun(static_cast<float>(std::sin(azimuth) * std::cos(elevation)), static_cast<float>(std::sin(elevation)),
-                          static_cast<float>(-std::cos(azimuth) * std::cos(elevation)));
-    const QVector3D light = -toSun;
-    // A low sun throws long shafts through the leaves; at noon they are faint.
-    const double lowSun = std::clamp(1.0 - (sunElevationDeg - 8.0) / 45.0, 0.2, 1.0);
-    const double facingSun = std::max(0.0f, QVector3D::dotProduct(QVector3D(looking.x(), 0.0f, looking.z()).normalized(),
-                                                                   QVector3D(toSun.x(), 0.0f, toSun.z()).normalized()));
-    // Seen only looking into the light.
-    const double into = std::clamp((facingSun - 0.3) / 0.5, 0.0, 1.0);
-    const double strength = sunShare * lowSun * into * into * (3.0 - 2.0 * into);
-    if (strength < 0.02)
-        return;
-    constexpr double kNearM = 6.0;
-    constexpr double kFarM = 60.0;
-    constexpr double kAlpha = 0.45;
-    const QColor sunlight(255, 236, 196);
-    auto premultiplied = [&](double alpha) {
-        const double a = std::clamp(alpha * strength, 0.0, 1.0);
-        return packColour(QColor(qRound(sunlight.red() * a), qRound(sunlight.green() * a), qRound(sunlight.blue() * a), 0));
-    };
-    for (qsizetype index = 0; index < gpuTrees().size(); ++index) {
-        const GpuTree &tree = gpuTrees().at(index);
-        const QVector3D foot(static_cast<float>(tree.eastM - origin.x()),
-                             static_cast<float>((tree.elevationM - originElevation) * kElevationScale),
-                             static_cast<float>(-(tree.northM - origin.y())));
-        const QVector3D fromEye = foot - eye;
-        const float distance = QVector3D(fromEye.x(), 0.0f, fromEye.z()).length();
-        if (distance < kNearM || distance > kFarM || QVector3D::dotProduct(fromEye, looking) <= 0.0f)
-            continue;
-        // Light streams through a canopy, not past a lone tree or a palm: about
-        // one tree in three of a wood, each its own way.
-        const auto picture = static_cast<TreePicture>(static_cast<int>(tree.picture));
-        if (!m_treeInWoods.value(index) || picture == TreePicture::Palm || picture == TreePicture::Cypress)
-            continue;
-        const auto seed = static_cast<quint32>(index * 2654435761U);
-        if (seed % 3U != 0U)
-            continue;
-        const double fade = std::min(1.0, (kFarM - distance) / 20.0) * std::min(1.0, (distance - kNearM) / 6.0);
-        for (int shaft = 0; shaft < 2; ++shaft) {
-            const quint32 bits = seed >> (shaft * 8);
-            const double spread = tree.heightM * 0.28;
-            const QVector3D start = foot
-                + QVector3D(static_cast<float>(((bits & 15U) / 7.5 - 1.0) * spread), static_cast<float>(tree.heightM * 0.7),
-                            static_cast<float>((((bits >> 4) & 15U) / 7.5 - 1.0) * spread));
-            const double lengthM = std::min(2.5 * tree.heightM, static_cast<double>((start.y() - foot.y()) / std::max(0.15f, -light.y())));
-            const QVector3D end = start + light * static_cast<float>(lengthM);
-            const QVector3D middle = (start + end) / 2.0f;
-            const QVector3D across = QVector3D::crossProduct(light, middle - eye).normalized();
-            const double widthM = 1.8 + 1.4 * ((bits >> 2) & 3U) / 3.0;
-            // Stations along the beam (faded in at the crown, out at the ground)
-            // and across it (bright in the middle, nothing at the sides).
-            constexpr std::array<double, 4> kAlong{0.0, 0.2, 0.7, 1.0};
-            constexpr std::array<double, 4> kAlongAlpha{0.0, 1.0, 0.8, 0.0};
-            auto at = [&](int alongStep, int acrossStep) {
-                const QVector3D point = start + (end - start) * static_cast<float>(kAlong.at(static_cast<std::size_t>(alongStep)))
-                    + across * static_cast<float>((acrossStep - 1) * widthM / 2.0);
-                const double alpha = acrossStep == 1 ? kAlpha * fade * kAlongAlpha.at(static_cast<std::size_t>(alongStep)) : 0.0;
-                return GpuVertex{point.x(), point.y(), point.z(), premultiplied(alpha)};
-            };
-            for (int alongStep = 0; alongStep < 3; ++alongStep)
-                for (int acrossStep = 0; acrossStep < 2; ++acrossStep) {
-                    const GpuVertex a = at(alongStep, acrossStep), b = at(alongStep, acrossStep + 1);
-                    const GpuVertex c = at(alongStep + 1, acrossStep + 1), d = at(alongStep + 1, acrossStep);
-                    m_gpuLightShafts += {a, b, c, a, c, d};
-                }
-        }
-    }
 }

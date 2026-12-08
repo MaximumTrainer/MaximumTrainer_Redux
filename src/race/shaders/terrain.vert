@@ -17,11 +17,22 @@ void main()
     float drop = frame.shadow.z > 0.5 ? 0.0 : normal.w * 255.0 * 2.0;
     float up = (mapPosition.z - drop - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 world = vec3(mapPosition.x - frame.originEye.x, up, -(mapPosition.y - frame.originEye.y));
+    vNormal = normal.xyz * 2.0 - 1.0;
+    // In the sun's view the ground sits a few of its texels down its own
+    // normal, more where the rays graze it: a smooth hill then never shades
+    // its own sunny side in bands that slide as the cascades follow you,
+    // while a ridge still shades the valley behind it.
+    if (frame.shadow.z > 0.5) {
+        vec3 sunWay = normalize(vec3(frame.viewProjection[0][2], frame.viewProjection[1][2], frame.viewProjection[2][2]));
+        float texelM = 4.0 * frame.shadow.y / length(vec3(frame.viewProjection[0][0], frame.viewProjection[1][0], frame.viewProjection[2][0]));
+        vec3 facingNormal = normalize(vNormal);
+        float graze = sqrt(max(0.0, 1.0 - pow(dot(facingNormal, sunWay), 2.0)));
+        world -= facingNormal * texelM * (1.0 + 4.0 * graze);
+    }
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vColour = colour;
     vDistance = length(fromEye);
     vMap = mapPosition.xy;
-    vNormal = normal.xyz * 2.0 - 1.0;
     // A slope turning from the sun meets its rays at a graze, where the
     // map's texels would shade it in stripes: it is in the toon shade there
     // anyway (groundLight()), so it stands clear of its own depth.

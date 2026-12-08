@@ -282,9 +282,7 @@ public:
     void buildGpuScene(const QSizeF &areaPx) const;
     /// The riders as solid shapes, built by buildGpuScene: their shadows
     /// first (gpuShadows), then the riders, the see-through ones last.
-    QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough + m_gpuLightShafts; }
-    /// The sun shafts at the end of gpuRiders(): light added on, writing no depth.
-    qsizetype gpuLightShaftVertices() const { return m_gpuLightShafts.size(); }
+    QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
     /// How many of gpuRiders() after the shadows cast a shadow: the solid
@@ -357,7 +355,6 @@ private:
     mutable QVector<GpuGrass> m_gpuButterflies;
     mutable QVector<GpuGrass> m_gpuGroundBirds;
     mutable QVector<GpuGrass> m_gpuLeaves;
-    mutable QVector<bool> m_treeInWoods;   // per gpuTrees(): two or more others within reach, so light streams through
     mutable QVector<GpuGrass> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
@@ -383,9 +380,6 @@ private:
     mutable QVector<GpuVertex> m_gpuRidersSeeThrough;
     mutable qsizetype m_gpuSeeThroughCasters = 0;   // the riders at its start, before the ghost
     mutable QVector<GpuVertex> m_gpuShadows;
-    mutable QVector<GpuVertex> m_gpuLightShafts;
-    void buildLightShafts(const QVector3D &eye, const QVector3D &looking, const QPointF &origin, double originElevation,
-                          double sunAzimuthDeg, double sunElevationDeg, double sunShare) const;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
     mutable bool m_gpuBuildingsBuilt = false;
     mutable QVector<GpuShapeVertex> m_gpuLandmarks;

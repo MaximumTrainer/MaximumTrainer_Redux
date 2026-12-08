@@ -1,6 +1,10 @@
 <RCC>
     <qresource prefix="/course/shaders">
         <file alias="sky.vert.qsb">shaders/sky.vert.qsb</file>
+        <file alias="shaftsky.frag.qsb">shaders/shaftsky.frag.qsb</file>
+        <file alias="shaftmask.frag.qsb">shaders/shaftmask.frag.qsb</file>
+        <file alias="shaftmarch.frag.qsb">shaders/shaftmarch.frag.qsb</file>
+        <file alias="shaftadd.frag.qsb">shaders/shaftadd.frag.qsb</file>
         <file alias="grass.vert.qsb">shaders/grass.vert.qsb</file>
         <file alias="gull.vert.qsb">shaders/gull.vert.qsb</file>
         <file alias="butterfly.vert.qsb">shaders/butterfly.vert.qsb</file>
@@ -9,7 +13,6 @@
         <file alias="animal.vert.qsb">shaders/animal.vert.qsb</file>
         <file alias="treeoutline.vert.qsb">shaders/treeoutline.vert.qsb</file>
         <file alias="sky.frag.qsb">shaders/sky.frag.qsb</file>
-        <file alias="light.frag.qsb">shaders/light.frag.qsb</file>
         <file alias="terrain.vert.qsb">shaders/terrain.vert.qsb</file>
         <file alias="terrain.frag.qsb">shaders/terrain.frag.qsb</file>
         <file alias="road.vert.qsb">shaders/road.vert.qsb</file>

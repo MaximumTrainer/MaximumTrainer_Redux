@@ -192,7 +192,24 @@ private:
     /// \a changed is set when the atlas has to be sent again.
     QRectF placeFace(const RaceView::GpuPanel &panel, bool &changed);
     std::unique_ptr<QRhiGraphicsPipeline> m_riderPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> m_lightPipeline;   // sun shafts: added light, no depth written
+    // Sun shafts (shafts.glsl): how far each quarter-screen pixel reaches,
+    // the sunlit air along it, added onto the view.
+    std::unique_ptr<QRhiTexture> m_shaftMask;
+    std::unique_ptr<QRhiTexture> m_shaftRays;
+    std::unique_ptr<QRhiTextureRenderTarget> m_shaftMaskTarget;
+    std::unique_ptr<QRhiTextureRenderTarget> m_shaftRaysTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_shaftMaskPass;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_shaftRaysPass;
+    std::unique_ptr<QRhiSampler> m_shaftSampler;
+    std::unique_ptr<QRhiShaderResourceBindings> m_shaftRaysBindings;
+    std::unique_ptr<QRhiShaderResourceBindings> m_shaftAddBindings;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftSkyPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftTerrainPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftBuildingPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftTreePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftRaysPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_shaftAddPipeline;
+    QSize m_shaftSize;
     std::unique_ptr<QRhiGraphicsPipeline> m_shadowPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
