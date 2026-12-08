@@ -11,7 +11,7 @@ layout(location = 2) out vec4 vSunMap;
 #include "shadowspace.glsl"
 #include "toon.glsl"
 
-const float kGrassFarM = 105.0;   // tufts shrink away towards this
+const float kGrassFarM = 140.0;   // tufts shrink away towards this
 
 float hash(vec2 point)
 {
@@ -23,7 +23,8 @@ void main()
     vec2 fromEye = grass.xy - frame.originEye.zw;
     float distance = length(fromEye);
     float shown = 1.0 - smoothstep(0.5 * kGrassFarM, kGrassFarM, distance);
-    if (shown <= 0.0) {
+    bool head = colour.a < 0.5;
+    if (shown <= 0.0 || (head && ground.a > 0.99)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
@@ -50,13 +51,12 @@ void main()
     // Dark at the root, sunlit and a little golden at the tips, as painted grass.
     vec3 base = toonColour(ground.rgb);
     vec3 tip = base * vec3(1.22, 1.2, 0.95) + vec3(0.03, 0.03, 0.0);
-    // A flowering tuft (its colour's alpha under 1): white, yellow or violet petals at the tips.
-    if (ground.a < 0.99) {
-        int kind = int(ground.a * 255.0 / 60.0);
-        vec3 petals = kind == 0 ? vec3(0.98, 0.96, 0.9) : kind == 1 ? vec3(1.0, 0.84, 0.25) : vec3(0.72, 0.55, 0.92);
-        tip = mix(tip, petals, smoothstep(0.7, 0.95, position.y));
-    }
     vColour = mix(base * 0.62, tip, position.y) * (0.92 + 0.16 * hash(grass.yx)) * (0.95 + 0.1 * wave * position.y);
+    if (head) {
+        int kind = int(ground.a * 255.0 / 60.0);
+        vec3 petals = kind == 0 ? vec3(0.98, 0.96, 0.9) : kind == 1 ? vec3(1.0, 0.82, 0.22) : vec3(0.7, 0.52, 0.94);
+        vColour = petals * (0.9 + 0.2 * hash(grass.xy + 3.3));
+    }
     // Far off a tuft takes the ground's colour, so it grows out of the field
     // rather than appearing on it.
     vColour = mix(vColour, base, smoothstep(0.35 * kGrassFarM, 0.85 * kGrassFarM, distance));

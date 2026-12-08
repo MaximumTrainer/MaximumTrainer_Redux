@@ -100,6 +100,14 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_treeOutlinePipeline;
     std::unique_ptr<QRhiBuffer> m_grassShape;
     std::unique_ptr<QRhiBuffer> m_grassInstances;   // in order along the road
+    std::unique_ptr<QRhiBuffer> m_butterflyShape;
+    std::unique_ptr<QRhiBuffer> m_butterflyInstances;
+    quint32 m_butterflyVertexCount = 0;
+    quint32 m_butterflyCount = 0;
+    std::unique_ptr<QRhiGraphicsPipeline> m_butterflyPipeline;
+    std::unique_ptr<QRhiBuffer> m_groundBirdInstances;
+    quint32 m_groundBirdCount = 0;
+    std::unique_ptr<QRhiGraphicsPipeline> m_groundBirdPipeline;
     quint32 m_grassVertexCount = 0;
     QElapsedTimer m_windClock;
     std::array<float, 4> m_birds{};   // frame.glsl birds

@@ -250,6 +250,12 @@ public:
     /// Every tuft along the course (one lap of a loop), in order along the
     /// road, worked out with the trees.
     const QVector<GpuGrass> &gpuGrass() const;
+    /// Butterflies' homes among the flower drifts (a GpuGrass each: heightM
+    /// holds its own seed, rgba its wings' colour).
+    const QVector<GpuGrass> &gpuButterflies() const;
+    /// Birds on the verge, startled up as you come by (a GpuGrass each:
+    /// heightM holds its own seed).
+    const QVector<GpuGrass> &gpuGroundBirds() const;
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
@@ -340,6 +346,8 @@ private:
     mutable bool m_gpuTreesBuilt = false;
     mutable QVector<GpuProp> m_gpuProps;
     mutable QVector<GpuGrass> m_gpuGrass;
+    mutable QVector<GpuGrass> m_gpuButterflies;
+    mutable QVector<GpuGrass> m_gpuGroundBirds;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
     /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.
@@ -377,6 +385,14 @@ private:
     QWidget *m_overlay = nullptr;
     bool m_courseLoading = false;
     QElapsedTimer m_loadingClock;
+    // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
+    mutable QElapsedTimer m_sceneClock;
+    double sceneSec() const
+    {
+        if (!m_sceneClock.isValid())
+            m_sceneClock.start();
+        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
+    }
     QTimer *m_loadingTicks = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;
