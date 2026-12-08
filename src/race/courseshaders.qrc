@@ -5,6 +5,7 @@
         <file alias="gull.vert.qsb">shaders/gull.vert.qsb</file>
         <file alias="treeoutline.vert.qsb">shaders/treeoutline.vert.qsb</file>
         <file alias="sky.frag.qsb">shaders/sky.frag.qsb</file>
+        <file alias="light.frag.qsb">shaders/light.frag.qsb</file>
         <file alias="terrain.vert.qsb">shaders/terrain.vert.qsb</file>
         <file alias="terrain.frag.qsb">shaders/terrain.frag.qsb</file>
         <file alias="road.vert.qsb">shaders/road.vert.qsb</file>

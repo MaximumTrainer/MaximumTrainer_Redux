@@ -174,6 +174,7 @@ private:
     /// \a changed is set when the atlas has to be sent again.
     QRectF placeFace(const RaceView::GpuPanel &panel, bool &changed);
     std::unique_ptr<QRhiGraphicsPipeline> m_riderPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_lightPipeline;   // sun shafts: added light, no depth written
     std::unique_ptr<QRhiGraphicsPipeline> m_shadowPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
