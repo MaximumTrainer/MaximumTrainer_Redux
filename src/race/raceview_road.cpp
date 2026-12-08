@@ -1912,11 +1912,11 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     };
     QVector<Station> stations;
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
-    // Behind you too, for a bend that turns the view back along it. The
+    // A little behind the camera, which follows you round every bend. The
     // slices lie at fixed points on the road (multiples of their length,
     // longer by powers of two further off), so their edges stay put as you
     // ride rather than sliding over the land.
-    constexpr double kRoadBehindM = 300.0;
+    constexpr double kRoadBehindM = 20.0;
     auto sliceAt = [yourDistance](double distance) {
         const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
         double slice = 2.0;
@@ -2515,8 +2515,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
-        // Well behind you too: round a bend the camera still sees them.
-        constexpr double kCrowdBehindM = 40.0;
+        // Just behind the camera: it follows you round every bend.
+        constexpr double kCrowdBehindM = 10.0;
         const QVector3D looking = (pose.target - eye).normalized();
         const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
@@ -2575,7 +2575,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
-                    // Behind the camera only matters in a bend, when they are in view.
                     if (along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
                         continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
