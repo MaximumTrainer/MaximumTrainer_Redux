@@ -175,7 +175,8 @@ enum class Pose {
 
 struct RiderLook {
     QColor jersey;
-    int number = 0;
+    int number = 0;            // the place, on the bib: it changes during the race
+    int rider = 0;             // which rider, for what never changes (the helmet)
     double pedalPhase = 0.0;   // radians
     Pose pose = Pose::Seated;
     // How far into the pose the body is, eased so it rises out of the saddle
@@ -954,7 +955,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     // over the head, longer at the back, with vents along the top.
     static const std::array<QColor, 4> kHelmets{QColor(0xf2, 0xf2, 0xee), QColor(0x24, 0x25, 0x2a), QColor(0xf2, 0xf2, 0xee),
                                                 QColor(0xb8, 0xbc, 0xc4)};
-    const QColor helmet = kHelmets.at(static_cast<std::size_t>(std::abs(look.number)) % kHelmets.size());
+    const QColor helmet = kHelmets.at(static_cast<std::size_t>(std::abs(look.rider)) % kHelmets.size());
     if (near) {
         // Rounded shells, the back one lower and smaller: the shape tapers to a tail.
         const QVector3D shellCentre = head + bodyUp * 0.035f - forward * 0.025f;
@@ -2892,6 +2893,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         RiderLook look;
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
+        look.rider = index;
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
         {
             // About 0.4 s to rise out of the saddle or sit down again.
