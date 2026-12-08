@@ -534,7 +534,7 @@ void TstRace::bots_rideYourBikeAtAboutYourWeight()
 // (7 % of the ride spent in the draft). One ride is chaotic (a single gap
 // lost changes the rest), so the share is taken over eleven steady efforts.
 // Nobody brakes to hold a wheel, so at a fixed power one ride can lose the
-// bunch early (single rides range from 5 to 70 %); on average the wheels still hold.
+// bunch; on average the wheels still hold.
 void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
 {
     double sharesTotal = 0.0;
@@ -557,7 +557,7 @@ void TstRace::youAtTheirPace_holdTheWheelsOnCentralPark()
             drafting += race.you().draftingBehind >= 0 ? 1 : 0;
         }
         const double share = static_cast<double>(drafting) / ticks;
-        QVERIFY2(share > 0.03, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * share)));
+        QVERIFY2(share > 0.1, qPrintable(QStringLiteral("%1 W/kg: %2 %").arg(wattsPerKg).arg(100.0 * share)));
         sharesTotal += share;
         ++efforts;
     }
