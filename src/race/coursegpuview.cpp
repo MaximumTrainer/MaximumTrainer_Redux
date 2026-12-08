@@ -397,6 +397,27 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         tuft.append({baseX + sideX, 0.0f, baseZ + sideZ, 0.0f, 1.0f, 0.0f, 0xffffffffU});
         tuft.append({baseX + leanX, tip, baseZ + leanZ, 0.0f, 1.0f, 0.0f, 0xffffffffU});
     }
+    // Four flower heads over the blades, each two crossed diamonds so it
+    // reads from any side; marked by a clear colour, the shader hides them
+    // on a tuft that is not in flower.
+    constexpr int kHeads = 4;
+    for (int head = 0; head < kHeads; ++head) {
+        const double angle = head * 1.5708 + 0.4;
+        const float x = static_cast<float>(std::cos(angle) * 0.1);
+        const float z = static_cast<float>(std::sin(angle) * 0.1);
+        const float y = 1.0f + 0.07f * static_cast<float>(head % 2);
+        constexpr float kHalfWideM = 0.05f;
+        constexpr float kHalfTall = 0.07f;
+        for (const bool alongX : {true, false}) {
+            const float wideX = alongX ? kHalfWideM : 0.0f;
+            const float wideZ = alongX ? 0.0f : kHalfWideM;
+            const GpuShapes::Vertex left{x - wideX, y, z - wideZ, 0.0f, 1.0f, 0.0f, 0U};
+            const GpuShapes::Vertex right{x + wideX, y, z + wideZ, 0.0f, 1.0f, 0.0f, 0U};
+            const GpuShapes::Vertex top{x, y + kHalfTall, z, 0.0f, 1.0f, 0.0f, 0U};
+            const GpuShapes::Vertex bottom{x, y - kHalfTall, z, 0.0f, 1.0f, 0.0f, 0U};
+            tuft += {left, top, right, left, right, bottom};
+        }
+    }
     m_grassVertexCount = static_cast<quint32>(tuft.size());
     m_grassShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                         static_cast<quint32>(tuft.size() * sizeof(GpuShapes::Vertex))));

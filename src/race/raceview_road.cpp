@@ -94,7 +94,7 @@ double standOnVerge(double roadM, double outFromEdgeM, const GroundOut &groundOu
 constexpr double kKerbM = 0.13;             // a town pavement stands this far over the road
 constexpr double kPavementM = 2.6;          // and reaches this far out from its edge
 constexpr double kGrassBucketM = 10.0;       // grass is looked up along the road this finely
-constexpr int kGrassTuftsPerMetre = 10;       // each side of the road
+constexpr int kGrassTuftsPerMetre = 13;       // each side of the road
 constexpr double kGrassReachM = 22.0;        // out from the road's edge
 const QPointF kAround[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7, 0.7}, {-0.7, 0.7}, {0.7, -0.7}, {-0.7, -0.7}};
 constexpr double kEarthRadiusM = 6371000.0;
@@ -112,6 +112,25 @@ QColor fade(const QColor &near, const QColor &far, double share)
 }
 
 // 0..1, the same for the same slot every lap.
+double scatter(qint64 slot, int salt);
+
+// A smooth 0..1 field over the map, cells \a cellM wide: where flowers drift.
+double patchField(const QPointF &map, double cellM, int salt)
+{
+    const double x = map.x() / cellM;
+    const double y = map.y() / cellM;
+    const auto cellX = static_cast<qint64>(std::floor(x));
+    const auto cellY = static_cast<qint64>(std::floor(y));
+    auto corner = [&](qint64 dx, qint64 dy) { return scatter((cellX + dx) * 92821 + (cellY + dy) * 68917, salt); };
+    const double shareX = x - static_cast<double>(cellX);
+    const double shareY = y - static_cast<double>(cellY);
+    const double smoothX = shareX * shareX * (3.0 - 2.0 * shareX);
+    const double smoothY = shareY * shareY * (3.0 - 2.0 * shareY);
+    const double south = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * smoothX;
+    const double north = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * smoothX;
+    return south + (north - south) * smoothY;
+}
+
 double scatter(qint64 slot, int salt)
 {
     quint64 x = static_cast<quint64>(slot) * 0x9E3779B97F4A7C15ULL + static_cast<quint64>(salt) * 0xBF58476D1CE4E5B9ULL;
@@ -1837,10 +1856,19 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                           return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM)));
                       })
                     : groundM;
-                // Now and then wildflowers in a meadow: the colour's alpha picks which (255 plain grass).
+                // Wildflowers in a meadow, mostly in drifts of one colour, now and
+                // then a stray one; white ones under trees. The colour's alpha
+                // picks which (255 plain grass).
                 QColor colour = QColor::fromRgb(land->smoothColourAt(tuftMap));
-                if ((cover == Cover::Meadow || cover == Cover::Park || cover == Cover::Unknown) && scatter(key, 65) < 0.05)
-                    colour.setAlpha(static_cast<int>(scatter(key, 66) * 3.0) * 60 + 20);
+                const bool woods = cover == Cover::Forest || cover == Cover::Conifer;
+                if (woods || cover == Cover::Meadow || cover == Cover::Park || cover == Cover::Unknown || cover == Cover::Farmland) {
+                    const double drift = std::clamp((patchField(tuftMap, 11.0, 67) - 0.5) / 0.2, 0.0, 1.0) * (woods ? 0.5 : 1.0);
+                    const double driftKind = woods ? 0.0
+                        : scatter(static_cast<qint64>(std::floor(tuftMap.x() / 18.0)) * 92821
+                                      + static_cast<qint64>(std::floor(tuftMap.y() / 18.0)) * 68917, 68);
+                    if (scatter(key, 65) < 0.06 + 0.55 * drift)
+                        colour.setAlpha(static_cast<int>((drift > 0.0 || woods ? driftKind : scatter(key, 66)) * 2.999) * 60 + 20);
+                }
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                    static_cast<float>(elevationM),
                                    static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
