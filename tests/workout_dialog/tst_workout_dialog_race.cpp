@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QtMath>
 #include <QSettings>
 #include <QFileInfo>
@@ -319,6 +320,86 @@ private slots:
         if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT_AFTER"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));
         delete dialog;
+    }
+
+    // A workout on a course: the card under the map follows the workout, the
+    // interval's message goes over the road and under the metrics card, and
+    // hiding the card is remembered.
+    void workoutOnACourse_cardFollowsTheWorkout()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        m_account->FTP = 250;
+        m_account->nb_sec_show_interval = 10;
+        auto step = [](double share, int seconds, const QString &message) {
+            Interval interval;
+            interval.setTime(QTime(0, 0, 0).addSecs(seconds));
+            interval.setPowerStepType(Interval::FLAT);
+            interval.setTargetFTP_start(share);
+            interval.setTargetFTP_end(share);
+            interval.setTargetFTP_range(5);
+            interval.setRightPowerTarget(-1.0);
+            interval.setDisplayMsg(message);
+            return interval;
+        };
+        const Workout workout("card.workout", Workout::USER_MADE,
+                              {step(0.5, 4, QStringLiteral("Easy spin")), step(0.95, 480, QStringLiteral("Threshold block")),
+                               step(0.55, 180, QString())},
+                              "Card", "MaximumTrainer", "", "Base", Workout::T_THRESHOLD);
+        QSettings().remove(QStringLiteral("WorkoutDialog/courseWorkoutCardHidden"));
+        auto *dialog = new WorkoutDialog(workout, QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{2, 2.0, 3.0});
+        dialog->resize(1350, 800);
+        dialog->show();
+        QVERIFY(QTest::qWaitForWindowExposed(dialog));
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view->showsWorkoutCard());
+        QVERIFY(!view->workoutCardHidden());
+        QCOMPARE(view->workoutCard().intervalCount, 3);
+        QCOMPARE(view->workoutCard().targetWatts, 125);
+
+        dialog->start_or_pause_workout();
+        QTRY_COMPARE(view->cue(), QStringLiteral("Easy spin"));
+        QCOMPARE(view->intervalMessage(), QStringLiteral("Easy spin"));
+        QCOMPARE(view->workoutCard().next, QStringLiteral("Next 8:00 @ 95 %"));
+
+        ride(dialog, kThreeWattsPerKg, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(view->workoutCard().interval, 2, 8000);
+        const RaceView::WorkoutCard card = view->workoutCard();
+        QCOMPARE(card.targetWatts, 238);
+        QCOMPARE(card.targetPctFtp, 95);
+        QCOMPARE(card.next, QStringLiteral("Next 3:00 @ 55 %"));
+        QVERIFY(card.secondsLeft > 470 && card.secondsLeft <= 480);
+        QVERIFY(card.zoneLabel.startsWith(QStringLiteral("Z4")));
+        QTRY_COMPARE(view->cue(), QStringLiteral("Threshold block"));
+        QCOMPARE(view->intervalMessage(), QStringLiteral("Threshold block"));
+
+        // One click folds it, even when the press arrives twice (it does with
+        // the road on the GPU).
+        const QPointF toggle(243, 256);
+        QMouseEvent press(QEvent::MouseButtonPress, toggle, view->mapToGlobal(toggle), Qt::LeftButton, Qt::LeftButton, {});
+        press.setTimestamp(4242);
+        QApplication::sendEvent(view, &press);
+        QMouseEvent again(QEvent::MouseButtonPress, toggle, view->mapToGlobal(toggle), Qt::LeftButton, Qt::LeftButton, {});
+        again.setTimestamp(4242);
+        QApplication::sendEvent(view, &again);
+        QVERIFY(view->workoutCardHidden());
+        view->setWorkoutCardHidden(true);
+        QVERIFY(QSettings().value(QStringLiteral("WorkoutDialog/courseWorkoutCardHidden")).toBool());
+
+        // Saved early: you ride on, without the card.
+        dialog->reject();
+        auto *question = dialog->findChild<QMessageBox *>();
+        QVERIFY(question);
+        question->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(dialog->findChild<PostWorkoutPanel *>() != nullptr);
+        QVERIFY(!view->showsWorkoutCard());
+        QVERIFY(view->intervalMessage().isEmpty());
+        delete dialog;
+        QSettings().remove(QStringLiteral("WorkoutDialog/courseWorkoutCardHidden"));
     }
 
     // The Courses page's Workout box: the clear button goes back to none,

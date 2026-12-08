@@ -930,7 +930,7 @@ void WorkoutDialog::update1sec(double totalTimeElapsed_sec) {
         ui->widget_topMenu->setIntervalTime(timeInterval);
         timeWorkoutRemaining = timeWorkoutRemaining.addSecs(-1);
         ui->widget_topMenu->setWorkoutRemainingTime(timeWorkoutRemaining);
-
+        updateCourseWorkoutCard(totalTimeElapsed_sec_i);
     }
 
     // Early exit
@@ -977,7 +977,7 @@ void WorkoutDialog::update1sec(double totalTimeElapsed_sec) {
                 //show next interval message
                 Interval newInterval = workout.getLstInterval().at(currentInterval+1);
                 if (newInterval.getDisplayMessage() != "")
-                    ui->widget_workoutPlot->setDisplayIntervalMessage(true, tr("Next Interval: ") + newInterval.getDisplayMessage(), account->nb_sec_show_interval);
+                    showIntervalMessage(true, newInterval.getDisplayMessage());
             }
             else if (timeInterval.second()==3 || timeInterval.second()==2 || timeInterval.second()==1) {
                 if (account->enable_sound && account->sound_interval)
@@ -1077,6 +1077,7 @@ void WorkoutDialog::adjustWorkoutDifficulty(int percentageIncrease) {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1134,6 +1135,7 @@ void WorkoutDialog::insertInterval() {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1250,6 +1252,7 @@ void WorkoutDialog::applyMoveToInterval(int nbIntervalToDelete) {
 
     // refresh view
     ui->widget_workoutPlot->setWorkoutData(workout, false);
+    refreshCourseWorkoutProfile();
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, false);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, false);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, false);
@@ -1270,7 +1273,7 @@ void WorkoutDialog::applyMoveToInterval(int nbIntervalToDelete) {
     adjustTargets(currentIntervalObj);
 
     if (currentIntervalObj.getDisplayMessage() != "")
-        ui->widget_workoutPlot->setDisplayIntervalMessage(false, currentIntervalObj.getDisplayMessage(), account->nb_sec_show_interval);
+        showIntervalMessage(false, currentIntervalObj.getDisplayMessage());
 
 
     //-- Update Timers
@@ -1303,7 +1306,7 @@ void WorkoutDialog::moveToNextInterval() {
         return;   // already on the last interval — no next to preview (at() would crash)
     Interval newInterval = workout.getLstInterval().at(currentInterval+1);
     if (newInterval.getDisplayMessage() != "")
-        ui->widget_workoutPlot->setDisplayIntervalMessage(false, newInterval.getDisplayMessage(), account->nb_sec_show_interval);
+        showIntervalMessage(false, newInterval.getDisplayMessage());
 
     ui->widget_topMenu->setIntervalTime(newInterval.getDurationQTime());
 
@@ -1492,7 +1495,7 @@ void WorkoutDialog::start_or_pause_workout() {
         if (m_sensorStrip)
             m_sensorStrip->rideStarted();
         if (this->workout.getInterval(0).getDisplayMessage() != "")
-            ui->widget_workoutPlot->setDisplayIntervalMessage(true, this->workout.getInterval(0).getDisplayMessage(), account->nb_sec_show_interval);
+            showIntervalMessage(false, this->workout.getInterval(0).getDisplayMessage());
         setWidgetsStopped(false);
         startWorkout();
         emit playPlayer();
@@ -2044,6 +2047,7 @@ void WorkoutDialog::startFreeRideAfterWorkout() {
     // workout graph's room.
     if (m_workoutOnCourse) {
         m_raceView->setTargetWatts(0);
+        m_raceView->clearWorkout();
         ui->widget_workoutPlot->hide();
     }
     if (trainerControlUserId == -1)
@@ -3507,6 +3511,8 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_dataWorkout->setVirtualRoute(true);
     showRaceView();
     m_raceView->setWorkoutMode(true);
+    refreshCourseWorkoutProfile();
+    updateCourseWorkoutCard(0);
     ui->widget_allSpeedo->hide();   // power, cadence and heart rate are on the race card
     if (m_sensorStrip)
         m_raceView->setTopStrip(m_sensorStrip);
@@ -3660,4 +3666,74 @@ void WorkoutDialog::setGroupSession(GroupSession *session) {
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
     m_groupRide->begin();
     setMessagePlot();
+}
+
+
+void WorkoutDialog::showIntervalMessage(bool next, const QString &message) {
+    const QString shown = next ? tr("Next Interval: ") + message : message;
+    // On a course it goes over the road; the graph under it is only a strip.
+    if (m_workoutOnCourse && m_raceView)
+        m_raceView->showCue(shown, account->nb_sec_show_interval);
+    else
+        ui->widget_workoutPlot->setDisplayIntervalMessage(next, shown, account->nb_sec_show_interval);
+}
+
+void WorkoutDialog::refreshCourseWorkoutProfile() {
+    if (m_workoutOnCourse && m_raceView)
+        m_raceView->setWorkoutProfile(workout);
+}
+
+void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
+    if (!m_workoutOnCourse || !m_raceView || isWorkoutOver)
+        return;
+    const QList<Interval> &intervals = workout.getLstInterval();
+    if (intervals.isEmpty())
+        return;
+    // The interval the top bar counts down: on an interval's last second it
+    // already shows the next one, so look one second ahead.
+    double totalSec = 0.0;
+    for (const Interval &interval : intervals)
+        totalSec += Util::convertQTimeToSecD(interval.getDurationQTime());
+    const double aheadSec = elapsedSec + 1.0;
+    qsizetype index = intervals.size() - 1;
+    double startSec = 0.0;
+    for (qsizetype position = 0; position < intervals.size(); ++position) {
+        const double durationSec = Util::convertQTimeToSecD(intervals.at(position).getDurationQTime());
+        if (aheadSec <= startSec + durationSec) {
+            index = position;
+            break;
+        }
+        startSec += durationSec;
+    }
+    const Interval &now = intervals.at(index);
+    const double durationSec = Util::convertQTimeToSecD(now.getDurationQTime());
+    const double share = durationSec > 0.0 ? std::clamp((elapsedSec - startSec) / durationSec, 0.0, 1.0) : 0.0;
+    const QVector<int> bounds = PowerZones::boundsPct(account->power_zones_pct);
+
+    RaceView::WorkoutCard card;
+    card.interval = static_cast<int>(index) + 1;
+    card.intervalCount = static_cast<int>(intervals.size());
+    card.secondsLeft = static_cast<int>(std::max(0.0, startSec + durationSec - elapsedSec));
+    card.progress = totalSec > 0.0 ? elapsedSec / totalSec : 0.0;
+    if (now.getPowerStepType() != Interval::NONE) {
+        const double ftpShare = now.getFTP_start() + (now.getFTP_end() - now.getFTP_start()) * share;
+        card.targetWatts = qRound(ftpShare * account->FTP);
+        card.targetPctFtp = qRound(ftpShare * 100.0);
+        card.zone = PowerZones::zoneForPct(card.targetPctFtp, bounds);
+        card.zoneLabel = PowerZones::label(card.zone, int(bounds.size()) + 1, account->power_zone_names);
+    }
+    if (index + 1 < intervals.size()) {
+        const Interval &following = intervals.at(index + 1);
+        const QString length = RaceView::clockText(Util::convertQTimeToSecD(following.getDurationQTime()));
+        if (following.getPowerStepType() == Interval::NONE) {
+            card.next = tr("Next %1").arg(length);
+        } else {
+            const int fromPct = qRound(following.getFTP_start() * 100.0);
+            const int toPct = qRound(following.getFTP_end() * 100.0);
+            card.next = fromPct == toPct ? tr("Next %1 @ %2 %").arg(length).arg(fromPct)
+                                         : tr("Next %1 @ %2-%3 %").arg(length).arg(fromPct).arg(toPct);
+        }
+    }
+    m_raceView->setWorkoutCard(card);
+    m_raceView->setIntervalMessage(now.getDisplayMessage());
 }

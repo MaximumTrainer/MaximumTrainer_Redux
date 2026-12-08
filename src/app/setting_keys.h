@@ -125,6 +125,8 @@ inline constexpr SettingKey<int>  Splitter3  {"WorkoutDialog/splitter3",  24};
 inline constexpr SettingKey<bool> Fullscreen {"WorkoutDialog/fullscreen", false};
 /// A workout on a course: the road's share, per mille, of the road and the workout graph below it.
 inline constexpr SettingKey<int>  CourseRoadShare {"WorkoutDialog/courseRoadShare", 800};
+/// A workout on a course: the workout card under the map is folded to one line.
+inline constexpr SettingKey<bool> CourseWorkoutCardHidden {"WorkoutDialog/courseWorkoutCardHidden", false};
 /// Avg / Max rows in the metric cards (they also fold away when the pane is short).
 inline constexpr SettingKey<bool> ShowMetricStats {"WorkoutDialog/showMetricStats", true};
 } // namespace WorkoutDialog

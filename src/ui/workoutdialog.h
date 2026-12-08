@@ -318,6 +318,11 @@ private:
 
 
     void sendLastSecondData(int seconds);
+    /// A workout on a course: the card under the map follows the workout.
+    void updateCourseWorkoutCard(int elapsedSec);
+    void refreshCourseWorkoutProfile();
+    /// An interval's message: on the workout graph, and over the road on a course.
+    void showIntervalMessage(bool next, const QString &message);
     void adjustTargets(Interval interval);
 
     void sureYouWantToQuit();
