@@ -385,6 +385,14 @@ private:
     QWidget *m_overlay = nullptr;
     bool m_courseLoading = false;
     QElapsedTimer m_loadingClock;
+    // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
+    mutable QElapsedTimer m_sceneClock;
+    double sceneSec() const
+    {
+        if (!m_sceneClock.isValid())
+            m_sceneClock.start();
+        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
+    }
     QTimer *m_loadingTicks = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;

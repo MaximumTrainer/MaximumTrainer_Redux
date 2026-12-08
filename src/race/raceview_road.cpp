@@ -1006,28 +1006,53 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
 } // namespace
 
 namespace {
-// A fan at the roadside, feet at \a feet, facing the road along \a facing:
-// legs, body, arms, head, sometimes a cap or a flag. \a cheer, 0 to 1, raises
-// the arms over the head to wave (the flag with them) as riders go by.
+// A fan at the roadside, feet at \a feet, facing the road along \a facing,
+// drawn as a cartoon townsfolk: a big head with round eyes, a short body in
+// one of a few builds (regular, stout, tall and thin, a child, a long dress),
+// chunky shoes and mitten hands, a vest, belt or braces, a cap, beanie,
+// headscarf or hair. \a cheer, 0 to 1, raises the arms over the head to wave
+// (the flag with them) as riders go by.
 enum class FanDetail { Near, Middle, Far };
 enum class FanPart { Body, Arms, All };
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
                     double timeSec, FanDetail detail, FanPart part)
 {
-    static const std::array<QColor, 9> kShirts{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x2f, 0x6f, 0xd6),
-                                               QColor(0xf4, 0xf4, 0xf0), QColor(0x2e, 0x7d, 0x4f), QColor(0xe8, 0x7a, 0x2a),
-                                               QColor(0x8a, 0x3f, 0xb0), QColor(0x33, 0x36, 0x3d), QColor(0xe9, 0x5f, 0x9b)};
-    static const std::array<QColor, 4> kSkins{QColor(0xf1, 0xc8, 0xa5), QColor(0xd9, 0xa8, 0x82), QColor(0xa8, 0x72, 0x4c),
-                                              QColor(0x6e, 0x47, 0x2e)};
-    static const std::array<QColor, 4> kTrousers{QColor(0x2b, 0x3a, 0x55), QColor(0x3a, 0x3a, 0x3a), QColor(0x6b, 0x5a, 0x44),
-                                                 QColor(0x5b, 0x6f, 0x8a)};
+    static const std::array<QColor, 10> kShirts{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x4a, 0x86, 0xe0),
+                                                QColor(0xf4, 0xf0, 0xe4), QColor(0x3e, 0x9a, 0x5c), QColor(0xe8, 0x7a, 0x2a),
+                                                QColor(0x8a, 0x4f, 0xc0), QColor(0x9c, 0xc8, 0xf0), QColor(0xe9, 0x6f, 0x9b),
+                                                QColor(0x2e, 0xa8, 0xa0)};
+    static const std::array<QColor, 4> kSkins{QColor(0xf6, 0xd2, 0xb0), QColor(0xe0, 0xae, 0x86), QColor(0xab, 0x74, 0x4e),
+                                              QColor(0x70, 0x48, 0x30)};
+    static const std::array<QColor, 5> kTrousers{QColor(0x3a, 0x4a, 0x6a), QColor(0x4a, 0x40, 0x3a), QColor(0x7a, 0x62, 0x44),
+                                                 QColor(0x5b, 0x6f, 0x8a), QColor(0x6a, 0x5a, 0x4a)};
+    static const std::array<QColor, 5> kVests{QColor(0x3a, 0x3c, 0x44), QColor(0x6a, 0x48, 0x2e), QColor(0x2e, 0x4a, 0x7a),
+                                              QColor(0x7a, 0x2e, 0x2a), QColor(0x3e, 0x5a, 0x3a)};
+    static const std::array<QColor, 5> kHair{QColor(0x2a, 0x1e, 0x16), QColor(0x4a, 0x32, 0x20), QColor(0x8a, 0x56, 0x2a),
+                                             QColor(0xd8, 0xa8, 0x52), QColor(0xb0, 0xae, 0xaa)};
     const auto pick = [&](int salt, std::size_t count) {
         return static_cast<std::size_t>(scatter(seed, salt) * static_cast<double>(count)) % count;
     };
     const QColor shirt = kShirts.at(pick(1, kShirts.size()));
     const QColor skin = kSkins.at(pick(2, kSkins.size()));
     const QColor trousers = kTrousers.at(pick(3, kTrousers.size()));
-    const auto tall = static_cast<float>(0.92 + 0.14 * scatter(seed, 4));
+    const QColor hair = kHair.at(pick(16, kHair.size()));
+    const QColor ink(0x24, 0x1c, 0x18);
+    const QColor shoes(0x4a, 0x34, 0x26);
+
+    // The build: where the legs end and the shoulders are, how wide, how big the head.
+    enum class Build { Regular, Stout, Thin, Child };
+    const double buildRoll = scatter(seed, 17);
+    const Build build = buildRoll < 0.4 ? Build::Regular : buildRoll < 0.62 ? Build::Stout : buildRoll < 0.8 ? Build::Thin : Build::Child;
+    const bool child = build == Build::Child;
+    const bool dress = !child && build != Build::Thin && scatter(seed, 18) < 0.3;
+    struct Shape {
+        double hipUp, shoulderUp, hipR, chestR, legR, headR, armR;
+    };
+    const Shape shape = build == Build::Stout ? Shape{0.62, 1.22, 0.23, 0.25, 0.085, 0.17, 0.062}
+        : build == Build::Thin               ? Shape{0.88, 1.44, 0.13, 0.15, 0.055, 0.135, 0.046}
+        : child                              ? Shape{0.38, 0.76, 0.13, 0.14, 0.055, 0.17, 0.045}
+                                             : Shape{0.74, 1.3, 0.17, 0.19, 0.068, 0.155, 0.054};
+    const auto tall = static_cast<float>(0.94 + 0.1 * scatter(seed, 4));
     const QVector3D up(0, 1, 0);
     const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
     const bool near = detail == FanDetail::Near;
@@ -1036,86 +1061,182 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     auto at = [&](double alongM, double acrossM, double upM) {
         return feet + facing * static_cast<float>(alongM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM));
     };
+    const double headUp = shape.shoulderUp + shape.headR * 0.95;
+    const QVector3D head = at(0.01, 0, headUp);
     const bool body = part != FanPart::Arms;
-    // Far off, both legs as one, which nobody can tell apart at that size.
-    if (!body) {
-    } else if (far)
-        mesh.tube(at(0, 0, 0.02), at(0, 0, 0.86), 0.13, 0.15, trousers, sides);
-    else
-        for (const int leg : {-1, 1})
-            mesh.tube(at(0, leg * 0.09, 0.02), at(0, leg * 0.1, 0.86), 0.06, 0.075, trousers, sides);
     if (body) {
-        mesh.tube(at(0, 0, 0.84), at(0, 0, 1.4), 0.17, 0.18, shirt, near ? 8 : far ? 4 : 5);
-        const QVector3D head = at(0.01, 0, 1.58);
-        if (far)   // a few pixels high: a short prism reads as well as a ball
-            mesh.tube(head - up * 0.1f, head + up * 0.01f, 0.09, 0.105, skin, 3);
-        else
-            mesh.ball(head, 0.105, skin, up, 1.0, near);
-        // Cap or hair at every distance, so a head never changes as it comes closer.
-        static const std::array<QColor, 5> kHair{QColor(0x2a, 0x1e, 0x16), QColor(0x4a, 0x32, 0x20), QColor(0x7a, 0x52, 0x2e),
-                                                 QColor(0xc8, 0x9a, 0x52), QColor(0x9a, 0x9a, 0x96)};
-        const bool cap = scatter(seed, 5) < 0.3;
-        const bool hasHair = !cap && scatter(seed, 15) < 0.85;
-        const QColor crown = cap ? kShirts.at(pick(6, kShirts.size())) : kHair.at(pick(16, kHair.size()));
-        if (!far && cap)
-            mesh.ball(head + up * 0.05f, 0.112, crown, up, 0.6, near);
-        else if (!far && hasHair)
-            mesh.ball(head + up * 0.035f - facing * 0.018f, 0.108, crown, up, 0.75, near);
-        else if (cap || hasHair)   // the same crown from afar in a tenth of the triangles
-            mesh.tube(head + up * 0.01f - facing * 0.018f, head + up * 0.115f - facing * 0.018f, 0.11, 0.05, crown, far ? 3 : 5);
-        // A face towards the road, the same from as far as one is drawn: eyes, brows and a mouth.
-        const QColor ink(0x24, 0x1c, 0x18);
-        const QVector3D front = head + facing * 0.097f;
-        if (!far) {
-            for (const float eye : {-1.0f, 1.0f}) {
-                mesh.ball(front + side * (eye * 0.036f) + up * 0.018f, 0.014, ink, up, 1.0, false);
-                if (!cap)
-                    mesh.tube(front + side * (eye * 0.022f) + up * 0.046f - facing * 0.004f,
-                              front + side * (eye * 0.054f) + up * 0.04f - facing * 0.012f, 0.007, 0.006, ink, 3);
+        // Legs and shoes; a dress hides all but the shins.
+        if (far) {
+            mesh.tube(at(0, 0, 0.02), at(0, 0, shape.hipUp + 0.02), dress ? shape.hipR * 1.6 : shape.legR * 1.9,
+                      dress ? shape.hipR * 1.1 : shape.legR * 2.1, dress ? shirt : trousers, sides);
+        } else {
+            for (const int leg : {-1, 1}) {
+                const double across = leg * shape.hipR * 0.5;
+                const bool shorts = child && scatter(seed, 19) < 0.6;
+                if (shorts) {
+                    mesh.tube(at(0, across, 0.04), at(0, across, shape.hipUp * 0.55), shape.legR * 0.85, shape.legR * 0.9, skin, sides);
+                    mesh.tube(at(0, across, shape.hipUp * 0.5), at(0, across, shape.hipUp + 0.02), shape.legR * 1.25, shape.legR * 1.3, trousers, sides);
+                } else {
+                    mesh.tube(at(0, across, 0.04), at(0, across, shape.hipUp + 0.02), shape.legR * 0.95, shape.legR * 1.15,
+                              dress ? skin : trousers, sides);
+                }
+                if (near)
+                    mesh.tube(at(-0.03, across, 0.04), at(0.11, across, 0.04), shape.legR * 1.4, shape.legR * 1.2, shoes, 5);
             }
-            const float smile = cheer > 0.0 ? 0.012f : 0.004f;
-            const QVector3D mouth = front + up * -0.038f - facing * 0.004f;
-            mesh.tube(mouth - side * 0.026f + up * smile, mouth, 0.007, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
-            mesh.tube(mouth, mouth + side * 0.026f + up * smile, 0.008, 0.007, QColor(0x8a, 0x3a, 0x34), 3);
+        }
+        // The body: a barrel from hips to chest, round shoulders on top.
+        const QColor &coat = shirt;
+        if (dress && !far) {
+            mesh.tube(at(0, 0, shape.hipUp * 0.28), at(0, 0, shape.hipUp + 0.12), shape.hipR * 1.75, shape.hipR * 1.05, coat,
+                      near ? 9 : 5);
+        }
+        const double belly = build == Build::Stout ? 1.12 : 1.0;
+        const double middleUp = (shape.hipUp + shape.shoulderUp) / 2.0;
+        if (far) {
+            mesh.tube(at(0, 0, shape.hipUp - 0.02), at(0, 0, shape.shoulderUp - 0.05), shape.hipR * belly, shape.chestR, coat, 3);
+        } else {
+            mesh.tube(at(0, 0, shape.hipUp - 0.02), at(0, 0, middleUp), shape.hipR, shape.chestR * belly, coat, near ? 8 : 5);
+            mesh.tube(at(0, 0, middleUp), at(0, 0, shape.shoulderUp - 0.05), shape.chestR * belly, shape.chestR, coat, near ? 8 : 5);
+            if (near)
+                mesh.tube(at(0, 0, shape.shoulderUp - 0.05), at(0, 0, shape.shoulderUp + 0.02), shape.chestR, shape.chestR * 0.45, coat, 8);
+        }
+        // A vest open over the shirt, or braces, and a belt.
+        const double outfit = scatter(seed, 23);
+        const bool vest = !far && !dress && outfit < 0.4;
+        const bool braces = !far && !dress && !vest && outfit < 0.6;
+        if (vest) {
+            const QColor vestColour = kVests.at(pick(24, kVests.size()));
+            for (const int half : {-1, 1}) {
+                const double across = half * shape.chestR * 0.55;
+                mesh.tube(at(0.0, across, shape.hipUp + 0.02), at(0.0, across, shape.shoulderUp - 0.04), shape.hipR * 0.62,
+                          shape.chestR * 0.62, vestColour, sides);
+            }
+        } else if (braces) {
+            for (const int half : {-1, 1}) {
+                const double reach = shape.chestR * belly + 0.008;
+                mesh.tube(at(reach * 0.92, half * shape.chestR * 0.38, shape.hipUp + 0.04),
+                          at(shape.chestR * 0.7, half * shape.chestR * 0.42, shape.shoulderUp - 0.02), 0.014, 0.014, ink, 3);
+            }
+        }
+        if (near && !dress)
+            mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
+                      QColor(0x3a, 0x2a, 0x1e), sides + 2);
+        // The head: big, a touch egg-shaped.
+        if (far)
+            mesh.tube(head - up * (static_cast<float>(shape.headR) * 0.95f), head + up * (static_cast<float>(shape.headR) * 0.3f),
+                      shape.headR * 0.85, shape.headR, skin, 3);
+        else
+            mesh.ball(head, shape.headR, skin, up, 1.06, near);
+        // Hair, cap, beanie or headscarf at every distance, so a head never changes as it comes closer.
+        const double hat = scatter(seed, 5);
+        const bool scarf = dress && hat < 0.35;
+        const bool cap = !scarf && hat < 0.28;
+        const bool beanie = !scarf && !cap && hat < 0.42;
+        const bool bald = !scarf && !cap && !beanie && !child && scatter(seed, 15) > 0.88;
+        const auto headR = static_cast<float>(shape.headR);
+        const QColor crown = cap || beanie || scarf ? kShirts.at(pick(6, kShirts.size())) : hair;
+        if (far) {
+            if (!bald)
+                mesh.tube(head + up * (headR * 0.1f) - facing * (headR * 0.15f), head + up * (headR * 1.08f) - facing * (headR * 0.15f),
+                          shape.headR * 1.05, shape.headR * 0.45, crown, 3);
+        } else if (cap) {
+            mesh.ball(head + up * (headR * 0.32f), shape.headR * 1.04, crown, up, 0.62, false);
+            const QVector3D brim = head + up * (headR * 0.42f) + facing * (headR * 0.95f);
+            mesh.ball(brim, shape.headR * 0.62, crown, up, 0.12, false);
+        } else if (beanie) {
+            mesh.ball(head + up * (headR * 0.3f), shape.headR * 1.06, crown, up, 0.75, false);
+            if (near)
+                mesh.ball(head + up * (headR * 1.12f), shape.headR * 0.28, QColor(0xf4, 0xf0, 0xe4), up, 1.0, false);
+        } else if (scarf) {
+            mesh.ball(head + up * (headR * 0.22f) - facing * (headR * 0.12f), shape.headR * 1.08, crown, up, 0.85, false);
+            mesh.ball(head - facing * (headR * 1.0f) - up * (headR * 0.35f), shape.headR * 0.3, crown, up, 1.0, false);
+        } else if (!bald) {
+            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.07f), shape.headR * 1.05, hair, up, 0.74, false);
+            if (near && (dress || (child && scatter(seed, 25) < 0.5)))   // a bun
+                mesh.ball(head + up * (headR * 0.95f) - facing * (headR * 0.55f), shape.headR * 0.4, hair, up, 1.0, false);
+        } else {
+            for (const int ear : {-1, 1})   // a fringe of hair over the ears
+                mesh.ball(head + side * (static_cast<float>(ear) * headR * 0.82f) - facing * (headR * 0.25f), shape.headR * 0.38, hair,
+                          up, 1.0, false);
+        }
+        // The face, towards the road: big round eyes, brows, a nose, a mouth.
+        if (!far) {
+            const QVector3D front = head + facing * (headR * 0.9f);
+            const QColor white(0xfa, 0xf8, 0xf2);
+            for (const float eye : {-1.0f, 1.0f}) {
+                const QVector3D eyeAt = front + side * (eye * headR * 0.36f) + up * (headR * 0.08f) - facing * (headR * 0.06f);
+                if (near) {
+                    mesh.tube(eyeAt - facing * (headR * 0.04f), eyeAt + facing * (headR * 0.1f), shape.headR * 0.25, shape.headR * 0.22, white, 6);
+                    const QVector3D pupil = eyeAt + facing * (headR * 0.1f) + side * (eye * headR * -0.03f);
+                    mesh.tube(pupil, pupil + facing * (headR * 0.03f), shape.headR * 0.14, shape.headR * 0.12, ink, 5);
+                } else {   // a dot of ink from further off
+                    const QVector3D dot = eyeAt + facing * (headR * 0.08f);
+                    mesh.tube(dot - up * (headR * 0.12f), dot + up * (headR * 0.12f), shape.headR * 0.12, shape.headR * 0.12, ink, 3);
+                }
+                if (!cap && !beanie)
+                    mesh.tube(front + side * (eye * headR * 0.18f) + up * (headR * 0.38f) - facing * (headR * 0.04f),
+                              front + side * (eye * headR * 0.52f) + up * (headR * 0.33f) - facing * (headR * 0.12f),
+                              0.011, 0.009, build == Build::Stout ? hair.darker(130) : ink, 3);
+            }
+            const bool bigNose = !child && scatter(seed, 26) < 0.55;
+            if (near)
+                mesh.ball(front - up * (headR * 0.12f) + facing * (headR * 0.06f), shape.headR * (bigNose ? 0.22 : 0.13), skin.darker(108),
+                          up, 1.0, false);
+            if (!child && !dress && scatter(seed, 27) < 0.25)   // a moustache
+                mesh.tube(front - up * (headR * 0.3f) - side * (headR * 0.28f), front - up * (headR * 0.3f) + side * (headR * 0.28f),
+                          0.02, 0.02, hair.darker(120), 4);
+            const float smile = cheer > 0.0 ? headR * 0.1f : headR * 0.03f;
+            const QVector3D mouth = front - up * (headR * 0.45f) - facing * (headR * 0.08f);
+            mesh.tube(mouth - side * (headR * 0.18f) + up * smile, mouth, 0.008, 0.009, QColor(0x8a, 0x3a, 0x34), 3);
+            mesh.tube(mouth, mouth + side * (headR * 0.18f) + up * smile, 0.009, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
         }
     }
     if (part == FanPart::Body)
         return;
     // Waving: arms up and swaying, each fan in their own time; otherwise
-    // clapping now and then, or arms at the sides.
+    // clapping now and then, or hands on the hips or at the sides.
     const double wave = std::sin(timeSec * (5.0 + 2.0 * scatter(seed, 7)) + 6.0 * scatter(seed, 8));
     const bool clapper = !far && scatter(seed, 9) < 0.4;
     const bool flag = scatter(seed, 10) < 0.18;
+    const bool hipsHands = scatter(seed, 28) < 0.3;
+    const double shoulderAcross = shape.chestR + shape.armR * 0.6;
+    const double raisedUp = headUp + shape.headR + (child ? 0.15 : 0.25);
     for (const int arm : {-1, 1}) {
-        const QVector3D shoulder = at(0, arm * 0.2, 1.38);
+        const QVector3D shoulder = at(0, arm * shoulderAcross, shape.shoulderUp - 0.06);
         QVector3D hand;
-        // Some wave both arms, some one (the flag's), some only clap or watch.
+        bool akimbo = false;
         const double keen = scatter(seed, 11);
         if (cheer > 0.0 && (keen > 0.6 || (keen > 0.3 && arm > 0))) {
-            const QVector3D low = at(0.12, arm * 0.24, 0.85);
-            const QVector3D high = at(0.05, arm * (0.3 + 0.12 * wave), 2.0);
-            // Each in their own time as you come by.
+            const QVector3D low = at(0.12, arm * (shoulderAcross + 0.04), shape.hipUp + 0.1);
+            const QVector3D high = at(0.05, arm * (shoulderAcross + 0.1 + 0.12 * wave), raisedUp);
             const double raised = std::clamp(cheer * 1.6 - 0.6 * scatter(seed, 14), 0.0, 1.0);
             hand = low + (high - low) * static_cast<float>(raised);
         } else if (clapper || (cheer > 0.0 && keen > 0.15)) {
             const double clap = 0.5 + 0.5 * std::sin(timeSec * 9.0 + 6.0 * scatter(seed, 12));
-            hand = at(0.3, arm * (0.03 + 0.08 * clap), 1.2);
+            hand = at(shape.chestR + 0.14, arm * (0.03 + 0.08 * clap), (shape.hipUp + shape.shoulderUp) / 2.0 + 0.08);
+        } else if (hipsHands && !(flag && arm > 0)) {
+            hand = at(0.02, arm * (shape.hipR + 0.03), shape.hipUp + 0.08);
+            akimbo = true;
         } else {
-            hand = at(0.04, arm * 0.25, 0.82);
+            hand = at(0.04, arm * (shoulderAcross + 0.03), shape.hipUp + 0.02);
         }
         if (far) {
-            mesh.tube(shoulder, hand, 0.05, 0.04, shirt, sides);
+            mesh.tube(shoulder, hand, shape.armR * 1.1, shape.armR, shirt, sides);
         } else {
-            const QVector3D elbow = (shoulder + hand) / 2.0f + side * static_cast<float>(arm * 0.05) - up * 0.03f;
-            mesh.tube(shoulder, elbow, 0.05, 0.045, shirt, sides);
-            mesh.tube(elbow, hand, 0.042, 0.036, skin, sides);
+            const QVector3D elbow = akimbo ? at(-0.02, arm * (shoulderAcross + 0.16), (shape.hipUp + shape.shoulderUp) / 2.0)
+                                           : (shoulder + hand) / 2.0f + side * static_cast<float>(arm * 0.05) - up * 0.03f;
+            mesh.tube(shoulder, elbow, shape.armR * 1.15, shape.armR, shirt, sides);
+            mesh.tube(elbow, hand, shape.armR, shape.armR * 0.9, near && !child ? shirt : skin, sides);
+            if (near)   // a mitten of a hand
+                mesh.tube(hand - (hand - elbow).normalized() * static_cast<float>(shape.armR * 0.6),
+                          hand + (hand - elbow).normalized() * static_cast<float>(shape.armR * 1.6), shape.armR * 1.3, shape.armR * 1.1,
+                          skin.lighter(118), 5);
         }
         if (flag && arm > 0) {
             const QVector3D top = hand + up * 0.75f;
-            // Thick enough to see from afar, or the cloth floats over the fan.
             mesh.tube(hand, top, 0.03, 0.025, QColor(0x6a, 0x5a, 0x48), far ? 3 : 4);
             const QColor cloth = kShirts.at(pick(13, kShirts.size()));
-            const float flutter = static_cast<float>(0.08 * std::sin(timeSec * 7.0 + seed));
+            const float flutter = static_cast<float>(0.08 * std::sin(timeSec * 7.0 + static_cast<double>(seed)));
             const QVector3D tip = top + side * 0.55f + facing * flutter;
             const QVector3D tipLow = top - up * 0.38f + side * 0.55f + facing * flutter;
             const QVector3D low = top - up * 0.38f;
@@ -1892,7 +2013,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     if (flowering)
                         colour.setAlpha(static_cast<int>((drift > 0.0 || woods ? driftKind : scatter(key, 66)) * 2.999) * 60 + 20);
                     // Now and then a butterfly makes its home by a flower.
-                    if (!woods && flowering && scatter(key, 69) < 0.1) {
+                    if (!woods && !outer && flowering && scatter(key, 69) < 0.06) {
                         static const std::array<QColor, 5> kWings{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xf0, 0x8a, 0x2a),
                                                                   QColor(0x5a, 0x9c, 0xf0), QColor(0xf4, 0xf2, 0xe8)};
                         const QColor wing = kWings.at(static_cast<std::size_t>(scatter(key, 70) * 4.999));
@@ -2029,13 +2150,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.night = nightAt(daylight.sunElevationDeg);
     const double low = std::clamp(1.0 - daylight.sunElevationDeg / 20.0, 0.0, 1.0);   // redder near the horizon
     frame.sunColour = fade(QColor(0xff, 0xfb, 0xe8), QColor(0xff, 0xb0, 0x60), low);
-    // The clouds paintClouds draws, drifting with the race clock.
+    // The clouds paintClouds draws, drifting with the world's clock.
     frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
     frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
-    const double raceSec = m_race->elapsedSec();
+    const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
-        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + raceSec * 0.05, 360.0);
+        const double azimuth = std::fmod(scatter(seed, 31) * 360.0 + sceneSec * 0.05, 360.0);
         const double elevation = 2.0 + scatter(seed, 32) * 12.0;
         const double width = (5.0 + scatter(seed, 33) * 11.0) * (1.0 - elevation / 40.0);
         const double height = width * 0.22;
@@ -2682,6 +2803,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QVector3D fixedSpot(static_cast<float>(origin.x()), static_cast<float>(originElevation * kElevationScale),
                                   static_cast<float>(-origin.y()));
         RiderMesh fans(m_gpuRiders, 1.0);
+        const double fanSec = sceneSec();
         for (auto slot = static_cast<qint64>(std::ceil(from / kFanSpacingM)); slot * kFanSpacingM <= to; ++slot) {
             const double distance = static_cast<double>(slot) * kFanSpacingM;
             const double density = crowdAt(distance);
@@ -2751,7 +2873,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         // Near ones are inked round as seen from here: built afresh.
                         // The ink grows in as they come closer rather than switching on.
                         fans.ink(eye, 0.018f * std::clamp((18.0f - fromEyeM) / 8.0f, 0.0f, 1.0f));
-                        buildSpectator(fans, feet, facing, seed, cheer, raceSec, detail, FanPart::All);
+                        buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::All);
                     } else {
                         fans.ink(eye, 0.0f);
                         const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
@@ -2776,7 +2898,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             m_gpuRiders.append(vertex);
                         }
                         if (!still)
-                            buildSpectator(fans, feet, facing, seed, cheer, raceSec, detail, FanPart::Arms);
+                            buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
                     }
                 }
             }
