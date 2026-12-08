@@ -1866,8 +1866,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const double driftKind = woods ? 0.0
                         : scatter(static_cast<qint64>(std::floor(tuftMap.x() / 18.0)) * 92821
                                       + static_cast<qint64>(std::floor(tuftMap.y() / 18.0)) * 68917, 68);
-                    if (scatter(key, 65) < 0.06 + 0.55 * drift)
+                    const bool flowering = scatter(key, 65) < 0.06 + 0.55 * drift;
+                    if (flowering)
                         colour.setAlpha(static_cast<int>((drift > 0.0 || woods ? driftKind : scatter(key, 66)) * 2.999) * 60 + 20);
+                    // Now and then a butterfly makes its home by a flower.
+                    if (!woods && flowering && scatter(key, 69) < 0.1) {
+                        static const std::array<QColor, 5> kWings{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xf0, 0x8a, 0x2a),
+                                                                  QColor(0x5a, 0x9c, 0xf0), QColor(0xf4, 0xf2, 0xe8)};
+                        const QColor wing = kWings.at(static_cast<std::size_t>(scatter(key, 70) * 4.999));
+                        m_gpuButterflies.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                                                 static_cast<float>(land->heightAt(tuftMap)),
+                                                 static_cast<float>(scatter(key, 71) * 100.0), packColour(wing)});
+                    }
                 }
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                    static_cast<float>(elevationM),
@@ -1887,6 +1897,12 @@ const QVector<RaceView::GpuGrass> &RaceView::gpuGrass() const
 {
     gpuTrees();
     return m_gpuGrass;
+}
+
+const QVector<RaceView::GpuGrass> &RaceView::gpuButterflies() const
+{
+    gpuTrees();
+    return m_gpuButterflies;
 }
 
 QVector<QPair<quint32, quint32>> RaceView::gpuGrassRuns(double fromM, double toM) const

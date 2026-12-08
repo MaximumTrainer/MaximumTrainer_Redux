@@ -242,6 +242,11 @@ void CourseGpuView::releaseResources()
     m_gullVertexCount = 0;
     m_grassShape.reset();
     m_grassInstances.reset();
+    m_butterflyShape.reset();
+    m_butterflyInstances.reset();
+    m_butterflyVertexCount = 0;
+    m_butterflyCount = 0;
+    m_butterflyPipeline.reset();
     m_grassVertexCount = 0;
     if (m_pendingUploads) {
         m_pendingUploads->release();
@@ -466,6 +471,32 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_grassInstances->create();
     if (!grass.isEmpty())
         uploads->uploadStaticBuffer(m_grassInstances.get(), grass.constData());
+
+    // A butterfly: a thin dark body, a fore and a hind wing each side
+    // (butterfly.vert beats them about the body).
+    const QVector<RaceView::GpuGrass> &butterflies = m_view->gpuButterflies();
+    if (!butterflies.isEmpty()) {
+        QVector<GpuShapes::Vertex> butterfly;
+        auto face = [&butterfly](std::array<float, 3> a, std::array<float, 3> b, std::array<float, 3> c, quint32 rgba) {
+            for (const auto &corner : {a, b, c})
+                butterfly.append({corner[0], 0.0f, corner[2], 0.0f, 1.0f, 0.0f, rgba});
+        };
+        face({0.0f, 0.0f, 0.035f}, {0.007f, 0.0f, -0.04f}, {-0.007f, 0.0f, -0.04f}, 0U);
+        for (const float side : {-1.0f, 1.0f}) {
+            face({0.0f, 0.0f, 0.02f}, {side * 0.085f, 0.0f, 0.055f}, {side * 0.075f, 0.0f, -0.008f}, 0xffffffffU);
+            face({0.0f, 0.0f, 0.0f}, {side * 0.06f, 0.0f, -0.035f}, {side * 0.025f, 0.0f, -0.06f}, 0xffffffffU);
+        }
+        m_butterflyVertexCount = static_cast<quint32>(butterfly.size());
+        m_butterflyShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                                static_cast<quint32>(butterfly.size() * sizeof(GpuShapes::Vertex))));
+        m_butterflyShape->create();
+        uploads->uploadStaticBuffer(m_butterflyShape.get(), butterfly.constData());
+        m_butterflyCount = static_cast<quint32>(butterflies.size());
+        m_butterflyInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                                    static_cast<quint32>(butterflies.size() * sizeof(RaceView::GpuGrass))));
+        m_butterflyInstances->create();
+        uploads->uploadStaticBuffer(m_butterflyInstances.get(), butterflies.constData());
+    }
 
     // The buildings' triangles grouped by the 250 m square their first corner is in.
     QVector<RaceView::GpuBuildingVertex> buildings;
@@ -903,6 +934,17 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_grassPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_grassPipeline->create();
     m_sunGrass = sunPipeline(QStringLiteral("grass"), grassLayout);
+    m_butterflyPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_butterflyPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("butterfly.vert"))},
+                                          {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_butterflyPipeline->setVertexInputLayout(grassLayout);
+    m_butterflyPipeline->setShaderResourceBindings(ownBindings());
+    m_butterflyPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_butterflyPipeline->setSampleCount(sampleCount());
+    m_butterflyPipeline->setDepthTest(true);
+    m_butterflyPipeline->setDepthWrite(true);
+    m_butterflyPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_butterflyPipeline->create();
     QRhiVertexInputLayout gullLayout;
     gullLayout.setBindings({{sizeof(GpuShapes::Vertex)}});
     gullLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
@@ -1489,6 +1531,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setGraphicsPipeline(m_grassPipeline.get());
         commands->setShaderResources();
         drawGrass();
+    }
+    if (m_butterflyCount > 0) {
+        commands->setGraphicsPipeline(m_butterflyPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput butterflyInput[] = {{m_butterflyShape.get(), 0}, {m_butterflyInstances.get(), 0}};
+        commands->setVertexInput(0, 2, butterflyInput);
+        commands->draw(m_butterflyVertexCount, m_butterflyCount);
     }
     if (m_nearTreeTotal > 0 && m_treeShadowVertexCount > 0) {
         commands->setGraphicsPipeline(m_treeShadowPipeline.get());
