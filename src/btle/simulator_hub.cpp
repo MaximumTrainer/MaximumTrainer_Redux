@@ -74,12 +74,6 @@ void SimulatorHub::tick()
     if (m_secondaryPower)
         drift(m_secondaryOffset, m_secondaryOffsetDir, 3.0, -6.0, 8.0, 1.0);
 
-    // A gear up or down every 4 s (three up, three down).
-    ++m_secondsRidden;
-    constexpr int kShiftEverySec = 4;
-    if (!m_rowing && m_secondsRidden % kShiftEverySec == 0)
-        emit signal_shift((m_secondsRidden / kShiftEverySec) % 6 < 3 ? 1 : -1);
-
     emit signal_hr(m_userID,      static_cast<int>(m_hr));
     emit signal_cadence(m_userID, static_cast<int>(m_cadence));
     emit signal_speed(m_userID,   m_speed);

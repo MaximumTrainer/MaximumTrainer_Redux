@@ -44,8 +44,6 @@ signals:
     void signal_secondaryPower(int userID, int power);
     void signal_balance(int userID, int rightPedalPercentage); // L/R pedal balance, right pedal %
     void signal_oxygen(int userID, double smo2Percent, double thbGdL);
-    /// A gear up (+1) or down (-1) now and then, as a rider on a course would.
-    void signal_shift(int delta);
 
 public slots:
     // No-op stubs matching BtleHub/Hub slot signatures
@@ -70,7 +68,6 @@ private:
     double m_thb     =  13.0;   // tHb g/dL – typical value
     double m_balance =  48.0;   // right pedal % (left slightly stronger, typical)
     bool   m_secondaryPower = false;
-    int m_secondsRidden = 0;   // drives the shifts
     double m_secondaryOffset = 3.0;   // 2nd meter minus main, drifts between -6 and +8 W
 
     // Drift direction per channel (+1 / -1)
