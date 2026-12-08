@@ -87,6 +87,7 @@ private slots:
     void youFarStronger_rideThroughTheStartGrid();
     void sprinters_comePastYouAtTheLine();
     void bunch_spreadsAcrossTheRoad();
+    void bunch_movesTogetherLikeASchool();
     void strongBots_rideAwayFromTheBunch();
     void fasterWheelLeaving_isFollowedPastASlowerOne();
     void bunch_shelterCountsForHoldingItsWheels();
@@ -773,6 +774,41 @@ void TstRace::bunch_spreadsAcrossTheRoad()
         QVERIFY2(edgeShare < 0.2, qPrintable(what));
         QVERIFY2(meanDraft > 0.25, qPrintable(what));
     }
+}
+
+// Riders close together keep together, as a school of fish: the bunch stays
+// packed round its own middle and drifts across the road as one, rather than
+// each rider holding a line of their own.
+void TstRace::bunch_movesTogetherLikeASchool()
+{
+    RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+    for (quint32 seed = 1; seed <= 12; ++seed)
+        race.addBot(RaceBot(QStringLiteral("Bot"), 3.0, 74, seed));
+    race.setYourPower(3.0 * 74);
+    double lowest = 1e9;
+    double highest = -1e9;
+    double spreadTotal = 0.0;
+    int samples = 0;
+    while (race.elapsedSec() < 600) {
+        race.step(0.04);
+        if (race.elapsedSec() < 120 || static_cast<int>(race.elapsedSec() * 25) % 25 != 0)
+            continue;
+        double mean = 0.0;
+        for (const RaceSimulation::Rider &rider : race.riders())
+            mean += rider.lateralM;
+        mean /= race.riders().size();
+        double variance = 0.0;
+        for (const RaceSimulation::Rider &rider : race.riders())
+            variance += (rider.lateralM - mean) * (rider.lateralM - mean);
+        spreadTotal += std::sqrt(variance / race.riders().size());
+        lowest = std::min(lowest, mean);
+        highest = std::max(highest, mean);
+        ++samples;
+    }
+    const double spreadM = spreadTotal / samples;
+    const QString what = QStringLiteral("spread %1 m, the bunch's middle moved %2 m across").arg(spreadM, 0, 'f', 2).arg(highest - lowest, 0, 'f', 2);
+    QVERIFY2(spreadM < 0.6, qPrintable(what));
+    QVERIFY2(highest - lowest > 0.2, qPrintable(what));
 }
 
 void TstRace::ridersSideBySide_shelterNobody()

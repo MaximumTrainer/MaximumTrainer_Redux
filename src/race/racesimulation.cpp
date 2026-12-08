@@ -136,6 +136,44 @@ double RaceSimulation::laneOf(int riderIndex)
     return riderIndex == 0 ? 0.0 : kLanesM.at(static_cast<std::size_t>(riderIndex) % kLanesM.size());
 }
 
+// Where across the road the riders around one are, as a school of fish
+// sees its neighbours: those nearer along the road count more. None near: none.
+// For a bot, only the bots: you never move a bot.
+std::optional<double> RaceSimulation::groupCentreFor(int riderIndex) const
+{
+    constexpr double kBunchM = 25.0;
+    const Rider &me = m_riders.at(riderIndex);
+    double weighted = 0.0;
+    double weights = 0.0;
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const Rider &rider = m_riders.at(other);
+        const double apart = std::abs(rider.distanceM - me.distanceM);
+        // A bot never moves for you: it keeps to the bots around it.
+        if (other == riderIndex || rider.finishTimeSec || apart >= kBunchM || (!me.isYou && rider.isYou))
+            continue;
+        const double weight = 1.0 - apart / kBunchM;
+        weighted += weight * rider.lateralM;
+        weights += weight;
+    }
+    if (weights < 0.3)
+        return std::nullopt;
+    // The whole bunch drifts across the road together, the sway running back
+    // through it like a wave through a school.
+    constexpr double kSwayM = 0.9;
+    const double sway = kSwayM * std::sin(m_elapsedSec * 0.04 - me.distanceM * 0.005);
+    constexpr double kKeepOffEdgeM = 1.6;
+    return std::clamp(0.3 * weighted / weights + 0.7 * sway, -(kRoadHalfWidthM - kKeepOffEdgeM), kRoadHalfWidthM - kKeepOffEdgeM);
+}
+
+// A bot's lane within its bunch: its place in a tight few-abreast pack round
+// the bunch's middle, wherever that is on the road. Alone: its own lane.
+double RaceSimulation::groupLaneOf(int riderIndex) const
+{
+    constexpr double kPackedShare = 0.35;
+    const std::optional<double> centre = groupCentreFor(riderIndex);
+    return centre ? *centre + kPackedShare * laneOf(riderIndex) : laneOf(riderIndex);
+}
+
 bool RaceSimulation::inLine(int riderIndex, int otherIndex) const
 {
     return std::abs(m_riders.at(riderIndex).lateralM - m_riders.at(otherIndex).lateralM) < kInLineM;
@@ -278,7 +316,8 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
 // shelter, if nobody sits there already. Never sideways into a rider beside you.
 // You: straight in behind the nearest wheel within reach for its draft,
 // keeping to it unless another is clearly nearer (no swapping between two);
-// none near, you hold your line. Riders never block you (you ride through).
+// none near, you drift in with the bunch around you, or alone hold your line.
+// Riders never block you (you ride through).
 void RaceSimulation::steerYou(double dtSec)
 {
     constexpr double kFromM = 0.3;          // a wheel at least this far ahead
@@ -297,10 +336,13 @@ void RaceSimulation::steerYou(double dtSec)
             nearest = index;
     if (!usable(m_yourWheel) || (nearest >= 0 && gapTo(nearest) < gapTo(m_yourWheel) - kClearlyNearerM))
         m_yourWheel = nearest;
-    if (m_yourWheel < 0)
+    // No wheel to follow: drift in with the bunch around you, gently, or hold your line alone.
+    constexpr double kDriftInSec = 3.0;
+    const std::optional<double> bunch = m_yourWheel < 0 ? groupCentreFor(0) : std::nullopt;
+    if (m_yourWheel < 0 && !bunch)
         return;
-    const double target = std::clamp(m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
-    const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / kSteerEaseSec));
+    const double target = std::clamp(bunch ? *bunch : m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
+    const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / (bunch ? kDriftInSec : kSteerEaseSec)));
     me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -kSteerMps * dtSec, kSteerMps * dtSec),
                              -kRoadHalfWidthM, kRoadHalfWidthM);
 }
@@ -332,7 +374,7 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
         constexpr double kStepM = 0.25;
         constexpr int kSteps = static_cast<int>(2.0 * kRoadHalfWidthM / kStepM);
         // Round on the side of your own lane first, not always the same side.
-        const double towardLane = laneOf(riderIndex) >= me.lateralM ? 1.0 : -1.0;
+        const double towardLane = groupLaneOf(riderIndex) >= me.lateralM ? 1.0 : -1.0;
         for (int step = 0; step <= kSteps; ++step)
             for (const double lateral : {me.lateralM + towardLane * step * kStepM, me.lateralM - towardLane * step * kStepM})
                 if (std::abs(lateral) <= kRoadHalfWidthM && isFree(lateral, fromGapM, toGapM))
@@ -402,7 +444,7 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
         // On the wheel, to your lane's side of it as far as its full shelter goes.
         const double wheelLateral = m_riders.at(heldBehind).lateralM;
         target = me.isYou ? wheelLateral
-                          : wheelLateral + std::clamp(laneOf(riderIndex) - wheelLateral, -RacePhysics::kFullShelterSidewaysM,
+                          : wheelLateral + std::clamp(groupLaneOf(riderIndex) - wheelLateral, -RacePhysics::kFullShelterSidewaysM,
                                                       RacePhysics::kFullShelterSidewaysM);
     } else if (m_tuckingIn.at(riderIndex)) {
         // target set above
@@ -412,10 +454,13 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
     } else {
         // Nobody in front in your line: a rider ahead with an empty wheel, for
         // a bot the nearer its lane the better, sitting to that side of it
-        // within its shelter. No wheel worth it: hold your line.
-        const double lane = me.isYou ? me.lateralM : laneOf(riderIndex);
+        // within its shelter. No wheel worth it: a bot rides its place in the bunch,
+        // or alone holds its line.
+        const double lane = me.isYou ? me.lateralM : groupLaneOf(riderIndex);
         const double laneWeight = me.isYou ? 0.0 : kLaneWeight;
         const double leanM = me.isYou ? 0.0 : RacePhysics::kFullShelterSidewaysM;
+        if (!me.isYou && groupCentreFor(riderIndex))
+            target = lane;   // at the front: its place in the bunch
         double bestScore = kShelterSeekM;
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
