@@ -1795,6 +1795,28 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
+    // Leaves falling from the broadleaf trees by the road, from inside the crown.
+    for (qsizetype index = 0; index < m_gpuTrees.size(); ++index) {
+        const GpuTree &tree = m_gpuTrees.at(index);
+        const auto picture = static_cast<TreePicture>(static_cast<int>(tree.picture));
+        if (picture != TreePicture::BroadleafA && picture != TreePicture::BroadleafB && picture != TreePicture::Plane)
+            continue;
+        const QPointF treeMap(tree.eastM, tree.northM);
+        constexpr double kLeavesReachM = 20.0;
+        if (clearOfRoad(treeMap, kRoadHalfWidthM + kLeavesReachM))
+            continue;
+        static const std::array<QColor, 4> kLeaves{QColor(0x7f, 0xae, 0x3a), QColor(0xc8, 0xb4, 0x3a), QColor(0x9c, 0xb8, 0x4a),
+                                                   QColor(0xd0, 0x8a, 0x3a)};
+        for (int leaf = 0; leaf < 5; ++leaf) {
+            const qint64 leafKey = index * 5 + leaf;
+            const double angle = 6.2832 * scatter(leafKey, 80);
+            const double outM = tree.heightM * 0.22 * std::sqrt(scatter(leafKey, 81));
+            const QPointF from = treeMap + QPointF(std::cos(angle), std::sin(angle)) * outM;
+            m_gpuLeaves.append({static_cast<float>(from.x()), static_cast<float>(from.y()), tree.elevationM,
+                                static_cast<float>(tree.heightM * (0.45 + 0.2 * scatter(leafKey, 82))),
+                                packColour(kLeaves.at(static_cast<std::size_t>(scatter(leafKey, 83) * 3.999)))});
+        }
+    }
     // Delineator posts every 50 m along open roads, as in the Alps and
     // Provence; none on closed park loops, in towns or beside a barrier.
     const auto firstPost = static_cast<qint64>(std::ceil(fromDistance / kPostSpacingM));
@@ -1937,6 +1959,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     // none in town, on water, rock or snow. On the verge they stand at the
     // road's height, beyond it on the real ground.
     m_grassFromM = fromDistance;
+    // Herds only out in the country (not in a city's park); by the
+    // Mediterranean sheep and goats rather than cows.
+    const HouseStyle herdStyle = houseStyleNamed(land->houseStyle());
+    const bool herdsHere = herdStyle != HouseStyle::Paris && herdStyle != HouseStyle::NewYork && herdStyle != HouseStyle::Montreal;
+    const bool mediterranean = herdStyle == HouseStyle::Riviera || herdStyle == HouseStyle::Provence;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
     for (qint64 metre = 0; metre < grassMetres; ++metre) {
@@ -1958,6 +1985,48 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 m_gpuGroundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
                                          static_cast<float>(land->heightAt(home)),
                                          static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), 0U});
+        }
+        // Now and then a herd grazing out in the fields: cows on farmland and
+        // low meadows, sheep on high meadows and scrub, goats on bare rock.
+        for (const int side : {-1, 1}) {
+            const qint64 herdKey = metre * 2 + (side > 0 ? 1 : 0) + (qint64{1} << 41);
+            if (!herdsHere || scatter(herdKey, 90) >= 0.002)
+                continue;
+            const QPointF middle = mapPoint(along, side * (kRoadHalfWidthM + 15.0 + 30.0 * scatter(herdKey, 91)));
+            const Cover herdCover = land->coverAt(middle);
+            const double herdHighM = land->heightAt(middle);
+            int species = -1;
+            if (herdCover == Cover::Farmland || ((herdCover == Cover::Meadow || herdCover == Cover::Unknown) && herdHighM < 700.0))
+                species = 0;
+            else if (herdCover == Cover::Meadow || herdCover == Cover::Unknown || herdCover == Cover::Scrub)
+                species = 1;
+            else if (herdCover == Cover::Rock || herdCover == Cover::Limestone)
+                species = 2;
+            if (species == 0 && mediterranean)
+                species = scatter(herdKey, 98) < 0.6 ? 1 : 2;
+            if (species < 0)
+                continue;
+            static const std::array<QColor, 4> kCowCoats{QColor(0xf2, 0xee, 0xe6), QColor(0x8a, 0x56, 0x34), QColor(0xe6, 0xd2, 0xae),
+                                                         QColor(0xf2, 0xee, 0xe6)};
+            static const std::array<QColor, 3> kGoatCoats{QColor(0x7a, 0x56, 0x3a), QColor(0xee, 0xea, 0xe2), QColor(0x4a, 0x3a, 0x30)};
+            const int herd = 3 + static_cast<int>(scatter(herdKey, 92) * 5.999);
+            for (int animal = 0; animal < herd; ++animal) {
+                const qint64 animalKey = herdKey * 11 + animal;
+                const double angle = 6.2832 * scatter(animalKey, 93);
+                const double outM = 2.0 + 9.0 * std::sqrt(scatter(animalKey, 94));
+                const QPointF spot = middle + QPointF(std::cos(angle), std::sin(angle)) * outM;
+                const Cover here = land->coverAt(spot);
+                if (here == Cover::Water || here == Cover::Town || here == Cover::Forest || here == Cover::Conifer || here == Cover::Snow
+                    || land->nearBuilding(spot, 4.0) || !clearOfRoad(onFirstLap(along, spot), kRoadHalfWidthM + 6.0))
+                    continue;
+                QColor coat = species == 0 ? kCowCoats.at(static_cast<std::size_t>(scatter(animalKey, 95) * 3.999))
+                    : species == 1         ? QColor(0xee, 0xe6, 0xd4)
+                                           : kGoatCoats.at(static_cast<std::size_t>(scatter(animalKey, 95) * 2.999));
+                if (species == 0 && coat.red() > 0xf0 && scatter(animalKey, 96) < 0.7)
+                    coat.setAlpha(120);   // black and white
+                m_gpuAnimals.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(land->heightAt(spot)),
+                                     static_cast<float>(species + 0.01 + 0.98 * scatter(animalKey, 97)), packColour(coat)});
+            }
         }
         for (const int side : {-1, 1})
             for (int tuft = 0; tuft < kGrassTuftsPerMetre + kOuterTuftsPerMetre; ++tuft) {
@@ -2016,6 +2085,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const bool flowering = scatter(key, 65) < 0.06 + 0.55 * drift;
                     if (flowering)
                         colour.setAlpha(static_cast<int>((drift > 0.0 || woods ? driftKind : scatter(key, 66)) * 2.999) * 60 + 20);
+                    // Petals a gust lifts off a drift.
+                    if (!woods && !outer && flowering && drift > 0.0 && scatter(key, 84) < 0.03) {
+                        static const std::array<QColor, 3> kPetals{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xb4, 0x9c, 0xf0)};
+                        m_gpuLeaves.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                                            static_cast<float>(land->heightAt(tuftMap)), -1.0f,
+                                            packColour(kPetals.at(static_cast<std::size_t>(driftKind * 2.999)))});
+                    }
                     // Now and then a butterfly makes its home by a flower.
                     if (!woods && !outer && flowering && scatter(key, 69) < 0.06) {
                         static const std::array<QColor, 5> kWings{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xf0, 0x8a, 0x2a),
@@ -2056,6 +2132,18 @@ const QVector<RaceView::GpuGrass> &RaceView::gpuGroundBirds() const
 {
     gpuTrees();
     return m_gpuGroundBirds;
+}
+
+const QVector<RaceView::GpuGrass> &RaceView::gpuLeaves() const
+{
+    gpuTrees();
+    return m_gpuLeaves;
+}
+
+const QVector<RaceView::GpuGrass> &RaceView::gpuAnimals() const
+{
+    gpuTrees();
+    return m_gpuAnimals;
 }
 
 QVector<QPair<quint32, quint32>> RaceView::gpuGrassRuns(double fromM, double toM) const

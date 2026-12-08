@@ -5,6 +5,8 @@
         <file alias="gull.vert.qsb">shaders/gull.vert.qsb</file>
         <file alias="butterfly.vert.qsb">shaders/butterfly.vert.qsb</file>
         <file alias="groundbird.vert.qsb">shaders/groundbird.vert.qsb</file>
+        <file alias="leaf.vert.qsb">shaders/leaf.vert.qsb</file>
+        <file alias="animal.vert.qsb">shaders/animal.vert.qsb</file>
         <file alias="treeoutline.vert.qsb">shaders/treeoutline.vert.qsb</file>
         <file alias="sky.frag.qsb">shaders/sky.frag.qsb</file>
         <file alias="light.frag.qsb">shaders/light.frag.qsb</file>

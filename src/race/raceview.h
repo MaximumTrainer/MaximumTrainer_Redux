@@ -256,6 +256,14 @@ public:
     /// Birds on the verge, startled up as you come by (a GpuGrass each:
     /// heightM holds its own seed).
     const QVector<GpuGrass> &gpuGroundBirds() const;
+    /// Leaves falling in the woods by the road and petals lifted off the
+    /// flower drifts (a GpuGrass each: heightM the crown's height for a leaf,
+    /// below 0 for a petal; rgba its colour).
+    const QVector<GpuGrass> &gpuLeaves() const;
+    /// Cows, sheep and goats out in the fields (a GpuGrass each: heightM the
+    /// species, 0 cow, 1 sheep, 2 goat, plus its own seed as the fraction;
+    /// rgba its coat, alpha below 255 patched black and white).
+    const QVector<GpuGrass> &gpuAnimals() const;
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
@@ -348,6 +356,8 @@ private:
     mutable QVector<GpuGrass> m_gpuGrass;
     mutable QVector<GpuGrass> m_gpuButterflies;
     mutable QVector<GpuGrass> m_gpuGroundBirds;
+    mutable QVector<GpuGrass> m_gpuLeaves;
+    mutable QVector<GpuGrass> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
     /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.

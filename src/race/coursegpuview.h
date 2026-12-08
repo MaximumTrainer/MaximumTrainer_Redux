@@ -108,6 +108,15 @@ private:
     std::unique_ptr<QRhiBuffer> m_groundBirdInstances;
     quint32 m_groundBirdCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_groundBirdPipeline;
+    std::unique_ptr<QRhiBuffer> m_leafShape;
+    std::unique_ptr<QRhiBuffer> m_leafInstances;
+    quint32 m_leafCount = 0;
+    std::unique_ptr<QRhiGraphicsPipeline> m_leafPipeline;
+    std::unique_ptr<QRhiBuffer> m_animalShape;
+    std::unique_ptr<QRhiBuffer> m_animalInstances;
+    std::array<quint32, 4> m_animalFirstVertex{};     // per species, and the end
+    std::array<quint32, 4> m_animalFirstInstance{};
+    std::unique_ptr<QRhiGraphicsPipeline> m_animalPipeline;
     quint32 m_grassVertexCount = 0;
     QElapsedTimer m_windClock;
     std::array<float, 4> m_birds{};   // frame.glsl birds
