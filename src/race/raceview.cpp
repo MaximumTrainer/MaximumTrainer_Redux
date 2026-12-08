@@ -1,5 +1,7 @@
 #include "raceview.h"
 
+#include "apptheme.h"
+
 #include "courserecords.h"
 #include "powerzones.h"
 #include "racecolours.h"
@@ -156,6 +158,8 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
     setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves
+    // One look in either theme: the panels sit on the scenery, not on the window.
+    setPalette(AppTheme::darkPalette());
 
     const QVector<RaceCourse::Point> &points = m_race->course().points();
     const double originLat = points.constFirst().latitude;
@@ -979,6 +983,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
                              Qt::AlignLeft | Qt::AlignVCenter, cell.unit);
         }
         double subTop = valueBox.bottom();
+        if (index == 1)
+            paintGearButtons(painter, QPointF(box.center().x(), valueBox.bottom() + 6));
         if (index == 0 && !m_zoneSeconds.isEmpty()) {
             const double barWidth = std::min(120.0, box.width() - 24);
             paintZoneShareBar(painter, QRectF(box.center().x() - barWidth / 2, valueBox.bottom() - 4, barWidth, 7));
@@ -1000,41 +1006,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     draftFont.setPointSizeF(font().pointSizeF() * 1.3);
     draftFont.setBold(inDraft);
     painter.setFont(draftFont);
-    QRectF draftCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
-    if (m_gearVisible) {
-        // The gear sits at the end of the draft line: ▼ Gear 7/24 ▲.
-        constexpr double kButton = 26.0;
-        QFont gearFont = font();
-        gearFont.setBold(true);
-        const QString gearText = tr("Gear %1/%2").arg(m_gear).arg(m_gearCount);
-        const double labelWidth = QFontMetricsF(gearFont).horizontalAdvance(tr("Gear %1/%2").arg(88).arg(88)) + 12;
-        const double right = card.right() - 12;
-        const double middle = draftCell.center().y();
-        m_gearUpRect = QRectF(right - kButton, middle - kButton / 2, kButton, kButton);
-        const QRectF label(m_gearUpRect.left() - labelWidth, middle - kButton / 2, labelWidth, kButton);
-        m_gearDownRect = QRectF(label.left() - kButton, middle - kButton / 2, kButton, kButton);
-        const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        constexpr qint64 kFlashMs = 350;
-        auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
-            const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kFlashMs;
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
-            painter.drawRoundedRect(button, 6, 6);
-            painter.setFont(font());
-            painter.setPen(lit ? QColor(0x1d, 0x1d, 0x1d) : palette().color(QPalette::Text));
-            painter.drawText(button, Qt::AlignCenter, arrow);
-        };
-        drawButton(m_gearDownRect, QStringLiteral("\u25bc"), -1);
-        drawButton(m_gearUpRect, QStringLiteral("\u25b2"), 1);
-        painter.setFont(gearFont);
-        painter.setPen(palette().color(QPalette::Text));
-        painter.drawText(label, Qt::AlignCenter, gearText);
-        draftCell.setRight(m_gearDownRect.left() - 8);
-        painter.setFont(draftFont);
-    } else {
-        m_gearUpRect = QRectF();
-        m_gearDownRect = QRectF();
-    }
+    const QRectF draftCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
     if (inDraft) {
         painter.setPen(kDraft);
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
@@ -1287,7 +1259,7 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
         rowFont.setBold(rider.isYou);
         // Always light: the rows sit on the scenery in either theme.
         const QColor text = Qt::white;
-        const QColor muted = rider.isYou ? QColor(Qt::white) : QColor(0xc9, 0xd1, 0xdb);
+        const QColor muted = rider.isYou ? QColor(Qt::white) : QColor(0xee, 0xf1, 0xf5);
         constexpr double kGapWidth = 54.0;
         constexpr double kWkgWidth = 62.0;
         const QRectF gapCell(row.right() - 8 - kGapWidth, row.top(), kGapWidth, row.height());
@@ -1923,4 +1895,39 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
         textWithShadow(stationRow, Qt::AlignRight | Qt::AlignVCenter, station, Qt::white);
     }
     painter.restore();
+}
+
+void RaceView::paintGearButtons(QPainter &painter, const QPointF &centre) const
+{
+    // ▼ Gear 7/24 ▲ under the cadence, level with the zone bar under the power.
+    if (!m_gearVisible) {
+        m_gearUpRect = QRectF();
+        m_gearDownRect = QRectF();
+        return;
+    }
+    constexpr double kButton = 24.0;
+    QFont gearFont = font();
+    gearFont.setBold(true);
+    const QString gearText = tr("Gear %1/%2").arg(m_gear).arg(m_gearCount);
+    const double labelWidth = QFontMetricsF(gearFont).horizontalAdvance(tr("Gear %1/%2").arg(88).arg(88)) + 8;
+    const double left = centre.x() - (labelWidth + 2 * kButton) / 2;
+    m_gearDownRect = QRectF(left, centre.y() - kButton / 2, kButton, kButton);
+    const QRectF label(m_gearDownRect.right(), m_gearDownRect.top(), labelWidth, kButton);
+    m_gearUpRect = QRectF(label.right(), m_gearDownRect.top(), kButton, kButton);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr qint64 kFlashMs = 350;
+    auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
+        const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kFlashMs;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
+        painter.drawRoundedRect(button, 6, 6);
+        painter.setFont(font());
+        painter.setPen(lit ? QColor(0x1d, 0x1d, 0x1d) : palette().color(QPalette::Text));
+        painter.drawText(button, Qt::AlignCenter, arrow);
+    };
+    drawButton(m_gearDownRect, QStringLiteral("▼"), -1);
+    drawButton(m_gearUpRect, QStringLiteral("▲"), 1);
+    painter.setFont(gearFont);
+    painter.setPen(palette().color(QPalette::Text));
+    painter.drawText(label, Qt::AlignCenter, gearText);
 }

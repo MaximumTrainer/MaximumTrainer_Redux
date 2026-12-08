@@ -372,6 +372,7 @@ private:
     QRectF progressPanelRect(const QRectF &mapArea) const;
     void updateDisplayOrder();
     void paintTopBar(QPainter &painter, const QRectF &mapArea) const;
+    void paintGearButtons(QPainter &painter, const QPointF &centre) const;
     /// The grade shown where you ride (dashboard and profile alike): the
     /// road's over 40 m round you, so it reads steadily without lagging.
     double shownGrade(double distanceM) const;
