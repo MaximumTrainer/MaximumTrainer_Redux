@@ -183,6 +183,7 @@ void CourseGpuView::releaseResources()
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
     m_riderPipeline.reset();
+    m_lightPipeline.reset();
     m_shadowPipeline.reset();
     m_landmarkPipeline.reset();
     m_landmarkVertices.reset();
@@ -697,6 +698,24 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     riderBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
     m_riderPipeline->setTargetBlends({riderBlend});
     m_riderPipeline->create();
+    m_lightPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_lightPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},
+                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("light.frag"))}});
+    m_lightPipeline->setVertexInputLayout(meshLayout);
+    m_lightPipeline->setShaderResourceBindings(ownBindings());
+    m_lightPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_lightPipeline->setSampleCount(sampleCount());
+    m_lightPipeline->setDepthTest(true);
+    m_lightPipeline->setDepthWrite(false);
+    m_lightPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    QRhiGraphicsPipeline::TargetBlend added;
+    added.enable = true;
+    added.srcColor = QRhiGraphicsPipeline::One;
+    added.dstColor = QRhiGraphicsPipeline::One;
+    added.srcAlpha = QRhiGraphicsPipeline::Zero;
+    added.dstAlpha = QRhiGraphicsPipeline::One;
+    m_lightPipeline->setTargetBlends({added});
+    m_lightPipeline->create();
     m_sunRiders = sunPipeline(QStringLiteral("world"), meshLayout);
     // Their shadows: each pixel of the road darkened once, however many fall on it.
     m_shadowPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -1475,12 +1494,20 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &panelInput);
         commands->draw(panelCount);
     }
-    if (riderCount > shadowCount) {
+    const auto shaftCount = static_cast<quint32>(m_view->gpuLightShaftVertices());
+    if (riderCount > shadowCount + shaftCount) {
         commands->setGraphicsPipeline(m_riderPipeline.get());
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
-        commands->draw(riderCount - shadowCount, 1, shadowCount);
+        commands->draw(riderCount - shadowCount - shaftCount, 1, shadowCount);
+    }
+    if (shaftCount > 0) {
+        commands->setGraphicsPipeline(m_lightPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput shaftInput(m_riderVertices.get(), 0);
+        commands->setVertexInput(0, 1, &shaftInput);
+        commands->draw(shaftCount, 1, riderCount - shaftCount);
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());

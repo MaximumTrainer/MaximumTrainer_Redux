@@ -33,12 +33,18 @@ void main()
         float joint = paintedStep(0.44, max(within.x * 0.67, within.y)) * shown;
         colour *= (0.94 + 0.12 * hash12(floor(flag)) * shown) * (1.0 - 0.22 * joint);
     } else if (kind < 254.5) {
-        // Asphalt: crisp darker patches where it was mended, and fine grain close by.
-        float mended = paintedStep(0.74, valueNoise(vMap / vec2(1.3, 2.9) + 1.7)) * (1.0 - smoothstep(0.4, 2.0, pixelM));
+        // Asphalt: mended patches of fresher, blacker tar with a pale seam
+        // round them (so they read as repairs, not as shade), and fine grain close by.
+        float patchNoise = valueNoise(vMap / vec2(1.3, 2.9) + 1.7);
+        float patchShown = 1.0 - smoothstep(0.4, 2.0, pixelM);
+        float mended = paintedStep(0.79, patchNoise) * patchShown;
+        float seam = (paintedStep(0.775, patchNoise) - paintedStep(0.79, patchNoise)) * patchShown;
         float worn = paintedStep(0.66, valueNoise(vMap / 5.0 + 6.1)) * (1.0 - smoothstep(1.0, 4.0, pixelM));
         float grain = 0.5 * valueNoise(vMap / 0.21) + 0.5 * valueNoise(vMap / 0.09 + 4.4);
         float grainShown = 1.0 - smoothstep(0.03, 0.2, pixelM);
-        colour *= (1.0 - 0.07 * mended) * (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
+        colour = mix(colour, colour * vec3(0.87, 0.86, 0.85), mended);
+        colour = mix(colour, colour * 1.14, 0.8 * seam);
+        colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
     fragColour = vec4(sunShaded(colour, sunLit(vSunMap)), 1.0);
 }
