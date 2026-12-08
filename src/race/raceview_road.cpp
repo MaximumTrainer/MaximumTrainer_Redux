@@ -1816,6 +1816,26 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         if (metre % static_cast<qint64>(kGrassBucketM) == 0)
             m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
         const double along = fromDistance + static_cast<double>(metre);
+        // Now and then a few birds out in the open at the road's edge, beside
+        // open land (in the grass they would be hidden), startled up as you come.
+        for (const int side : {-1, 1}) {
+            const qint64 spotKey = metre * 2 + (side > 0 ? 1 : 0);
+            if (scatter(spotKey, 72) >= 0.06)
+                continue;
+            const Cover beside = land->coverAt(mapPoint(along, side * (kRoadHalfWidthM + 3.0)));
+            if (beside != Cover::Meadow && beside != Cover::Park && beside != Cover::Farmland && beside != Cover::Unknown
+                && beside != Cover::Scrub && beside != Cover::Vineyard)
+                continue;
+            const double roadHereM = course.elevationAt(std::clamp(along, firstDistance, lastDistance));
+            const int flock = 2 + static_cast<int>(scatter(spotKey, 73) * 2.999);
+            for (int bird = 0; bird < flock; ++bird) {
+                const qint64 birdKey = spotKey * 7 + bird;
+                const QPointF spot = mapPoint(along + (scatter(birdKey, 74) - 0.5) * 2.0,
+                                              side * (kRoadHalfWidthM - 0.9 + 1.2 * scatter(birdKey, 75)));
+                m_gpuGroundBirds.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(roadHereM),
+                                         static_cast<float>(scatter(birdKey, 76) * 100.0), 0U});
+            }
+        }
         for (const int side : {-1, 1})
             for (int tuft = 0; tuft < kGrassTuftsPerMetre; ++tuft) {
                 const qint64 key = (metre * 2 + (side > 0 ? 1 : 0)) * kGrassTuftsPerMetre + tuft;
@@ -1903,6 +1923,12 @@ const QVector<RaceView::GpuGrass> &RaceView::gpuButterflies() const
 {
     gpuTrees();
     return m_gpuButterflies;
+}
+
+const QVector<RaceView::GpuGrass> &RaceView::gpuGroundBirds() const
+{
+    gpuTrees();
+    return m_gpuGroundBirds;
 }
 
 QVector<QPair<quint32, quint32>> RaceView::gpuGrassRuns(double fromM, double toM) const

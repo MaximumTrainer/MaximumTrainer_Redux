@@ -247,6 +247,9 @@ void CourseGpuView::releaseResources()
     m_butterflyVertexCount = 0;
     m_butterflyCount = 0;
     m_butterflyPipeline.reset();
+    m_groundBirdInstances.reset();
+    m_groundBirdCount = 0;
+    m_groundBirdPipeline.reset();
     m_grassVertexCount = 0;
     if (m_pendingUploads) {
         m_pendingUploads->release();
@@ -496,6 +499,14 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                     static_cast<quint32>(butterflies.size() * sizeof(RaceView::GpuGrass))));
         m_butterflyInstances->create();
         uploads->uploadStaticBuffer(m_butterflyInstances.get(), butterflies.constData());
+    }
+    const QVector<RaceView::GpuGrass> &groundBirds = m_view->gpuGroundBirds();
+    if (!groundBirds.isEmpty() && m_gullVertexCount > 0) {
+        m_groundBirdCount = static_cast<quint32>(groundBirds.size());
+        m_groundBirdInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                                     static_cast<quint32>(groundBirds.size() * sizeof(RaceView::GpuGrass))));
+        m_groundBirdInstances->create();
+        uploads->uploadStaticBuffer(m_groundBirdInstances.get(), groundBirds.constData());
     }
 
     // The buildings' triangles grouped by the 250 m square their first corner is in.
@@ -945,6 +956,17 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_butterflyPipeline->setDepthWrite(true);
     m_butterflyPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_butterflyPipeline->create();
+    m_groundBirdPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_groundBirdPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("groundbird.vert"))},
+                                           {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_groundBirdPipeline->setVertexInputLayout(grassLayout);
+    m_groundBirdPipeline->setShaderResourceBindings(ownBindings());
+    m_groundBirdPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_groundBirdPipeline->setSampleCount(sampleCount());
+    m_groundBirdPipeline->setDepthTest(true);
+    m_groundBirdPipeline->setDepthWrite(true);
+    m_groundBirdPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_groundBirdPipeline->create();
     QRhiVertexInputLayout gullLayout;
     gullLayout.setBindings({{sizeof(GpuShapes::Vertex)}});
     gullLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
@@ -1538,6 +1560,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput butterflyInput[] = {{m_butterflyShape.get(), 0}, {m_butterflyInstances.get(), 0}};
         commands->setVertexInput(0, 2, butterflyInput);
         commands->draw(m_butterflyVertexCount, m_butterflyCount);
+    }
+    if (m_groundBirdCount > 0) {
+        commands->setGraphicsPipeline(m_groundBirdPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput birdInput[] = {{m_gullShape.get(), 0}, {m_groundBirdInstances.get(), 0}};
+        commands->setVertexInput(0, 2, birdInput);
+        commands->draw(m_gullVertexCount, m_groundBirdCount);
     }
     if (m_nearTreeTotal > 0 && m_treeShadowVertexCount > 0) {
         commands->setGraphicsPipeline(m_treeShadowPipeline.get());
