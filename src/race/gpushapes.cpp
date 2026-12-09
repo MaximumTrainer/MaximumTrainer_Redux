@@ -679,8 +679,15 @@ QVector<Vertex> tree(int kind, bool near)
     case 8:
         palm(shapes, near);
         break;
-    default:
+    case 9:
         birch(shapes, near);
+        break;
+    case 10:   // a larch: fresh pale needles, thin open tiers
+        conifer(shapes, near, QColor(0x7d, 0x9c, 0x3e), 0.72f, 17);
+        break;
+    default:   // a lime: a dark trunk, a tall dense rounded crown
+        broadleaf(shapes, near, QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0},
+                  QVector3D(0.3f, 0.36f, 0.3f), 61);
         break;
     }
     // The alpha byte says which: the shader shows the near shape close up, the other far away.
@@ -715,6 +722,17 @@ QVector<Vertex> prop(int kind)
         shapes.tube({-0.6f, 0.68f, 0}, {0.6f, 0.68f, 0}, 0.68f, 0.68f, straw, 12);
         shapes.tube({0.6f, 0.68f, 0}, {0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
         shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
+    } else if (kind == 6) {
+        // A small sailing boat at its mooring, its hull half in the water.
+        const QColor hull(0xf2, 0xf0, 0xea);
+        const QColor stripe(0x2f, 0x5d, 0x8c);
+        constexpr float s = 1.5f;   // a 7 m yacht
+        shapes.tube({-2.2f * s, 0.25f * s, 0}, {1.4f * s, 0.3f * s, 0}, 0.85f * s, 0.75f * s, hull, 10);
+        shapes.tube({1.4f * s, 0.3f * s, 0}, {2.6f * s, 0.45f * s, 0}, 0.75f * s, 0.06f * s, hull, 10);
+        shapes.tube({-2.25f * s, 0.62f * s, 0}, {1.5f * s, 0.66f * s, 0}, 0.62f * s, 0.55f * s, stripe, 10);
+        shapes.box({-0.6f * s, 0.95f * s, 0}, {1.6f * s, 0.45f * s, 0.9f * s}, QColor(0xe4, 0xdf, 0xd2));
+        shapes.tube({0.3f * s, 0.95f * s, 0}, {0.3f * s, 7.5f * s, 0}, 0.05f * s, 0.035f * s, QColor(0xc8, 0xcc, 0xd0), 5);
+        shapes.tube({0.3f * s, 1.6f * s, 0}, {-2.0f * s, 1.6f * s, 0}, 0.06f * s, 0.06f * s, stripe, 5);
     } else {
         // A café table under its parasol, a chair either side.
         const bool red = kind == 4;

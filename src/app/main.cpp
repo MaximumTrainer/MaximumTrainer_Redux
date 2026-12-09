@@ -408,7 +408,10 @@ int main(int argc, char *argv[]) {
         constexpr double kRideOnSec = 40.0;
         constexpr double kHoldAtLineSec = 4.0;
         RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
-        for (const RaceBot &bot : RaceBot::defaultField(42)) race.addBot(bot);
+        RaceBot::FieldSettings field;
+        if (qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS") > 0)
+            field.count = std::min(RaceBot::kMaxBots, qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS"));
+        for (const RaceBot &bot : RaceBot::field(field, 42)) race.addBot(bot);
         if (qEnvironmentVariableIsSet("MT_PREVIEW_GHOST")) {
             RaceSimulation best(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
             const double ghostWattsPerKg = qEnvironmentVariable("MT_PREVIEW_GHOST").toDouble();
