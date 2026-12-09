@@ -28,6 +28,7 @@ layout(std140, binding = 0) uniform Frame {
     vec4 cascadeDepth;     // each cascade's depth a metre
     vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the sun's own pass (z)
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
+    vec4 weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
 } frame;
 
 // Distance as a painter shows it: crisp up close, then colours cool and
@@ -36,7 +37,9 @@ layout(std140, binding = 0) uniform Frame {
 vec3 aerial(vec3 colour, float distanceM)
 {
     float far = max(0.0, distanceM - 60.0);
-    float haze = 1.0 - exp(-far / frame.params.w);
+    // Far ranges never quite vanish: they stand as pale silhouettes, paler
+    // the further back they are.
+    float haze = min(1.0 - exp(-far / frame.params.w), mix(0.8, 0.95, smoothstep(4000.0, 50000.0, far)));
     float grey = dot(colour, vec3(0.3, 0.55, 0.15));
     vec3 cooled = mix(colour, vec3(grey) * vec3(0.92, 0.98, 1.1), min(1.0, haze * 1.6) * 0.55);
     return mix(cooled, frame.hazeColour.rgb, haze);

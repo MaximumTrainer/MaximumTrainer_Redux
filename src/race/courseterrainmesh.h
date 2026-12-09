@@ -44,7 +44,7 @@ struct CourseTerrainMesh {
     /// Climbs are drawn this much steeper than they are (frame.glsl params.y); normals follow.
     static constexpr double kElevationScale = 1.5;
     /// The ground's normal at \a map, from heights \a stepM either side.
-    static quint32 normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM);
+    static quint32 normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM, bool onHorizon = false);
 };
 
 #endif // COURSETERRAINMESH_H

@@ -32,6 +32,39 @@ vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
     return mix(stone, stone * 0.55, joint * jointShown);
 }
 
+// Forest seen from afar: a canopy of crowns, each lit on the sun's side
+// with dark gaps between, blending into a mottled tone where they shrink
+// below a pixel. Close by, where the real trees stand, the ground is left be.
+vec3 forestCanopy(vec3 colour, vec2 map, float pixelM, float distanceM, float conifer)
+{
+    float crownM = mix(8.0, 5.0, conifer);
+    vec2 at = map / crownM;
+    vec2 cell = floor(at);
+    float nearest = 8.0;
+    vec2 offset = vec2(0.0);
+    vec2 nearestCell = cell;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 other = cell + vec2(float(x), float(y));
+            vec2 middle = other + vec2(hash12(other), hash12(other + 5.7)) * 0.8 + 0.1;
+            float away = length(at - middle);
+            if (away < nearest) {
+                nearest = away;
+                offset = at - middle;
+                nearestCell = other;
+            }
+        }
+    vec2 sunWay = normalize(vec2(frame.toonSun.x, -frame.toonSun.z) + vec2(1e-4, 0.0));
+    float crown = 1.0 - smoothstep(0.42, 0.62, nearest);
+    float sunSide = clamp(dot(offset / max(nearest, 1e-3), sunWay) * nearest * 2.2, -1.0, 1.0);
+    vec3 tint = mix(vec3(0.86, 0.98, 1.1), vec3(1.14, 1.08, 0.76), hash12(nearestCell + 2.1));
+    vec3 crowns = colour * tint * mix(0.62, 1.0 + 0.22 * sunSide, crown);
+    float average = 0.86 + 0.14 * valueNoise(map / 60.0 + 4.0);
+    vec3 far = colour * average * mix(vec3(1.0), vec3(0.94, 1.0, 1.06), valueNoise(map / 23.0 + 9.0));
+    vec3 canopy = mix(crowns, far, smoothstep(0.25, 0.6, pixelM / crownM));
+    return mix(colour, canopy, smoothstep(150.0, 400.0, distanceM));
+}
+
 // Bare rock where the hillside is too steep to hold soil: pale limestone
 // in flat painted tones, laid in strata along the slope, with dark cracks
 // down it and ledges where a little grass holds.
@@ -53,6 +86,10 @@ void main()
     if (vColour.a > 0.0)
         colour = coverColour(vMap);
     vec3 normal = normalize(vNormal);
+    // Forest and conifer covers: deep, saturated greens (their cover colours).
+    float coverLight = dot(colour, vec3(0.3, 0.55, 0.15));
+    float forest = smoothstep(0.42, 0.37, coverLight) * clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
+    float conifer = smoothstep(0.31, 0.28, coverLight);
     // Too steep for soil (drawn half as steep again: about 40 degrees for
     // real), bare rock, with a ragged edge; meadows on a steep alp stay green.
     float ragged = valueNoise(vMap / 7.0 + 61.0) - 0.5;
@@ -69,9 +106,13 @@ void main()
         colour = mix(colour, rockFace(normal, vMap, vUp, pixelM), cliff);
     if (snow > 0.0)
         colour = mix(colour, vec3(0.92, 0.94, 0.98), snow);
+    forest *= (1.0 - cliff) * (1.0 - snow);
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
+    colour *= 1.0 - 0.12 * frame.weather.x;
+    if (forest > 0.0)
+        colour = mix(colour, forestCanopy(colour, vMap, pixelM, vDistance, conifer), forest);
     // Along the road (alpha: metres over the road beneath, 128 level, four
     // steps a metre), what is too steep to stand is a retaining wall for its
     // first few metres up or down; higher, a grassy bank. A ragged noise
@@ -92,6 +133,6 @@ void main()
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }
-    colour = sunShaded(toonColour(colour), mix(1.0, sunLit(vSunMap), sunny));
+    colour = sunShaded(toonColour(colour), mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
     fragColour = vec4(aerial(colour, vDistance), 1.0);
 }
