@@ -72,6 +72,7 @@ void main()
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
+    colour *= 1.0 - 0.12 * frame.weather.x;
     // Along the road (alpha: metres over the road beneath, 128 level, four
     // steps a metre), what is too steep to stand is a retaining wall for its
     // first few metres up or down; higher, a grassy bank. A ragged noise

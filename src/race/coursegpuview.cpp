@@ -64,6 +64,7 @@ struct FrameUniforms {
     std::array<float, 4> cascadeDepth;
     std::array<float, 4> shadow;
     std::array<float, 4> toonSun;
+    std::array<float, 4> weather;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -246,6 +247,7 @@ void CourseGpuView::releaseResources()
     m_propShapes.reset();
     m_propCount = 0;
     m_tintPipeline.reset();
+    m_rainPipeline.reset();
     m_treeShapes.reset();
     m_trees.clear();
     m_visibleTrees.reset();
@@ -1033,6 +1035,21 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     multiply.dstAlpha = QRhiGraphicsPipeline::One;
     m_tintPipeline->setTargetBlends({multiply});
     m_tintPipeline->create();
+    m_rainPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_rainPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("sky.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("rain.frag"))}});
+    m_rainPipeline->setVertexInputLayout(skyLayout);
+    m_rainPipeline->setShaderResourceBindings(ownBindings());
+    m_rainPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_rainPipeline->setSampleCount(sampleCount());
+    QRhiGraphicsPipeline::TargetBlend over;
+    over.enable = true;
+    over.srcColor = QRhiGraphicsPipeline::One;
+    over.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    over.srcAlpha = QRhiGraphicsPipeline::One;
+    over.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    m_rainPipeline->setTargetBlends({over});
+    m_rainPipeline->create();
 
     QRhiVertexInputLayout treeLayout;
     treeLayout.setBindings({{sizeof(GpuShapes::Vertex)}, {sizeof(RaceView::GpuTree), QRhiVertexInputBinding::PerInstance}});
@@ -1402,12 +1419,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.screen = columns(screen);
     uniforms.originEye = {static_cast<float>(frame.originMap.x()), static_cast<float>(frame.originMap.y()),
                           static_cast<float>(frame.eyeMap.x()), static_cast<float>(frame.eyeMap.y())};
-    uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, kHazeM};
-    // The haze takes on the sky's colour at its horizon, a little of it.
-    const QColor haze = QColor::fromRgbF(0.55f * kGroundHaze.redF() + 0.45f * frame.skyHorizon.redF(),
-                                         0.55f * kGroundHaze.greenF() + 0.45f * frame.skyHorizon.greenF(),
-                                         0.55f * kGroundHaze.blueF() + 0.45f * frame.skyHorizon.blueF());
+    // Thicker on a grey or rainy day, thickest in the morning mist.
+    const float hazeM = kHazeM * (1.0f - 0.3f * frame.weather.w() - 0.2f * frame.weather.y()) * (1.0f - 0.6f * frame.weather.z());
+    uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, hazeM};
+    // The haze takes on the sky's colour at its horizon, a little of it; the mist is paler.
+    const float pale = 0.5f * frame.weather.z();
+    const QColor haze = QColor::fromRgbF((0.55f * kGroundHaze.redF() + 0.45f * frame.skyHorizon.redF()) * (1.0f - pale) + 0.9f * pale,
+                                         (0.55f * kGroundHaze.greenF() + 0.45f * frame.skyHorizon.greenF()) * (1.0f - pale) + 0.92f * pale,
+                                         (0.55f * kGroundHaze.blueF() + 0.45f * frame.skyHorizon.blueF()) * (1.0f - pale) + 0.95f * pale);
     uniforms.hazeColour = rgb(haze);
+    uniforms.weather = {frame.weather.x(), frame.weather.y(), frame.weather.z(), frame.weather.w()};
     uniforms.skyTop = rgb(frame.skyTop);
     uniforms.skyHorizon = rgb(frame.skyHorizon);
     uniforms.skyBand = {static_cast<float>(frame.horizonShare), 0.0f, 0.0f, 0.0f};
@@ -1926,6 +1947,12 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+    }
+    if (frame.weather.y() > 0.0f) {
+        commands->setGraphicsPipeline(m_rainPipeline.get());
         commands->setShaderResources();
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
