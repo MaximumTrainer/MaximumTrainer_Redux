@@ -42,12 +42,23 @@ void main()
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
-    // Where the road was cut in or built up (alpha 254), what is too steep to stand is a wall.
-    if (vColour.a > 0.5 && vColour.a < 0.999) {
-        // The cut's mask is a corner's; a ragged noise edge keeps the
-        // grid's triangles out of the rock's outline.
-        float cut = smoothstep(0.55, 0.45, normal.y) * clamp((1.0 - vColour.a) * 255.0, 0.0, 1.0);
-        float wall = smoothstep(0.45, 0.6, cut + 0.3 * (valueNoise(vMap / 2.3 + vec2(0.0, vUp * 0.4)) - 0.5));
+    // Along the road (alpha: metres over the road beneath, 128 level, four
+    // steps a metre), what is too steep to stand is a retaining wall for its
+    // first few metres up or down; higher, a grassy bank. A ragged noise
+    // edge keeps the grid's triangles out of the wall's outline.
+    float kind = vColour.a * 255.0;
+    if (kind > 4.0 && kind < 250.0) {
+        const float kWallHighM = 2.2;
+        float aboveRoadM = abs(kind - 128.0) / 4.0;
+        float ragged = valueNoise(vMap / 2.3 + vec2(0.0, vUp * 0.4)) - 0.5;
+        // Steep by its corners' normals, for a ragged outline, and by the
+        // triangle's own face, so a gentle slope at a cliff's foot, whose
+        // corners lean with the cliff, stays grass.
+        vec3 drawn = vec3(vMap.x, vUp, -vMap.y);
+        vec3 face = normalize(cross(dFdx(drawn), dFdy(drawn)));
+        float steep = smoothstep(0.55, 0.45, normal.y) * smoothstep(0.75, 0.65, abs(face.y));
+        float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
+        float wall = smoothstep(0.45, 0.6, steep + 0.3 * ragged) * low;
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }

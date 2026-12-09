@@ -98,6 +98,7 @@ private slots:
     void surroundings_bundledCoursesHaveTheirGround();
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
+    void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
@@ -1022,6 +1023,40 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
         }
         QVERIFY2(worstM < 0.2, qPrintable(QStringLiteral("%1: ground %2 m over the road at %3 m").arg(id).arg(worstM).arg(worstAtM)));
     }
+}
+
+void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
+{
+    // Between two legs of an Alpe d'Huez hairpin the bank rises from the
+    // lower leg to the upper one's shoulder. Each corner of it stands over
+    // the lower road, so only its foot is low enough to be a retaining wall
+    // (2.2 m, terrain.frag) and the rest stays a grassy bank, right up to
+    // the upper road.
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    int highCorners = 0;
+    for (double distanceM = 2880.0; distanceM <= 3000.0; distanceM += 5.0) {
+        const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+        const QPointF right = QPointF(way.y(), -way.x()) / std::hypot(way.x(), way.y());
+        for (double lateralM = -30.0; lateralM <= 30.0; lateralM += 2.5) {   // within both legs' reach
+            const QPointF map = mapAt(distanceM) + right * lateralM;
+            const double overRoadM = land->heightAt(map) - course.elevationAt(distanceM);
+            const std::optional<double> levelM = land->benchRoadLevelAt(map);
+            if (overRoadM < 8.0 || !levelM)
+                continue;
+            ++highCorners;
+            QVERIFY2(std::abs(land->heightAt(map) - *levelM) > 2.2,
+                     qPrintable(QStringLiteral("%1 m up the bank at %2 m, %3 m out, reads %4 m over its road")
+                                    .arg(overRoadM).arg(distanceM).arg(lateralM).arg(land->heightAt(map) - *levelM)));
+        }
+    }
+    QVERIFY(highCorners > 10);
 }
 
 void TstRace::surroundings_ventouxSummitIsBareLimestone()

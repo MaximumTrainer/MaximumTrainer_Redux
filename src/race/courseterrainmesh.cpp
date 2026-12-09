@@ -43,6 +43,22 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
 
     // The fine grid's colour comes from its cover picture in the shader; the
     // light from the sun of the moment on each corner's normal.
+    // Along the road, alpha says how high the ground stands over the road
+    // beneath it (128 level, a quarter metre a step), so the shader faces
+    // only a few metres of a steep cut or bank with a retaining wall; even
+    // across one triangle between two legs of a hairpin. 255 elsewhere.
+    auto aboveRoadAlpha = [&land](bool isBench, const QPointF &map) -> quint32 {
+        const std::optional<double> roadLevelM = isBench ? land.benchRoadLevelAt(map) : std::nullopt;
+        if (!roadLevelM)
+            return 255U;
+        constexpr double kStepsAMetre = 4.0;
+        constexpr double kMostSteps = 120.0;
+        // Ground left as it was (not cut or built up) reads as far over it: no wall.
+        constexpr double kCutM = 1.0;
+        const double heightM = land.heightAt(map);
+        const double aboveM = std::abs(heightM - land.unbenchedHeightAt(map)) > kCutM ? heightM - *roadLevelM : kMostSteps;
+        return static_cast<quint32>(128.0 + std::clamp(std::round(aboveM * kStepsAMetre), -kMostSteps, kMostSteps));
+    };
     auto addGrid = [&](const Grid &grid, bool isFine, bool givesWayToBench, bool isBench = false) {
         if (grid.cols < 2 || grid.rows < 2)
             return;
@@ -52,9 +68,7 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 const QPointF map = sampleAt(grid, col, row);
                 quint32 rgba = packRgb(land.unlitColourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
                 if (isFine)
-                    rgba |= isBench && std::abs(land.heightAt(map) - land.unbenchedHeightAt(map)) > 1.0
-                        ? 0xfe000000U   // 254: cut or built up for the road
-                        : 0xff000000U;
+                    rgba |= aboveRoadAlpha(isBench, map) << 24;
                 mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()),
                                       static_cast<float>(land.heightAt(map)), rgba, normalAt(land, map, grid.step)});
             }

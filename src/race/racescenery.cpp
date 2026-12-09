@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QLineF>
+#include <QVarLengthArray>
 #include <QtEndian>
 
 namespace RaceScenery {
@@ -510,6 +511,39 @@ void Surroundings::settleOnGround()
     }
 }
 
+namespace {
+
+// Gives each NaN in a square grid the value of the nearest set corner, so
+// what a tile's triangles interpolate stays one road's all across it.
+void fillFromNeighbours(QVector<float> &values, int side)
+{
+    QVector<qsizetype> frontier;
+    for (qsizetype index = 0; index < values.size(); ++index)
+        if (std::isfinite(values.at(index)))
+            frontier.append(index);
+    while (!frontier.isEmpty()) {
+        QVector<qsizetype> next;
+        for (const qsizetype index : std::as_const(frontier)) {
+            const int col = static_cast<int>(index % side);
+            const int row = static_cast<int>(index / side);
+            for (const auto &[stepCol, stepRow] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+                const int toCol = col + stepCol;
+                const int toRow = row + stepRow;
+                if (toCol < 0 || toRow < 0 || toCol >= side || toRow >= side)
+                    continue;
+                const qsizetype to = static_cast<qsizetype>(toRow) * side + toCol;
+                if (std::isfinite(values.at(to)))
+                    continue;
+                values[to] = values.at(index);
+                next.append(to);
+            }
+        }
+        frontier = next;
+    }
+}
+
+}   // namespace
+
 void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
 {
     constexpr double kReachM = 40.0;      // from the road's middle; the fitted ground beyond
@@ -526,6 +560,7 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
     constexpr double kCellM = 20.0;
     constexpr int kFineCellsATile = kBenchTileCells / 4;
     m_bench.clear();
+    m_benchRoadLevel.clear();
     if (road.size() != roadHeightsM.size() || m_roadsideHeights.isEmpty() || m_roadside.cols < 2 || m_roadside.rows < 2)
         return;
     m_benchGrid = {m_roadside.x0 + m_roadside.step / 2.0 - kBenchStepM / 2.0,
@@ -568,6 +603,8 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
         double nearestHighM = 0.0;
         double nearHighM = std::numeric_limits<double>::infinity();
         double nearestM = kReachM;
+        double nearestLevelM = std::numeric_limits<double>::quiet_NaN();
+        QVarLengthArray<std::pair<double, double>, 8> legs;   // each leg's distance and road level
         const int cellX = static_cast<int>(std::floor(at.x() / kCellM));
         const int cellY = static_cast<int>(std::floor(at.y() / kCellM));
         const int cellsOut = static_cast<int>(std::ceil(kReachM / kCellM));
@@ -604,8 +641,10 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
                     const double fallOutM = std::max(0.0, closestM - kShoulderM);
                     const double riseOutM = std::max(0.0, closestM - kCutFromM);
                     const double levelM = roadM - kUnderRoadM;
+                    legs.append({closestM, roadM});
                     if (closestM < nearestM) {
                         nearestM = closestM;
+                        nearestLevelM = roadM;
                         nearestLowM = levelM - kFillSlope * fallOutM;
                         nearestHighM = levelM + kCutSlope * riseOutM;
                     }
@@ -622,7 +661,7 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
                 }
             }
         if (nearestM >= kReachM)
-            return fittedM;
+            return std::pair{fittedM, std::numeric_limits<double>::quiet_NaN()};
         double benchM = std::clamp(fittedM, std::min(lowM, highM), std::max(lowM, highM));
         // Two legs too close for both slopes: one bank between their
         // shoulders, though never off the nearest road's own slopes.
@@ -634,21 +673,36 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
         // an upper road there sits on a ledge its verge banks down from.
         benchM = std::min(benchM, nearHighM);
         const double fade = std::clamp((nearestM - (kReachM - kFadeM)) / kFadeM, 0.0, 1.0);
-        return benchM + (fittedM - benchM) * fade * fade * (3.0 - 2.0 * fade);
+        const double heightM = benchM + (fittedM - benchM) * fade * fade * (3.0 - 2.0 * fade);
+        // The road it stands over: the lowest at or below it (between two
+        // legs of a hairpin, the lower one's), else (on a fill under a road)
+        // the nearest.
+        constexpr double kLevelWithM = 0.5;
+        double belowM = std::numeric_limits<double>::quiet_NaN();
+        for (const auto &[awayM, levelM] : legs)
+            if (levelM <= heightM + kLevelWithM && (std::isnan(belowM) || levelM < belowM))
+                belowM = levelM;
+        return std::pair{heightM, std::isfinite(belowM) ? belowM : nearestLevelM};
     };
     constexpr int kSide = kBenchTileCells + 1;
     std::vector<QVector<float>> tileHeights(static_cast<std::size_t>(tiles.size()));
+    std::vector<QVector<float>> tileRoadLevels(static_cast<std::size_t>(tiles.size()));
     auto work = [&](qsizetype from, qsizetype to) {
         for (qsizetype index = from; index < to; ++index) {
             const QPoint &tile = tiles.at(index);
             QVector<float> heights(static_cast<qsizetype>(kSide) * kSide);
+            QVector<float> roadLevels(static_cast<qsizetype>(kSide) * kSide);
             for (int row = 0; row < kSide; ++row)
                 for (int col = 0; col < kSide; ++col) {
                     const QPointF at(firstX + (tile.x() * kBenchTileCells + col) * kBenchStepM,
                                      firstY + (tile.y() * kBenchTileCells + row) * kBenchStepM);
-                    heights[static_cast<qsizetype>(row) * kSide + col] = static_cast<float>(benched(at));
+                    const auto [heightM, roadLevelM] = benched(at);
+                    heights[static_cast<qsizetype>(row) * kSide + col] = static_cast<float>(heightM);
+                    roadLevels[static_cast<qsizetype>(row) * kSide + col] = static_cast<float>(roadLevelM);
                 }
+            fillFromNeighbours(roadLevels, kSide);
             tileHeights[static_cast<std::size_t>(index)] = heights;
+            tileRoadLevels[static_cast<std::size_t>(index)] = roadLevels;
         }
     };
     const auto threads = static_cast<qsizetype>(std::clamp(std::thread::hardware_concurrency(), 1U, 16U));
@@ -659,8 +713,11 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
     work(0, std::min(share, tiles.size()));
     for (std::thread &worker : workers)
         worker.join();
-    for (qsizetype index = 0; index < tiles.size(); ++index)
-        m_bench.insert(cellKey(tiles.at(index).x(), tiles.at(index).y()), tileHeights.at(static_cast<std::size_t>(index)));
+    for (qsizetype index = 0; index < tiles.size(); ++index) {
+        const qint64 key = cellKey(tiles.at(index).x(), tiles.at(index).y());
+        m_bench.insert(key, tileHeights.at(static_cast<std::size_t>(index)));
+        m_benchRoadLevel.insert(key, tileRoadLevels.at(static_cast<std::size_t>(index)));
+    }
     settleOnGround();
     terraceUnderHouses(road);
     settleOnGround();
@@ -761,14 +818,25 @@ QVector<QPoint> Surroundings::benchTiles() const
 
 std::optional<double> Surroundings::benchHeightAt(const QPointF &mapMetres) const
 {
+    return sampledBench(m_bench, mapMetres);
+}
+
+std::optional<double> Surroundings::benchRoadLevelAt(const QPointF &mapMetres) const
+{
+    const std::optional<double> levelM = sampledBench(m_benchRoadLevel, mapMetres);
+    return levelM && std::isfinite(*levelM) ? levelM : std::nullopt;
+}
+
+std::optional<double> Surroundings::sampledBench(const QHash<qint64, QVector<float>> &tiles, const QPointF &mapMetres) const
+{
     const double fx = (mapMetres.x() - m_benchGrid.x0) / m_benchGrid.step - 0.5;
     const double fy = (mapMetres.y() - m_benchGrid.y0) / m_benchGrid.step - 0.5;
     if (fx < 0.0 || fy < 0.0)
         return std::nullopt;
     const int tileCol = static_cast<int>(fx) / kBenchTileCells;
     const int tileRow = static_cast<int>(fy) / kBenchTileCells;
-    const auto found = m_bench.constFind(cellKey(tileCol, tileRow));
-    if (found == m_bench.constEnd())
+    const auto found = tiles.constFind(cellKey(tileCol, tileRow));
+    if (found == tiles.constEnd())
         return std::nullopt;
     const double localX = fx - tileCol * kBenchTileCells;
     const double localY = fy - tileRow * kBenchTileCells;
