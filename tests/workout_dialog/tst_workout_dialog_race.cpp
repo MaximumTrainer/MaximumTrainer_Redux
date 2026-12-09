@@ -796,6 +796,23 @@ private slots:
 
     // Bots a few centimetres apart in a bunch must not swap places in the
     // standings every frame: a pass between bots needs a clear gap.
+    // The top five, then five riders either side of you; the rest folded.
+    void standings_showTopFiveAndFiveAroundYou()
+    {
+        const int rows = RaceView::kMostStandingsRows;
+        QVector<int> places = RaceView::standingsPlaces(51, 30, rows);
+        const QVector<int> expected{0, 1, 2, 3, 4, -1, 20, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, -1, 15};
+        QCOMPARE(places, expected);
+        // Near the front: one run from the leader, then the rest folded.
+        places = RaceView::standingsPlaces(51, 2, rows);
+        QCOMPARE(places.size(), 18);
+        QCOMPARE(places.at(15), 15);
+        QCOMPARE(places.mid(16), (QVector<int>{-1, 35}));
+        // Everyone when they fit.
+        QCOMPARE(RaceView::standingsPlaces(12, 11, rows).size(), 12);
+        QCOMPARE(RaceView::standingsPlaces(12, 11, rows).constLast(), 11);
+    }
+
     void standings_dontFlickerInABunch()
     {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));
