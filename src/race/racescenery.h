@@ -109,6 +109,8 @@ public:
     /// The (col, row) of every bench tile; each spans kBenchTileCells cells.
     QVector<QPoint> benchTiles() const;
     bool hasBenchTile(int tileCol, int tileRow) const { return m_bench.contains(cellKey(tileCol, tileRow)); }
+    /// Whether the bench's fine grid gives the ground's height at \a mapMetres.
+    bool benched(const QPointF &mapMetres) const { return benchHeightAt(mapMetres).has_value(); }
     /// Gives the road a dry bank: the fine cells along it (\a road, its
     /// points on the map) that the map's coarse water reaches take the land
     /// round them instead, so a pond or river never laps at the asphalt.

@@ -87,9 +87,12 @@ template <typename GroundOut>
 double standOnVerge(double roadM, double outFromEdgeM, const GroundOut &groundOut)
 {
     const double bankM = vergeBankM((groundOut(kVergeBankProbeM) - roadM) * kElevationScale);
+    const double groundM = groundOut(outFromEdgeM);
     if (outFromEdgeM >= bankM)
-        return groundOut(outFromEdgeM);
-    return roadM + (groundOut(bankM) - roadM) * std::max(0.0, outFromEdgeM / bankM);
+        return groundM;
+    // Both are drawn; where the ground stands over the bank (a cut up the
+    // hillside) the ground is what shows.
+    return std::max(groundM, roadM + (groundOut(bankM) - roadM) * std::max(0.0, outFromEdgeM / bankM));
 }
 constexpr double kKerbM = 0.13;             // a town pavement stands this far over the road
 constexpr double kPavementM = 2.6;          // and reaches this far out from its edge
@@ -2349,14 +2352,19 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         QPointF ground;
         QPointF right;
         double height;
+        // How far out each side may reach before folding back over the road
+        // round a bend tighter than the road is wide (a GPS hairpin's apex).
+        double reachLeftM = 1e9;
+        double reachRightM = 1e9;
     };
     QVector<Station> stations;
     const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
     // A little behind the camera, which follows you round every bend. The
     // slices lie at fixed points on the road (multiples of their length,
     // longer by powers of two further off), so their edges stay put as you
-    // ride rather than sliding over the land.
-    constexpr double kRoadBehindM = 20.0;
+    // ride rather than sliding over the land. Far enough back that round a
+    // hairpin the camera, looking across it, sees the road you came up.
+    constexpr double kRoadBehindM = 80.0;
     auto sliceAt = [yourDistance](double distance) {
         const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
         double slice = 2.0;
@@ -2376,7 +2384,24 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         const double slice = sliceAt(station);
         station = std::min(roadEnd, (std::floor(station / slice + 1e-9) + 1.0) * slice);
     }
+    for (qsizetype index = 0; index < stations.size(); ++index) {
+        const Station &before = stations.at(std::max<qsizetype>(0, index - 1));
+        const Station &after = stations.at(std::min(stations.size() - 1, index + 1));
+        const QPointF along = after.ground - before.ground;
+        const double lengthSquared = along.x() * along.x() + along.y() * along.y();
+        if (lengthSquared < 1e-6)
+            continue;
+        const QPointF turn = after.right - before.right;
+        // Along the road, how fast the right-hand side closes in (1 / the bend's radius).
+        const double rightClosingPerM = -(turn.x() * along.x() + turn.y() * along.y()) / lengthSquared;
+        constexpr double kShareOfRadius = 0.9;
+        if (rightClosingPerM > 1e-6)
+            stations[index].reachRightM = kShareOfRadius / rightClosingPerM;
+        else if (rightClosingPerM < -1e-6)
+            stations[index].reachLeftM = kShareOfRadius / -rightClosingPerM;
+    }
     auto toWorld = [&](const Station &station, double lateralM, double upM) {
+        lateralM = std::clamp(lateralM, -station.reachLeftM, station.reachRightM);
         const QPointF ground = station.ground + station.right * lateralM;
         return QVector3D(static_cast<float>(ground.x() - pose.origin.x()), static_cast<float>(station.height + upM),
                          static_cast<float>(-(ground.y() - pose.origin.y())));
@@ -2392,50 +2417,106 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // The verge: at the road's edge, a short bank down (or up) to the
     // ground, then on the ground itself, so it never stands out from the
     // land as a shelf or drops off it as a ledge.
-    auto vergeQuad = [&](const Station &near, const Station &far, double fromLateralM, double toLateralM,
+    auto vergeQuad = [&](const Station &near, const Station &far, double fromLateralM, double toNearM, double toFarM,
                          const QColor &colour, double shoulderM) {
         constexpr double kOverM = 0.02;
         auto groundUp = [&](const Station &station, double lateralM) {
             if (!land)
                 return kOverM;
-            const QPointF map = station.ground + station.right * lateralM;
+            const QPointF map = station.ground + station.right * std::clamp(lateralM, -station.reachLeftM, station.reachRightM);
             return (land->heightAt(map) - pose.originElevation) * kElevationScale - station.height + kOverM;
         };
         const quint32 rgba = packColour(colour);
-        auto strip = [&](double innerM, double outerM, bool innerOnRoad, bool outerOnRoad = false) {
+        // From the inner to the outer edge, each given at the near and far ends.
+        auto strip = [&](double innerNearM, double outerNearM, double innerFarM, double outerFarM, bool innerOnRoad,
+                         bool outerOnRoad = false) {
             const QVector3D corners[4] = {
-                toWorld(near, innerM, innerOnRoad ? kOverM : groundUp(near, innerM)),
-                toWorld(near, outerM, outerOnRoad ? kOverM : groundUp(near, outerM)),
-                toWorld(far, outerM, outerOnRoad ? kOverM : groundUp(far, outerM)),
-                toWorld(far, innerM, innerOnRoad ? kOverM : groundUp(far, innerM))};
+                toWorld(near, innerNearM, innerOnRoad ? kOverM : groundUp(near, innerNearM)),
+                toWorld(near, outerNearM, outerOnRoad ? kOverM : groundUp(near, outerNearM)),
+                toWorld(far, outerFarM, outerOnRoad ? kOverM : groundUp(far, outerFarM)),
+                toWorld(far, innerFarM, innerOnRoad ? kOverM : groundUp(far, innerFarM))};
             for (const int corner : {0, 1, 2, 0, 2, 3})
                 frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
         };
-        const double side = toLateralM < fromLateralM ? -1.0 : 1.0;
+        const double side = toNearM + toFarM < 2.0 * fromLateralM ? -1.0 : 1.0;
+        double fromNearM = fromLateralM;
+        double fromFarM = fromLateralM;
         // A guard rail or wall stands on a level shoulder at the road's height.
         if (shoulderM > 0.0) {
-            const double shoulderEndM = fromLateralM + side * std::min(shoulderM, std::abs(toLateralM - fromLateralM));
-            strip(fromLateralM, shoulderEndM, true, true);
-            fromLateralM = shoulderEndM;
-            if (std::abs(toLateralM - fromLateralM) < 1e-3)
+            const double shoulderNearM = fromLateralM + side * std::min(shoulderM, std::abs(toNearM - fromLateralM));
+            const double shoulderFarM = fromLateralM + side * std::min(shoulderM, std::abs(toFarM - fromLateralM));
+            strip(fromLateralM, shoulderNearM, fromLateralM, shoulderFarM, true, true);
+            fromNearM = shoulderNearM;
+            fromFarM = shoulderFarM;
+            if (std::abs(toNearM - fromNearM) < 1e-3 && std::abs(toFarM - fromFarM) < 1e-3)
                 return;
         }
-        const double widthM = std::abs(toLateralM - fromLateralM);
-        const double probeM = fromLateralM + side * kVergeBankProbeM;
-        const double bankM = std::max(vergeBankM(groundUp(near, probeM) - kOverM), vergeBankM(groundUp(far, probeM) - kOverM));
+        const double widthM = std::max(std::abs(toNearM - fromNearM), std::abs(toFarM - fromFarM));
+        auto benchedAt = [&](const Station &station, double lateralM) {
+            return land && land->benched(station.ground + station.right * std::clamp(lateralM, -station.reachLeftM, station.reachRightM));
+        };
+        // The bench's fine ground keeps level with the road a little way out,
+        // then makes its own bank: the verge need only reach it. (A long bank
+        // of its own, round a hairpin's inside, would cross the other leg's.)
+        constexpr double kOntoBenchM = 2.0;
+        const bool benched = benchedAt(near, fromNearM + side * kOntoBenchM) && benchedAt(far, fromFarM + side * kOntoBenchM);
+        const double bankM = benched ? std::min(kOntoBenchM, widthM)
+                                     : std::max(vergeBankM(groundUp(near, fromNearM + side * kVergeBankProbeM) - kOverM),
+                                                vergeBankM(groundUp(far, fromFarM + side * kVergeBankProbeM) - kOverM));
         if (widthM <= bankM) {
-            strip(fromLateralM, toLateralM, true);
+            strip(fromNearM, toNearM, fromFarM, toFarM, true);
             return;
         }
-        const double bankEndM = fromLateralM + side * bankM;
-        strip(fromLateralM, bankEndM, true);
+        auto toward = [&](double fromM, double toM, double outM) { return fromM + side * std::min(outM, std::abs(toM - fromM)); };
+        const double bankNearM = toward(fromNearM, toNearM, bankM);
+        const double bankFarM = toward(fromFarM, toFarM, bankM);
+        strip(fromNearM, bankNearM, fromFarM, bankFarM, true);
+        // Beyond it the bench's ground is the verge: strips laid over it
+        // would cut above it where it bends.
+        if (benched && benchedAt(near, toNearM) && benchedAt(far, toFarM))
+            return;
         // Out on the ground in steps, so it follows the land's bumps.
         constexpr double kGroundStepM = 4.0;
         const int steps = std::max(1, static_cast<int>(std::ceil((widthM - bankM) / kGroundStepM)));
+        auto at = [&](double bankEndM, double toM, int step) { return bankEndM + (toM - bankEndM) * step / steps; };
         for (int step = 0; step < steps; ++step)
-            strip(bankEndM + (toLateralM - bankEndM) * step / steps, bankEndM + (toLateralM - bankEndM) * (step + 1) / steps,
-                  false);
+            strip(at(bankNearM, toNearM, step), at(bankNearM, toNearM, step + 1), at(bankFarM, toFarM, step),
+                  at(bankFarM, toFarM, step + 1), false);
     };
+    // How far each verge reaches at each station, shared by the slices either
+    // side of it so their edges meet. On a bend's inside it stops short of
+    // the bend's middle; where the bend is tighter than that, there is none
+    // (it would fold back over the road).
+    QVector<double> vergeReach(stations.size() * 2);
+    for (qsizetype index = 0; index < stations.size(); ++index) {
+        const Station &before = stations.at(std::max<qsizetype>(0, index - 1));
+        const Station &after = stations.at(std::min(stations.size() - 1, index + 1));
+        const QPointF along = after.ground - before.ground;
+        const double lengthM = std::hypot(along.x(), along.y());
+        const QPointF turn = after.right - before.right;
+        for (const int side : {-1, 1}) {
+            double reachM = vergeRoomM(stations.at(index).distance, side);
+            if (lengthM > 1e-6) {
+                const double closingPerM = -side * (turn.x() * along.x() + turn.y() * along.y()) / (lengthM * lengthM);
+                if (closingPerM > 1e-6)
+                    reachM = std::min(reachM, 0.7 / closingPerM);
+            }
+            vergeReach[index * 2 + (side > 0 ? 1 : 0)] = reachM < kRoadHalfWidthM + 0.3 ? kRoadHalfWidthM : reachM;
+        }
+    }
+    // Narrowing gradually towards a tight bend, not from one station to the
+    // next (the quad between would fan out over the bend's inside).
+    constexpr double kNarrowingPerM = 0.5;
+    const QVector<double> bendReach = vergeReach;
+    for (qsizetype index = 0; index < stations.size(); ++index)
+        for (qsizetype other = 0; other < stations.size(); ++other) {
+            const double apartM = std::abs(stations.at(other).distance - stations.at(index).distance);
+            if (apartM > (kRealVergeWidthM - kRoadHalfWidthM) / kNarrowingPerM)
+                continue;
+            for (const int column : {0, 1})
+                vergeReach[index * 2 + column] = std::min(vergeReach.at(index * 2 + column),
+                                                          std::max(kRoadHalfWidthM, bendReach.at(other * 2 + column) + kNarrowingPerM * apartM));
+        }
     auto pavementAt = [&](double distance, int side) { return pavementBeside(distance, side); };
     // Where the centre line stops for a word painted across it (sorted along the road).
     QVector<QPair<double, double>> centreGaps;
@@ -2463,26 +2544,17 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             // water beside the road too, with its surf line at the shore.
             if (land)
                 verge.setAlpha(1);
-            // On a tight bend the inside verge would reach past the bend's
-            // middle and fold back over the road: there it stops short.
-            double vergeM = vergeRoomM(near.distance, far.distance, side);
+            const double vergeNearM = vergeReach.at((index - 1) * 2 + (side > 0 ? 1 : 0));
+            const double vergeFarM = vergeReach.at(index * 2 + (side > 0 ? 1 : 0));
             // At a junction no edge line across the other stretch's asphalt.
             const bool merged = edgeLineOnOtherRoad(near.distance, far.distance, side);
-            const QPointF along = far.ground - near.ground;
-            const QPointF towardsFar = along / std::max(1e-6, std::hypot(along.x(), along.y()));
-            const QPointF turn = far.right - near.right;
-            const double closing = -side * (turn.x() * towardsFar.x() + turn.y() * towardsFar.y());
-            if (closing > 1e-6) {
-                const double ahead = along.x() * towardsFar.x() + along.y() * towardsFar.y();
-                vergeM = std::clamp(0.7 * ahead / closing, kRoadHalfWidthM + 0.3, vergeM);
-            }
             auto barrierBeside = [&](double distance) {
                 const double lapPosition = course.isLoop() ? std::fmod(std::max(0.0, distance), course.lapDistanceM()) : std::max(0.0, distance);
                 return land && land->barrierAt(lapPosition, side > 0) != RaceScenery::Surroundings::Barrier::None;
             };
             constexpr double kBarrierShoulderM = 1.2;
             const double shoulderM = !merged && (barrierBeside(near.distance) || barrierBeside(far.distance)) ? kBarrierShoulderM : 0.0;
-            vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeM, verge, shoulderM);
+            vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeNearM, side * vergeFarM, verge, shoulderM);
             if (!merged)
                 quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
                      fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
