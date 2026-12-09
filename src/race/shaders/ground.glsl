@@ -161,8 +161,25 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         float surf = (1.0 - paintedStep(reach, wet)) * near;
         float glint = paintedStep(0.93, hash12(floor(map / 0.8)) * (0.6 + 0.4 * sin(seconds * 3.0 + hash12(floor(map / 0.8) + 7.0) * 6.28)))
             * (1.0 - smoothstep(0.1, 0.5, pixelM)) * paintedStep(0.9, wet);
-        vec3 calm = mix(sea, vec3(0.97, 0.99, 1.0), max(max(foam * 0.85, surf), glint));
-        float away = length(map - frame.originEye.zw);
+        // Wavelets: streaks across the line of sight, crests catching the sky,
+        // troughs deeper, all drifting towards you; gone where they would
+        // shrink below a pixel.
+        vec2 fromEye = map - frame.originEye.zw;
+        float away = length(fromEye);
+        vec2 look = fromEye / max(away, 1e-3);
+        vec2 side = vec2(-look.y, look.x);
+        vec2 waveAt = vec2(dot(map, side) / 14.0, dot(map, look) / 3.0) + vec2(seconds * 0.03, -seconds * 0.3);
+        float wave = valueNoise(waveAt) * 0.6 + valueNoise(waveAt * vec2(2.1, 2.6) + 7.0) * 0.4;
+        float waveShown = 1.0 - smoothstep(0.2, 1.2, pixelM);
+        vec3 surface = mix(sea, mix(sea, frame.skyHorizon.rgb, 0.4), smoothstep(0.55, 0.75, wave) * 0.45 * waveShown);
+        surface = mix(surface, sea * 0.86, smoothstep(0.6, 0.8, 1.0 - wave) * 0.4 * waveShown);
+        // Along the shore the bank is mirrored in it: a dark band of its
+        // colour, broken into wobbling strokes.
+        float bank = smoothstep(0.55, 0.62, wet) * (1.0 - smoothstep(0.8, 0.98, wet));
+        float wobble = valueNoise(vec2(dot(map, side) / 2.5, dot(map, look) / 0.6 - seconds * 0.5) + 41.0);
+        vec3 mirrored = mix(colour, sea, 0.35) * vec3(0.6, 0.68, 0.72);
+        surface = mix(surface, mirrored, bank * paintedStep(0.3, wobble * 0.5 + bank * 0.5) * 0.75);
+        vec3 calm = mix(surface, vec3(0.97, 0.99, 1.0), max(max(foam * 0.85, surf), glint));
         calm = mix(calm, frame.skyHorizon.rgb, 0.5 * smoothstep(60.0, 900.0, away));
         painted = mix(painted, calm, max(water, surf * paintedStep(0.12, wet)));
     }
