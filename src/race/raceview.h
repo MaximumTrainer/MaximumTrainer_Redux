@@ -213,6 +213,9 @@ public:
     struct GpuTree {
         float eastM, northM, elevationM, heightM;
         float picture;
+        // The ground round its foot: its rise a metre east and north, and how
+        // nearly it lies in that plane (1 flat or an even slope, 0 a crest).
+        float riseEast = 0.0f, riseNorth = 0.0f, even = 1.0f;
     };
     /// Every tree along the course, worked out once.
     const QVector<GpuTree> &gpuTrees() const;
@@ -255,6 +258,11 @@ public:
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
     /// A tuft of grass beside the road: where it stands, how tall, its colour.
+    /// The way the wind blows over the course (map east, north) and how far
+    /// it carries a falling leaf (leaf.vert).
+    static constexpr double kWindEast = 0.8486;
+    static constexpr double kWindNorth = 0.5291;
+    static constexpr double kLeafDriftM = 4.5;
     struct GpuGrass {
         float eastM, northM, elevationM, heightM;
         quint32 rgba;
@@ -477,6 +485,7 @@ private:
     mutable double m_yourPedalPhase = 0.0;   // radians, from your cadence
     mutable double m_pedalRaceSec = -1.0;
     mutable QVector<double> m_pedalPhases;   // radians, per rider without a cadence reading
+    mutable QVector<double> m_footDownShares;   // per rider, eased: stopped with a foot on the road
     mutable QVector<QPointF> m_poseShares;   // per rider, eased: x out of the saddle climbing, y sprinting
     mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence

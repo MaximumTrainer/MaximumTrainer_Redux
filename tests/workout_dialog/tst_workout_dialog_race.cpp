@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QToolButton>
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -103,6 +104,7 @@ private:
     }
 
 private slots:
+    void workoutOnCourse_descriptionNamesTheCourse();
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -472,13 +474,16 @@ private slots:
         page.selectWorkout(1);
         auto *combo = page.findChild<QComboBox *>(QStringLiteral("coursesWorkout"));
         auto *clear = page.findChild<QToolButton *>(QStringLiteral("coursesClearWorkout"));
-        QVERIFY(combo && clear);
+        auto *follow = page.findChild<QCheckBox *>(QStringLiteral("coursesBotsFollowWorkout"));
+        QVERIFY(combo && clear && follow);
         QCOMPARE(page.selectedWorkout(), 1);
         QVERIFY(clear->isVisible());
+        QVERIFY(follow->isVisible());   // only a workout has targets for the bots to follow
 
         QTest::mouseClick(clear, Qt::LeftButton);
         QCOMPARE(page.selectedWorkout(), -1);
         QVERIFY(!clear->isVisible());
+        QVERIFY(!follow->isVisible());
         QVERIFY(!combo->isEditable());   // a click anywhere on it opens the list
 
         combo->showPopup();
@@ -1075,6 +1080,15 @@ private slots:
         delete dialog;
     }
 };
+
+void TstWorkoutDialogRace::workoutOnCourse_descriptionNamesTheCourse()
+{
+    QCOMPARE(WorkoutDialog::describeWorkoutOnCourse(QStringLiteral("Week 2, Ride 3 - one hour of aerobic base."),
+                                                    QStringLiteral("Mont Ventoux"), QStringLiteral("Provence, France")),
+             QStringLiteral("Week 2, Ride 3 - one hour of aerobic base.\n\nRidden on the Mont Ventoux course (Provence, France)."));
+    QCOMPARE(WorkoutDialog::describeWorkoutOnCourse(QString(), QStringLiteral("Longchamp loop"), QString()),
+             QStringLiteral("Ridden on the Longchamp loop course."));
+}
 
 QTEST_MAIN(TstWorkoutDialogRace)
 #include "tst_workout_dialog_race.moc"

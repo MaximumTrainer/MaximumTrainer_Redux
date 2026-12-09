@@ -2317,6 +2317,10 @@ void WorkoutDialog::targetPowerChanged_f(double percentageTarget, int range) {
 
     m_lastPowerTargetPct = percentageTarget;
     m_lastPowerTargetRange = range;
+    // Bots doing the workout too: its target, as a share of each one's
+    // strength; with no power target (or once it is over), their own pace.
+    if (m_race && m_botsFollowWorkout)
+        m_race->setBotEffort(percentageTarget > 0 && !m_freeRideAfterWorkout ? percentageTarget : 1.0);
 
     if (percentageTarget <= 0 || isUsingSlopeMode || !account->control_trainer_resistance
             || m_freeRideAfterWorkout) {
@@ -2982,6 +2986,13 @@ void WorkoutDialog::activateSoundBool() {
 }
 
 
+QString WorkoutDialog::describeWorkoutOnCourse(const QString &description, const QString &courseName, const QString &place)
+{
+    const QString where = place.isEmpty() ? tr("Ridden on the %1 course.").arg(courseName)
+                                          : tr("Ridden on the %1 course (%2).").arg(courseName, place);
+    return description.isEmpty() ? where : description + QStringLiteral("\n\n") + where;
+}
+
 void WorkoutDialog::checkFitFileCreated() {
 
     QString fitFilename = m_dataWorkout->getFitFilename();
@@ -2993,6 +3004,8 @@ void WorkoutDialog::checkFitFileCreated() {
         // Workouts imported before the ERG/MRC header fix kept this placeholder.
         if (fitFileDescription == QLatin1String("Imported description"))
             fitFileDescription.clear();
+        if (m_race && m_workoutOnCourse)
+            fitFileDescription = describeWorkoutOnCourse(fitFileDescription, m_race->course().name(), m_race->course().place());
         if (isCourseRide() && !m_courseSummary.isEmpty()
             && !m_courseSummary.save(CourseRideSummary::pathFor(fitFilename)))
             qWarning() << "Could not save the course splits for" << fitFilename;
@@ -3531,6 +3544,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     const double riderKg = account->weight_kg;
     const QString name = account->display_name.trimmed().isEmpty() ? tr("You") : account->display_name.trimmed();
     m_workoutOnCourse = true;
+    m_botsFollowWorkout = bots.followWorkout;
     m_race = std::make_unique<RaceSimulation>(course.endless(kWorkoutRoadM), name, riderKg,
                                               account->bike_weight_kg, account->userCda);
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
@@ -3542,6 +3556,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     // be drawn: then you ride with the graph, as without a course.
     m_courseCard = m_raceView->drawsRoad();
     ui->widget_workoutPlot->setVisible(!m_courseCard);
+    dconfig->setCourseMode(m_courseCard);
     if (!m_courseCard)
         showCourseUnavailableNotice(m_raceView->roadUnavailableReason());
     connect(m_raceView, &RaceView::roadUnavailable, this, [this](const QString &why) {
@@ -3550,6 +3565,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
         m_courseCard = false;
         m_raceView->clearWorkout();
         setCourseTopBar(false);
+        dconfig->setCourseMode(false);
         ui->widget_workoutPlot->show();
         showCourseUnavailableNotice(why);
     });

@@ -116,6 +116,8 @@ public:
     /// sets the trainer and ends the ride, and the road never runs out. No
     /// ghosts or records: in ERG the workout, not your legs, sets the pace.
     void setWorkoutCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots);
+    /// A workout's description for its upload, saying which course it was ridden on.
+    static QString describeWorkoutOnCourse(const QString &description, const QString &courseName, const QString &place);
     const RaceSimulation *race() const { return m_race.get(); }
 
     void showHeartRateDisplayWidget(int display);
@@ -538,6 +540,7 @@ private:
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
     bool m_workoutOnCourse = false;
+    bool m_botsFollowWorkout = false;   // the bots ride the workout's targets too
     bool m_courseRidingOn = false;   // "Keep riding" after a course's finish
     void rideOnAfterCourse();
     void followRoadSlope();

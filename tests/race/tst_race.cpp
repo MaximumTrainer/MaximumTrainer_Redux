@@ -70,6 +70,7 @@ private slots:
     void defaultField_hasAPaceGroupAndASpread();
     void customField_followsCountAndRange();
     void bots_atTheSameWattsPerKgRideTogether();
+    void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
     void race_finishersAreRankedByTime();
@@ -434,6 +435,29 @@ void TstRace::bots_atTheSameWattsPerKgRideTogether()
     }
     QVERIFY2(front - back < 150.0, qPrintable(QStringLiteral("pace group spread %1 m").arg(front - back)));
     QVERIFY(back > 5000.0);   // ten minutes at ~35 km/h
+}
+
+void TstRace::bots_followTheWorkoutsEffort()
+{
+    // A bot doing the workout too rides each target as a share of its strength.
+    // Uphill all the way, so it never soft-pedals a descent.
+    RaceSimulation race(loadCourse(QStringLiteral("alpe-dhuez")), QStringLiteral("You"), 75, 0, 0.30);
+    const RaceBot bot(QStringLiteral("Ana"), 3.0, 70.0, 7);
+    race.addBot(bot);
+    auto averageWatts = [&race](double effort) {
+        race.setBotEffort(effort);
+        double sum = 0.0;
+        constexpr int kTicks = 2 * 60 * 4;
+        for (int tick = 0; tick < kTicks; ++tick) {
+            race.step(0.25);
+            sum += race.riders().at(1).powerW;
+        }
+        return sum / kTicks;
+    };
+    const double easy = averageWatts(0.6);
+    const double hard = averageWatts(1.2);
+    QVERIFY2(std::abs(easy - 0.6 * 210.0) < 0.12 * 0.6 * 210.0, qPrintable(QString::number(easy)));
+    QVERIFY2(std::abs(hard - 1.2 * 210.0) < 0.12 * 1.2 * 210.0, qPrintable(QString::number(hard)));
 }
 
 void TstRace::youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft()
