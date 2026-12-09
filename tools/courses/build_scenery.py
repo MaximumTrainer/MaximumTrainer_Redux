@@ -16,6 +16,8 @@ Reads resources/courses/<id>.json, leaves its road untouched and writes a
   buildings  OSM building footprints (convex hull) with their height: every
              building near the road, and tall ones out to the skyline.
   landmarks  hand-placed: a tower, a mast, numbered hairpin signs.
+  horizon    heights and cover on a 400 m grid 45 km out, for the far
+             mountains past the terrain.
 
 Grids are zlib-compressed and base64-encoded in the format Qt's qUncompress
 reads (a 4-byte big-endian length, then the zlib stream).
@@ -23,6 +25,7 @@ reads (a 4-byte big-endian length, then the zlib stream).
 Usage:
     python3 tools/courses/build_scenery.py              # every course
     python3 tools/courses/build_scenery.py mont-ventoux # one
+    python3 tools/courses/build_scenery.py --horizon    # only the far mountains, into built courses
 
 Downloads are cached in tools/courses/.cache (not in git). OpenStreetMap
 comes from Geofabrik's regional extracts, read locally (osm_local.py); the
@@ -119,10 +122,49 @@ def city_rule(elevation, slope):
     return TOWN
 
 
+def city_horizon_rule(elevation, slope):
+    # Far from the city the hills are wooded.
+    return FOREST if slope > 0.06 else TOWN
+
+
+HORIZON_STEP_M = 400.0
+HORIZON_MARGIN_M = 45000.0
+HORIZON_ZOOM = 9
+
+
+def horizon(spec, proj, xs, ys):
+    """Heights and cover out to the far mountains, coarse, past the terrain."""
+    step = HORIZON_STEP_M
+    x0 = math.floor((min(xs) - HORIZON_MARGIN_M) / step) * step
+    y0 = math.floor((min(ys) - HORIZON_MARGIN_M) / step) * step
+    cols = int(math.ceil((max(xs) + HORIZON_MARGIN_M - x0) / step))
+    rows = int(math.ceil((max(ys) + HORIZON_MARGIN_M - y0) / step))
+    print(f"   horizon {cols}x{rows} at {step:.0f} m")
+    heights = np.maximum(terrain_heights(proj, x0, y0, step, cols, rows, zoom=HORIZON_ZOOM), 0.0)
+    slope = np.hypot(np.gradient(heights, step, axis=1), np.gradient(heights, step, axis=0))
+    rule = np.vectorize(spec.get("horizon_rule", spec["rule"]), otypes=[np.uint8])
+    return {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,
+            "heights": qt_compress(row_deltas(np.round(heights).astype(np.int64))),
+            "classes": qt_compress(rule(heights, slope).tobytes())}
+
+
+def add_horizon(course_id, spec):
+    """Only the horizon, into a course built already (the rest left as it is)."""
+    path = COURSE_DIR / f"{course_id}.json"
+    course = json.loads(path.read_text(encoding="utf-8"))
+    points = course["points"]
+    proj = Projection(points[0][1], points[0][2])
+    route_xy = [proj.to_map(p[1], p[2]) for p in points]
+    print(f"[{course_id}] horizon")
+    course["scenery"]["horizon"] = horizon(spec, proj, [p[0] for p in route_xy], [p[1] for p in route_xy])
+    path.write_text(json.dumps(course, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"[{course_id}] wrote {path.name}: {path.stat().st_size // 1024} KiB")
+
+
 COURSES = {
     "central-park": {
         "regions": ["north-america/us/new-york", "north-america/us/new-jersey"],   # Geofabrik extracts
-        "rule": city_rule,
+        "rule": city_rule, "horizon_rule": city_horizon_rule,
         "margin_m": 4000, "terrain_step_m": 100, "cover_margin_m": 1200,
         "near_buildings_m": 300, "near_min_m": 20, "tall_buildings_m": 4500, "tall_min_m": 90,
         "style": "newyork", "place_signs": False, "guard_rails": False,
@@ -134,7 +176,7 @@ COURSES = {
     },
     "longchamp": {
         "regions": ["europe/france/ile-de-france"],   # Geofabrik extracts
-        "rule": city_rule,
+        "rule": city_rule, "horizon_rule": city_horizon_rule,
         "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 400, "tall_buildings_m": 7500, "tall_min_m": 60,
         "style": "paris", "place_signs": False, "guard_rails": False,
@@ -146,7 +188,7 @@ COURSES = {
     },
     "mont-royal": {
         "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],   # Quebec is 1.2 GB
-        "rule": city_rule,
+        "rule": city_rule, "horizon_rule": city_horizon_rule,
         "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 300, "tall_buildings_m": 5000, "tall_min_m": 60,
         "style": "montreal", "place_signs": False, "guard_rails": False,
@@ -1216,6 +1258,7 @@ def build(course_id, spec):
         "trees": trees,
         "shops": shops,
         "style": spec["style"],
+        "horizon": horizon(spec, proj, xs, ys),
     }
     base = course["attribution"].split(" Terrain:")[0]
     course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"
@@ -1241,6 +1284,10 @@ def ensure_pyosmium():
 
 
 def main(argv):
+    if argv[1:2] == ["--horizon"]:
+        for course_id in argv[2:] or list(COURSES):
+            add_horizon(course_id, COURSES[course_id])
+        return
     ensure_pyosmium()
     for course_id in argv[1:] or list(COURSES):
         build(course_id, COURSES[course_id])

@@ -99,6 +99,7 @@ private slots:
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
     void surroundings_hairpinBankTakesTheLowerRoad();
+    void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
@@ -1057,6 +1058,27 @@ void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
         }
     }
     QVERIFY(highCorners > 10);
+}
+
+void TstRace::surroundings_alpeSeesTheEcrinsOnItsHorizon()
+{
+    // The Barre des Ecrins (4102 m), 30 km off, past the terrain: on the far
+    // grid, snowy, near its real height on 400 m cells.
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    const QPointF ecrins((6.3600 - origin.longitude) * lonScale, (44.9222 - origin.latitude) * 110540.0);
+    QVERIFY(land->horizonGrid().cols > 100);
+    QVERIFY(!land->contains(ecrins));
+    double highestM = 0.0;
+    for (double eastM = -800.0; eastM <= 800.0; eastM += 200.0)
+        for (double northM = -800.0; northM <= 800.0; northM += 200.0)
+            highestM = std::max(highestM, land->horizonHeightAt(ecrins + QPointF(eastM, northM)));
+    QVERIFY2(highestM > 3700.0 && highestM < 4200.0, qPrintable(QString::number(highestM)));
+    // Under the terrain the far ground keeps below it.
+    const QPointF start(0.0, 0.0);
+    QVERIFY(land->horizonHeightAt(start) < land->heightAt(start) - 10.0);
 }
 
 void TstRace::surroundings_ventouxSummitIsBareLimestone()

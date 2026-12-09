@@ -13,10 +13,11 @@ quint32 CourseTerrainMesh::packRgb(quint32 rgb)
     return ((rgb >> 16) & 0xffU) | (((rgb >> 8) & 0xffU) << 8) | ((rgb & 0xffU) << 16) | 0xff000000U;
 }
 
-quint32 CourseTerrainMesh::normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM)
+quint32 CourseTerrainMesh::normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM, bool onHorizon)
 {
-    const double east = (land.heightAt(map + QPointF(stepM, 0.0)) - land.heightAt(map - QPointF(stepM, 0.0))) / (2.0 * stepM);
-    const double north = (land.heightAt(map + QPointF(0.0, stepM)) - land.heightAt(map - QPointF(0.0, stepM))) / (2.0 * stepM);
+    auto height = [&](const QPointF &at) { return onHorizon ? land.horizonHeightAt(at) : land.heightAt(at); };
+    const double east = (height(map + QPointF(stepM, 0.0)) - height(map - QPointF(stepM, 0.0))) / (2.0 * stepM);
+    const double north = (height(map + QPointF(0.0, stepM)) - height(map - QPointF(0.0, stepM))) / (2.0 * stepM);
     // Up the slope east and north; world z points south.
     const double x = -east * kElevationScale;
     const double z = north * kElevationScale;
@@ -59,13 +60,21 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
         const double aboveM = std::abs(heightM - land.unbenchedHeightAt(map)) > kCutM ? heightM - *roadLevelM : kMostSteps;
         return static_cast<quint32>(128.0 + std::clamp(std::round(aboveM * kStepsAMetre), -kMostSteps, kMostSteps));
     };
-    auto addGrid = [&](const Grid &grid, bool isFine, bool givesWayToBench, bool isBench = false) {
+    // The far grid gives way to the terrain wherever the terrain covers a whole cell.
+    const QRectF terrainArea(sampleAt(coarse, 0, 0), sampleAt(coarse, coarse.cols - 1, coarse.rows - 1));
+    auto addGrid = [&](const Grid &grid, bool isFine, bool givesWayToBench, bool isBench = false, bool isHorizon = false) {
         if (grid.cols < 2 || grid.rows < 2)
             return;
         const auto first = static_cast<quint32>(mesh.vertices.size());
         for (int row = 0; row < grid.rows; ++row)
             for (int col = 0; col < grid.cols; ++col) {
                 const QPointF map = sampleAt(grid, col, row);
+                if (isHorizon) {
+                    mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()),
+                                          static_cast<float>(land.horizonHeightAt(map)),
+                                          packRgb(land.horizonColourAt(map)) & 0x00ffffffU, normalAt(land, map, grid.step, true)});
+                    continue;
+                }
                 quint32 rgba = packRgb(land.unlitColourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
                 if (isFine)
                     rgba |= aboveRoadAlpha(isBench, map) << 24;
@@ -143,8 +152,11 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                             const int row = rows.at(r);
                             const int nextCol = cols.at(c + 1);
                             const int nextRow = rows.at(r + 1);
-                            if (!isFine && !fineArea.isNull()
+                            if (!isFine && !isHorizon && !fineArea.isNull()
                                 && fineArea.contains(sampleAt(grid, col, row) + QPointF(grid.step / 2, grid.step / 2)))
+                                continue;
+                            if (isHorizon && terrainArea.contains(sampleAt(grid, col, row))
+                                && terrainArea.contains(sampleAt(grid, nextCol, nextRow)))
                                 continue;
                             if (givesWayToBench && land.hasBenchTile(col / kFineCellsABenchTile, row / kFineCellsABenchTile))
                                 continue;
@@ -199,6 +211,7 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 mesh.tiles.append(tile);
             }
     };
+    addGrid(land.horizonGrid(), false, false, false, true);
     addGrid(coarse, false, false);
     addGrid(fine, true, true);
     // Along the road, the bench grid's tiles in the fine one's place.

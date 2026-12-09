@@ -75,6 +75,17 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid, kWaterReachCells);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
+    const QJsonObject horizon = scenery.value(QStringLiteral("horizon")).toObject();
+    if (const auto horizonGrid = readGrid(horizon)) {
+        QVector<float> heights = readHeights(horizon.value(QStringLiteral("heights")), *horizonGrid, 1.0);
+        const QByteArray classes = unpack(horizon.value(QStringLiteral("classes")));
+        if (!heights.isEmpty() && classes.size() == static_cast<qsizetype>(horizonGrid->cols) * horizonGrid->rows) {
+            result.m_horizon = *horizonGrid;
+            result.m_horizonHeights = std::move(heights);
+            result.m_horizonCover = QVector<quint8>(classes.cbegin(), classes.cend());
+        }
+    }
+
     result.m_highestM = *std::max_element(result.m_heights.cbegin(), result.m_heights.cend());
     result.m_houseStyle = scenery.value(QStringLiteral("style")).toString();
     result.bakeColours();
@@ -1129,6 +1140,24 @@ double Surroundings::unbenchedHeightAt(const QPointF &mapMetres) const
 {
     return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideHeights, mapMetres)
                                           : sampled(m_terrain, m_heights, mapMetres);
+}
+
+double Surroundings::horizonHeightAt(const QPointF &mapMetres) const
+{
+    constexpr double kTuckM = 30.0;
+    if (m_terrain.contains(mapMetres) || m_horizonHeights.isEmpty())
+        return unbenchedHeightAt(mapMetres) - kTuckM;
+    return sampled(m_horizon, m_horizonHeights, mapMetres);
+}
+
+quint32 Surroundings::horizonColourAt(const QPointF &mapMetres) const
+{
+    if (m_terrain.contains(mapMetres) || m_horizonCover.isEmpty())
+        return unlitColourAt(mapMetres);
+    const int col = std::clamp(static_cast<int>((mapMetres.x() - m_horizon.x0) / m_horizon.step), 0, m_horizon.cols - 1);
+    const int row = std::clamp(static_cast<int>((mapMetres.y() - m_horizon.y0) / m_horizon.step), 0, m_horizon.rows - 1);
+    const auto cover = static_cast<Cover>(m_horizonCover.at(static_cast<qsizetype>(row) * m_horizon.cols + col));
+    return cover == Cover::Town ? m_townRgb : coverRgb(cover);
 }
 
 bool Surroundings::contains(const QPointF &mapMetres) const
