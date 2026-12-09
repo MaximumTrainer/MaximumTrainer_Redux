@@ -2592,7 +2592,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // darker still, the road wet. Early in the morning a mist lies over the
     // land, lifting by half past nine.
     const Weather weather = weatherOn(course.id(), m_weatherChoice);
-    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.75 : 1.0;
+    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.85 : 1.0;
     const double rain = weather == Weather::Rain ? 1.0 : 0.0;
     const double hour = hourOfDay();
     const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
@@ -2603,12 +2603,20 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         };
         frame.skyTop = greyed(frame.skyTop, 1.15);
         frame.skyHorizon = greyed(frame.skyHorizon, 1.02);
-        frame.cloudTop = greyed(frame.cloudTop, 0.92);
-        frame.cloudUnder = greyed(frame.cloudUnder, 0.8);
+        // A soft grey cloud cover, darker under rain, not fair-weather cumulus.
+        frame.cloudTop = greyed(frame.cloudTop, 0.8 - 0.22 * rain);
+        frame.cloudUnder = greyed(frame.cloudUnder, 0.66 - 0.2 * rain);
         frame.sunColour = fade(frame.sunColour, QColor(0xc8, 0xcc, 0xd2), 0.6 * grey);
-        frame.sunShadowShare *= 1.0 - 0.75 * grey;
+        // Under cloud the light is flat: hardly a shadow, no golden hour
+        // (the shaders flatten the sun and shade sides with frame.weather.w).
+        frame.sunShadowShare *= 1.0 - 0.9 * grey;
+        frame.golden *= 1.0 - 0.8 * grey;
         frame.tint = fade(frame.tint, QColor(0xd6, 0xda, 0xe0), 0.25 * grey + 0.3 * rain);
     }
+    m_weatherGrey = grey;
+    // After dark the clouds are only a little lighter than the sky, not lit white.
+    frame.cloudTop = fade(frame.cloudTop, frame.skyHorizon.lighter(125), 0.85 * frame.night);
+    frame.cloudUnder = fade(frame.cloudUnder, frame.skyTop.lighter(115), 0.85 * frame.night);
     frame.weather = QVector4D(static_cast<float>(rain), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
     const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
@@ -3167,7 +3175,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const QVector3D eye = pose.eye;
     const Lens lens(eye, pose.target, area);
     const DayLight daylight = dayLightAt(hourOfDay());
-    g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg)));
+    g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg) * (1.0 - 0.8 * m_weatherGrey)));
     // By day the card's shadow map casts every shadow; after sunset riders
     // stand in a pool of shade instead.
     const double sunShare = sunShadowShareAt(daylight.sunElevationDeg);
