@@ -26,7 +26,7 @@
 namespace {
 
 constexpr float kNearM = 1.0f;
-constexpr float kFarM = 40000.0f;
+constexpr float kFarM = 70000.0f;
 constexpr float kFovDeg = 60.0f;
 constexpr float kElevationScale = 1.5f;
 constexpr float kEarthRadiusM = 6371000.0f;
@@ -237,6 +237,9 @@ void CourseGpuView::releaseResources()
     m_treeOutlinePipeline.reset();
     m_treeShadowPipeline.reset();
     m_treeShadowDisc.reset();
+    m_apronPipeline.reset();
+    m_apronVertices.reset();
+    m_apronBlocks.clear();
     m_treeShadowVertexCount = 0;
     m_buildingPipeline.reset();
     m_buildingVertices.reset();
@@ -311,8 +314,10 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
     m_prepared = QtConcurrent::run([view = m_view]() {
         PreparedScene prepared;
         const RaceScenery::Surroundings *land = view->race()->course().surroundings();
-        if (land)
+        if (land) {
             prepared.mesh = CourseTerrainMesh::build(*land);
+            buildAprons(*land, prepared);
+        }
         prepared.trees = view->gpuTrees();
         std::stable_sort(prepared.trees.begin(), prepared.trees.end(),
                          [](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return a.picture < b.picture; });
@@ -323,6 +328,65 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         view->vergeRoomM(0.0, 1);
         return prepared;
     });
+}
+
+void CourseGpuView::buildAprons(const RaceScenery::Surroundings &land, PreparedScene &prepared)
+{
+    // Round each building a band 2.5 m wide, darkest at the wall, laid on the
+    // ground a few metres a piece; fans round the corners close it. Grouped
+    // by the 250 m square a building stands in, to draw only those near by.
+    constexpr double kWideM = 2.5;
+    constexpr double kPieceM = 4.0;
+    constexpr double kBlockM = 250.0;
+    QMap<QPair<int, int>, QVector<ApronVertex>> blocks;
+    for (const RaceScenery::Surroundings::Building &building : land.buildings()) {
+        const QVector<QPointF> &foot = building.footprint;
+        const qsizetype corners = foot.size();
+        if (corners < 3 || building.heightM < 2.0)
+            continue;
+        QVector<ApronVertex> &out = blocks[{static_cast<int>(std::floor(building.centre.x() / kBlockM)),
+                                            static_cast<int>(std::floor(building.centre.y() / kBlockM))}];
+        auto vertex = [&](const QPointF &at, float share) {
+            return ApronVertex{static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(land.heightAt(at)), share};
+        };
+        auto outward = [&](qsizetype edge) {
+            const QPointF along = foot.at((edge + 1) % corners) - foot.at(edge);
+            const double length = std::max(1e-6, std::hypot(along.x(), along.y()));
+            return QPointF(along.y(), -along.x()) / length;   // anticlockwise: out is to the right
+        };
+        for (qsizetype edge = 0; edge < corners; ++edge) {
+            const QPointF from = foot.at(edge);
+            const QPointF to = foot.at((edge + 1) % corners);
+            const QPointF away = outward(edge) * kWideM;
+            const int pieces = std::max(1, static_cast<int>(std::ceil(std::hypot(to.x() - from.x(), to.y() - from.y()) / kPieceM)));
+            for (int piece = 0; piece < pieces; ++piece) {
+                const QPointF a = from + (to - from) * (static_cast<double>(piece) / pieces);
+                const QPointF b = from + (to - from) * (static_cast<double>(piece + 1) / pieces);
+                out += {vertex(a, 0.0f), vertex(b, 0.0f), vertex(b + away, 1.0f), vertex(a, 0.0f), vertex(b + away, 1.0f), vertex(a + away, 1.0f)};
+            }
+            // Round the corner to the next wall's band.
+            const QPointF next = outward((edge + 1) % corners) * kWideM;
+            constexpr int kTurnSteps = 3;
+            for (int step = 0; step < kTurnSteps; ++step) {
+                auto turned = [&](int k) {
+                    const QPointF mixed = away + (next - away) * (static_cast<double>(k) / kTurnSteps);
+                    return to + mixed * (kWideM / std::max(1e-6, std::hypot(mixed.x(), mixed.y())));
+                };
+                out += {vertex(to, 0.0f), vertex(turned(step), 1.0f), vertex(turned(step + 1), 1.0f)};
+            }
+        }
+    }
+    for (auto block = blocks.cbegin(); block != blocks.cend(); ++block) {
+        ApronBlock range;
+        range.firstVertex = static_cast<quint32>(prepared.aprons.size());
+        range.vertexCount = static_cast<quint32>(block->size());
+        range.minEastM = static_cast<float>(block.key().first * kBlockM - kBlockM);
+        range.minNorthM = static_cast<float>(block.key().second * kBlockM - kBlockM);
+        range.maxEastM = static_cast<float>((block.key().first + 2) * kBlockM);
+        range.maxNorthM = static_cast<float>((block.key().second + 2) * kBlockM);
+        prepared.aprons += *block;
+        prepared.apronBlocks.append(range);
+    }
 }
 
 void CourseGpuView::buildScene(PreparedScene prepared)
@@ -409,6 +473,13 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                             static_cast<quint32>(disc.size() * sizeof(GpuShapes::Vertex))));
     m_treeShadowDisc->create();
     uploads->uploadStaticBuffer(m_treeShadowDisc.get(), disc.constData());
+    m_apronBlocks = prepared.apronBlocks;
+    if (!prepared.aprons.isEmpty()) {
+        m_apronVertices.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                               static_cast<quint32>(prepared.aprons.size() * sizeof(ApronVertex))));
+        m_apronVertices->create();
+        uploads->uploadStaticBuffer(m_apronVertices.get(), prepared.aprons.constData());
+    }
     m_trees = trees;
     m_treeTriangles = 0;
     for (const TreeKindDraw &draw : m_treeKinds)
@@ -1245,6 +1316,22 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_treeShadowPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_treeShadowPipeline->setTargetBlends({multiply});
     m_treeShadowPipeline->create();
+
+    QRhiVertexInputLayout apronLayout;
+    apronLayout.setBindings({{sizeof(ApronVertex)}});
+    apronLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float4, 0}});
+    m_apronPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_apronPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("apron.vert"))},
+                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treeshadow.frag"))}});
+    m_apronPipeline->setVertexInputLayout(apronLayout);
+    m_apronPipeline->setShaderResourceBindings(ownBindings());
+    m_apronPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_apronPipeline->setSampleCount(sampleCount());
+    m_apronPipeline->setDepthTest(true);
+    m_apronPipeline->setDepthWrite(false);
+    m_apronPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_apronPipeline->setTargetBlends({multiply});
+    m_apronPipeline->create();
 }
 
 void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
@@ -1902,6 +1989,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setVertexInput(0, 2, animalInput);
             commands->draw(m_animalFirstVertex.at(species + 1) - m_animalFirstVertex.at(species), herd, m_animalFirstVertex.at(species));
         }
+    }
+    if (m_apronVertices) {
+        commands->setGraphicsPipeline(m_apronPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput apronInput(m_apronVertices.get(), 0);
+        commands->setVertexInput(0, 1, &apronInput);
+        const QPointF eye = frame.eyeMap;
+        for (const ApronBlock &block : std::as_const(m_apronBlocks))
+            if (eye.x() > block.minEastM && eye.x() < block.maxEastM && eye.y() > block.minNorthM && eye.y() < block.maxNorthM)
+                commands->draw(block.vertexCount, 1, block.firstVertex);
     }
     if (m_nearTreeTotal > 0 && m_treeShadowVertexCount > 0) {
         commands->setGraphicsPipeline(m_treeShadowPipeline.get());
