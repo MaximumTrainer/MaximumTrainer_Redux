@@ -28,6 +28,12 @@ public:
         constexpr qint64 kFreshMs = 5000;
         return m_seen && nowMs - m_lastMs < kFreshMs && nowMs - m_changedMs >= kStoppedAfterMs;
     }
+    /// A packet from the same sensor without a crank count: no new revolution.
+    void heardWithout(qint64 nowMs)
+    {
+        if (m_seen)
+            m_lastMs = nowMs;
+    }
     bool seen() const { return m_seen; }
     void reset() { *this = CrankStall(); }
 
