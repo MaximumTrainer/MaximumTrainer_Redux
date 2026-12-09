@@ -2982,6 +2982,13 @@ void WorkoutDialog::activateSoundBool() {
 }
 
 
+QString WorkoutDialog::describeWorkoutOnCourse(const QString &description, const QString &courseName, const QString &place)
+{
+    const QString where = place.isEmpty() ? tr("Ridden on the %1 course.").arg(courseName)
+                                          : tr("Ridden on the %1 course (%2).").arg(courseName, place);
+    return description.isEmpty() ? where : description + QStringLiteral("\n\n") + where;
+}
+
 void WorkoutDialog::checkFitFileCreated() {
 
     QString fitFilename = m_dataWorkout->getFitFilename();
@@ -2993,6 +3000,8 @@ void WorkoutDialog::checkFitFileCreated() {
         // Workouts imported before the ERG/MRC header fix kept this placeholder.
         if (fitFileDescription == QLatin1String("Imported description"))
             fitFileDescription.clear();
+        if (m_race && m_workoutOnCourse)
+            fitFileDescription = describeWorkoutOnCourse(fitFileDescription, m_race->course().name(), m_race->course().place());
         if (isCourseRide() && !m_courseSummary.isEmpty()
             && !m_courseSummary.save(CourseRideSummary::pathFor(fitFilename)))
             qWarning() << "Could not save the course splits for" << fitFilename;
