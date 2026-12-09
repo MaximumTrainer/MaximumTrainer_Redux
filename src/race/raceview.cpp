@@ -44,6 +44,7 @@ const QColor kProgress = RaceColours::kDraft;
 
 constexpr double kStandingsWidth = 250.0;
 constexpr double kRowHeight = 30.0;
+constexpr double kGapRowHeight = 20.0;   // a "..." row standing for riders left out
 constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
 // Time in zone and the gears under it, top right: one width.
@@ -1253,28 +1254,51 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
                      QStringLiteral("%1 / %2").arg(order.indexOf(0) + 1).arg(order.size()));
 
     const double top = header.bottom() + 4;
-    const int rowsThatFit = std::max(1, static_cast<int>((area.bottom() - top) / kRowHeight));
+    // A big field would cover the road: a dozen rows at most.
+    constexpr int kMostRows = 12;
+    const int rowsThatFit = std::min(kMostRows, std::max(1, static_cast<int>((area.bottom() - top) / kRowHeight)));
     const int yourPlace = static_cast<int>(order.indexOf(0));
+    const int riders = static_cast<int>(order.size());
 
-    // Everyone if it fits; otherwise the top three and the riders around you.
+    // Everyone if it fits; otherwise the top three and the riders around you,
+    // a "..." row for each run of riders left out (kHidden then their count).
+    constexpr int kHidden = -1;
     QVector<int> places;
-    if (order.size() <= rowsThatFit) {
-        for (int place = 0; place < order.size(); ++place)
+    if (riders <= rowsThatFit) {
+        for (int place = 0; place < riders; ++place)
             places.append(place);
     } else {
         const int head = std::min(3, rowsThatFit / 3);
+        const int window = std::max(1, rowsThatFit - head - 2);
+        const int from = std::clamp(yourPlace - window / 2, head, riders - window);
         for (int place = 0; place < head; ++place)
             places.append(place);
-        const int window = rowsThatFit - head;
-        int from = std::max(head, yourPlace - window / 2);
-        from = std::min(from, static_cast<int>(order.size()) - window);
+        if (from > head)
+            places.append({kHidden, from - head});
         for (int place = from; place < from + window; ++place)
             places.append(place);
+        if (from + window < riders)
+            places.append({kHidden, riders - from - window});
     }
 
     const RaceSimulation::Rider &you = m_race->you();
     double y = top;
-    for (const int place : std::as_const(places)) {
+    for (qsizetype at = 0; at < places.size(); ++at) {
+        const int place = places.at(at);
+        if (place == kHidden) {
+            const int count = places.at(++at);
+            const QRectF gap(area.left(), y, area.width(), kGapRowHeight - 2);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0x12, 0x18, 0x22, 110));
+            painter.drawRoundedRect(gap, 5, 5);
+            QFont gapFont = font();
+            gapFont.setPointSizeF(font().pointSizeF() * 0.9);
+            painter.setFont(gapFont);
+            painter.setPen(QColor(0xee, 0xf1, 0xf5, 200));
+            painter.drawText(gap, Qt::AlignCenter, tr("··· %n more", nullptr, count));
+            y += kGapRowHeight;
+            continue;
+        }
         const int index = order.at(place);
         const RaceSimulation::Rider &rider = m_race->riders().at(index);
         const QRectF row(area.left(), y, area.width(), kRowHeight - 2);
