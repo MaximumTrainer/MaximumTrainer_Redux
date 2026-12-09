@@ -2358,10 +2358,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         };
         frame.clouds.at(cloud) = box(azimuth, elevation, width * 0.9, width * 0.6);
         frame.puffs.at(cloud * 6) = box(0.0, -height * 0.25, width * 0.5, height * 0.45);
+        // Heaped up in the middle like a cumulus: bigger, higher puffs there.
         for (int part = 0; part < 5; ++part) {
             const double along = (scatter(seed * 7 + part, 34) - 0.5) * width * 0.7;
-            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width;
-            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25, size, size * 0.62);
+            const double middle = 1.0 - std::abs(along) / (width * 0.35);
+            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width * (0.85 + 0.45 * middle);
+            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25 + height * 0.9 * middle, size, size * 0.66);
         }
     }
 

@@ -47,5 +47,6 @@ void main()
         colour = mix(colour, colour * 1.14, 0.8 * seam);
         colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
     }
-    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed)), length(vMap - frame.originEye.zw)), 1.0);
+    float awayM = length(vMap - frame.originEye.zw);
+    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, awayM)), shadowed)), awayM), 1.0);
 }

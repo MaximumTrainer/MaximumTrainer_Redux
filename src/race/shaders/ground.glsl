@@ -76,6 +76,16 @@ vec3 scree(vec3 colour, vec2 map, float pixelM)
     return mix(painted, vec3(0.5, 0.56, 0.34), tuft * 0.85);
 }
 
+// How much of the sun a passing cloud takes there (0..1): few, big,
+// soft-edged shadows drifting with the wind. Kept off the ground near you,
+// where the trees and riders would be left out of them.
+float cloudShade(vec2 map, float distanceM)
+{
+    vec2 drift = vec2(frame.wind.y, -frame.wind.z) * frame.wind.x * 8.0;
+    float clouds = valueNoise((map - drift) / 850.0 + 3.7) * 0.65 + valueNoise((map - drift) / 310.0 + 19.0) * 0.35;
+    return smoothstep(0.6, 0.68, clouds) * smoothstep(150.0, 400.0, distanceM) * 0.75;
+}
+
 // pixelM: how many metres of ground one pixel spans there.
 // Painted, not photographed: the cover colour in two or three flat tones
 // with crisp, wandering edges (sunlit and shaded patches), and short light
