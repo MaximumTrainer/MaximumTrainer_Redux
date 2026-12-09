@@ -173,6 +173,13 @@ public:
     /// The bench grid: its samples fall on the fine grid's and three between
     /// each; only tiles along the road hold heights (benchTiles()).
     GridExtent benchGrid() const { return {m_benchGrid.x0, m_benchGrid.y0, m_benchGrid.step, m_benchGrid.cols, m_benchGrid.rows}; }
+    /// The far grid out to the mountains on the horizon (none: no columns).
+    GridExtent horizonGrid() const { return {m_horizon.x0, m_horizon.y0, m_horizon.step, m_horizon.cols, m_horizon.rows}; }
+    /// The far ground's height; over the terrain, tucked under it so the
+    /// two never show through each other where they overlap.
+    double horizonHeightAt(const QPointF &mapMetres) const;
+    /// The far ground's colour before light, from its cover.
+    quint32 horizonColourAt(const QPointF &mapMetres) const;
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
@@ -224,6 +231,9 @@ private:
     QVector<float> m_roadsideHeights;
     QVector<float> m_roadsideLight;
     Grid m_benchGrid;
+    Grid m_horizon{0.0, 0.0, 1.0, 0, 0};
+    QVector<float> m_horizonHeights;
+    QVector<quint8> m_horizonCover;
     QHash<qint64, QVector<float>> m_bench;   // (kBenchTileCells + 1)^2 heights a tile, by cellKey(tile col, row)
     QHash<qint64, QVector<float>> m_benchRoadLevel;   // likewise, benchRoadLevelAt() (NaN for a tile out of reach)
     QVector<Building> m_buildings;
