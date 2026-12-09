@@ -1042,6 +1042,9 @@ void WorkoutDialog::update1sec(double totalTimeElapsed_sec) {
 
 
 void WorkoutDialog::adjustWorkoutDifficulty(int percentageIncrease) {
+    if (m_raceView && percentageIncrease != currentWorkoutDifficultyPercentage)
+        m_raceView->flashCardButton(percentageIncrease > currentWorkoutDifficultyPercentage ? RaceView::CardButton::Harder
+                                                                                            : RaceView::CardButton::Easier);
 
     double diffFromActualDifficulty = percentageIncrease - currentWorkoutDifficultyPercentage;
     diffFromActualDifficulty = diffFromActualDifficulty/100.0;
@@ -2782,8 +2785,11 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Right:
         if (!event->isAutoRepeat() &&
             isWorkoutStarted && !isWorkoutPaused && !isWorkoutOver && !isTestWorkout &&
-            currentInterval + 1 < workout.getLstInterval().size())
+            currentInterval + 1 < workout.getLstInterval().size()) {
+            if (m_raceView)
+                m_raceView->flashCardButton(RaceView::CardButton::Next);
             moveToNextInterval();
+        }
         return;
     case Qt::Key_Plus:
     case Qt::Key_Equal:
@@ -3484,6 +3490,7 @@ void WorkoutDialog::showRaceView() {
     connect(m_raceView, &RaceView::workoutSkipClicked, this, [this]() {
         if (!canSkipInterval())
             return;
+        m_raceView->flashCardButton(RaceView::CardButton::Next);
         // Asks first, as clicking the interval on the graph does.
         double nextStartSec = 0.0;
         for (int position = 0; position <= currentInterval; ++position)
