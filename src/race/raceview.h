@@ -521,6 +521,7 @@ private:
     mutable QRectF m_overviewBox;
     mutable int m_overviewLeg = -1;
     mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
+    QString m_weatherChoice;                     // as picked on the Courses page: random, fair, grey or rain
     qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;

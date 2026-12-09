@@ -464,6 +464,47 @@ private slots:
 
     // The Courses page's Workout box: the clear button goes back to none,
     // and the box still picks a workout afterwards.
+    // The weather picked on the Courses page is the one the course is drawn in.
+    void coursesPage_weatherPickIsTheWeatherOnTheRoad()
+    {
+        qunsetenv("MT_RACE_WEATHER");
+        QSettings settings;
+        settings.remove(QStringLiteral("courses/weather"));
+        {
+            CoursesPage page;
+            auto *random = page.findChild<QToolButton *>(QStringLiteral("coursesWeather_random"));
+            auto *sunny = page.findChild<QToolButton *>(QStringLiteral("coursesWeather_fair"));
+            QVERIFY(random && sunny);
+            QVERIFY(random->isChecked());
+            QTest::mouseClick(sunny, Qt::LeftButton);   // kept at once, before any ride
+            QVERIFY(sunny->isChecked() && !random->isChecked());
+            QCOMPARE(QSettings().value(QStringLiteral("courses/weather")).toString(), QStringLiteral("fair"));
+        }
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course.has_value());
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, 8.0, 0.30);
+        auto weatherFor = [&](const QString &choice) {
+            QSettings().setValue(QStringLiteral("courses/weather"), choice);
+            RaceView view(&race);
+            view.resize(800, 450);
+            return view.gpuFrame(QSizeF(800, 450)).weather;
+        };
+        const QVector4D rain = weatherFor(QStringLiteral("rain"));
+        QCOMPARE(rain.y(), 1.0f);   // rain falling
+        QCOMPARE(rain.w(), 1.0f);   // under a grey sky
+        const QVector4D grey = weatherFor(QStringLiteral("grey"));
+        QCOMPARE(grey.y(), 0.0f);
+        QVERIFY(grey.w() > 0.5f);
+        const QVector4D fair = weatherFor(QStringLiteral("fair"));
+        QCOMPARE(fair.y(), 0.0f);
+        QCOMPARE(fair.w(), 0.0f);
+        {
+            CoursesPage page;   // the last pick comes back, as after a restart
+            QVERIFY(page.findChild<QToolButton *>(QStringLiteral("coursesWeather_fair"))->isChecked());
+        }
+        QSettings().remove(QStringLiteral("courses/weather"));
+    }
+
     void coursesPage_workoutBoxClearsAndPicksAgain()
     {
         CoursesPage page;

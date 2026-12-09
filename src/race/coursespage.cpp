@@ -19,12 +19,16 @@
 #include <QLineEdit>
 #include <QHeaderView>
 #include <QTreeWidget>
+#include <QButtonGroup>
 #include <QPainter>
+#include <QPainterPath>
 #include <QVBoxLayout>
 
 #include "setting_keys.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace {
 
@@ -91,6 +95,58 @@ QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
         painter.drawPolygon(shape);
     }
     return pixmap;
+}
+
+// The weather buttons' pictures, drawn so they look the same on every
+// system: a die for random, a sun, a cloud, a cloud with rain.
+QIcon weatherIcon(const QString &kind, qreal ratio)
+{
+    constexpr int kSide = 28;
+    QPixmap pixmap(QSize(kSide, kSide) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QColor sun(0xf5, 0xb8, 0x2e);
+    const QColor cloud(0xa9, 0xb4, 0xc2);   // mid grey: clear on a dark or a light page
+    auto drawCloud = [&](double dy, const QColor &colour) {
+        QPainterPath shape;
+        shape.setFillRule(Qt::WindingFill);
+        shape.addEllipse(QRectF(4, 12 + dy, 10, 9));
+        shape.addEllipse(QRectF(9, 7 + dy, 12, 12));
+        shape.addEllipse(QRectF(15, 11 + dy, 9, 10));
+        shape.addRoundedRect(QRectF(6, 14 + dy, 16, 7), 3, 3);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawPath(shape);
+    };
+    if (kind == QLatin1String("random")) {
+        painter.setPen(QPen(cloud, 1.6));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(5, 5, 18, 18), 4, 4);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(cloud);
+        for (const QPointF &pip : {QPointF(10, 10), QPointF(14, 14), QPointF(18, 18), QPointF(18, 10), QPointF(10, 18)})
+            painter.drawEllipse(pip, 1.7, 1.7);
+    } else if (kind == QLatin1String("fair")) {
+        painter.setPen(QPen(sun, 2.0, Qt::SolidLine, Qt::RoundCap));
+        for (int ray = 0; ray < 8; ++ray) {
+            const double angle = ray * M_PI / 4.0;
+            painter.drawLine(QPointF(14 + 8.5 * std::cos(angle), 14 + 8.5 * std::sin(angle)),
+                             QPointF(14 + 12 * std::cos(angle), 14 + 12 * std::sin(angle)));
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(sun);
+        painter.drawEllipse(QPointF(14, 14), 6, 6);
+    } else if (kind == QLatin1String("grey")) {
+        drawCloud(0.0, cloud);
+    } else {
+        drawCloud(-4.0, QColor(0x8a, 0x97, 0xa8));
+        painter.setPen(QPen(QColor(0x6c, 0xb4, 0xf0), 1.8, Qt::SolidLine, Qt::RoundCap));
+        for (const double x : {9.0, 14.0, 19.0})
+            painter.drawLine(QPointF(x, 20), QPointF(x - 2, 25));
+    }
+    return QIcon(pixmap);
 }
 
 } // namespace
@@ -306,6 +362,40 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_botsFollowWorkout->setChecked(AppSettings::read(settings, Keys::BotsFollowWorkout));
     settingsForm->addRow(QString(), m_botsFollowWorkout);
     m_botsFollowWorkout->setVisible(selectedWorkout() >= 0);
+    // Kept as soon as it is picked, for every ride after, restarts included.
+    auto *weatherGroup = new QButtonGroup(this);
+    auto *weatherRow = new QHBoxLayout();
+    weatherRow->setSpacing(4);
+    const QString savedWeather = AppSettings::read(settings, Keys::Weather);
+    const std::array<std::pair<QString, QString>, 4> weathers{{
+        {QStringLiteral("random"), tr("Random: each course has its own weather each day, most days fair")},
+        {QStringLiteral("fair"), tr("Sunny")},
+        {QStringLiteral("grey"), tr("Overcast")},
+        {QStringLiteral("rain"), tr("Rain")},
+    }};
+    for (const auto &[kind, tip] : weathers) {
+        auto *button = new QToolButton(this);
+        button->setObjectName(QStringLiteral("coursesWeather_") + kind);
+        button->setCheckable(true);
+        button->setAutoRaise(true);
+        button->setIcon(weatherIcon(kind, devicePixelRatioF()));
+        button->setIconSize(QSize(28, 28));
+        button->setToolTip(tip);
+        button->setAccessibleName(tip);
+        button->setChecked(kind == savedWeather || (kind == QLatin1String("random") && savedWeather.isEmpty()));
+        weatherGroup->addButton(button);
+        weatherRow->addWidget(button);
+        connect(button, &QToolButton::toggled, this, [kind](bool on) {
+            if (!on)
+                return;
+            QSettings settings;
+            AppSettings::write(settings, SettingKeys::Courses::Weather, kind);
+        });
+    }
+    if (!weatherGroup->checkedButton())
+        weatherGroup->buttons().constFirst()->setChecked(true);
+    weatherRow->addStretch(1);
+    settingsForm->addRow(tr("Weather"), weatherRow);
     layout->addLayout(settingsForm);
     // Keep the range the right way round as either end is edited.
     connect(m_minWattsPerKg, &QDoubleSpinBox::valueChanged, this, [this](double value) {

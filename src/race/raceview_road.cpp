@@ -373,12 +373,12 @@ double hourOfDay()
 }
 
 // The day's weather on a course: most days fair, some grey, a few with
-// light rain; one course keeps its weather all day. MT_RACE_WEATHER (fair,
-// grey or rain) to see another.
+// light rain; one course keeps its weather all day. The rider can pick one
+// on the Courses page; MT_RACE_WEATHER (fair, grey or rain) overrides both.
 enum class Weather { Fair, Grey, Rain };
-Weather weatherOn(const QString &courseId)
+Weather weatherOn(const QString &courseId, const QString &choice)
 {
-    const QString forced = qEnvironmentVariable("MT_RACE_WEATHER");
+    const QString forced = qEnvironmentVariableIsSet("MT_RACE_WEATHER") ? qEnvironmentVariable("MT_RACE_WEATHER") : choice;
     if (forced == QLatin1String("fair"))
         return Weather::Fair;
     if (forced == QLatin1String("grey"))
@@ -2591,7 +2591,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // A grey day: a pale grey sky, soft shadows, a dimmer sun; in the rain
     // darker still, the road wet. Early in the morning a mist lies over the
     // land, lifting by half past nine.
-    const Weather weather = weatherOn(course.id());
+    const Weather weather = weatherOn(course.id(), m_weatherChoice);
     const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.75 : 1.0;
     const double rain = weather == Weather::Rain ? 1.0 : 0.0;
     const double hour = hourOfDay();

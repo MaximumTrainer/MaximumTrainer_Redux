@@ -195,6 +195,8 @@ inline constexpr SettingKey<int>    Bots          {"courses/bots",            20
 inline constexpr SettingKey<double> MinWattsPerKg {"courses/min_watts_per_kg", 1.0};
 inline constexpr SettingKey<double> MaxWattsPerKg {"courses/max_watts_per_kg", 3.0};
 inline constexpr SettingKey<bool>   BotsFollowWorkout {"courses/bots_follow_workout", false};
+/// random (each course its own each day), fair, grey or rain.
+inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 } // namespace Courses
 
 namespace Legacy {
