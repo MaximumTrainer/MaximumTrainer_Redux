@@ -1830,6 +1830,26 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         constexpr double kSignClearM = 16.0;
         return std::any_of(signs.cbegin(), signs.cend(), [&](const QPointF &sign) { return QLineF(sign, point).length() < kSignClearM; });
     };
+    // Where each tree stands, by 10 m square, so no two crowns grow through each other.
+    constexpr double kCrowdCellM = 10.0;
+    QHash<QPair<int, int>, QVector<QPair<QPointF, double>>> crowns;
+    auto cellOf = [](const QPointF &point) {
+        return qMakePair(static_cast<int>(std::floor(point.x() / kCrowdCellM)), static_cast<int>(std::floor(point.y() / kCrowdCellM)));
+    };
+    auto crownM = [](TreePicture picture, double heightM) {
+        const double skirtM = lowBranchesM(picture, heightM);
+        return skirtM > 0.0 ? skirtM : 0.3 * heightM;
+    };
+    auto crowded = [&](const QPointF &point, double radiusM) {
+        const auto [column, row] = cellOf(point);
+        for (int across = -2; across <= 2; ++across)
+            for (int down = -2; down <= 2; ++down)
+                for (const auto &[other, otherRadiusM] : crowns.value(qMakePair(column + across, row + down)))
+                    if (QLineF(other, point).length() < 0.7 * (radiusM + otherRadiusM))
+                        return true;
+        return false;
+    };
+    auto standing = [&](const QPointF &point, double radiusM) { crowns[cellOf(point)].append({point, radiusM}); };
     const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
     for (qsizetype index = 0; index < mapped.size(); ++index) {
         const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
@@ -1841,6 +1861,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
         if (!clearOfRoad(tree.position, kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM)) || nearSign(tree.position))
             continue;
+        standing(tree.position, crownM(picture, heightM));
         m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
@@ -1879,8 +1900,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                                       land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
                 const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
                 if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
-                    || nearSign(treeMap))
+                    || nearSign(treeMap) || crowded(treeMap, crownM(picture, heightM)))
                     continue;
+                standing(treeMap, crownM(picture, heightM));
                 const double elevationM = std::abs(lateral) > kRealVergeWidthM
                     ? land->heightAt(treeMap)
                     : standOnVerge(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)),
