@@ -764,7 +764,17 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
         return;
     }
-    rideCourse(*course, RaceBot::FieldSettings());
+    // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.
+    if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_WORKOUT")) {
+        m_pendingRaceCourse = *course;
+        m_pendingRaceBots = RaceBot::FieldSettings();
+        m_pendingWorkoutOnCourse = true;
+        executeWorkout(makeDemoWorkout());
+        m_pendingRaceCourse.reset();
+        m_pendingWorkoutOnCourse = false;
+    } else {
+        rideCourse(*course, RaceBot::FieldSettings());
+    }
     auto *poll = new QTimer(this);
     auto *clock = new QElapsedTimer;
     clock->start();
@@ -786,13 +796,27 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             return;
         poll->stop();
         poll->deleteLater();
+        // MT_COURSE_CHECK_SIZE=WxH: the window at that size, as on a small screen.
+        if (const QStringList size = qEnvironmentVariable("MT_COURSE_CHECK_SIZE").split(QLatin1Char('x')); size.size() == 2) {
+            ride->showNormal();
+            ride->resize(size.at(0).toInt(), size.at(1).toInt());
+        }
         qInfo() << "CourseCheck: ride open, course view on the" << (view->drawsOnGpu() ? "GPU" : "CPU");
         QMetaObject::invokeMethod(ride, "start_or_pause_workout");
         // MT_FAST_FORWARD=1 with MT_COURSE_CHECK_WARP=n: ']' n times, to reach a spot sooner.
-        for (int press = 0; press < qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP"); ++press) {
+        const int warps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP");
+        for (int press = 0; press < warps; ++press) {
             QKeyEvent faster(QEvent::KeyPress, Qt::Key_BracketRight, Qt::NoModifier, QStringLiteral("]"));
             QApplication::sendEvent(ride, &faster);
         }
+        // MT_COURSE_CHECK_WARP_FOR=s: back to real time after s seconds.
+        if (const int warpForSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP_FOR"); warps > 0 && warpForSec > 0)
+            QTimer::singleShot(warpForSec * 1000, ride, [ride, warps]() {
+                for (int press = 0; press < warps; ++press) {
+                    QKeyEvent slower(QEvent::KeyPress, Qt::Key_BracketLeft, Qt::NoModifier, QStringLiteral("["));
+                    QApplication::sendEvent(ride, &slower);
+                }
+            });
         auto *shot = new QTimer(this);
         auto *shots = new int(0);
         connect(shot, &QTimer::timeout, this, [this, ride, view, shot, shots, outDir, seconds]() {
