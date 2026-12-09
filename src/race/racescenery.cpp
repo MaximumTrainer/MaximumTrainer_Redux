@@ -814,7 +814,8 @@ void Surroundings::placeShopfronts(const QVector<QPointF> &road)
                         const double streetM = std::hypot(toStreet.x(), toStreet.y());
                         if (streetM > kStreetM || QPointF::dotProduct(outward, toStreet) < 0.6 * streetM)
                             continue;
-                        const double margin = (kFrontM / 2.0 + 0.3) / length;
+                        // On a wall narrower than the front, its middle.
+                        const double margin = std::min(0.5, (kFrontM / 2.0 + 0.3) / length);
                         const double u = std::clamp(QPointF::dotProduct(point - a, edge) / (length * length), margin, 1.0 - margin);
                         const double score = QLineF(a + edge * u, point).length();
                         if (score < bestScore) {
