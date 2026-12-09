@@ -26,6 +26,7 @@
         <file alias="tint.frag.qsb">shaders/tint.frag.qsb</file>
         <file alias="treeshadow.vert.qsb">shaders/treeshadow.vert.qsb</file>
         <file alias="treeshadow.frag.qsb">shaders/treeshadow.frag.qsb</file>
+        <file alias="apron.vert.qsb">shaders/apron.vert.qsb</file>
         <file alias="sundepth.frag.qsb">shaders/sundepth.frag.qsb</file>
         <file alias="sunpanel.frag.qsb">shaders/sunpanel.frag.qsb</file>
         <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
