@@ -61,5 +61,6 @@ void main()
         float wearShown = 1.0 - smoothstep(0.05, 0.3, pixelM);
         colour = mix(colour, colour * vec3(0.6, 0.6, 0.62), wear * wearShown * 0.6);
     }
-    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed)), length(vMap - frame.originEye.zw)), 1.0);
+    float awayM = length(vMap - frame.originEye.zw);
+    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, awayM)), shadowed)), awayM), 1.0);
 }
