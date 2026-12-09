@@ -690,6 +690,15 @@ void BtleHub::parseCscMeasurement(const QByteArray &data)
         m_lastCrankRevolutions = crankRevs;
         m_lastCrankEventTime   = crankTime;
         m_crankBaselineSet     = true;
+    } else if (m_cscCadenceSeen) {
+        // Some trainers leave the crank count out once the crank stops, and
+        // go on sending their coasting flywheel's wheel count.
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        m_crank.heardWithout(nowMs);
+        if (m_crank.stopped(nowMs)) {
+            noteStop(QStringLiteral("CSC cadence"), 0);
+            emit signal_cadence(m_userID, 0);
+        }
     }
 
     // Speed (km/h)

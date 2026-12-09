@@ -203,6 +203,7 @@ public:
         static constexpr std::size_t kClouds = 18;
         QColor cloudTop;
         QColor cloudUnder;
+        QVector4D weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
         std::array<QVector4D, kClouds> clouds{};
         std::array<QVector4D, kClouds * 6> puffs{};
         QVector<GpuVertex> road;    // triangles
@@ -212,6 +213,9 @@ public:
     struct GpuTree {
         float eastM, northM, elevationM, heightM;
         float picture;
+        // The ground round its foot: its rise a metre east and north, and how
+        // nearly it lies in that plane (1 flat or an even slope, 0 a crest).
+        float riseEast = 0.0f, riseNorth = 0.0f, even = 1.0f;
     };
     /// Every tree along the course, worked out once.
     const QVector<GpuTree> &gpuTrees() const;
@@ -254,6 +258,11 @@ public:
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
     /// A tuft of grass beside the road: where it stands, how tall, its colour.
+    /// The way the wind blows over the course (map east, north) and how far
+    /// it carries a falling leaf (leaf.vert).
+    static constexpr double kWindEast = 0.8486;
+    static constexpr double kWindNorth = 0.5291;
+    static constexpr double kLeafDriftM = 4.5;
     struct GpuGrass {
         float eastM, northM, elevationM, heightM;
         quint32 rgba;
