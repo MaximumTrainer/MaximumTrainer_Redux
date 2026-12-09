@@ -64,6 +64,8 @@ struct FrameUniforms {
     std::array<float, 4> cascadeDepth;
     std::array<float, 4> shadow;
     std::array<float, 4> toonSun;
+    std::array<float, 12> birdGround;
+    std::array<float, 4> weather;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -71,7 +73,7 @@ constexpr float kTreeRangeM = 3000.0f;
 // atlas, covering the view out to these depths (metres); things at least
 // this far along the sun's rays either side of a cascade's middle cast.
 constexpr int kCascadePx = 1536;
-constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 260.0f, 1000.0f};
+constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 500.0f, 4000.0f};
 constexpr float kCascadeDepthM = 400.0f;
 // Grass casts only into the nearest cascades.
 constexpr int kGrassCascades = 2;
@@ -245,10 +247,13 @@ void CourseGpuView::releaseResources()
     m_buildingVertexCount = 0;
     m_buildingBlocks.clear();
     m_propPipeline.reset();
+    m_glowPipeline.reset();
+    m_glowQuad.reset();
     m_propInstances.reset();
     m_propShapes.reset();
     m_propCount = 0;
     m_tintPipeline.reset();
+    m_rainPipeline.reset();
     m_treeShapes.reset();
     m_trees.clear();
     m_visibleTrees.reset();
@@ -811,6 +816,16 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                         static_cast<quint32>(propShapes.size() * sizeof(GpuShapes::Vertex))));
     m_propShapes->create();
     uploads->uploadStaticBuffer(m_propShapes.get(), propShapes.constData());
+    // The glow round a lamp: a square, -1..1, turned to face you in glow.vert.
+    const std::array<GpuShapes::Vertex, 6> glowQuad = {{{-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {-1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU}}};
+    m_glowQuad.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(glowQuad)));
+    m_glowQuad->create();
+    uploads->uploadStaticBuffer(m_glowQuad.get(), glowQuad.data());
     qInfo().noquote() << QStringLiteral("Course on the GPU: %1 ground triangles, %2 building triangles, %3 trees (%6 triangles), %4 posts and lamps, built in %5 ms")
                              .arg(m_terrainIndexCount / 3).arg(m_buildingVertexCount / 3).arg(m_treeCount).arg(m_propCount)
                              .arg(buildTimer.elapsed()).arg(m_treeTriangles);
@@ -1087,6 +1102,24 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuProp, riseM)}});
     m_propPipeline = pipeline(QStringLiteral("prop"), propLayout, true);
     m_sunProps = sunPipeline(QStringLiteral("prop"), propLayout);
+    m_glowPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_glowPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("glow.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("glow.frag"))}});
+    m_glowPipeline->setVertexInputLayout(propLayout);
+    m_glowPipeline->setShaderResourceBindings(ownBindings());
+    m_glowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_glowPipeline->setSampleCount(sampleCount());
+    m_glowPipeline->setDepthTest(true);
+    m_glowPipeline->setDepthWrite(false);
+    m_glowPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    QRhiGraphicsPipeline::TargetBlend glowAdded;
+    glowAdded.enable = true;
+    glowAdded.srcColor = QRhiGraphicsPipeline::One;
+    glowAdded.dstColor = QRhiGraphicsPipeline::One;
+    glowAdded.srcAlpha = QRhiGraphicsPipeline::Zero;
+    glowAdded.dstAlpha = QRhiGraphicsPipeline::One;
+    m_glowPipeline->setTargetBlends({glowAdded});
+    m_glowPipeline->create();
 
 
     m_tintPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -1104,6 +1137,21 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     multiply.dstAlpha = QRhiGraphicsPipeline::One;
     m_tintPipeline->setTargetBlends({multiply});
     m_tintPipeline->create();
+    m_rainPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_rainPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("sky.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("rain.frag"))}});
+    m_rainPipeline->setVertexInputLayout(skyLayout);
+    m_rainPipeline->setShaderResourceBindings(ownBindings());
+    m_rainPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_rainPipeline->setSampleCount(sampleCount());
+    QRhiGraphicsPipeline::TargetBlend over;
+    over.enable = true;
+    over.srcColor = QRhiGraphicsPipeline::One;
+    over.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    over.srcAlpha = QRhiGraphicsPipeline::One;
+    over.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    m_rainPipeline->setTargetBlends({over});
+    m_rainPipeline->create();
 
     QRhiVertexInputLayout treeLayout;
     treeLayout.setBindings({{sizeof(GpuShapes::Vertex)}, {sizeof(RaceView::GpuTree), QRhiVertexInputBinding::PerInstance}});
@@ -1111,7 +1159,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
                               {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
                               {1, 3, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuTree, eastM)},
-                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuTree, picture)}});
+                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuTree, picture)},
+                              {1, 5, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuTree, riseEast)}});
     m_treePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("tree.vert"))},
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
@@ -1346,8 +1395,11 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
         const QVector3D foot(static_cast<float>(tree.eastM - origin.x()), up, static_cast<float>(-(tree.northM - origin.y())));
         const QVector3D low = foot - QVector3D(crownM, 1.0f, crownM);
         const QVector3D high = foot + QVector3D(crownM, 1.2f * tree.heightM, crownM);
+        // The last cascade reaches far for the mountains' shadows; a tree's
+        // out there is under its texel.
+        constexpr double kFarCasterM = 1200.0;
         for (std::size_t cascade = 0; cascade < sunSides.size(); ++cascade)
-            if (sunSides.at(cascade).sees(low, high)) {
+            if ((cascade + 1 < kSunCascades || distanceM < kFarCasterM) && sunSides.at(cascade).sees(low, high)) {
                 sunOnes.at(cascade).append(tree);
                 ++sunCounts.at(cascade).at(kind);
             }
@@ -1489,12 +1541,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.screen = columns(screen);
     uniforms.originEye = {static_cast<float>(frame.originMap.x()), static_cast<float>(frame.originMap.y()),
                           static_cast<float>(frame.eyeMap.x()), static_cast<float>(frame.eyeMap.y())};
-    uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, kHazeM};
-    // The haze takes on the sky's colour at its horizon, a little of it.
-    const QColor haze = QColor::fromRgbF(0.55f * kGroundHaze.redF() + 0.45f * frame.skyHorizon.redF(),
-                                         0.55f * kGroundHaze.greenF() + 0.45f * frame.skyHorizon.greenF(),
-                                         0.55f * kGroundHaze.blueF() + 0.45f * frame.skyHorizon.blueF());
+    // Thicker on a grey or rainy day, thickest in the morning mist.
+    const float hazeM = kHazeM * (1.0f - 0.3f * frame.weather.w() - 0.2f * frame.weather.y()) * (1.0f - 0.6f * frame.weather.z());
+    uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, hazeM};
+    // The haze takes on the sky's colour at its horizon, a little of it; the mist is paler.
+    const float pale = 0.5f * frame.weather.z();
+    const QColor haze = QColor::fromRgbF((0.55f * kGroundHaze.redF() + 0.45f * frame.skyHorizon.redF()) * (1.0f - pale) + 0.9f * pale,
+                                         (0.55f * kGroundHaze.greenF() + 0.45f * frame.skyHorizon.greenF()) * (1.0f - pale) + 0.92f * pale,
+                                         (0.55f * kGroundHaze.blueF() + 0.45f * frame.skyHorizon.blueF()) * (1.0f - pale) + 0.95f * pale);
     uniforms.hazeColour = rgb(haze);
+    uniforms.weather = {frame.weather.x(), frame.weather.y(), frame.weather.z(), frame.weather.w()};
     uniforms.skyTop = rgb(frame.skyTop);
     uniforms.skyHorizon = rgb(frame.skyHorizon);
     uniforms.skyBand = {static_cast<float>(frame.horizonShare), 0.0f, 0.0f, 0.0f};
@@ -1521,8 +1577,26 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.cloudUnder = rgb(frame.cloudUnder);
     uniforms.roadside = m_roadside;
     // A steady breeze from the west-south-west, by the wall clock: the grass moves while you stand still too.
-    const QVector2D windWay = QVector2D(0.85f, -0.53f).normalized();
+    const QVector2D windWay(static_cast<float>(RaceView::kWindEast), static_cast<float>(-RaceView::kWindNorth));
     uniforms.birds = m_birds;
+    // Each bird square's highest ground, for its flock to wheel over (gull.vert's squares).
+    if (const RaceScenery::Surroundings *birdLand = m_view->race()->course().surroundings()) {
+        constexpr double kBirdSquareM = 90.0;
+        const double firstEast = std::floor(frame.eyeMap.x() / kBirdSquareM) - 1.0;
+        const double firstNorth = std::floor(frame.eyeMap.y() / kBirdSquareM) - 1.0;
+        for (int flock = 0; flock < 9; ++flock) {
+            const int column = flock % 3;
+            const int row = flock / 3;
+            const QPointF corner((firstEast + column) * kBirdSquareM, (firstNorth + row) * kBirdSquareM);
+            double highestM = -1e9;
+            for (int across = 0; across <= 4; ++across)
+                for (int up = 0; up <= 4; ++up)
+                    highestM = std::max(highestM, birdLand->heightAt(corner + QPointF(across, up) * (kBirdSquareM / 4.0)));
+            uniforms.birdGround.at(static_cast<std::size_t>(flock)) = static_cast<float>(highestM);
+        }
+    } else {
+        uniforms.birdGround.fill(static_cast<float>(frame.originElevationM));
+    }
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
@@ -1604,6 +1678,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             fromSun = uniforms;
             fromSun.viewProjection = columns(sunViewProjections.at(cascade));
             fromSun.shadow[2] = 1.0f;
+            fromSun.shadow[3] = m_rhi->isClipDepthZeroToOne() ? 0.0f : -1.0f;   // the near side's depth
             // Posts and lamps further off than the cascade reaches fold away.
             fromSun.props[0] = std::min(kPropRangeM, 1.2f * kCascadeFarM.at(cascade) + 40.0f);
         }
@@ -2021,8 +2096,24 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
     }
+    // After dark, a soft glow round each street lamp near by.
+    if (frame.night > 0.01 && m_glowQuad && m_propKinds.at(1).instanceCount > 0) {
+        const TreeKindDraw &lamps = m_propKinds.at(1);
+        commands->setGraphicsPipeline(m_glowPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput glowInput[] = {
+            {m_glowQuad.get(), 0}, {m_propInstances.get(), lamps.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
+        commands->setVertexInput(0, 2, glowInput);
+        commands->draw(6, lamps.instanceCount);
+    }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+    }
+    if (frame.weather.y() > 0.0f) {
+        commands->setGraphicsPipeline(m_rainPipeline.get());
         commands->setShaderResources();
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);

@@ -114,6 +114,7 @@ private slots:
     void testPowerBalance_outOfRange_ignored();
     void testCrankStall_stopsAfterNoRevolutions();
     void testCscCrankCount_stopsTrainerPower();
+    void testCscWheelOnlyAfterCrank_zeroesCadence();
     void testPowerWithCrankData_powerStillRead();
 
     // ── FTMS Indoor Bike Data parsing ────────────────────────────────────────
@@ -466,6 +467,21 @@ void TstBtleHub::testCscCrankCount_stopsTrainerPower()
     hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));   // no new revolution
     hub->simulateNotification(BTLE_UUID_FTMS_BIKE_DATA, ftmsCadenceAndPower);
     QCOMPARE(power.last().at(1).toInt(), 0);
+}
+
+// A trainer that drops the crank count when the crank stops and goes on
+// sending its coasting flywheel's wheel count: cadence still falls to 0.
+void TstBtleHub::testCscWheelOnlyAfterCrank_zeroesCadence()
+{
+    QSignalSpy cadence(hub, &BtleHub::signal_cadence);
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020A000004"));
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("020B000008"));   // one turn in 1 s: 60 rpm
+    QCOMPARE(cadence.last().at(1).toInt(), 60);
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("016400000000F0"));
+    QCOMPARE(cadence.last().at(1).toInt(), 60);   // a moment without a turn: a slow stroke
+    QTest::qWait(static_cast<int>(CrankStall::kStoppedAfterMs) + 100);
+    hub->simulateNotification(BTLE_UUID_CSC_MEASUREMENT, QByteArray::fromHex("01C800000000F4"));
+    QCOMPARE(cadence.last().at(1).toInt(), 0);
 }
 
 // Flags 0x0020 (crank data): power, then crank revolutions and last crank event time.

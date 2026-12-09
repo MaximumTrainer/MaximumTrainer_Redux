@@ -3547,6 +3547,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     // be drawn: then you ride with the graph, as without a course.
     m_courseCard = m_raceView->drawsRoad();
     ui->widget_workoutPlot->setVisible(!m_courseCard);
+    dconfig->setCourseMode(m_courseCard);
     if (!m_courseCard)
         showCourseUnavailableNotice(m_raceView->roadUnavailableReason());
     connect(m_raceView, &RaceView::roadUnavailable, this, [this](const QString &why) {
@@ -3555,6 +3556,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
         m_courseCard = false;
         m_raceView->clearWorkout();
         setCourseTopBar(false);
+        dconfig->setCourseMode(false);
         ui->widget_workoutPlot->show();
         showCourseUnavailableNotice(why);
     });

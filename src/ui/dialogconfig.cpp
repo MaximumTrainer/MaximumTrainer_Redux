@@ -646,15 +646,15 @@ void DialogConfig::on_comboBox_startTrigger_activated(int index) {
 }
 
 
-void DialogConfig::setCourseMode() {
+void DialogConfig::setCourseMode(bool onCourse) {
     for (int row = 0; row < ui->listWidget_settings->count(); ++row) {
         QListWidgetItem *item = ui->listWidget_settings->item(row);
         const int page = item->data(Qt::UserRole).toInt();
-        item->setHidden(page != SoundsPage && page != RadioPage);
-        if (page == RadioPage)
+        item->setHidden(onCourse && page != SoundsPage && page != RadioPage);
+        if (onCourse && page == RadioPage)
             ui->listWidget_settings->setCurrentRow(row);
     }
-    setWindowTitle(tr("Course Settings"));
+    setWindowTitle(onCourse ? tr("Course Settings") : tr("Workout Config"));
 }
 
 
