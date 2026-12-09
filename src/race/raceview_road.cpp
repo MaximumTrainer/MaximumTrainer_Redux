@@ -1866,6 +1866,27 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
+    // The lie of the ground round each tree, for the shade under it to follow.
+    for (GpuTree &tree : m_gpuTrees) {
+        constexpr double kStepM = 3.0;
+        const QPointF foot(tree.eastM, tree.northM);
+        auto groundAt = [&](double east, double north) { return land->heightAt(foot + QPointF(east, north)); };
+        const double here = groundAt(0.0, 0.0);
+        const double riseEast = (groundAt(kStepM, 0.0) - groundAt(-kStepM, 0.0)) / (2.0 * kStepM);
+        const double riseNorth = (groundAt(0.0, kStepM) - groundAt(0.0, -kStepM)) / (2.0 * kStepM);
+        double furthestM = 0.0;
+        for (int around = 0; around < 8; ++around) {
+            const double angle = around * M_PI / 4.0;
+            for (const double outM : {3.0, 6.0}) {
+                const double east = std::cos(angle) * outM;
+                const double north = std::sin(angle) * outM;
+                furthestM = std::max(furthestM, std::abs(groundAt(east, north) - (here + riseEast * east + riseNorth * north)));
+            }
+        }
+        tree.riseEast = static_cast<float>(riseEast);
+        tree.riseNorth = static_cast<float>(riseNorth);
+        tree.even = static_cast<float>(1.0 - std::clamp((furthestM - 0.15) / 0.45, 0.0, 1.0));
+    }
     // Leaves falling from the broadleaf trees by the road, from inside the crown.
     for (qsizetype index = 0; index < m_gpuTrees.size(); ++index) {
         const GpuTree &tree = m_gpuTrees.at(index);

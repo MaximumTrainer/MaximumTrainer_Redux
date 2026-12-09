@@ -71,7 +71,7 @@ constexpr float kTreeRangeM = 3000.0f;
 // atlas, covering the view out to these depths (metres); things at least
 // this far along the sun's rays either side of a cascade's middle cast.
 constexpr int kCascadePx = 1536;
-constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 260.0f, 1000.0f};
+constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 500.0f, 4000.0f};
 constexpr float kCascadeDepthM = 400.0f;
 // Grass casts only into the nearest cascades.
 constexpr int kGrassCascades = 2;
@@ -1040,7 +1040,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
                               {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
                               {1, 3, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuTree, eastM)},
-                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuTree, picture)}});
+                              {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuTree, picture)},
+                              {1, 5, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuTree, riseEast)}});
     m_treePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("tree.vert"))},
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
@@ -1259,8 +1260,11 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
         const QVector3D foot(static_cast<float>(tree.eastM - origin.x()), up, static_cast<float>(-(tree.northM - origin.y())));
         const QVector3D low = foot - QVector3D(crownM, 1.0f, crownM);
         const QVector3D high = foot + QVector3D(crownM, 1.2f * tree.heightM, crownM);
+        // The last cascade reaches far for the mountains' shadows; a tree's
+        // out there is under its texel.
+        constexpr double kFarCasterM = 1200.0;
         for (std::size_t cascade = 0; cascade < sunSides.size(); ++cascade)
-            if (sunSides.at(cascade).sees(low, high)) {
+            if ((cascade + 1 < kSunCascades || distanceM < kFarCasterM) && sunSides.at(cascade).sees(low, high)) {
                 sunOnes.at(cascade).append(tree);
                 ++sunCounts.at(cascade).at(kind);
             }
@@ -1517,6 +1521,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             fromSun = uniforms;
             fromSun.viewProjection = columns(sunViewProjections.at(cascade));
             fromSun.shadow[2] = 1.0f;
+            fromSun.shadow[3] = m_rhi->isClipDepthZeroToOne() ? 0.0f : -1.0f;   // the near side's depth
             // Posts and lamps further off than the cascade reaches fold away.
             fromSun.props[0] = std::min(kPropRangeM, 1.2f * kCascadeFarM.at(cascade) + 40.0f);
         }

@@ -212,6 +212,9 @@ public:
     struct GpuTree {
         float eastM, northM, elevationM, heightM;
         float picture;
+        // The ground round its foot: its rise a metre east and north, and how
+        // nearly it lies in that plane (1 flat or an even slope, 0 a crest).
+        float riseEast = 0.0f, riseNorth = 0.0f, even = 1.0f;
     };
     /// Every tree along the course, worked out once.
     const QVector<GpuTree> &gpuTrees() const;
