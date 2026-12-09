@@ -556,7 +556,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     // Cows, sheep and goats, one mesh each in one buffer (animal.vert keeps the
     // instance's own): rounded prisms, toon style. A vertex's alpha tags its
     // species and part (body, head, tail); white takes the instance's coat.
-    const QVector<RaceView::GpuGrass> &animals = m_view->gpuAnimals();
+    const QVector<RaceView::GpuAnimal> &animals = m_view->gpuAnimals();
     if (!animals.isEmpty()) {
         QVector<GpuShapes::Vertex> mesh;
         auto tag = [](quint32 rgb, int species, int part) {
@@ -644,16 +644,16 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                              static_cast<quint32>(mesh.size() * sizeof(GpuShapes::Vertex))));
         m_animalShape->create();
         uploads->uploadStaticBuffer(m_animalShape.get(), mesh.constData());
-        QVector<RaceView::GpuGrass> bySpecies = animals;
+        QVector<RaceView::GpuAnimal> bySpecies = animals;
         std::stable_sort(bySpecies.begin(), bySpecies.end(),
-                         [](const RaceView::GpuGrass &a, const RaceView::GpuGrass &b) { return a.heightM < b.heightM; });
+                         [](const RaceView::GpuAnimal &a, const RaceView::GpuAnimal &b) { return a.kind < b.kind; });
         for (std::size_t species = 0; species < 3; ++species) {
             const float nextSpecies = static_cast<float>(species) + 1.0f;
             m_animalFirstInstance.at(species + 1) = static_cast<quint32>(
-                std::count_if(bySpecies.cbegin(), bySpecies.cend(), [nextSpecies](const RaceView::GpuGrass &animal) { return animal.heightM < nextSpecies; }));
+                std::count_if(bySpecies.cbegin(), bySpecies.cend(), [nextSpecies](const RaceView::GpuAnimal &animal) { return animal.kind < nextSpecies; }));
         }
         m_animalInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
-                                                 static_cast<quint32>(bySpecies.size() * sizeof(RaceView::GpuGrass))));
+                                                 static_cast<quint32>(bySpecies.size() * sizeof(RaceView::GpuAnimal))));
         m_animalInstances->create();
         uploads->uploadStaticBuffer(m_animalInstances.get(), bySpecies.constData());
     }
@@ -1183,7 +1183,15 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_animalPipeline.reset(m_rhi->newGraphicsPipeline());
     m_animalPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("animal.vert"))},
                                        {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
-    m_animalPipeline->setVertexInputLayout(grassLayout);
+    QRhiVertexInputLayout animalLayout;
+    animalLayout.setBindings({{sizeof(GpuShapes::Vertex)}, {sizeof(RaceView::GpuAnimal), QRhiVertexInputBinding::PerInstance}});
+    animalLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
+                                {0, 1, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, nx)},
+                                {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(GpuShapes::Vertex, rgba)},
+                                {1, 3, QRhiVertexInputAttribute::Float4, offsetof(RaceView::GpuAnimal, eastM)},
+                                {1, 4, QRhiVertexInputAttribute::UNormByte4, offsetof(RaceView::GpuAnimal, rgba)},
+                                {1, 5, QRhiVertexInputAttribute::Float2, offsetof(RaceView::GpuAnimal, slopeEast)}});
+    m_animalPipeline->setVertexInputLayout(animalLayout);
     m_animalPipeline->setShaderResourceBindings(ownBindings());
     m_animalPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
     m_animalPipeline->setSampleCount(sampleCount());
@@ -1869,7 +1877,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 continue;
             const QRhiCommandBuffer::VertexInput animalInput[] = {
                 {m_animalShape.get(), 0},
-                {m_animalInstances.get(), m_animalFirstInstance.at(species) * static_cast<quint32>(sizeof(RaceView::GpuGrass))}};
+                {m_animalInstances.get(), m_animalFirstInstance.at(species) * static_cast<quint32>(sizeof(RaceView::GpuAnimal))}};
             commands->setVertexInput(0, 2, animalInput);
             commands->draw(m_animalFirstVertex.at(species + 1) - m_animalFirstVertex.at(species), herd, m_animalFirstVertex.at(species));
         }

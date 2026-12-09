@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QRectF>
+#include <QPoint>
 #include <QPointF>
 #include <QString>
 #include <QVector>
@@ -95,6 +96,19 @@ public:
     /// height grid, carved to the nearest road point, rose over the road on
     /// hillsides and hairpins and hid it (and the riders on it).
     void fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    /// Benches the road into the hillside, as a road is built: along it the
+    /// ground gets a finer grid (kBenchStepM) that keeps level with the road
+    /// for a shoulder's width, then stays within a cut slope above and a
+    /// fill slope below every road near by. Between two hairpin legs too
+    /// close for both slopes, one even bank runs from shoulder to shoulder.
+    /// \a road is the centre line every couple of metres, \a roadHeightsM
+    /// its heights. Call after fitToRoad().
+    void benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    static constexpr double kBenchStepM = 5.0;
+    static constexpr int kBenchTileCells = 32;   // 160 m: eight of the fine grid's cells
+    /// The (col, row) of every bench tile; each spans kBenchTileCells cells.
+    QVector<QPoint> benchTiles() const;
+    bool hasBenchTile(int tileCol, int tileRow) const { return m_bench.contains(cellKey(tileCol, tileRow)); }
     /// Gives the road a dry bank: the fine cells along it (\a road, its
     /// points on the map) that the map's coarse water reaches take the land
     /// round them instead, so a pond or river never laps at the asphalt.
@@ -114,6 +128,8 @@ public:
     /// Ground height (m), smoothly between grid points: the fine grid near
     /// the road, the coarse one beyond; the nearest edge value outside both.
     double heightAt(const QPointF &mapMetres) const;
+    /// The ground as it was before benchRoad() cut and filled it.
+    double unbenchedHeightAt(const QPointF &mapMetres) const;
     /// The fine roadside cover where there is one, else the coarse grid.
     Cover coverAt(const QPointF &mapMetres) const;
     /// The ground's cover colour (0xRRGGBB) there, before any light.
@@ -148,6 +164,9 @@ public:
     /// The coarse grid over the whole map, and the fine one along the road.
     GridExtent terrainGrid() const { return {m_terrain.x0, m_terrain.y0, m_terrain.step, m_terrain.cols, m_terrain.rows}; }
     GridExtent roadsideGrid() const { return {m_roadside.x0, m_roadside.y0, m_roadside.step, m_roadside.cols, m_roadside.rows}; }
+    /// The bench grid: its samples fall on the fine grid's and three between
+    /// each; only tiles along the road hold heights (benchTiles()).
+    GridExtent benchGrid() const { return {m_benchGrid.x0, m_benchGrid.y0, m_benchGrid.step, m_benchGrid.cols, m_benchGrid.rows}; }
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
@@ -181,6 +200,9 @@ private:
     /// lower than the water beside it is raised to it.
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach);
     void bakeColours();
+    /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.
+    void settleOnGround();
+    std::optional<double> benchHeightAt(const QPointF &mapMetres) const;
     static constexpr double kBuildingCellM = 20.0;
     static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }
     static qint64 cellKey(int x, int y) { return (static_cast<qint64>(x) << 32) ^ static_cast<quint32>(y); }
@@ -193,6 +215,8 @@ private:
     QVector<quint8> m_roadsideCover;
     QVector<float> m_roadsideHeights;
     QVector<float> m_roadsideLight;
+    Grid m_benchGrid;
+    QHash<qint64, QVector<float>> m_bench;   // (kBenchTileCells + 1)^2 heights a tile, by cellKey(tile col, row)
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
     QString m_houseStyle;

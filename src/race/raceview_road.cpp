@@ -448,6 +448,17 @@ TreeKind treesFor(Cover cover, double elevationM)
 }
 
 // How tall a kind of tree stands next to the scatter's height for its ground.
+// How far a tree's lowest branches reach from its trunk: a fir's skirt
+// sweeps the ground, a broadleaf's crown is up over the road.
+double lowBranchesM(TreePicture picture, double heightM)
+{
+    switch (picture) {
+    case TreePicture::ConiferA: return 0.34 * heightM;
+    case TreePicture::ConiferB: return 0.29 * heightM;
+    default: return 0.0;
+    }
+}
+
 double treeHeightShare(TreePicture picture)
 {
     switch (picture) {
@@ -514,6 +525,17 @@ RaceView::CameraPose RaceView::moveCamera() const
         const QVector3D toRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
         const QVector3D you = toRight * static_cast<float>(m_race->riders().constFirst().lateralM) + QVector3D(0, 1.25f, 0);
         return {origin, originElevation, you + toRight * 3.6f + facing * 0.6f, you};
+    }
+    // For checking the scenery (--race-video): "yaw,pitch,metres" orbits you.
+    static const QStringList orbit = qEnvironmentVariable("MT_RACE_VIDEO_ORBIT").split(QLatin1Char(','));
+    if (orbit.size() == 3) {
+        const double yaw = m_cameraYaw + qDegreesToRadians(orbit.at(0).toDouble());
+        const double pitch = qDegreesToRadians(orbit.at(1).toDouble());
+        const double reachM = orbit.at(2).toDouble();
+        const QVector3D you = onYourLine + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance))) + 1.2f, 0.0f);
+        const QVector3D away(static_cast<float>(-std::cos(yaw) * std::cos(pitch)), static_cast<float>(std::sin(pitch)),
+                             static_cast<float>(std::sin(yaw) * std::cos(pitch)));
+        return {origin, originElevation, you + away * static_cast<float>(reachM), you};
     }
     return {origin, originElevation, eye, target};
 }
@@ -1408,6 +1430,7 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         road.append(project(10.0 * static_cast<double>(sample)));
     m_landmarkRoadAhead.clear();
     m_landmarkRoadAt.clear();
+    m_landmarkFacing.clear();
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
         qsizetype nearest = 0;
         double nearestM = std::numeric_limits<double>::max();
@@ -1424,6 +1447,15 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double length = std::hypot(ahead.x(), ahead.y());
         m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
         m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
+        // A hairpin's sign faces the riders on the leg coming up to it; at
+        // the bend's apex the road runs across them.
+        constexpr qsizetype kApproachSamples = 3;
+        const QPointF approach = road.size() > 1 ? road.at(std::max<qsizetype>(nearest - kApproachSamples + 1, 1))
+                - road.at(std::max<qsizetype>(nearest - kApproachSamples - 1, 0))
+                                               : QPointF(0, 1);
+        const double approachLength = std::hypot(approach.x(), approach.y());
+        m_landmarkFacing.append(mark.kind == QLatin1String("hairpin") && approachLength > 0.0 ? approach / approachLength
+                                                                                              : m_landmarkRoadAhead.constLast());
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
@@ -1738,6 +1770,15 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         return true;
     };
 
+    // A hairpin's sign stands clear: no tree round it to hide it.
+    QVector<QPointF> signs;
+    for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
+        if (mark.kind == QLatin1String("hairpin") || mark.kind == QLatin1String("placesign"))
+            signs.append(mark.position);
+    auto nearSign = [&signs](const QPointF &point) {
+        constexpr double kSignClearM = 16.0;
+        return std::any_of(signs.cbegin(), signs.cend(), [&](const QPointF &sign) { return QLineF(sign, point).length() < kSignClearM; });
+    };
     const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
     for (qsizetype index = 0; index < mapped.size(); ++index) {
         const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
@@ -1747,6 +1788,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             ? TreePicture::Plane
             : localTree(houseStyle, tree.conifer, true, tree.baseM, scatter(index, 24), scatter(index, 23));
         const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
+        if (!clearOfRoad(tree.position, kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM)) || nearSign(tree.position))
+            continue;
         m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
@@ -1784,6 +1827,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
                                                       land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
                 const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
+                if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
+                    || nearSign(treeMap))
+                    continue;
                 const double elevationM = std::abs(lateral) > kRealVergeWidthM
                     ? land->heightAt(treeMap)
                     : standOnVerge(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)),
@@ -2025,8 +2071,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                            : kGoatCoats.at(static_cast<std::size_t>(scatter(animalKey, 95) * 2.999));
                 if (species == 0 && coat.red() > 0xf0 && scatter(animalKey, 96) < 0.7)
                     coat.setAlpha(120);   // black and white
+                // Grazing where it can stand: never up a bank or a crag.
+                constexpr double kProbeM = 1.5;
+                const double slopeEast = (land->heightAt(spot + QPointF(kProbeM, 0.0)) - land->heightAt(spot - QPointF(kProbeM, 0.0))) / (2.0 * kProbeM);
+                const double slopeNorth = (land->heightAt(spot + QPointF(0.0, kProbeM)) - land->heightAt(spot - QPointF(0.0, kProbeM))) / (2.0 * kProbeM);
+                constexpr double kSteepestGrazing = 0.45;
+                if (std::hypot(slopeEast, slopeNorth) > kSteepestGrazing)
+                    continue;
                 m_gpuAnimals.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(land->heightAt(spot)),
-                                     static_cast<float>(species + 0.01 + 0.98 * scatter(animalKey, 97)), packColour(coat)});
+                                     static_cast<float>(species + 0.01 + 0.98 * scatter(animalKey, 97)), packColour(coat),
+                                     static_cast<float>(slopeEast), static_cast<float>(slopeNorth)});
             }
         }
         for (const int side : {-1, 1})
@@ -2141,7 +2195,7 @@ const QVector<RaceView::GpuGrass> &RaceView::gpuLeaves() const
     return m_gpuLeaves;
 }
 
-const QVector<RaceView::GpuGrass> &RaceView::gpuAnimals() const
+const QVector<RaceView::GpuAnimal> &RaceView::gpuAnimals() const
 {
     gpuTrees();
     return m_gpuAnimals;
@@ -2744,7 +2798,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
                 - QPointF::dotProduct(offsetFromEye, offsetFromEye) / (2.0 * kEarthRadiusM);
             QVector3D foot = toWorld(roadside, roadsideRise);
-            const QVector3D across(static_cast<float>(ahead.y()), 0.0f, static_cast<float>(ahead.x()));
+            const QPointF facing = m_landmarkFacing.at(markIndex);
+            const QVector3D across(static_cast<float>(facing.y()), 0.0f, static_cast<float>(facing.x()));
             const QVector3D upward(0, 1, 0);
             const bool hairpin = landmark.kind == QLatin1String("hairpin");
             double widthM = 1.7;
@@ -2794,7 +2849,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             }
             // A long name's panel stands out from the road, never over it.
             constexpr double kClearOfEdgeM = 0.6;
-            foot += across * static_cast<float>(side * std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0));
+            foot += QVector3D(static_cast<float>(roadRight.x()), 0.0f, static_cast<float>(-roadRight.y()))
+                * static_cast<float>(side * std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0));
             RiderMesh posts(m_gpuRiders, 1.0);
             const QColor steel(0x9a, 0x9a, 0x9a);
             const std::array<double, 2> postsAt = hairpin ? std::array<double, 2>{0.0, 0.0} : std::array<double, 2>{-0.35, 0.35};
@@ -2806,7 +2862,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const QVector3D low = foot + upward * static_cast<float>(postTopM);
             const QVector3D high = low + upward * static_cast<float>(heightM);
             // In front of the posts, by a few centimetres.
-            const QVector3D proud = QVector3D(static_cast<float>(-ahead.x()), 0.0f, static_cast<float>(ahead.y())) * 0.06f;
+            const QVector3D proud = QVector3D(static_cast<float>(-facing.x()), 0.0f, static_cast<float>(facing.y())) * 0.06f;
             m_gpuPanels.append({{low - halfAcross + proud, low + halfAcross + proud, high + halfAcross + proud,
                                  high - halfAcross + proud},
                                 key, QSizeF(widthM, heightM), face});
