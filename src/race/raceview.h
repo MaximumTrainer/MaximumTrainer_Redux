@@ -203,6 +203,7 @@ public:
         static constexpr std::size_t kClouds = 18;
         QColor cloudTop;
         QColor cloudUnder;
+        QVector4D weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
         std::array<QVector4D, kClouds> clouds{};
         std::array<QVector4D, kClouds * 6> puffs{};
         QVector<GpuVertex> road;    // triangles

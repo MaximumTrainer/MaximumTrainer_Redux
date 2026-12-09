@@ -370,6 +370,26 @@ double hourOfDay()
     return now.hour() + now.minute() / 60.0;
 }
 
+// The day's weather on a course: most days fair, some grey, a few with
+// light rain; one course keeps its weather all day. MT_RACE_WEATHER (fair,
+// grey or rain) to see another.
+enum class Weather { Fair, Grey, Rain };
+Weather weatherOn(const QString &courseId)
+{
+    const QString forced = qEnvironmentVariable("MT_RACE_WEATHER");
+    if (forced == QLatin1String("fair"))
+        return Weather::Fair;
+    if (forced == QLatin1String("grey"))
+        return Weather::Grey;
+    if (forced == QLatin1String("rain"))
+        return Weather::Rain;
+    quint32 seed = 2166136261U ^ static_cast<quint32>(QDate::currentDate().toJulianDay());
+    for (const QChar letter : courseId)
+        seed = (seed ^ letter.unicode()) * 16777619U;
+    const double roll = static_cast<double>(seed % 1000U) / 1000.0;
+    return roll < 0.72 ? Weather::Fair : roll < 0.9 ? Weather::Grey : Weather::Rain;
+}
+
 QVector3D skyDirection(double azimuthDeg, double elevationDeg)
 {
     const double azimuth = qDegreesToRadians(azimuthDeg);
@@ -396,18 +416,21 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
-// towns), plane trees along the streets of Paris and New York, and birches
-// among the broadleaves everywhere else.
+// towns), plane trees along the streets of Paris and New York, larches among
+// the Alps' firs, lime trees in their villages, and birches among the
+// broadleaves everywhere else.
 TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevationM, double roll, double second)
 {
     const bool mediterranean = (style == HouseStyle::Riviera || style == HouseStyle::Provence) && elevationM < 600.0;
     if (conifer) {
         if (mediterranean)
             return roll < 0.7 ? TreePicture::StonePine : TreePicture::Cypress;
+        if (style == HouseStyle::Alpine && elevationM > 1100.0 && roll < 0.35)
+            return TreePicture::Larch;
         return second > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB;
     }
     const TreePicture broadleaf = second > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB;
@@ -421,6 +444,8 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
         return roll < 0.15 ? TreePicture::Olive : roll < 0.27 ? TreePicture::Cypress : roll < 0.35 ? TreePicture::StonePine : broadleaf;
     if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
         return TreePicture::Plane;
+    if (style == HouseStyle::Alpine && town && roll < 0.4)
+        return TreePicture::Lime;
     constexpr double kBirchShare = 0.25;
     return roll > 1.0 - kBirchShare ? TreePicture::Birch : broadleaf;
 }
@@ -463,6 +488,7 @@ double lowBranchesM(TreePicture picture, double heightM)
     switch (picture) {
     case TreePicture::ConiferA: return 0.34 * heightM;
     case TreePicture::ConiferB: return 0.29 * heightM;
+    case TreePicture::Larch: return 0.25 * heightM;
     default: return 0.0;
     }
 }
@@ -1892,7 +1918,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const GpuTree &tree = m_gpuTrees.at(index);
         const auto picture = static_cast<TreePicture>(static_cast<int>(tree.picture));
         if (picture != TreePicture::BroadleafA && picture != TreePicture::BroadleafB && picture != TreePicture::Plane
-            && picture != TreePicture::Olive && picture != TreePicture::Birch)
+            && picture != TreePicture::Olive && picture != TreePicture::Birch && picture != TreePicture::Lime)
             continue;
         const QPointF treeMap(tree.eastM, tree.northM);
         constexpr double kLeavesReachM = 20.0;
@@ -2043,6 +2069,50 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(land->heightAt(tableMap)), facing(kind, std::atan2(-along.y(), along.x()))});
             }
         }
+    }
+    // Sailing boats at their moorings off the Riviera's shore, by ones,
+    // twos and threes, on the sea (not a pond or a pool inland).
+    if (houseStyle == HouseStyle::Riviera) {
+        constexpr double kBoatSlotM = 35.0;
+        constexpr double kSeaLevelM = 2.0;
+        static const std::array<QPointF, 5> kAround{QPointF(0, 0), QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)};
+        const auto firstBoat = static_cast<qint64>(std::ceil(fromDistance / kBoatSlotM));
+        const auto lastBoat = static_cast<qint64>(toDistance / kBoatSlotM);
+        for (qint64 slot = firstBoat; slot <= lastBoat; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                if (scatter(key, 70) > 0.55)
+                    continue;
+                const double start = static_cast<double>(slot) * kBoatSlotM;
+                double shoreM = 0.0;
+                for (int step = 0; step < 48; ++step) {
+                    const double outM = 15.0 + 8.0 * step;
+                    const QPointF probe = mapPoint(start, side * (kRoadHalfWidthM + outM));
+                    if (land->coverAt(probe) == Cover::Water && land->heightAt(probe) < kSeaLevelM) {
+                        shoreM = outM;
+                        break;
+                    }
+                }
+                if (shoreM <= 0.0)
+                    continue;
+                const int boats = 1 + static_cast<int>(scatter(key, 74) * 2.99);
+                for (int boat = 0; boat < boats; ++boat) {
+                    const double distance = start + scatter(key * 4 + boat, 71) * kBoatSlotM;
+                    const double outM = shoreM + 70.0 + scatter(key * 4 + boat, 72) * 80.0;
+                    const QPointF boatMap = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    // Open water all round: by the shore the land's coarse mesh rises over the sea.
+                    constexpr double kOpenWaterM = 60.0;
+                    const bool open = std::all_of(kAround.cbegin(), kAround.cend(), [&](const QPointF &way) {
+                        const QPointF probe = boatMap + way * kOpenWaterM;
+                        return land->coverAt(probe) == Cover::Water && land->heightAt(probe) < kSeaLevelM;
+                    });
+                    if (!open || land->coverAt(boatMap) != Cover::Water)
+                        continue;
+                    m_gpuProps.append({static_cast<float>(boatMap.x()), static_cast<float>(boatMap.y()),
+                                       0.0f,
+                                       facing(6, scatter(key * 4 + boat, 73) * 2.0 * M_PI)});
+                }
+            }
     }
     for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
@@ -2356,6 +2426,16 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
+    // Each region's own light, faintly: Provence and the Riviera warm, the Alps cool and clear.
+    if (const RaceScenery::Surroundings *looks = course.surroundings()) {
+        const QString &style = looks->houseStyle();
+        const QColor look = style == QLatin1String("provence") ? QColor(0xff, 0xf8, 0xec)
+            : style == QLatin1String("riviera")                ? QColor(0xff, 0xfb, 0xf1)
+            : style == QLatin1String("alpine")                 ? QColor(0xf6, 0xfa, 0xff)
+                                                               : QColor(Qt::white);
+        frame.tint = QColor::fromRgbF(frame.tint.redF() * look.redF(), frame.tint.greenF() * look.greenF(),
+                                      frame.tint.blueF() * look.blueF());
+    }
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.sunShadowShare = sunShadowShareAt(daylight.sunElevationDeg);
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
@@ -2367,6 +2447,28 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // The clouds paintClouds draws, drifting with the world's clock.
     frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
     frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
+    // A grey day: a pale grey sky, soft shadows, a dimmer sun; in the rain
+    // darker still, the road wet. Early in the morning a mist lies over the
+    // land, lifting by half past nine.
+    const Weather weather = weatherOn(course.id());
+    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.75 : 1.0;
+    const double rain = weather == Weather::Rain ? 1.0 : 0.0;
+    const double hour = hourOfDay();
+    const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
+    if (grey > 0.0) {
+        auto greyed = [&](const QColor &colour, double lighter) {
+            const int level = std::clamp(static_cast<int>(qGray(colour.rgb()) * lighter), 0, 255);
+            return fade(colour, QColor(level, level, std::min(255, level + 6)), 0.85 * grey);
+        };
+        frame.skyTop = greyed(frame.skyTop, 1.15);
+        frame.skyHorizon = greyed(frame.skyHorizon, 1.02);
+        frame.cloudTop = greyed(frame.cloudTop, 0.92);
+        frame.cloudUnder = greyed(frame.cloudUnder, 0.8);
+        frame.sunColour = fade(frame.sunColour, QColor(0xc8, 0xcc, 0xd2), 0.6 * grey);
+        frame.sunShadowShare *= 1.0 - 0.75 * grey;
+        frame.tint = fade(frame.tint, QColor(0xd6, 0xda, 0xe0), 0.25 * grey + 0.3 * rain);
+    }
+    frame.weather = QVector4D(static_cast<float>(rain), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
     const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
@@ -2379,10 +2481,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         };
         frame.clouds.at(cloud) = box(azimuth, elevation, width * 0.9, width * 0.6);
         frame.puffs.at(cloud * 6) = box(0.0, -height * 0.25, width * 0.5, height * 0.45);
+        // Heaped up in the middle like a cumulus: bigger, higher puffs there.
         for (int part = 0; part < 5; ++part) {
             const double along = (scatter(seed * 7 + part, 34) - 0.5) * width * 0.7;
-            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width;
-            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25, size, size * 0.62);
+            const double middle = 1.0 - std::abs(along) / (width * 0.35);
+            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width * (0.85 + 0.45 * middle);
+            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25 + height * 0.9 * middle, size, size * 0.66);
         }
     }
 
