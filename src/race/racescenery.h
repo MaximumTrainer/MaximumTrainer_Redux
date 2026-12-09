@@ -204,6 +204,7 @@ private:
     void bakeColours();
     /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.
     void settleOnGround();
+    void terraceUnderHouses(const QVector<QPointF> &road);
     std::optional<double> benchHeightAt(const QPointF &mapMetres) const;
     static constexpr double kBuildingCellM = 20.0;
     static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }

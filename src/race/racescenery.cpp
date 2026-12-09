@@ -662,6 +662,91 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
     for (qsizetype index = 0; index < tiles.size(); ++index)
         m_bench.insert(cellKey(tiles.at(index).x(), tiles.at(index).y()), tileHeights.at(static_cast<std::size_t>(index)));
     settleOnGround();
+    terraceUnderHouses(road);
+    settleOnGround();
+}
+
+void Surroundings::terraceUnderHouses(const QVector<QPointF> &road)
+{
+    // A house on a hillside stands on a terrace cut into it, a retaining
+    // wall behind: the benched ground's slope never rises through its walls.
+    constexpr double kMarginM = kBenchStepM;   // a grid cell, so the ground is level right up to the walls
+    constexpr double kClearOfRoadM = 6.0;   // the road's shoulder keeps its own level
+    constexpr double kBucketM = 20.0;
+    if (m_bench.isEmpty() || road.size() < 2)
+        return;
+    auto bucketOf = [](const QPointF &point) {
+        return cellKey(static_cast<int>(std::floor(point.x() / kBucketM)), static_cast<int>(std::floor(point.y() / kBucketM)));
+    };
+    QHash<qint64, QVector<qsizetype>> segments;
+    for (qsizetype index = 0; index + 1 < road.size(); ++index) {
+        const QPointF a = road.at(index);
+        const QPointF b = road.at(index + 1);
+        for (int col = static_cast<int>(std::floor(std::min(a.x(), b.x()) / kBucketM)) - 1;
+             col <= static_cast<int>(std::floor(std::max(a.x(), b.x()) / kBucketM)) + 1; ++col)
+            for (int row = static_cast<int>(std::floor(std::min(a.y(), b.y()) / kBucketM)) - 1;
+                 row <= static_cast<int>(std::floor(std::max(a.y(), b.y()) / kBucketM)) + 1; ++row)
+                segments[cellKey(col, row)].append(index);
+    }
+    auto nearRoad = [&](const QPointF &point) {
+        for (const qsizetype index : segments.value(bucketOf(point))) {
+            const QPointF from = road.at(index);
+            const QPointF along = road.at(index + 1) - from;
+            const double lengthSq = std::max(1e-9, QPointF::dotProduct(along, along));
+            const double share = std::clamp(QPointF::dotProduct(point - from, along) / lengthSq, 0.0, 1.0);
+            const QPointF gap = point - (from + along * share);
+            if (QPointF::dotProduct(gap, gap) < kClearOfRoadM * kClearOfRoadM)
+                return true;
+        }
+        return false;
+    };
+    auto outsideBy = [](const QVector<QPointF> &footprint, const QPointF &point) {
+        double worstM = -std::numeric_limits<double>::max();
+        double nearestM = std::numeric_limits<double>::max();
+        for (qsizetype corner = 0; corner < footprint.size(); ++corner) {
+            const QPointF a = footprint.at(corner);
+            const QPointF edge = footprint.at((corner + 1) % footprint.size()) - a;
+            const double length = std::hypot(edge.x(), edge.y());
+            if (length < 1e-6)
+                continue;
+            // Anticlockwise: outward is to the edge's right.
+            worstM = std::max(worstM, (edge.y() * (point.x() - a.x()) - edge.x() * (point.y() - a.y())) / length);
+            const double share = std::clamp(QPointF::dotProduct(point - a, edge) / (length * length), 0.0, 1.0);
+            nearestM = std::min(nearestM, QLineF(a + edge * share, point).length());
+        }
+        return worstM <= 0.0 ? 0.0 : nearestM;
+    };
+    constexpr int kSide = kBenchTileCells + 1;
+    const double firstX = m_benchGrid.x0 + kBenchStepM / 2.0;
+    const double firstY = m_benchGrid.y0 + kBenchStepM / 2.0;
+    const double tileM = kBenchTileCells * kBenchStepM;
+    for (const Building &building : std::as_const(m_buildings)) {
+        if (building.footprint.size() < 3)
+            continue;
+        QRectF box(building.footprint.constFirst(), QSizeF(0.0, 0.0));
+        for (const QPointF &corner : building.footprint)
+            box = box.united(QRectF(corner, QSizeF(1e-6, 1e-6)));
+        box.adjust(-kMarginM, -kMarginM, kMarginM, kMarginM);
+        const auto floorM = static_cast<float>(building.baseM);
+        for (int tileRow = static_cast<int>(std::floor((box.top() - firstY) / tileM));
+             tileRow <= static_cast<int>(std::floor((box.bottom() - firstY) / tileM)); ++tileRow)
+            for (int tileCol = static_cast<int>(std::floor((box.left() - firstX) / tileM));
+                 tileCol <= static_cast<int>(std::floor((box.right() - firstX) / tileM)); ++tileCol) {
+                const auto found = m_bench.find(cellKey(tileCol, tileRow));
+                if (found == m_bench.end())
+                    continue;
+                QVector<float> &heights = *found;
+                for (int row = 0; row < kSide; ++row)
+                    for (int col = 0; col < kSide; ++col) {
+                        const QPointF at(firstX + (tileCol * kBenchTileCells + col) * kBenchStepM,
+                                         firstY + (tileRow * kBenchTileCells + row) * kBenchStepM);
+                        float &height = heights[static_cast<qsizetype>(row) * kSide + col];
+                        if (!box.contains(at) || height <= floorM || outsideBy(building.footprint, at) > kMarginM || nearRoad(at))
+                            continue;
+                        height = floorM;
+                    }
+            }
+    }
 }
 
 QVector<QPoint> Surroundings::benchTiles() const
