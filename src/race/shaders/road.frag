@@ -46,6 +46,20 @@ void main()
         colour = mix(colour, colour * vec3(0.87, 0.86, 0.85), mended);
         colour = mix(colour, colour * 1.14, 0.8 * seam);
         colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
+        // Cracks: thin dark lines wandering across the older stretches, close by.
+        float crackShown = 1.0 - smoothstep(0.012, 0.04, pixelM);
+        if (crackShown > 0.0) {
+            vec2 warped = vMap + 1.4 * (vec2(valueNoise(vMap / 1.7 + 3.0), valueNoise(vMap / 1.7 + 9.0)) - 0.5)
+                + 0.22 * (vec2(valueNoise(vMap / 0.23 + 5.0), valueNoise(vMap / 0.23 + 15.0)) - 0.5);
+            float line = abs(valueNoise(warped / 0.9 + 31.0) - 0.5);
+            float crack = (1.0 - smoothstep(0.008, 0.02, line)) * paintedStep(0.42, valueNoise(vMap / 6.0 + 55.0)) * (1.0 - mended);
+            colour = mix(colour, colour * 0.58, crack * crackShown);
+        }
+    } else if (max(colour.r, max(colour.g, colour.b)) > 0.75) {
+        // Road paint (not the grey rails): worn through in places by the tyres.
+        float wear = paintedStep(0.64, valueNoise(vMap / vec2(0.2, 0.4) + 12.0) * 0.6 + valueNoise(vMap / 0.06 + 2.0) * 0.4);
+        float wearShown = 1.0 - smoothstep(0.05, 0.3, pixelM);
+        colour = mix(colour, colour * vec3(0.6, 0.6, 0.62), wear * wearShown * 0.6);
     }
     fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed)), length(vMap - frame.originEye.zw)), 1.0);
 }
