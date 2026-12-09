@@ -3643,6 +3643,15 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     std::optional<QPointF> yourFeet;
     double yourPxPerM = 0.0;
+    // In the rain each wheel throws up spray, and the wet road mirrors the rider.
+    struct WetRider {
+        QVector3D ground, forward, right;
+        double speedMps, opacity;
+        QColor jersey;
+        int index;
+    };
+    QVector<WetRider> wetRiders;
+    const bool raining = weatherOn(course.id(), m_weatherChoice) == Weather::Rain;
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
         if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
@@ -3737,6 +3746,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
                                             right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,
                                             pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
+        if (raining && pxPerM > 4.0)
+            wetRiders.append({ground, forward, right, rider.speedMps, opacity, look.jersey, index});
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
             constexpr float kHalfHeightM = 0.08f;
@@ -3767,6 +3778,107 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     }
 
     m_gpuSeeThroughCasters = m_gpuRidersSeeThrough.size();
+    if (!wetRiders.isEmpty()) {
+        RiderMesh wet(m_gpuRidersSeeThrough, 1.0);
+        const double sprayClock = sceneSec();
+        const QVector3D upward(0, 1, 0);
+        // A quad facing the eye, from \a from to \a to, \a halfWidthM across.
+        auto streak = [&](const QVector3D &from, const QVector3D &to, float halfWidthM, const QColor &colour) {
+            const QVector3D across = QVector3D::crossProduct(to - from, eye - from).normalized() * halfWidthM;
+            wet.flat(from - across, from + across, to + across, colour);
+            wet.flat(from - across, to + across, to - across, colour);
+        };
+        for (const WetRider &rider : wetRiders) {
+            const auto fade = static_cast<float>(rider.opacity);
+            // The wet road mirrors the rider: their colour smeared towards the eye, fading out.
+            QVector3D toEye = eye - rider.ground;
+            toEye.setY(0.0f);
+            toEye.normalize();
+            // Over the road's surface (5 cm over the ground) and its paint.
+            const QVector3D lift = upward * 0.085f;
+            const QColor mirrored = rider.jersey.darker(115);
+            // Many short bands, each fainter and narrower, with a fainter strip
+            // down each side, so the smear has no edge to it.
+            constexpr int kBands = 10;
+            constexpr float kBandM = 0.13f;
+            const QVector3D sideways = QVector3D::crossProduct(toEye, upward).normalized();
+            for (int band = 0; band < kBands; ++band) {
+                const float share = 1.0f - static_cast<float>(band) / kBands;
+                const float alpha = 0.3f * fade * share * share;
+                const float halfWidth = 0.05f + 0.07f * share;
+                const QVector3D near = rider.ground + lift + toEye * (kBandM * static_cast<float>(band));
+                const QVector3D far = near + toEye * kBandM;
+                for (const auto &[inner, outer, strength] : {std::tuple{0.0f, 0.6f, 1.0f}, std::tuple{0.6f, 1.0f, 0.45f}}) {
+                    QColor colour = mirrored;
+                    colour.setAlphaF(alpha * strength);
+                    for (const float sign : {-1.0f, 1.0f}) {
+                        const QVector3D in = sideways * (sign * halfWidth * inner);
+                        const QVector3D out = sideways * (sign * halfWidth * outer);
+                        wet.flat(near + in, near + out, far + out, colour);
+                        wet.flat(near + in, far + out, far + in, colour);
+                    }
+                }
+            }
+            // Spray off the wheels, more the faster they turn: drops thrown back
+            // and up off the back wheel (a few off the front), a mist behind.
+            const double hard = std::clamp((rider.speedMps - 2.0) / 9.0, 0.0, 1.0);
+            if (hard <= 0.0)
+                continue;
+            const auto power = static_cast<float>(hard);
+            for (const bool back : {true, false}) {
+                const QVector3D tyre = rider.ground + rider.forward * (back ? -0.5f : 0.45f) + upward * 0.07f;
+                const int drops = back ? 40 : 10;
+                for (int drop = 0; drop < drops; ++drop) {
+                    const qint64 seed = static_cast<qint64>(rider.index) * 131 + static_cast<qint64>(drop) * 3 + (back ? 0 : 1);
+                    const double life = std::fmod(sprayClock * (2.0 + scatter(seed, 1)) + 7.0 * scatter(seed, 2), 1.0);
+                    const auto age = static_cast<float>(life);
+                    // Each drop its own throw, so they scatter rather than trace one arc.
+                    const auto throwShare = static_cast<float>(0.5 + scatter(seed, 4));
+                    const auto liftShare = static_cast<float>(0.35 + 1.1 * scatter(seed, 5));
+                    const float reachM = ((back ? 0.4f : 0.2f) + (back ? 0.9f : 0.35f) * power) * throwShare;
+                    const float riseM = ((back ? 0.22f : 0.1f) + (back ? 0.45f : 0.15f) * power) * liftShare;
+                    auto at = [&](float when) {
+                        return tyre - rider.forward * (reachM * when) + upward * (4.0f * riseM * when * (1.0f - when))
+                            + rider.right * (static_cast<float>(scatter(seed, 3) - 0.5) * 0.12f * (1.0f + 3.0f * when));
+                    };
+                    QColor colour(222, 228, 236);
+                    colour.setAlphaF(0.7f * fade * power * (1.0f - age));
+                    streak(at(age), at(std::min(1.0f, age + 0.08f)), 0.014f, colour);
+                }
+                if (!back)
+                    continue;
+                for (int puff = 0; puff < 3; ++puff) {
+                    const auto step = static_cast<float>(puff);
+                    const QVector3D centre = tyre - rider.forward * (0.3f + 0.3f * step) * (0.6f + power)
+                        + upward * (0.14f + 0.08f * step);
+                    const float radius = (0.2f + 0.12f * step) * (0.6f + power);
+                    QColor colour(208, 214, 222);
+                    colour.setAlphaF(0.13f * fade * power * (1.0f - 0.25f * step));
+                    const QVector3D side = QVector3D::crossProduct(upward, eye - centre).normalized();
+                    constexpr int kSides = 14;
+                    for (int edge = 0; edge < kSides; ++edge) {
+                        auto rim = [&](int corner, float share) {
+                            const double angle = 2.0 * M_PI * corner / kSides;
+                            return centre + (side * static_cast<float>(std::cos(angle)) + upward * static_cast<float>(std::sin(angle)))
+                                * (radius * share);
+                        };
+                        // Rings fainter outwards, so the mist has no edge.
+                        wet.flat(centre, rim(edge, 0.35f), rim(edge + 1, 0.35f), colour);
+                        float inner = 0.35f;
+                        float shade = 1.0f;
+                        for (const float outer : {0.7f, 1.0f}) {
+                            shade *= 0.45f;
+                            QColor ring = colour;
+                            ring.setAlphaF(colour.alphaF() * shade);
+                            wet.flat(rim(edge, inner), rim(edge, outer), rim(edge + 1, outer), ring);
+                            wet.flat(rim(edge, inner), rim(edge + 1, outer), rim(edge + 1, inner), ring);
+                            inner = outer;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Your best ride up this climb, one lane over from you so the two of you never merge.
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM();
