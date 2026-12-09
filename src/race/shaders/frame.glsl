@@ -36,7 +36,9 @@ layout(std140, binding = 0) uniform Frame {
 vec3 aerial(vec3 colour, float distanceM)
 {
     float far = max(0.0, distanceM - 60.0);
-    float haze = 1.0 - exp(-far / frame.params.w);
+    // Far ranges never quite vanish: they stand as pale silhouettes, paler
+    // the further back they are.
+    float haze = min(1.0 - exp(-far / frame.params.w), mix(0.8, 0.95, smoothstep(4000.0, 50000.0, far)));
     float grey = dot(colour, vec3(0.3, 0.55, 0.15));
     vec3 cooled = mix(colour, vec3(grey) * vec3(0.92, 0.98, 1.1), min(1.0, haze * 1.6) * 0.55);
     return mix(cooled, frame.hazeColour.rgb, haze);

@@ -26,7 +26,7 @@
 namespace {
 
 constexpr float kNearM = 1.0f;
-constexpr float kFarM = 40000.0f;
+constexpr float kFarM = 70000.0f;
 constexpr float kFovDeg = 60.0f;
 constexpr float kElevationScale = 1.5f;
 constexpr float kEarthRadiusM = 6371000.0f;
