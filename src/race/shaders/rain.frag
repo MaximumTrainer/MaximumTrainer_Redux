@@ -5,14 +5,14 @@ layout(location = 0) out vec4 fragColour;
 #include "frame.glsl"
 #include "noise.glsl"
 
-// Light rain over the view: thin pale streaks in three layers, nearer ones
-// longer, faster and fewer, slanting a little with the wind.
+// Light rain over the view: thin pale streaks in four layers, nearer ones
+// longer, faster and fewer (the last a fine far-off veil), slanting with the wind.
 void main()
 {
     vec2 at = vec2(vScreen.x * frame.cameraForward.w, vScreen.y);
     float seconds = frame.wind.x;
     float streaks = 0.0;
-    for (int layer = 0; layer < 3; ++layer) {
+    for (int layer = 0; layer < 4; ++layer) {
         float depth = float(layer);
         float columns = 70.0 + 50.0 * depth;
         float across = at.x * columns + at.y * columns * (0.1 + 0.05 * frame.wind.y);
@@ -23,7 +23,7 @@ void main()
         float falling = step(hash12(vec2(column, depth + 11.0)), 0.3 - 0.06 * depth);
         float streak = falling * (1.0 - smoothstep(0.03, 0.12, abs(within))) * smoothstep(0.0, 0.03, down)
             * (1.0 - smoothstep(length * 0.7, length, down));
-        streaks = max(streaks, streak * (0.55 - 0.13 * depth));
+        streaks = max(streaks, streak * (layer == 3 ? 0.3 : 0.55 - 0.13 * depth));
     }
     float alpha = streaks * 0.4 * frame.weather.y;
     fragColour = vec4(vec3(0.86, 0.89, 0.93) * alpha, alpha);

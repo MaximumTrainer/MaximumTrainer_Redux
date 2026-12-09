@@ -72,6 +72,11 @@ void main()
             float sheen = mix(0.08 + 0.2 * smoothstep(8.0, 150.0, away), 0.45, puddle);
             colour = mix(colour * 0.68, frame.skyHorizon.rgb * 0.72, sheen * wet);
             shadowed *= 1.0 - 0.5 * puddle * wet;
+            // The rain landing: rings spreading in the puddles, small
+            // splashes on the rest of the road.
+            float hits = max(rainHits(vMap, 0.55, pixelM, frame.wind.x) * puddle,
+                             0.6 * rainHits(vMap + 0.3, 0.3, pixelM, frame.wind.x * 1.4));
+            colour = mix(colour, frame.skyHorizon.rgb * 1.05 + 0.05, 0.55 * hits * frame.weather.y);
         } else {
             colour *= 1.0 - 0.12 * wet;
         }
