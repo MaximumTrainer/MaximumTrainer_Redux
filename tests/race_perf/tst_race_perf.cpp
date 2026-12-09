@@ -20,6 +20,7 @@
 #include <QRandomGenerator>
 #include <QTest>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "powerzones.h"
@@ -214,6 +215,17 @@ private slots:
         const QVector<RaceView::GpuGrass> &grass = view.gpuGrass();
         for (qsizetype index = 0; index < grass.size(); index += 37)
             check("tuft", grass.at(index).eastM, grass.at(index).northM, grass.at(index).elevationM);
+        // Nor any tuft on a face the ground's shading draws as rock: its
+        // slope taken as the shading takes it, across a bench cell.
+        constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;
+        constexpr double kRockSlope = 0.9;
+        for (const RaceView::GpuGrass &tuft : grass) {
+            const QPointF at(tuft.eastM, tuft.northM);
+            const double east = land->heightAt(at + QPointF(kCellM, 0.0)) - land->heightAt(at - QPointF(kCellM, 0.0));
+            const double north = land->heightAt(at + QPointF(0.0, kCellM)) - land->heightAt(at - QPointF(0.0, kCellM));
+            if (std::hypot(east, north) / (2.0 * kCellM) > kRockSlope)
+                wrong.append(QStringLiteral("tuft on rock at (%1, %2)").arg(at.x(), 0, 'f', 0).arg(at.y(), 0, 'f', 0));
+        }
         for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
             check("animal", animal.eastM, animal.northM, animal.elevationM);
         for (qsizetype index = 0; index < std::min<qsizetype>(wrong.size(), 12); ++index)

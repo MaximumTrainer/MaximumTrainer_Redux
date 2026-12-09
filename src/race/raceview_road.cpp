@@ -2122,11 +2122,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
-                // None up a face too steep to hold soil (a wall, a cut).
-                constexpr double kProbeM = 1.0;
+                // None up a face too steep to hold soil (a wall, a cut),
+                // measured as the ground's shading is, across a bench cell.
+                constexpr double kProbeM = RaceScenery::Surroundings::kBenchStepM;
                 const double riseEast = land->heightAt(tuftMap + QPointF(kProbeM, 0.0)) - land->heightAt(tuftMap - QPointF(kProbeM, 0.0));
                 const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, kProbeM)) - land->heightAt(tuftMap - QPointF(0.0, kProbeM));
-                constexpr double kSteepestTuft = 0.9;   // real metres a metre; 1.35 drawn
+                constexpr double kSteepestTuft = 0.5;   // real metres a metre: a cut's face, not a meadow
                 if (std::hypot(riseEast, riseNorth) / (2.0 * kProbeM) > kSteepestTuft)
                     continue;
                 // On the verge's bank near the road, else on the ground itself.
@@ -2400,6 +2401,20 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         else if (rightClosingPerM < -1e-6)
             stations[index].reachLeftM = kShareOfRadius / -rightClosingPerM;
     }
+    // A bend's measure jumps from station to station; the reach changes no
+    // faster than a metre a metre, or the road's edge comes out in teeth.
+    {
+        constexpr double kChangePerM = 1.0;
+        const QVector<Station> measured = stations;
+        for (qsizetype index = 0; index < stations.size(); ++index)
+            for (qsizetype other = 0; other < measured.size(); ++other) {
+                const double apartM = std::abs(measured.at(other).distance - stations.at(index).distance);
+                if (apartM > kRealVergeWidthM / kChangePerM)
+                    continue;
+                stations[index].reachLeftM = std::min(stations.at(index).reachLeftM, measured.at(other).reachLeftM + kChangePerM * apartM);
+                stations[index].reachRightM = std::min(stations.at(index).reachRightM, measured.at(other).reachRightM + kChangePerM * apartM);
+            }
+    }
     auto toWorld = [&](const Station &station, double lateralM, double upM) {
         lateralM = std::clamp(lateralM, -station.reachLeftM, station.reachRightM);
         const QPointF ground = station.ground + station.right * lateralM;
@@ -2571,7 +2586,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         auto between = [&](double distance) {
             const double share = std::clamp((distance - near.distance) / sliceM, 0.0, 1.0);
             return Station{distance, near.ground + (far.ground - near.ground) * share,
-                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share};
+                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share,
+                           near.reachLeftM + (far.reachLeftM - near.reachLeftM) * share,
+                           near.reachRightM + (far.reachRightM - near.reachRightM) * share};
         };
         // The slice cut where fixed \a stepM stretches of the road begin, so
         // things that start and stop along it (pavements, barriers) do so at
@@ -2694,18 +2711,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                         continue;
                     const double edge = side * (kRoadHalfWidthM + 0.7);
                     const double out = side;   // away from the road
-                    // Not on the other leg's asphalt, and not on the inside of
-                    // a bend so tight that the line along the edge folds back.
+                    // Not on the other leg's asphalt, and not at a hairpin's
+                    // apex, where the road's own edge is held in short of it.
                     if (edgeLineOnOtherRoad(from.distance, to.distance, side))
                         continue;
-                    const QPointF along = to.ground - from.ground;
-                    const double alongM = std::hypot(along.x(), along.y());
-                    if (alongM > 1e-6) {
-                        const QPointF turn = to.right - from.right;
-                        const double closing = -side * (turn.x() * along.x() + turn.y() * along.y()) / alongM;
-                        if (closing > 1e-6 && 0.7 * alongM / closing < std::abs(edge) + 0.5)
-                            continue;
-                    }
+                    auto reach = [side](const Station &station) { return side > 0 ? station.reachRightM : station.reachLeftM; };
+                    if (std::min(reach(from), reach(to)) < std::abs(edge) + 0.3)
+                        continue;
                     // Where the ground falls away under it, it reaches down
                     // into the ground rather than floating at the road's height.
                     double footM = 0.0;

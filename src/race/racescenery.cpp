@@ -114,6 +114,23 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_roadStepM = std::max(1.0, road.value(QStringLiteral("step")).toDouble(20.0));
     const QByteArray barriers = unpack(road.value(QStringLiteral("barriers")));
     result.m_barriers = QVector<quint8>(barriers.cbegin(), barriers.cend());
+    // The map leaves short holes in a rail or wall (a stretch it lost, a
+    // bend drawn in pieces): one runs on through a hole up to this long.
+    constexpr double kLongestHoleM = 60.0;
+    const auto longestHole = static_cast<qsizetype>(kLongestHoleM / result.m_roadStepM);
+    const qsizetype samples = result.m_barriers.size() / 2;
+    for (const qsizetype side : {0, 1}) {
+        qsizetype lastBarrier = -1;
+        for (qsizetype sample = 0; sample < samples; ++sample) {
+            const quint8 here = result.m_barriers.at(sample * 2 + side);
+            if (here == 0)
+                continue;
+            if (lastBarrier >= 0 && sample - lastBarrier - 1 <= longestHole && result.m_barriers.at(lastBarrier * 2 + side) == here)
+                for (qsizetype hole = lastBarrier + 1; hole < sample; ++hole)
+                    result.m_barriers[hole * 2 + side] = here;
+            lastBarrier = sample;
+        }
+    }
     for (const auto &value : road.value(QStringLiteral("lamps")).toArray()) {
         const QJsonArray pair = value.toArray();
         const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
