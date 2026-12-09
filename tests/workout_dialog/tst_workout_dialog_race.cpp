@@ -399,6 +399,17 @@ private slots:
         QVERIFY(card.elapsedSec >= 4 && card.elapsedSec < 20);
         QTRY_COMPARE(view->cue(), QStringLiteral("Threshold block"));
 
+        // Harder and easier, beside the skip, change the whole workout.
+        view->grab();
+        QVERIFY(!view->workoutCardHarderRect().isEmpty());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardHarderRect().center().toPoint());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardHarderRect().center().toPoint());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardEasierRect().center().toPoint());
+        QTRY_COMPARE(view->workoutCard().difficultyPct, 1);
+        QVERIFY(!view->workoutCardHidden());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardEasierRect().center().toPoint());
+        QTRY_COMPARE(view->workoutCard().difficultyPct, 0);
+
         // The skip button moves on to the next interval.
         QTRY_VERIFY(view->workoutCard().canSkip);
         view->grab();
@@ -416,6 +427,7 @@ private slots:
         QVERIFY(view->workoutCard().progress > beforeSkip.progress);
         QCOMPARE(view->workoutCard().targetPctFtp, 55);
         QVERIFY(!view->workoutCard().canSkip);
+        QTRY_VERIFY(dialog->findChild<QMessageBox *>() == nullptr);
 
         // One click folds it, even when the press arrives twice (it does with
         // the road on the GPU).

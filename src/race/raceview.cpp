@@ -988,8 +988,9 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
             paintGearButtons(painter, QPointF(box.center().x(), valueBox.bottom() + 6));
         if (index == 0 && !m_zoneSeconds.isEmpty()) {
             const double barWidth = std::min(120.0, box.width() - 24);
-            paintZoneShareBar(painter, QRectF(box.center().x() - barWidth / 2, valueBox.bottom() - 4, barWidth, 7));
-            subTop += 6;
+            constexpr double kBarHeight = 12.0;
+            paintZoneShareBar(painter, QRectF(box.center().x() - barWidth / 2, valueBox.bottom() - 4, barWidth, kBarHeight));
+            subTop += kBarHeight - 1.0;
         }
         if (!cell.sub.isEmpty()) {
             painter.setFont(subFont);
@@ -1197,9 +1198,19 @@ void RaceView::mousePressEvent(QMouseEvent *event)
             }
         }
     }
-    if (m_workoutMode && m_workout && !m_workoutCardHidden && m_workoutCardSkipRect.contains(event->position())) {
-        emit workoutSkipClicked();
-        return;
+    if (m_workoutMode && m_workout && !m_workoutCardHidden) {
+        if (m_workoutCardSkipRect.contains(event->position())) {
+            emit workoutSkipClicked();
+            return;
+        }
+        if (m_workoutCardEasierRect.contains(event->position())) {
+            emit workoutEasierClicked();
+            return;
+        }
+        if (m_workoutCardHarderRect.contains(event->position())) {
+            emit workoutHarderClicked();
+            return;
+        }
     }
     if (m_workoutMode && m_workout && m_workoutCardToggleRect.contains(event->position()))
         setWorkoutCardHidden(!m_workoutCardHidden);
@@ -1475,7 +1486,7 @@ void RaceView::showCue(const QString &message, int seconds)
 }
 
 namespace {
-constexpr double kWorkoutCardHeight = 204.0;
+constexpr double kWorkoutCardHeight = 238.0;
 constexpr double kWorkoutPillHeight = 34.0;
 
 QString targetText(const RaceView::WorkoutCard &card)
@@ -1525,27 +1536,22 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     }
 
     const QRectF inner = card.adjusted(14, 10, -14, -12);
-    m_workoutCardToggleRect = QRectF(inner.right() - 30, inner.top() - 2, 30, 24);
-    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawRoundedRect(m_workoutCardToggleRect, 5, 5);
-    QFont arrowFont = font();
-    arrowFont.setPointSizeF(font().pointSizeF() * 1.3);
-    painter.setFont(arrowFont);
+    // Hide: a word and a chevron in the corner, away from the controls.
+    QFont hideFont = font();
+    hideFont.setPointSizeF(font().pointSizeF() * 0.85);
+    const QString hideText = tr("Hide");
+    const double hideWidth = QFontMetricsF(hideFont).horizontalAdvance(hideText) + 25;
+    m_workoutCardToggleRect = QRectF(inner.right() - hideWidth + 4, inner.top() - 4, hideWidth, 24);
+    painter.setFont(hideFont);
     painter.setPen(muted);
-    painter.drawText(m_workoutCardToggleRect, Qt::AlignCenter, QStringLiteral("\u25be"));
-    m_workoutCardSkipRect = QRectF();
-    if (m_workoutCard.canSkip) {
-        // Skip to the next interval: the music's "next" glyph.
-        m_workoutCardSkipRect = m_workoutCardToggleRect.translated(-34, 0);
-        painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+    const QRectF hideLabel = m_workoutCardToggleRect.adjusted(0, 0, -17, 0);
+    painter.drawText(hideLabel, Qt::AlignRight | Qt::AlignVCenter, hideText);
+    {
+        const QPointF tip(m_workoutCardToggleRect.right() - 7, m_workoutCardToggleRect.center().y() - 2);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(QPen(muted, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(m_workoutCardSkipRect, 5, 5);
-        const QPointF c = m_workoutCardSkipRect.center();
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(muted);
-        painter.drawRect(QRectF(c.x() + 3.0, c.y() - 4.5, 2, 9));
-        painter.drawPolygon(QPolygonF({c + QPointF(-4.5, -4.5), c + QPointF(2.5, 0), c + QPointF(-4.5, 4.5)}));
+        painter.drawPolyline(QPolygonF({tip + QPointF(-4, 4), tip, tip + QPointF(4, 4)}));
     }
 
     QFont labelFont = font();
@@ -1555,7 +1561,7 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     QString heading = tr("INTERVAL %1 / %2").arg(m_workoutCard.interval).arg(m_workoutCard.intervalCount);
     if (!m_workoutCard.zoneLabel.isEmpty())
         heading += QStringLiteral(" \u00b7 ") + m_workoutCard.zoneLabel.toUpper();
-    const QRectF headingRow(inner.left(), inner.top(), inner.width() - (m_workoutCard.canSkip ? 72 : 38), 20);
+    const QRectF headingRow(inner.left(), inner.top(), m_workoutCardToggleRect.left() - inner.left() - 6, 20);
     painter.drawText(headingRow, Qt::AlignLeft | Qt::AlignVCenter,
                      QFontMetricsF(labelFont).elidedText(heading, Qt::ElideRight, headingRow.width()));
 
@@ -1593,7 +1599,54 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     painter.drawText(nextRow, Qt::AlignLeft | Qt::AlignVCenter,
                      m_workoutCard.next.isEmpty() ? tr("Last interval") : m_workoutCard.next);
 
-    const QRectF elapsedRow(inner.left(), inner.bottom() - 18, inner.width(), 18);
+    // The ride's controls, together along the bottom: easier and harder on
+    // the left round how much the workout is changed, the skip on the right.
+    constexpr double kButtonM = 28.0;
+    const QRectF controlsRow(inner.left(), inner.bottom() - kButtonM, inner.width(), kButtonM);
+    const QRectF elapsedRow(inner.left(), controlsRow.top() - 24, inner.width(), 18);
+    auto button = [&](const QRectF &rect) {
+        painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(rect, 6, 6);
+    };
+    m_workoutCardEasierRect = QRectF(controlsRow.left(), controlsRow.top(), 34, kButtonM);
+    const QRectF difficultyLabel(m_workoutCardEasierRect.right(), controlsRow.top(), 58, kButtonM);
+    m_workoutCardHarderRect = QRectF(difficultyLabel.right(), controlsRow.top(), 34, kButtonM);
+    button(m_workoutCardEasierRect);
+    button(m_workoutCardHarderRect);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(text, 2.0, Qt::SolidLine, Qt::RoundCap));
+    for (const QRectF &rect : {m_workoutCardEasierRect, m_workoutCardHarderRect}) {
+        const QPointF c = rect.center();
+        painter.drawLine(c + QPointF(-5, 0), c + QPointF(5, 0));
+        if (rect == m_workoutCardHarderRect)
+            painter.drawLine(c + QPointF(0, -5), c + QPointF(0, 5));
+    }
+    QFont difficultyFont = font();
+    difficultyFont.setBold(true);
+    painter.setFont(difficultyFont);
+    painter.setPen(m_workoutCard.difficultyPct == 0 ? muted : text);
+    painter.drawText(difficultyLabel, Qt::AlignCenter,
+                     QStringLiteral("%1%2 %").arg(m_workoutCard.difficultyPct > 0 ? QStringLiteral("+") : QString())
+                         .arg(m_workoutCard.difficultyPct));
+    m_workoutCardSkipRect = QRectF();
+    if (m_workoutCard.canSkip) {
+        // Skip to the next interval: the music's "next" glyph and a word.
+        QFont skipFont = font();
+        const QString skipText = tr("Next");
+        const double skipWidth = QFontMetricsF(skipFont).horizontalAdvance(skipText) + 40;
+        m_workoutCardSkipRect = QRectF(controlsRow.right() - skipWidth, controlsRow.top(), skipWidth, kButtonM);
+        button(m_workoutCardSkipRect);
+        const QPointF c(m_workoutCardSkipRect.left() + 15, m_workoutCardSkipRect.center().y());
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(text);
+        painter.drawRect(QRectF(c.x() + 3.0, c.y() - 4.5, 2, 9));
+        painter.drawPolygon(QPolygonF({c + QPointF(-4.5, -4.5), c + QPointF(2.5, 0), c + QPointF(-4.5, 4.5)}));
+        painter.setFont(skipFont);
+        painter.setPen(text);
+        painter.drawText(m_workoutCardSkipRect.adjusted(26, 0, -8, 0), Qt::AlignLeft | Qt::AlignVCenter, skipText);
+    }
+
     const QRectF profile(inner.left(), nextRow.bottom() + 6, inner.width(), elapsedRow.top() - nextRow.bottom() - 12);
     const qreal ratio = devicePixelRatioF();
     if (m_workoutProfile.isNull() || m_workoutProfile.deviceIndependentSize() != profile.size()) {
