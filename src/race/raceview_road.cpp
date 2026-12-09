@@ -2233,6 +2233,17 @@ QVector<QPair<quint32, quint32>> RaceView::gpuGrassRuns(double fromM, double toM
 
 bool RaceView::pavementBeside(double distance, int side) const
 {
+    constexpr double kStretchM = 20.0;
+    const auto stretch = static_cast<qint64>(std::floor(distance / kStretchM));
+    // Only along a run of three stretches or more: a lone one stood out in
+    // the fields as a slab where the town ends.
+    auto paved = [&](qint64 at) { return townStretchBeside(at, side); };
+    return paved(stretch)
+        && ((paved(stretch - 1) && (paved(stretch - 2) || paved(stretch + 1))) || (paved(stretch + 1) && paved(stretch + 2)));
+}
+
+bool RaceView::townStretchBeside(qint64 stretch, int side) const
+{
     const RaceCourse &course = m_race->course();
     const RaceScenery::Surroundings *land = course.surroundings();
     if (!land)
@@ -2240,7 +2251,6 @@ bool RaceView::pavementBeside(double distance, int side) const
     const double firstDistance = -kStartGridM - kLeadInM;
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
     constexpr double kStretchM = 20.0;
-    const auto stretch = static_cast<qint64>(std::floor(distance / kStretchM));
     const qint64 key = stretch * 2 + (side > 0 ? 1 : 0);
     if (const auto known = m_pavementStretches.constFind(key); known != m_pavementStretches.constEnd())
         return *known;
