@@ -27,6 +27,9 @@ public:
         int count = 20;
         double minWattsPerKg = 1.0;
         double maxWattsPerKg = 3.0;
+        /// In a workout on a course: each bot rides the workout's targets as
+        /// a share of its own W/kg, as if it were doing the session too.
+        bool followWorkout = false;
     };
     static constexpr double kPaceWattsPerKg = 3.0;
     static constexpr int kMaxBots = 50;

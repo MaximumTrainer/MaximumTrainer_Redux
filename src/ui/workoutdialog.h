@@ -538,6 +538,7 @@ private:
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
     bool m_workoutOnCourse = false;
+    bool m_botsFollowWorkout = false;   // the bots ride the workout's targets too
     bool m_courseRidingOn = false;   // "Keep riding" after a course's finish
     void rideOnAfterCourse();
     void followRoadSlope();
