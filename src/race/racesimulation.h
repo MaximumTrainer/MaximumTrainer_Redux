@@ -69,6 +69,8 @@ public:
     /// Your live power. Shown at once (warming up before the start too); it
     /// only moves you when the race steps.
     void setYourPower(double watts);
+    /// Every bot rides at \a share of its own power (1 = its usual pace).
+    void setBotEffort(double share) { m_botEffort = share; }
 
     /// After the finish: you ride on, alone, along \a road (the course's
     /// endless road: more laps, or back the way you came), from where you
@@ -141,6 +143,7 @@ private:
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
+    double m_botEffort = 1.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel

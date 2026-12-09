@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QToolButton>
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -472,13 +473,16 @@ private slots:
         page.selectWorkout(1);
         auto *combo = page.findChild<QComboBox *>(QStringLiteral("coursesWorkout"));
         auto *clear = page.findChild<QToolButton *>(QStringLiteral("coursesClearWorkout"));
-        QVERIFY(combo && clear);
+        auto *follow = page.findChild<QCheckBox *>(QStringLiteral("coursesBotsFollowWorkout"));
+        QVERIFY(combo && clear && follow);
         QCOMPARE(page.selectedWorkout(), 1);
         QVERIFY(clear->isVisible());
+        QVERIFY(follow->isVisible());   // only a workout has targets for the bots to follow
 
         QTest::mouseClick(clear, Qt::LeftButton);
         QCOMPARE(page.selectedWorkout(), -1);
         QVERIFY(!clear->isVisible());
+        QVERIFY(!follow->isVisible());
         QVERIFY(!combo->isEditable());   // a click anywhere on it opens the list
 
         combo->showPopup();

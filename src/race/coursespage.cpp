@@ -5,6 +5,7 @@
 #include "racesimulation.h"
 #include "raceview.h"
 
+#include <QCheckBox>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -297,6 +298,14 @@ CoursesPage::CoursesPage(QWidget *parent)
     countRow->addStretch(1);
     settingsForm->addRow(tr("Bots"), countRow);
     settingsForm->addRow(tr("Bot strength"), rangeRow);
+    m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
+    m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
+    m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
+                                       "at 60 % of FTP a 3.0 W/kg bot rides 1.8 W/kg. "
+                                       "Off, the bots ride their own steady pace."));
+    m_botsFollowWorkout->setChecked(AppSettings::read(settings, Keys::BotsFollowWorkout));
+    settingsForm->addRow(QString(), m_botsFollowWorkout);
+    m_botsFollowWorkout->setVisible(selectedWorkout() >= 0);
     layout->addLayout(settingsForm);
     // Keep the range the right way round as either end is edited.
     connect(m_minWattsPerKg, &QDoubleSpinBox::valueChanged, this, [this](double value) {
@@ -322,8 +331,10 @@ CoursesPage::CoursesPage(QWidget *parent)
         const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
         if (row < 0 || row >= m_courses.size())
             return;
-        const RaceBot::FieldSettings bots{m_botCount->value(), m_minWattsPerKg->value(), m_maxWattsPerKg->value()};
+        const RaceBot::FieldSettings bots{m_botCount->value(), m_minWattsPerKg->value(), m_maxWattsPerKg->value(),
+                                          m_botsFollowWorkout->isChecked()};
         QSettings settings;
+        AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
         AppSettings::write(settings, SettingKeys::Courses::Bots, bots.count);
         AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, bots.minWattsPerKg);
         AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, bots.maxWattsPerKg);
@@ -416,6 +427,8 @@ void CoursesPage::showWorkoutChoice()
 {
     const bool workout = selectedWorkout() >= 0;
     m_clearWorkout->setVisible(workout);
+    if (m_botsFollowWorkout)
+        m_botsFollowWorkout->setVisible(workout);
     m_workoutNote->setText(workout ? tr("ERG follows the workout. Double-click a course to start.") : QString());
 }
 

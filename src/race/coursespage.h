@@ -9,6 +9,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QSpinBox;
@@ -73,6 +74,7 @@ private:
     QSpinBox *m_botCount = nullptr;
     QDoubleSpinBox *m_minWattsPerKg = nullptr;
     QDoubleSpinBox *m_maxWattsPerKg = nullptr;
+    QCheckBox *m_botsFollowWorkout = nullptr;
 };
 
 #endif // COURSESPAGE_H
