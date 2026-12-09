@@ -515,7 +515,8 @@ void RaceSimulation::step(double dtSec)
         if (rider.finishTimeSec)
             continue;
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
-        double watts = rider.isYou ? m_yourPowerW : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM);
+        double watts = rider.isYou ? m_yourPowerW
+                                   : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
         if (!rider.isYou && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {

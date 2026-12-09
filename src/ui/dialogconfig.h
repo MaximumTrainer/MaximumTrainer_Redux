@@ -170,7 +170,8 @@ private:
 public:
     /// A course has no intervals, graph or metric widgets: only the Sounds and
     /// Radio sections apply, the others are hidden.
-    void setCourseMode();
+    /// On a course only the sounds and the radio apply; off it, every page again.
+    void setCourseMode(bool onCourse = true);
 private:
     Account *account;
     SoundPlayer *soundPlayer;

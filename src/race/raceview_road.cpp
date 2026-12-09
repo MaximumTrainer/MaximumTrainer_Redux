@@ -200,7 +200,8 @@ enum class Pose {
 struct RiderLook {
     QColor jersey;
     int number = 0;            // the place, on the bib: it changes during the race
-    int rider = 0;             // which rider, for what never changes (the helmet)
+    int rider = 0;             // which rider, for what never changes (the helmet, the skin)
+    bool you = false;
     double pedalPhase = 0.0;   // radians
     Pose pose = Pose::Seated;
     // How far into the pose the body is, eased so it rises out of the saddle
@@ -208,6 +209,7 @@ struct RiderLook {
     double climbShare = 0.0;
     double sprintShare = 0.0;
     bool drafting = false;
+    double footDown = 0.0;   // stopped: the left foot on the road, eased in and out (0..1)
     double shelterToYou = 0.0;   // a rider sheltering you: a faint ring under it
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
 };
@@ -370,6 +372,26 @@ double hourOfDay()
     return now.hour() + now.minute() / 60.0;
 }
 
+// The day's weather on a course: most days fair, some grey, a few with
+// light rain; one course keeps its weather all day. MT_RACE_WEATHER (fair,
+// grey or rain) to see another.
+enum class Weather { Fair, Grey, Rain };
+Weather weatherOn(const QString &courseId)
+{
+    const QString forced = qEnvironmentVariable("MT_RACE_WEATHER");
+    if (forced == QLatin1String("fair"))
+        return Weather::Fair;
+    if (forced == QLatin1String("grey"))
+        return Weather::Grey;
+    if (forced == QLatin1String("rain"))
+        return Weather::Rain;
+    quint32 seed = 2166136261U ^ static_cast<quint32>(QDate::currentDate().toJulianDay());
+    for (const QChar letter : courseId)
+        seed = (seed ^ letter.unicode()) * 16777619U;
+    const double roll = static_cast<double>(seed % 1000U) / 1000.0;
+    return roll < 0.72 ? Weather::Fair : roll < 0.9 ? Weather::Grey : Weather::Rain;
+}
+
 QVector3D skyDirection(double azimuthDeg, double elevationDeg)
 {
     const double azimuth = qDegreesToRadians(azimuthDeg);
@@ -396,18 +418,21 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
-// towns), plane trees along the streets of Paris and New York, and birches
-// among the broadleaves everywhere else.
+// towns), plane trees along the streets of Paris and New York, larches among
+// the Alps' firs, lime trees in their villages, and birches among the
+// broadleaves everywhere else.
 TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevationM, double roll, double second)
 {
     const bool mediterranean = (style == HouseStyle::Riviera || style == HouseStyle::Provence) && elevationM < 600.0;
     if (conifer) {
         if (mediterranean)
             return roll < 0.7 ? TreePicture::StonePine : TreePicture::Cypress;
+        if (style == HouseStyle::Alpine && elevationM > 1100.0 && roll < 0.35)
+            return TreePicture::Larch;
         return second > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB;
     }
     const TreePicture broadleaf = second > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB;
@@ -421,6 +446,8 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
         return roll < 0.15 ? TreePicture::Olive : roll < 0.27 ? TreePicture::Cypress : roll < 0.35 ? TreePicture::StonePine : broadleaf;
     if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
         return TreePicture::Plane;
+    if (style == HouseStyle::Alpine && town && roll < 0.4)
+        return TreePicture::Lime;
     constexpr double kBirchShare = 0.25;
     return roll > 1.0 - kBirchShare ? TreePicture::Birch : broadleaf;
 }
@@ -463,6 +490,7 @@ double lowBranchesM(TreePicture picture, double heightM)
     switch (picture) {
     case TreePicture::ConiferA: return 0.34 * heightM;
     case TreePicture::ConiferB: return 0.29 * heightM;
+    case TreePicture::Larch: return 0.25 * heightM;
     default: return 0.0;
     }
 }
@@ -784,6 +812,84 @@ struct RiderMarks {
     QVector3D headTop;
 };
 
+// Skin from light to deep, one per rider for good; yours a warm mid tone.
+QColor riderSkin(const RiderLook &look)
+{
+    static const std::array<QColor, 7> kSkins{QColor(0xf0, 0xc8, 0xa4), QColor(0xe2, 0xb0, 0x88), QColor(0xcf, 0x9a, 0x70),
+                                              QColor(0xb7, 0x80, 0x58), QColor(0x9a, 0x66, 0x42), QColor(0x7a, 0x4c, 0x30),
+                                              QColor(0x5c, 0x38, 0x24)};
+    if (look.you)
+        return {0xc9, 0x94, 0x6c};
+    return kSkins.at(static_cast<std::size_t>(scatter(look.rider, 41) * static_cast<double>(kSkins.size())) % kSkins.size());
+}
+
+// A road helmet: one shell over the head, low over the brow and lower at the
+// back where it hugs the skull and ends in a short tail, slotted with vents
+// running back from the crown, a dark rim, and straps under the chin.
+template <typename Mesh>
+void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, const QVector3D &up, const QColor &shell,
+                 const QColor &accent)
+{
+    constexpr int kSegments = 20;
+    constexpr int kRings = 6;
+    constexpr double kTopM = 0.128;       // the crown over the shell's middle
+    constexpr double kMiddleUpM = 0.018;  // the shell's middle over the head's
+    const QVector3D level = (forward - up * QVector3D::dotProduct(forward, up)).normalized();
+    const QVector3D side = QVector3D::crossProduct(level, up).normalized();
+    const QVector3D middle = head + up * static_cast<float>(kMiddleUpM) - level * 0.012f;
+    const QColor vent = shell.lightness() > 128 ? QColor(0x2c, 0x2e, 0x34) : QColor(0x5a, 0x5e, 0x66);
+    const QColor rim = accent.darker(150);
+    // Round the head: 0 ahead, pi behind.
+    auto reach = [](double around) {
+        const double ahead = std::cos(around);
+        const double outM = ahead >= 0.0 ? 0.138 * ahead : 0.165 * -ahead;   // longer behind: the tail
+        return std::hypot(outM, 0.127 * std::sin(around));
+    };
+    auto rimUp = [](double around) {
+        const double behind = (1.0 - std::cos(around)) / 2.0;
+        return 0.012 - 0.07 * behind * behind;   // over the brow, down over the back of the head
+    };
+    auto at = [&](int ring, int segment) {
+        const double around = 2.0 * M_PI * segment / kSegments;
+        const double lowest = std::acos(std::clamp((rimUp(around) - kMiddleUpM) / kTopM, -0.95, 1.0));
+        // Rings closer together towards the rim, so the rim is a thin band.
+        static constexpr std::array<double, kRings + 1> kShare{0.0, 0.22, 0.43, 0.62, 0.79, 0.92, 1.0};
+        const double polar = lowest * kShare.at(static_cast<std::size_t>(ring));
+        const double out = reach(around) * std::sin(polar);
+        const double tailLift = std::max(0.0, -std::cos(around)) * 0.02 * std::sin(polar);
+        return middle + up * static_cast<float>(kTopM * std::cos(polar) + tailLift)
+            + (level * static_cast<float>(std::cos(around)) + side * static_cast<float>(std::sin(around))) * static_cast<float>(out);
+    };
+    for (int ring = 0; ring < kRings; ++ring)
+        for (int segment = 0; segment < kSegments; ++segment) {
+            const double around = 2.0 * M_PI * (segment + 0.5) / kSegments;
+            const bool overEar = std::abs(std::sin(around)) > 0.8;
+            const bool slot = segment % 2 == 1 && ring >= 1 && ring <= kRings - 3 && !overEar;
+            const QColor colour = ring == kRings - 1 ? rim : slot ? vent : shell;
+            mesh.triangle(at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1), middle, colour);
+            mesh.triangle(at(ring, segment), at(ring + 1, segment + 1), at(ring, segment + 1), middle, colour);
+        }
+    // Straps from in front of and behind each ear, meeting below it and running under the chin.
+    const QColor strap(0x1e, 0x1f, 0x24);
+    const QVector3D chin = head - up * 0.115f + level * 0.055f;
+    for (const float sideSign : {-1.0f, 1.0f}) {
+        const QVector3D ear = head + side * (sideSign * 0.105f) - up * 0.02f;
+        const QVector3D below = ear - up * 0.05f + level * 0.02f;
+        mesh.tube(ear + level * 0.04f, below, 0.006, 0.006, strap, 4);
+        mesh.tube(ear - level * 0.035f, below, 0.006, 0.006, strap, 4);
+        mesh.tube(below, chin + side * (sideSign * 0.03f), 0.006, 0.006, strap, 4);
+    }
+    // Wrap sunglasses round the front of the face.
+    const QColor lens(0x16, 0x18, 0x1e);
+    auto onFace = [&](double degrees) {
+        const double angle = qDegreesToRadians(degrees);
+        return head + up * 0.008f
+            + (level * static_cast<float>(std::cos(angle)) + side * static_cast<float>(std::sin(angle))) * 0.109f;
+    };
+    for (const auto &[from, to] : {std::pair{-78.0, -30.0}, std::pair{-30.0, 30.0}, std::pair{30.0, 78.0}})
+        mesh.tube(onFace(from), onFace(to), 0.021, 0.021, lens, 5);
+}
+
 // The rider drawRider paints, as solid shapes for the graphics card: the same
 // skeleton, poses and pedalling, seen from any side and lit by the sun. A
 // ghost is a glow of light in its colour.
@@ -812,9 +918,11 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     auto tilted = [&](double angle) {
         return (up * static_cast<float>(std::cos(angle)) + right * static_cast<float>(std::sin(angle))).normalized();
     };
-    const QVector3D bikeUp = tilted(rock);
+    // Stopped with a foot down, bike and rider lean onto that foot.
+    const double footDown = look.footDown;
+    const QVector3D bikeUp = tilted(rock - 0.14 * footDown);
     // Standing, the torso stays almost still over the road while the bike swings under it.
-    const QVector3D bodyUp = tilted(blend(-0.25, -0.08, -0.08) * rock);
+    const QVector3D bodyUp = tilted(blend(-0.25, -0.08, -0.08) * rock - 0.08 * footDown);
     auto point = [&](double alongM, double acrossM, double upM, const QVector3D &upAxis) {
         const QVector3D acrossAxis = QVector3D::crossProduct(forward, upAxis).normalized();
         return ground + forward * static_cast<float>(alongM) + acrossAxis * static_cast<float>(acrossM)
@@ -913,14 +1021,15 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
     const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * look.pedalPhase);
     const double roll = blend(0.0, 0.4, 1.0) * drive;
-    const double hipAlong = stance.hipAlong;
-    const double hipUp = stance.hipUp - bob;
+    // Off the front of the saddle to reach the road.
+    const double hipAlong = stance.hipAlong + 0.1 * footDown;
+    const double hipUp = stance.hipUp - bob - 0.04 * footDown;
     const double shoulderAlong = stance.shoulderAlong;
     const double shoulderUp = stance.shoulderUp - bob * 0.4;
 
     // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
     constexpr double kCrankM = 0.17;
-    const QColor skin(0xd9, 0xa8, 0x82);
+    const QColor skin = riderSkin(look);
     for (const int side : {-1, 1}) {
         const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
         const double footAlong = -0.05 + kCrankM * std::cos(angle);
@@ -928,9 +1037,16 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const double kneeAlong = (hipAlong + footAlong) / 2.0 + blend(0.2, 0.14, 0.14);
         const double kneeUp = (hipUp + footUp) / 2.0 + 0.1;
         const QVector3D hip = body(hipAlong, side * 0.1, hipUp);
-        const QVector3D knee = body(kneeAlong, side * 0.12, kneeUp);
-        const QVector3D foot = at(footAlong, side * 0.12, footUp);
+        QVector3D knee = body(kneeAlong, side * 0.12, kneeUp);
+        QVector3D foot = at(footAlong, side * 0.12, footUp);
         const QVector3D across = QVector3D::crossProduct(forward, bodyUp).normalized();
+        if (side < 0 && footDown > 0.0) {
+            const auto share = static_cast<float>(footDown);
+            const QVector3D planted = point(0.1, -0.36, 0.0, level);
+            const QVector3D plantedKnee = (hip + planted) / 2.0f + forward * 0.07f - across * 0.03f;
+            foot += (planted - foot) * share;
+            knee += (plantedKnee - knee) * share;
+        }
         if (near) {
             // Shorts to just above the knee, a calf that swells under it, a white sock and a black shoe.
             const QVector3D hem = hip + (knee - hip) * 0.82f;
@@ -941,13 +1057,12 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.ovalTube(knee, calf, 0.05, 0.058, across, 1.1, skin, sides);
             mesh.ovalTube(calf, ankle, 0.058, 0.034, across, 1.05, skin, sides);
             mesh.tube(ankle, foot, 0.034, 0.032, Qt::white, sides);
-            mesh.ovalTube(at(footAlong - 0.07, side * 0.12, footUp + 0.01), at(footAlong + 0.12, side * 0.12, footUp - 0.005), 0.045,
+            mesh.ovalTube(foot - forward * 0.07f + bikeUp * 0.01f, foot + forward * 0.12f - bikeUp * 0.005f, 0.045,
                           0.035, bikeUp, 0.75, QColor(0x1b, 0x1c, 0x20), sides);
         } else {
             mesh.tube(hip, knee, 0.08, 0.055, kShorts, sides);
             mesh.tube(knee, foot, 0.05, 0.035, kShorts.lighter(130), sides);
-            mesh.tube(at(footAlong - 0.05, side * 0.12, footUp), at(footAlong + 0.08, side * 0.12, footUp), 0.035, 0.03,
-                      Qt::white, 4);
+            mesh.tube(foot - forward * 0.05f, foot + forward * 0.08f, 0.035, 0.03, Qt::white, 4);
         }
         mesh.tube(at(-0.05, side * 0.08, 0.3), at(footAlong, side * 0.1, footUp), 0.012, 0.012, frame, 4);
     }
@@ -976,6 +1091,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return body(shoulderAlong - 0.03 * pull, side * 0.17, shoulderUp - 0.01 + 0.03 * pull);
     };
     mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
+    for (const int side : {-1, 1})   // round shoulders, not the ends of a bar
+        mesh.ball(shoulderOn(side), near ? 0.088 : 0.082, jersey, bodyUp, 0.92, near);
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
         // In the drops for a sprint, on the hoods for a climb, on the tops seated.
@@ -1004,24 +1121,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                                  shoulderUp + stance.headUp + bob * 0.4, bodyUp);
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
-    // The helmet, in a colour of its own (most are white or black): a shell
-    // over the head, longer at the back, with vents along the top.
+    // The helmet, in a colour of its own (most are white or black).
     static const std::array<QColor, 4> kHelmets{QColor(0xf2, 0xf2, 0xee), QColor(0x24, 0x25, 0x2a), QColor(0xf2, 0xf2, 0xee),
                                                 QColor(0xb8, 0xbc, 0xc4)};
     const QColor helmet = kHelmets.at(static_cast<std::size_t>(std::abs(look.rider)) % kHelmets.size());
-    if (near) {
-        // Rounded shells, the back one lower and smaller: the shape tapers to a tail.
-        const QVector3D shellCentre = head + bodyUp * 0.035f - forward * 0.025f;
-        mesh.ball(shellCentre + forward * 0.02f, 0.13, helmet, bodyUp, 0.72, true);
-        mesh.ball(shellCentre - forward * 0.07f - bodyUp * 0.015f, 0.112, helmet, bodyUp, 0.7, true);
-        mesh.ball(shellCentre - forward * 0.13f - bodyUp * 0.03f, 0.075, helmet, bodyUp, 0.68, true);
-        const QColor vent = helmet.lightness() > 128 ? QColor(0x3a, 0x3c, 0x42) : QColor(0x6a, 0x6e, 0x76);
-        for (const double offset : {-0.045, 0.0, 0.045})
-            mesh.tube(shellCentre + bodyUp * 0.092f + bodyAcross * static_cast<float>(offset) + forward * 0.07f,
-                      shellCentre + bodyUp * 0.08f + bodyAcross * static_cast<float>(offset) - forward * 0.1f, 0.009, 0.009, vent, 4);
-    } else {
+    if (near)
+        buildHelmet(mesh, head, forward, bodyUp, helmet, look.jersey);
+    else
         mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, helmet, bodyUp, 0.8, false);
-    }
 
     RiderMarks marks;
     const QVector3D backAlong = (shoulderCentre - hipCentre).normalized();
@@ -1804,6 +1911,26 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         constexpr double kSignClearM = 16.0;
         return std::any_of(signs.cbegin(), signs.cend(), [&](const QPointF &sign) { return QLineF(sign, point).length() < kSignClearM; });
     };
+    // Where each tree stands, by 10 m square, so no two crowns grow through each other.
+    constexpr double kCrowdCellM = 10.0;
+    QHash<QPair<int, int>, QVector<QPair<QPointF, double>>> crowns;
+    auto cellOf = [](const QPointF &point) {
+        return qMakePair(static_cast<int>(std::floor(point.x() / kCrowdCellM)), static_cast<int>(std::floor(point.y() / kCrowdCellM)));
+    };
+    auto crownM = [](TreePicture picture, double heightM) {
+        const double skirtM = lowBranchesM(picture, heightM);
+        return skirtM > 0.0 ? skirtM : 0.3 * heightM;
+    };
+    auto crowded = [&](const QPointF &point, double radiusM) {
+        const auto [column, row] = cellOf(point);
+        for (int across = -2; across <= 2; ++across)
+            for (int down = -2; down <= 2; ++down)
+                for (const auto &[other, otherRadiusM] : crowns.value(qMakePair(column + across, row + down)))
+                    if (QLineF(other, point).length() < 0.7 * (radiusM + otherRadiusM))
+                        return true;
+        return false;
+    };
+    auto standing = [&](const QPointF &point, double radiusM) { crowns[cellOf(point)].append({point, radiusM}); };
     const QVector<RaceScenery::Surroundings::MappedTree> &mapped = land->mappedTrees();
     for (qsizetype index = 0; index < mapped.size(); ++index) {
         const RaceScenery::Surroundings::MappedTree &tree = mapped.at(index);
@@ -1815,6 +1942,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const double heightM = tree.heightM > 0.0 ? tree.heightM : (9.0 + scatter(index, 21) * 8.0) * treeHeightShare(picture);
         if (!clearOfRoad(tree.position, kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM)) || nearSign(tree.position))
             continue;
+        standing(tree.position, crownM(picture, heightM));
         m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
@@ -1853,8 +1981,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                                       land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
                 const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
                 if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
-                    || nearSign(treeMap))
+                    || nearSign(treeMap) || crowded(treeMap, crownM(picture, heightM)))
                     continue;
+                standing(treeMap, crownM(picture, heightM));
                 const double elevationM = std::abs(lateral) > kRealVergeWidthM
                     ? land->heightAt(treeMap)
                     : standOnVerge(course.elevationAt(std::clamp(distance, firstDistance, lastDistance)),
@@ -1866,12 +1995,33 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
+    // The lie of the ground round each tree, for the shade under it to follow.
+    for (GpuTree &tree : m_gpuTrees) {
+        constexpr double kStepM = 3.0;
+        const QPointF foot(tree.eastM, tree.northM);
+        auto groundAt = [&](double east, double north) { return land->heightAt(foot + QPointF(east, north)); };
+        const double here = groundAt(0.0, 0.0);
+        const double riseEast = (groundAt(kStepM, 0.0) - groundAt(-kStepM, 0.0)) / (2.0 * kStepM);
+        const double riseNorth = (groundAt(0.0, kStepM) - groundAt(0.0, -kStepM)) / (2.0 * kStepM);
+        double furthestM = 0.0;
+        for (int around = 0; around < 8; ++around) {
+            const double angle = around * M_PI / 4.0;
+            for (const double outM : {3.0, 6.0}) {
+                const double east = std::cos(angle) * outM;
+                const double north = std::sin(angle) * outM;
+                furthestM = std::max(furthestM, std::abs(groundAt(east, north) - (here + riseEast * east + riseNorth * north)));
+            }
+        }
+        tree.riseEast = static_cast<float>(riseEast);
+        tree.riseNorth = static_cast<float>(riseNorth);
+        tree.even = static_cast<float>(1.0 - std::clamp((furthestM - 0.15) / 0.45, 0.0, 1.0));
+    }
     // Leaves falling from the broadleaf trees by the road, from inside the crown.
     for (qsizetype index = 0; index < m_gpuTrees.size(); ++index) {
         const GpuTree &tree = m_gpuTrees.at(index);
         const auto picture = static_cast<TreePicture>(static_cast<int>(tree.picture));
         if (picture != TreePicture::BroadleafA && picture != TreePicture::BroadleafB && picture != TreePicture::Plane
-            && picture != TreePicture::Olive && picture != TreePicture::Birch)
+            && picture != TreePicture::Olive && picture != TreePicture::Birch && picture != TreePicture::Lime)
             continue;
         const QPointF treeMap(tree.eastM, tree.northM);
         constexpr double kLeavesReachM = 20.0;
@@ -1879,14 +2029,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             continue;
         static const std::array<QColor, 4> kLeaves{QColor(0x7f, 0xae, 0x3a), QColor(0xc8, 0xb4, 0x3a), QColor(0x9c, 0xb8, 0x4a),
                                                    QColor(0xd0, 0x8a, 0x3a)};
-        for (int leaf = 0; leaf < 5; ++leaf) {
-            const qint64 leafKey = index * 5 + leaf;
+        for (int leaf = 0; leaf < 12; ++leaf) {
+            const qint64 leafKey = index * 12 + leaf;
             const double angle = 6.2832 * scatter(leafKey, 80);
             const double outM = tree.heightM * 0.22 * std::sqrt(scatter(leafKey, 81));
             const QPointF from = treeMap + QPointF(std::cos(angle), std::sin(angle)) * outM;
+            // Where the wind lays it (leaf.vert): its alpha, the ground there over its tree's foot (-4..4 m).
+            const QPointF landing = from + QPointF(kWindEast, kWindNorth) * kLeafDriftM;
+            const double dropM = std::clamp(land->heightAt(landing) - tree.elevationM, -4.0, 4.0);
+            QColor colour = kLeaves.at(static_cast<std::size_t>(scatter(leafKey, 83) * 3.999));
+            colour.setAlphaF(static_cast<float>(dropM / 8.0 + 0.5));
             m_gpuLeaves.append({static_cast<float>(from.x()), static_cast<float>(from.y()), tree.elevationM,
-                                static_cast<float>(tree.heightM * (0.45 + 0.2 * scatter(leafKey, 82))),
-                                packColour(kLeaves.at(static_cast<std::size_t>(scatter(leafKey, 83) * 3.999)))});
+                                static_cast<float>(tree.heightM * (0.45 + 0.2 * scatter(leafKey, 82))), packColour(colour)});
         }
     }
     // Delineator posts every 50 m along open roads, as in the Alps and
@@ -2023,6 +2177,50 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         }
     }
+    // Sailing boats at their moorings off the Riviera's shore, by ones,
+    // twos and threes, on the sea (not a pond or a pool inland).
+    if (houseStyle == HouseStyle::Riviera) {
+        constexpr double kBoatSlotM = 35.0;
+        constexpr double kSeaLevelM = 2.0;
+        static const std::array<QPointF, 5> kAround{QPointF(0, 0), QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)};
+        const auto firstBoat = static_cast<qint64>(std::ceil(fromDistance / kBoatSlotM));
+        const auto lastBoat = static_cast<qint64>(toDistance / kBoatSlotM);
+        for (qint64 slot = firstBoat; slot <= lastBoat; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                if (scatter(key, 70) > 0.55)
+                    continue;
+                const double start = static_cast<double>(slot) * kBoatSlotM;
+                double shoreM = 0.0;
+                for (int step = 0; step < 48; ++step) {
+                    const double outM = 15.0 + 8.0 * step;
+                    const QPointF probe = mapPoint(start, side * (kRoadHalfWidthM + outM));
+                    if (land->coverAt(probe) == Cover::Water && land->heightAt(probe) < kSeaLevelM) {
+                        shoreM = outM;
+                        break;
+                    }
+                }
+                if (shoreM <= 0.0)
+                    continue;
+                const int boats = 1 + static_cast<int>(scatter(key, 74) * 2.99);
+                for (int boat = 0; boat < boats; ++boat) {
+                    const double distance = start + scatter(key * 4 + boat, 71) * kBoatSlotM;
+                    const double outM = shoreM + 70.0 + scatter(key * 4 + boat, 72) * 80.0;
+                    const QPointF boatMap = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    // Open water all round: by the shore the land's coarse mesh rises over the sea.
+                    constexpr double kOpenWaterM = 60.0;
+                    const bool open = std::all_of(kAround.cbegin(), kAround.cend(), [&](const QPointF &way) {
+                        const QPointF probe = boatMap + way * kOpenWaterM;
+                        return land->coverAt(probe) == Cover::Water && land->heightAt(probe) < kSeaLevelM;
+                    });
+                    if (!open || land->coverAt(boatMap) != Cover::Water)
+                        continue;
+                    m_gpuProps.append({static_cast<float>(boatMap.x()), static_cast<float>(boatMap.y()),
+                                       0.0f,
+                                       facing(6, scatter(key * 4 + boat, 73) * 2.0 * M_PI)});
+                }
+            }
+    }
     for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
                            static_cast<float>(lamp.baseM), 1.0f});
@@ -2053,10 +2251,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 && cover != Cover::Scrub && cover != Cover::Vineyard)
                 continue;
             const int flock = 1 + static_cast<int>(scatter(spotKey, 73) * 2.999);
+            // The ground's rise a metre east and north (-1..1 as 0..255): it hops along the slope.
+            constexpr double kSlopeStepM = 3.0;
+            auto riseByte = [](double rise) { return static_cast<quint32>(std::lround((std::clamp(rise, -1.0, 1.0) * 0.5 + 0.5) * 255.0)); };
+            const double riseEast = (land->heightAt(home + QPointF(kSlopeStepM, 0)) - land->heightAt(home - QPointF(kSlopeStepM, 0))) / (2.0 * kSlopeStepM);
+            const double riseNorth = (land->heightAt(home + QPointF(0, kSlopeStepM)) - land->heightAt(home - QPointF(0, kSlopeStepM))) / (2.0 * kSlopeStepM);
+            const quint32 slope = riseByte(riseEast) | (riseByte(riseNorth) << 8);
             for (int bird = 0; bird < flock; ++bird)
                 m_gpuGroundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
                                          static_cast<float>(land->heightAt(home)),
-                                         static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), 0U});
+                                         static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), slope});
         }
         // Now and then a herd grazing out in the fields: cows on farmland and
         // low meadows, sheep on high meadows and scrub, goats on bare rock.
@@ -2335,6 +2539,16 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
+    // Each region's own light, faintly: Provence and the Riviera warm, the Alps cool and clear.
+    if (const RaceScenery::Surroundings *looks = course.surroundings()) {
+        const QString &style = looks->houseStyle();
+        const QColor look = style == QLatin1String("provence") ? QColor(0xff, 0xf8, 0xec)
+            : style == QLatin1String("riviera")                ? QColor(0xff, 0xfb, 0xf1)
+            : style == QLatin1String("alpine")                 ? QColor(0xf6, 0xfa, 0xff)
+                                                               : QColor(Qt::white);
+        frame.tint = QColor::fromRgbF(frame.tint.redF() * look.redF(), frame.tint.greenF() * look.greenF(),
+                                      frame.tint.blueF() * look.blueF());
+    }
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.sunShadowShare = sunShadowShareAt(daylight.sunElevationDeg);
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
@@ -2346,6 +2560,28 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // The clouds paintClouds draws, drifting with the world's clock.
     frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
     frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
+    // A grey day: a pale grey sky, soft shadows, a dimmer sun; in the rain
+    // darker still, the road wet. Early in the morning a mist lies over the
+    // land, lifting by half past nine.
+    const Weather weather = weatherOn(course.id());
+    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.75 : 1.0;
+    const double rain = weather == Weather::Rain ? 1.0 : 0.0;
+    const double hour = hourOfDay();
+    const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
+    if (grey > 0.0) {
+        auto greyed = [&](const QColor &colour, double lighter) {
+            const int level = std::clamp(static_cast<int>(qGray(colour.rgb()) * lighter), 0, 255);
+            return fade(colour, QColor(level, level, std::min(255, level + 6)), 0.85 * grey);
+        };
+        frame.skyTop = greyed(frame.skyTop, 1.15);
+        frame.skyHorizon = greyed(frame.skyHorizon, 1.02);
+        frame.cloudTop = greyed(frame.cloudTop, 0.92);
+        frame.cloudUnder = greyed(frame.cloudUnder, 0.8);
+        frame.sunColour = fade(frame.sunColour, QColor(0xc8, 0xcc, 0xd2), 0.6 * grey);
+        frame.sunShadowShare *= 1.0 - 0.75 * grey;
+        frame.tint = fade(frame.tint, QColor(0xd6, 0xda, 0xe0), 0.25 * grey + 0.3 * rain);
+    }
+    frame.weather = QVector4D(static_cast<float>(rain), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
     const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
@@ -3282,6 +3518,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         m_pedalPhases = QVector<double>(riders.size(), 0.0);
     if (m_poseShares.size() != riders.size())
         m_poseShares = QVector<QPointF>(riders.size(), QPointF());
+    if (m_footDownShares.size() != riders.size())
+        m_footDownShares = QVector<double>(riders.size(), 1.0);
     if (m_shownLateralM.size() != riders.size()) {
         m_shownLateralM.resize(riders.size());
         for (qsizetype index = 0; index < riders.size(); ++index)
@@ -3389,6 +3627,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         look.jersey = rider.isYou ? kYou : kJersey;
         look.number = positionOf.at(index);
         look.rider = index;
+        look.you = rider.isYou;
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
         {
             // About 0.4 s to rise out of the saddle or sit down again.
@@ -3418,6 +3657,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             phase = rpm > 0 ? std::fmod(phase - rpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI)
                             : levelPedals(phase + offset) - offset;
             look.pedalPhase = phase + offset;
+        }
+        {
+            // About half a second to put the foot down or clip back in; the
+            // free pedal comes round to the top, ready to push off.
+            constexpr double kFootSec = 0.5;
+            constexpr double kStoppedMps = 0.4;
+            double &share = m_footDownShares[index];
+            const double target = rider.speedMps < kStoppedMps && !rider.finishTimeSec ? 1.0 : 0.0;
+            share = target > share ? std::min(target, share + pedalStepSec / kFootSec)
+                                   : std::max(target, share - pedalStepSec / kFootSec);
+            look.footDown = share * share * (3.0 - 2.0 * share);
+            const double ready = 0.6 - M_PI;   // the right foot forward and up
+            const double turn = std::remainder(ready - look.pedalPhase, 2.0 * M_PI);
+            look.pedalPhase += look.footDown * turn;
         }
         look.drafting = rider.isYou && drafting;
         look.shelterToYou = drafting && !rider.isYou ? rider.shelterToYou : 0.0;

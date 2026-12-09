@@ -39,7 +39,9 @@ float sunLit(vec4 sunMap)
     int cascade = viewDepth < frame.cascadeFar.x ? 0 : viewDepth < frame.cascadeFar.y ? 1 : viewDepth < frame.cascadeFar.z ? 2 : 3;
     float far = frame.cascadeFar[cascade];
     float lit = cascadeLit(cascade, sunMap.xyz, sunMap.w);
-    float blend = smoothstep(0.9 * far, far, viewDepth);
+    // The last cascade fades out over its far half, into the haze, so where
+    // it ends (always as far ahead of you) never shows as an edge.
+    float blend = cascade < 3 ? smoothstep(0.9 * far, far, viewDepth) : smoothstep(0.5 * far, far, viewDepth);
     if (blend > 0.0)
         lit = mix(lit, cascade < 3 ? cascadeLit(cascade + 1, sunMap.xyz, sunMap.w) : 1.0, blend);
     // Shadows strengthen as the sun climbs off the horizon (shadow.x, 0..1).

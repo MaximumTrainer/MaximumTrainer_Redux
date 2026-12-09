@@ -59,7 +59,7 @@ QVector<Vertex> landmark(const QString &kind, double heightM);
 QVector<Vertex> prop(int kind);
 
 /// How many tree kinds there are.
-constexpr int kTreeKinds = 10;
+constexpr int kTreeKinds = 12;
 
 } // namespace GpuShapes
 
