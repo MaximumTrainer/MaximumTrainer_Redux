@@ -31,6 +31,12 @@ void main()
         world -= facingNormal * texelM * (1.0 + 4.0 * graze);
     }
     gl_Position = frame.viewProjection * vec4(world, 1.0);
+    // Ground further towards the sun than the sun's view begins still casts
+    // its shadow, pressed flat onto the view's near side (shadow.w): a low
+    // sun's ridge kilometres off would otherwise shade the valley only while
+    // the cascade, following you, happens to reach it.
+    if (frame.shadow.z > 0.5)
+        gl_Position.z = max(gl_Position.z, frame.shadow.w * gl_Position.w);
     vColour = colour;
     vUp = (mapPosition.z - frame.params.x) * frame.params.y;
     vDistance = length(fromEye);
