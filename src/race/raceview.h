@@ -521,6 +521,9 @@ private:
     mutable QRectF m_overviewBox;
     mutable int m_overviewLeg = -1;
     mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
+    mutable QPixmap m_overviewRidden;            // the base with the line ridden so far on it
+    mutable QPointF m_overviewRiddenEnd;         // where that line stops on the overview
+    mutable bool m_overviewRiddenFresh = false;
     qint64 m_cadenceReadMs = 0;   // the last cadence reading, to spot a sensor that went quiet
     int m_ftpWatts = 0;
     QVector<int> m_zoneBoundsPct;
