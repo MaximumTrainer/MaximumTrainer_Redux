@@ -153,13 +153,23 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                         }
                         out.append({corner(colA, rowA), corner(colB, rowB), top + 1, corner(colA, rowA), top + 1, top});
                     };
+                    // None along a cell the bench draws instead: its top ran
+                    // straight between corners 20 m apart, over a road that
+                    // crossed the edge between them.
+                    auto benched = [&](int col, int row) {
+                        return givesWayToBench && land.hasBenchTile(col / kFineCellsABenchTile, row / kFineCellsABenchTile);
+                    };
                     for (qsizetype c = 0; c + 1 < cols.size(); ++c) {
-                        skirt(cols.at(c), row0, cols.at(c + 1), row0);
-                        skirt(cols.at(c), row1, cols.at(c + 1), row1);
+                        if (!benched(cols.at(c), row0))
+                            skirt(cols.at(c), row0, cols.at(c + 1), row0);
+                        if (!benched(cols.at(c), row1 - 1))
+                            skirt(cols.at(c), row1, cols.at(c + 1), row1);
                     }
                     for (qsizetype r = 0; r + 1 < rows.size(); ++r) {
-                        skirt(col0, rows.at(r), col0, rows.at(r + 1));
-                        skirt(col1, rows.at(r), col1, rows.at(r + 1));
+                        if (!benched(col0, rows.at(r)))
+                            skirt(col0, rows.at(r), col0, rows.at(r + 1));
+                        if (!benched(col1 - 1, rows.at(r)))
+                            skirt(col1, rows.at(r), col1, rows.at(r + 1));
                     }
                 }
                 if (tileIndices.front().isEmpty())

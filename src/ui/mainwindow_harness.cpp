@@ -788,6 +788,11 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         poll->deleteLater();
         qInfo() << "CourseCheck: ride open, course view on the" << (view->drawsOnGpu() ? "GPU" : "CPU");
         QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        // MT_FAST_FORWARD=1 with MT_COURSE_CHECK_WARP=n: ']' n times, to reach a spot sooner.
+        for (int press = 0; press < qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP"); ++press) {
+            QKeyEvent faster(QEvent::KeyPress, Qt::Key_BracketRight, Qt::NoModifier, QStringLiteral("]"));
+            QApplication::sendEvent(ride, &faster);
+        }
         auto *shot = new QTimer(this);
         auto *shots = new int(0);
         connect(shot, &QTimer::timeout, this, [this, ride, view, shot, shots, outDir, seconds]() {

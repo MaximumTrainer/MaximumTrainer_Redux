@@ -44,7 +44,10 @@ void main()
     colour = groundDetail(colour, vMap, pixelM);
     // Where the road was cut in or built up (alpha 254), what is too steep to stand is a wall.
     if (vColour.a > 0.5 && vColour.a < 0.999) {
-        float wall = smoothstep(0.55, 0.45, normal.y) * clamp((1.0 - vColour.a) * 255.0, 0.0, 1.0);
+        // The cut's mask is a corner's; a ragged noise edge keeps the
+        // grid's triangles out of the rock's outline.
+        float cut = smoothstep(0.55, 0.45, normal.y) * clamp((1.0 - vColour.a) * 255.0, 0.0, 1.0);
+        float wall = smoothstep(0.45, 0.6, cut + 0.3 * (valueNoise(vMap / 2.3 + vec2(0.0, vUp * 0.4)) - 0.5));
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }

@@ -2119,6 +2119,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
+                // None up a face too steep to hold soil (a wall, a cut).
+                constexpr double kProbeM = 1.0;
+                const double riseEast = land->heightAt(tuftMap + QPointF(kProbeM, 0.0)) - land->heightAt(tuftMap - QPointF(kProbeM, 0.0));
+                const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, kProbeM)) - land->heightAt(tuftMap - QPointF(0.0, kProbeM));
+                constexpr double kSteepestTuft = 0.9;   // real metres a metre; 1.35 drawn
+                if (std::hypot(riseEast, riseNorth) / (2.0 * kProbeM) > kSteepestTuft)
+                    continue;
                 // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
                 const double roadM = course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
