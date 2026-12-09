@@ -32,6 +32,20 @@ vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
     return mix(stone, stone * 0.55, joint * jointShown);
 }
 
+// Bare rock where the hillside is too steep to hold soil: pale limestone
+// in flat painted tones, laid in strata along the slope, with dark cracks
+// down it and ledges where a little grass holds.
+vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
+{
+    vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
+    float alongM = dot(map, across);
+    float stratum = valueNoise(vec2(alongM / 40.0, up / 2.6));
+    vec3 rock = mix(vec3(0.6, 0.58, 0.53), vec3(0.72, 0.69, 0.62), paintedStep(0.5, stratum));
+    rock = mix(rock, rock * vec3(0.92, 0.94, 1.0), paintedStep(0.62, valueNoise(map / 11.0 + 3.7)));
+    float crack = paintedStep(0.86, valueNoise(vec2(alongM / 2.2, up / 14.0) + 19.0)) * (1.0 - smoothstep(0.3, 1.5, pixelM));
+    return mix(rock, rock * 0.62, crack);
+}
+
 void main()
 {
     float pixelM = length(fwidth(vMap));
@@ -39,6 +53,22 @@ void main()
     if (vColour.a > 0.0)
         colour = coverColour(vMap);
     vec3 normal = normalize(vNormal);
+    // Too steep for soil (drawn half as steep again: about 40 degrees for
+    // real), bare rock, with a ragged edge; meadows on a steep alp stay green.
+    float ragged = valueNoise(vMap / 7.0 + 61.0) - 0.5;
+    float cliff = smoothstep(0.6, 0.5, normal.y + 0.12 * ragged);
+    // Not on a bank the road was cut into (alpha under 248: its height over
+    // the road): that is a grassy bank over its retaining wall.
+    float kindHere = vColour.a * 255.0;
+    cliff *= kindHere > 4.0 && kindHere < 247.5 ? 0.0 : 1.0;
+    // Snow over the high peaks, on what is gentle enough to hold it.
+    float realM = vUp / frame.params.y + frame.params.x;
+    float snowLine = 2850.0 + 160.0 * (valueNoise(vMap / 300.0 + 7.0) - 0.5) + 60.0 * ragged;
+    float snow = paintedStep(snowLine, realM) * smoothstep(0.42, 0.55, normal.y);
+    if (cliff > 0.0)
+        colour = mix(colour, rockFace(normal, vMap, vUp, pixelM), cliff);
+    if (snow > 0.0)
+        colour = mix(colour, vec3(0.92, 0.94, 0.98), snow);
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
