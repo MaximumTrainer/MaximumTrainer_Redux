@@ -34,6 +34,14 @@ class RaceView : public QWidget
 
 public:
     explicit RaceView(const RaceSimulation *race, QWidget *parent = nullptr);
+
+    // The standings: the leaders, then the riders around you, kStandingsAround
+    // either side, as far as the view's height allows.
+    static constexpr int kStandingsHead = 5;
+    static constexpr int kStandingsAround = 5;
+    static constexpr int kMostStandingsRows = kStandingsHead + 2 * kStandingsAround + 1 + 2;
+    // The places shown, from 0; -1 then a count stands for a "... n more" row.
+    static QVector<int> standingsPlaces(int riders, int yourPlace, int rowsThatFit);
     ~RaceView() override;
     /// While the course's 3D world is being built: a loading spinner over the road view.
     void setCourseLoading(bool loading);

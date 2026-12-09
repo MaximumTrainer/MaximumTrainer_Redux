@@ -1246,6 +1246,29 @@ void RaceView::mousePressEvent(QMouseEvent *event)
         QWidget::mousePressEvent(event);
 }
 
+QVector<int> RaceView::standingsPlaces(int riders, int yourPlace, int rowsThatFit)
+{
+    constexpr int kHidden = -1;
+    QVector<int> places;
+    if (riders <= rowsThatFit) {
+        for (int place = 0; place < riders; ++place)
+            places.append(place);
+        return places;
+    }
+    const int head = std::min(kStandingsHead, rowsThatFit / 3);
+    const int window = std::max(1, rowsThatFit - head - 2);
+    const int from = std::clamp(yourPlace - window / 2, head, riders - window);
+    for (int place = 0; place < head; ++place)
+        places.append(place);
+    if (from > head)
+        places.append({kHidden, from - head});
+    for (int place = from; place < from + window; ++place)
+        places.append(place);
+    if (from + window < riders)
+        places.append({kHidden, riders - from - window});
+    return places;
+}
+
 void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
 {
     // Rows floating over the road on the right, under the window buttons.
@@ -1269,32 +1292,9 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
                      QStringLiteral("%1 / %2").arg(order.indexOf(0) + 1).arg(order.size()));
 
     const double top = header.bottom() + 4;
-    // A big field would cover the road: a dozen rows at most.
-    constexpr int kMostRows = 12;
-    const int rowsThatFit = std::min(kMostRows, std::max(1, static_cast<int>((area.bottom() - top) / kRowHeight)));
-    const int yourPlace = static_cast<int>(order.indexOf(0));
-    const int riders = static_cast<int>(order.size());
-
-    // Everyone if it fits; otherwise the top three and the riders around you,
-    // a "..." row for each run of riders left out (kHidden then their count).
+    const int rowsThatFit = std::min(kMostStandingsRows, std::max(1, static_cast<int>((area.bottom() - top) / kRowHeight)));
+    const QVector<int> places = standingsPlaces(static_cast<int>(order.size()), static_cast<int>(order.indexOf(0)), rowsThatFit);
     constexpr int kHidden = -1;
-    QVector<int> places;
-    if (riders <= rowsThatFit) {
-        for (int place = 0; place < riders; ++place)
-            places.append(place);
-    } else {
-        const int head = std::min(3, rowsThatFit / 3);
-        const int window = std::max(1, rowsThatFit - head - 2);
-        const int from = std::clamp(yourPlace - window / 2, head, riders - window);
-        for (int place = 0; place < head; ++place)
-            places.append(place);
-        if (from > head)
-            places.append({kHidden, from - head});
-        for (int place = from; place < from + window; ++place)
-            places.append(place);
-        if (from + window < riders)
-            places.append({kHidden, riders - from - window});
-    }
 
     const RaceSimulation::Rider &you = m_race->you();
     double y = top;
