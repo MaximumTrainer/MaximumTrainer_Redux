@@ -62,41 +62,56 @@ void crown(Builder &shapes, Dice &dice, const QVector3D &centre, const QVector3D
     }
 }
 
-// A broadleaf as an illustrator draws one: the trunk splits into boughs,
-// each holding up its own clump of leaves, with sky between the clumps.
 void broadleaf(Builder &shapes, bool near, const QColor &bark, const QColor &leaves, float trunkTop,
                const QVector3D &crownCentre, const QVector3D &crownRadii, quint32 seed)
 {
     Dice dice(seed);
-    const int rings = near ? 4 : 3;
-    const int segments = near ? 7 : 5;
     shapes.tube({0, 0, 0}, {0, trunkTop, 0}, 0.032f, 0.022f, bark, near ? 6 : 4);
-    const int clumps = near ? 5 : 4;
-    const float turn = dice.between(0.0f, 2.0f * static_cast<float>(M_PI));
-    for (int clump = 0; clump < clumps; ++clump) {
-        const float around = turn + 2.0f * static_cast<float>(M_PI) * (static_cast<float>(clump) + dice.between(-0.15f, 0.15f))
-            / static_cast<float>(clumps);
-        const float out = dice.between(0.62f, 0.74f);
-        const float rise = dice.between(-0.25f, 0.45f);
-        const QVector3D at = crownCentre
-            + QVector3D(std::cos(around) * out * crownRadii.x(), rise * crownRadii.y(), std::sin(around) * out * crownRadii.z());
-        const float size = dice.between(0.38f, 0.45f);
-        const QVector3D radii(crownRadii.x() * size, crownRadii.y() * size * 0.78f, crownRadii.z() * size);
-        // The bough, from high on the trunk into the clump's heart.
-        const QVector3D fork(0, trunkTop * dice.between(0.78f, 0.95f), 0);
-        shapes.tube(fork, at - QVector3D(0, radii.y() * 0.3f, 0), near ? 0.014f : 0.012f, 0.007f, bark, near ? 4 : 3);
-        shapes.ball(at, radii, shade(leaves, dice, 12), rings, segments);
-        if (near) {   // a smaller tuft on the clump's outer shoulder
-            const QVector3D outward(std::cos(around), 0.35f, std::sin(around));
-            shapes.ball(at + QVector3D(outward.x() * radii.x(), outward.y() * radii.y(), outward.z() * radii.z()) * 0.62f,
-                        radii * 0.55f, shade(leaves, dice, 16), 3, 6);
-        }
+    if (near) {   // two boughs into the crown
+        shapes.tube({0, trunkTop * 0.8f, 0}, {0.12f, trunkTop + 0.12f, 0.03f}, 0.016f, 0.01f, bark, 4);
+        shapes.tube({0, trunkTop * 0.85f, 0}, {-0.1f, trunkTop + 0.1f, -0.05f}, 0.015f, 0.01f, bark, 4);
     }
-    // And one on top, over the fork.
-    const QVector3D top = crownCentre + QVector3D(0, crownRadii.y() * dice.between(0.45f, 0.6f), 0);
-    shapes.tube({0, trunkTop * 0.9f, 0}, top, near ? 0.014f : 0.012f, 0.007f, bark, near ? 4 : 3);
-    shapes.ball(top, QVector3D(crownRadii.x() * 0.4f, crownRadii.y() * 0.34f, crownRadii.z() * 0.4f), shade(leaves, dice, 8), rings,
-                segments);
+    crown(shapes, dice, crownCentre, crownRadii, leaves, near ? 9 : 3, near);
+}
+
+// A birch: a slender white trunk banded with dark marks, leaning a little,
+// and a light, narrow crown of small clumps up its top half.
+void birch(Builder &shapes, bool near)
+{
+    Dice dice(131);
+    const QColor bark(0xe6, 0xe2, 0xd6);
+    const QColor mark(0x3a, 0x36, 0x33);
+    const QColor leaves(0x84, 0xa6, 0x48);
+    constexpr float kTop = 0.86f;
+    constexpr float kLean = 0.05f;
+    auto trunkAt = [](float up) { return QVector3D(kLean * up * up, up, 0); };
+    const int pieces = near ? 9 : 3;
+    for (int piece = 0; piece < pieces; ++piece) {
+        const float from = kTop * static_cast<float>(piece) / static_cast<float>(pieces);
+        const float to = kTop * static_cast<float>(piece + 1) / static_cast<float>(pieces);
+        const float fromRadius = 0.021f - 0.011f * from;
+        const float toRadius = 0.021f - 0.011f * to;
+        if (!near) {
+            shapes.tube(trunkAt(from), trunkAt(to), fromRadius, toRadius, bark, 4);
+            continue;
+        }
+        // Each piece white, with a short dark band at its top.
+        const float band = to - (to - from) * dice.between(0.1f, 0.22f);
+        shapes.tube(trunkAt(from), trunkAt(band), fromRadius, toRadius, bark, 6);
+        shapes.tube(trunkAt(band), trunkAt(to), toRadius * 1.02f, toRadius, mark, 6);
+    }
+    const int clumps = near ? 7 : 4;
+    for (int clump = 0; clump < clumps; ++clump) {
+        const float share = static_cast<float>(clump) / static_cast<float>(clumps - 1);
+        const float up = 0.46f + 0.46f * share;
+        const float around = 2.4f * static_cast<float>(clump) + dice.between(-0.4f, 0.4f);
+        const float out = (0.13f - 0.08f * share) * dice.between(0.8f, 1.15f);
+        const QVector3D at = trunkAt(std::min(up, kTop)) + QVector3D(std::cos(around) * out, up > kTop ? up - kTop : 0.0f, std::sin(around) * out);
+        if (near)   // a twig out to it
+            shapes.tube(trunkAt(std::min(up - 0.05f, kTop)), at, 0.006f, 0.003f, bark.darker(115), 3);
+        const float size = (0.12f - 0.04f * share) * dice.between(0.9f, 1.1f);
+        shapes.ball(at, QVector3D(size, size * 0.85f, size), shade(leaves, dice, 14), near ? 4 : 3, near ? 7 : 5);
+    }
 }
 
 void conifer(Builder &shapes, bool near, const QColor &needles, float slim, quint32 seed)
@@ -661,8 +676,11 @@ QVector<Vertex> tree(int kind, bool near)
     case 7:
         cypress(shapes, near);
         break;
-    default:
+    case 8:
         palm(shapes, near);
+        break;
+    default:
+        birch(shapes, near);
         break;
     }
     // The alpha byte says which: the shader shows the near shape close up, the other far away.

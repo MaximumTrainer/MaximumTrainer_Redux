@@ -1246,13 +1246,13 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
     QVector<RaceView::GpuTree> nearOnes;
     QVector<RaceView::GpuTree> farOnes;
     std::array<QVector<RaceView::GpuTree>, kSunCascades> sunOnes;
-    std::array<quint32, 9> nearCounts{}, farCounts{};
-    std::array<std::array<quint32, 9>, kSunCascades> sunCounts{};
+    std::array<quint32, GpuShapes::kTreeKinds> nearCounts{}, farCounts{};
+    std::array<std::array<quint32, GpuShapes::kTreeKinds>, kSunCascades> sunCounts{};
     for (const RaceView::GpuTree &tree : std::as_const(m_trees)) {
         const double distanceM = std::hypot(tree.eastM - eye.x(), tree.northM - eye.y());
         if (distanceM > kTreeRangeM)
             continue;
-        const auto kind = static_cast<std::size_t>(std::clamp(std::lround(tree.picture), 0L, 8L));
+        const auto kind = static_cast<std::size_t>(std::clamp(std::lround(tree.picture), 0L, static_cast<long>(GpuShapes::kTreeKinds - 1)));
         const auto up = static_cast<float>((tree.elevationM - frame.originElevationM) * kElevationScale
                                            - distanceM * distanceM / (2.0 * kEarthRadiusM));
         const float crownM = 0.6f * tree.heightM;
@@ -1276,7 +1276,7 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
     }
     // m_trees is sorted by kind, so each list already runs kind by kind.
     picked.clear();
-    auto lay = [&](const QVector<RaceView::GpuTree> &ones, const std::array<quint32, 9> &counts, std::array<TreeRun, 9> &runs) {
+    auto lay = [&](const QVector<RaceView::GpuTree> &ones, const std::array<quint32, GpuShapes::kTreeKinds> &counts, std::array<TreeRun, GpuShapes::kTreeKinds> &runs) {
         auto first = static_cast<quint32>(picked.size());
         for (std::size_t kind = 0; kind < runs.size(); ++kind) {
             runs.at(kind) = {first, counts.at(kind)};
@@ -1528,7 +1528,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     pickTrees(frame, projection * frame.view, sunViewProjections, sunShadows ? kSunCascades : 0, pickedTrees);
     // Each kind's run of picked trees, with its near shape or its far one
     // (the sun's pass takes both: tree.vert shows the right one).
-    auto drawTrees = [&](QRhiCommandBuffer *on, const std::array<TreeRun, 9> &runs, bool nearShape, bool both = false) {
+    auto drawTrees = [&](QRhiCommandBuffer *on, const std::array<TreeRun, GpuShapes::kTreeKinds> &runs, bool nearShape, bool both = false) {
         for (std::size_t kind = 0; kind < runs.size(); ++kind) {
             const TreeRun &run = runs.at(kind);
             if (run.count == 0)

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "courseterrainmesh.h"
+#include "gpushapes.h"
 #include "raceview.h"
 class QRhiBuffer;
 class QRhiRenderPassDescriptor;
@@ -126,7 +127,7 @@ private:
     struct TreeKindDraw {
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
     };
-    std::array<TreeKindDraw, 9> m_treeKinds{};
+    std::array<TreeKindDraw, GpuShapes::kTreeKinds> m_treeKinds{};
     // Each frame only the trees in view go to the card, near ones with their
     // near shape, far ones with their far one; and those that may shade the
     // sun's shadow map, for its pass. One buffer: near, far, then the sun's.
@@ -134,12 +135,12 @@ private:
     struct TreeShapes {
         quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0;   // vertices
     };
-    std::array<TreeShapes, 9> m_treeShapeRanges{};
+    std::array<TreeShapes, GpuShapes::kTreeKinds> m_treeShapeRanges{};
     struct TreeRun {
         quint32 first = 0, count = 0;   // instances in m_visibleTrees
     };
-    std::array<TreeRun, 9> m_nearTrees{}, m_farTrees{};
-    std::array<std::array<TreeRun, 9>, kSunCascades> m_sunTreeRuns{};
+    std::array<TreeRun, GpuShapes::kTreeKinds> m_nearTrees{}, m_farTrees{};
+    std::array<std::array<TreeRun, GpuShapes::kTreeKinds>, kSunCascades> m_sunTreeRuns{};
     quint32 m_nearTreeTotal = 0;
     std::unique_ptr<QRhiBuffer> m_visibleTrees;
     quint32 m_visibleTreeCapacity = 0;

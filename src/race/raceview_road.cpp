@@ -396,11 +396,12 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
-// towns), plane trees along the streets of Paris and New York.
+// towns), plane trees along the streets of Paris and New York, and birches
+// among the broadleaves everywhere else.
 TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevationM, double roll, double second)
 {
     const bool mediterranean = (style == HouseStyle::Riviera || style == HouseStyle::Provence) && elevationM < 600.0;
@@ -420,7 +421,8 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
         return roll < 0.15 ? TreePicture::Olive : roll < 0.27 ? TreePicture::Cypress : roll < 0.35 ? TreePicture::StonePine : broadleaf;
     if ((style == HouseStyle::Paris && roll < 0.45) || (style == HouseStyle::NewYork && roll < 0.35))
         return TreePicture::Plane;
-    return broadleaf;
+    constexpr double kBirchShare = 0.25;
+    return roll > 1.0 - kBirchShare ? TreePicture::Birch : broadleaf;
 }
 
 // How many trees the ground grows beside the road, how far out and how tall.
@@ -1869,7 +1871,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const GpuTree &tree = m_gpuTrees.at(index);
         const auto picture = static_cast<TreePicture>(static_cast<int>(tree.picture));
         if (picture != TreePicture::BroadleafA && picture != TreePicture::BroadleafB && picture != TreePicture::Plane
-            && picture != TreePicture::Olive)
+            && picture != TreePicture::Olive && picture != TreePicture::Birch)
             continue;
         const QPointF treeMap(tree.eastM, tree.northM);
         constexpr double kLeavesReachM = 20.0;
