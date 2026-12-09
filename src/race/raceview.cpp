@@ -554,9 +554,11 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
     QString right;
     QColor rightColour = text;
     if (m_workoutMode) {
-        // An endless road: the lap (or the way, up and back), no share of a finish.
+        // An endless road: the lap on a loop, no share of a finish (nothing
+        // on a road ridden up and back).
         const int leg = static_cast<int>(done / legDistanceM(course)) + 1;
-        right = !course.isUpAndBack() ? tr("Lap %1").arg(leg) : (leg % 2 == 1 ? tr("Way out") : tr("Way back"));
+        if (!course.isUpAndBack())
+            right = tr("Lap %1").arg(leg);
         rightColour = lapColour(leg);
     } else {
         right = QStringLiteral("%1 %").arg(qRound(share * 100));
@@ -1141,6 +1143,12 @@ void RaceView::flashTopBarButton(TopBarButton button)
     update();
 }
 
+void RaceView::flashCardButton(CardButton button)
+{
+    m_cardFlashAtMs.at(static_cast<std::size_t>(button)) = QDateTime::currentMSecsSinceEpoch();
+    update();
+}
+
 void RaceView::flashShift(int direction)
 {
     m_shiftDirection = direction;
@@ -1604,16 +1612,24 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     constexpr double kButtonM = 28.0;
     const QRectF controlsRow(inner.left(), inner.bottom() - kButtonM, inner.width(), kButtonM);
     const QRectF elapsedRow(inner.left(), controlsRow.top() - 24, inner.width(), 18);
-    auto button = [&](const QRectF &rect) {
-        painter.setPen(QPen(palette().color(QPalette::Mid), 1));
-        painter.setBrush(Qt::NoBrush);
+    // A pressed one lights green for a moment, as the top bar's do.
+    auto button = [&](const QRectF &rect, CardButton which) {
+        if (cardButtonFlashing(which)) {
+            QColor glow = kProgress;
+            glow.setAlpha(110);
+            painter.setPen(QPen(kProgress, 2));
+            painter.setBrush(glow);
+        } else {
+            painter.setPen(QPen(palette().color(QPalette::Mid), 1));
+            painter.setBrush(Qt::NoBrush);
+        }
         painter.drawRoundedRect(rect, 6, 6);
     };
     m_workoutCardEasierRect = QRectF(controlsRow.left(), controlsRow.top(), 34, kButtonM);
     const QRectF difficultyLabel(m_workoutCardEasierRect.right(), controlsRow.top(), 58, kButtonM);
     m_workoutCardHarderRect = QRectF(difficultyLabel.right(), controlsRow.top(), 34, kButtonM);
-    button(m_workoutCardEasierRect);
-    button(m_workoutCardHarderRect);
+    button(m_workoutCardEasierRect, CardButton::Easier);
+    button(m_workoutCardHarderRect, CardButton::Harder);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(QPen(text, 2.0, Qt::SolidLine, Qt::RoundCap));
     for (const QRectF &rect : {m_workoutCardEasierRect, m_workoutCardHarderRect}) {
@@ -1636,7 +1652,7 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
         const QString skipText = tr("Next");
         const double skipWidth = QFontMetricsF(skipFont).horizontalAdvance(skipText) + 40;
         m_workoutCardSkipRect = QRectF(controlsRow.right() - skipWidth, controlsRow.top(), skipWidth, kButtonM);
-        button(m_workoutCardSkipRect);
+        button(m_workoutCardSkipRect, CardButton::Next);
         const QPointF c(m_workoutCardSkipRect.left() + 15, m_workoutCardSkipRect.center().y());
         painter.setPen(Qt::NoPen);
         painter.setBrush(text);

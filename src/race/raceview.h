@@ -143,6 +143,14 @@ public:
     {
         return QDateTime::currentMSecsSinceEpoch() - m_topBarFlashAtMs.at(static_cast<std::size_t>(button)) < kTopBarFlashMs;
     }
+    enum class CardButton { Easier, Harder, Next };
+    /// Light a workout card button green for a moment, whatever pressed it
+    /// (mouse, keys or a Zwift Click).
+    void flashCardButton(CardButton button);
+    bool cardButtonFlashing(CardButton button) const
+    {
+        return QDateTime::currentMSecsSinceEpoch() - m_cardFlashAtMs.at(static_cast<std::size_t>(button)) < kTopBarFlashMs;
+    }
     void setTopBar(const TopBar &bar) { m_topBar = bar; }
     const TopBar &topBar() const { return m_topBar; }
     void setTopBarShown(bool shown);
@@ -529,6 +537,7 @@ private:
     qint64 m_mouseMovedAtMs = 0;
     mutable std::array<QRectF, 7> m_topBarRects;
     std::array<qint64, 7> m_topBarFlashAtMs {};
+    std::array<qint64, 3> m_cardFlashAtMs {};
     QString m_message;
     int m_timeWarp = 1;
     int m_shiftDirection = 0;

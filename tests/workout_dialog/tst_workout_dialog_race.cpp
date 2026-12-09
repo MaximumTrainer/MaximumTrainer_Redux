@@ -402,9 +402,12 @@ private slots:
         // Harder and easier, beside the skip, change the whole workout.
         view->grab();
         QVERIFY(!view->workoutCardHarderRect().isEmpty());
+        QVERIFY(!view->cardButtonFlashing(RaceView::CardButton::Harder));
         QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardHarderRect().center().toPoint());
+        QVERIFY(view->cardButtonFlashing(RaceView::CardButton::Harder));   // lit green, as any press of it
         QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardHarderRect().center().toPoint());
         QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardEasierRect().center().toPoint());
+        QVERIFY(view->cardButtonFlashing(RaceView::CardButton::Easier));
         QTRY_COMPARE(view->workoutCard().difficultyPct, 1);
         QVERIFY(!view->workoutCardHidden());
         QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardEasierRect().center().toPoint());
@@ -415,6 +418,7 @@ private slots:
         view->grab();
         QVERIFY(!view->workoutCardSkipRect().isEmpty());
         QTest::mouseClick(view, Qt::LeftButton, {}, view->workoutCardSkipRect().center().toPoint());
+        QVERIFY(view->cardButtonFlashing(RaceView::CardButton::Next));
         QMessageBox *confirm = nullptr;
         QTRY_VERIFY((confirm = dialog->findChild<QMessageBox *>()) != nullptr);
         QCOMPARE(view->workoutCard().interval, 2);
