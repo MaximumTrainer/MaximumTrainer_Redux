@@ -687,7 +687,8 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
             const double at = lapStartM + points.at(index).distanceM;
             if (at >= toM)
                 break;
-            if (at > fromM)
+            // Points closer than a pixel add nothing to the line but its cost.
+            if (at > fromM && QLineF(path.currentPosition(), m_overviewPoints.at(index)).length() >= 0.75)
                 path.lineTo(m_overviewPoints.at(index));
         }
         path.lineTo(routePoint(toM, box, m_projectedBounds, 10.0));
@@ -718,6 +719,7 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
         base.setPen(QPen(leg > 1 ? lapColour(leg - 1) : QColor(0xc9, 0xd1, 0xdb), 3, Qt::SolidLine, Qt::RoundCap,
                          Qt::RoundJoin));
         base.drawPath(road);
+        m_overviewRiddenFresh = false;
     }
     // The course card, the progress on top (paintProgressPanel()) and the map
     // under it: always dark and see-through, it sits on the scenery in either theme.
@@ -728,15 +730,27 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     painter.setPen(QPen(QColor(255, 255, 255, 45), 1));
     painter.setBrush(QColor(0x12, 0x18, 0x22, 220));
     painter.drawRoundedRect(card, 8, 8);
-    painter.drawPixmap(box.topLeft() - QPointF(2, 2), m_overviewBase);
+    // The line ridden so far is stroked again only once your dot has moved a
+    // pixel on the map: every frame it cost more than the whole scenery's
+    // crowd, more and more the further you had ridden.
     const double legStartM = (leg - 1) * legM;
-    if (done > legStartM) {
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(lapColour(leg), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        const double lapStartM = course.isLoop() ? std::floor(legStartM / course.lapDistanceM() + 1e-9) * course.lapDistanceM()
-                                                 : 0.0;
-        painter.drawPath(routeBetween(legStartM, done, lapStartM));
+    const QPointF here = routePoint(done, box, m_projectedBounds, 10.0);
+    if (!m_overviewRiddenFresh || QLineF(here, m_overviewRiddenEnd).length() >= 1.0) {
+        m_overviewRidden = m_overviewBase.copy();
+        if (done > legStartM) {
+            QPainter ridden(&m_overviewRidden);
+            ridden.setRenderHint(QPainter::Antialiasing);
+            ridden.translate(-box.adjusted(-2, -2, 2, 6).topLeft());
+            ridden.setBrush(Qt::NoBrush);
+            ridden.setPen(QPen(lapColour(leg), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const double lapStartM = course.isLoop() ? std::floor(legStartM / course.lapDistanceM() + 1e-9) * course.lapDistanceM()
+                                                     : 0.0;
+            ridden.drawPath(routeBetween(legStartM, done, lapStartM));
+        }
+        m_overviewRiddenEnd = here;
+        m_overviewRiddenFresh = true;
     }
+    painter.drawPixmap(box.topLeft() - QPointF(2, 2), m_overviewRidden);
     const QPointF start = routePoint(0.0, box, m_projectedBounds, 10.0);
     painter.setPen(QPen(Qt::white, 2));
     painter.setBrush(Qt::black);
