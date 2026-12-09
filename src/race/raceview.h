@@ -189,6 +189,17 @@ public:
         float x, y, z;   // world metres from you: x east, y up, z south
         quint32 rgba;    // bytes r, g, b, a in memory
     };
+    // A face of a near fan that may take an ink line, which depends on where
+    // the eye is: kept with the cached body so only the line is redone.
+    struct FanInkFace {
+        QVector3D a, b, c, inside, normal;
+        quint32 dark;
+        float share;   // of the ink's width (thinner round the head)
+    };
+    struct NearFan {
+        QVector<GpuVertex> vertices;
+        QVector<FanInkFace> ink;
+    };
     struct GpuFrame {
         QMatrix4x4 view;
         QPointF originMap;          // your map point
@@ -405,6 +416,7 @@ private:
     // Each roadside fan's body (all but the arms), by fan and detail, in metres
     // from a fixed spot rather than from you, so it is built once.
     mutable QHash<qint64, QVector<GpuVertex>> m_fanBodies;
+    mutable QHash<qint64, NearFan> m_fanNearBodies;
     mutable qint64 m_fanLight = -1;   // the light they were lit in (golden hour and toon sun, rounded)
     struct FanSpot {
         bool there = false;

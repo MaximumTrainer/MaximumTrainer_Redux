@@ -655,6 +655,34 @@ public:
         m_inkM = inkM;
     }
     float inkWidth() const { return m_inkM; }
+    /// Keeps the faces that may take an ink line in \a faces instead of
+    /// inking them, for inkFaces() to ink from wherever the eye is later.
+    void keepInkFaces(QVector<RaceView::FanInkFace> *faces)
+    {
+        m_inkFaces = faces;
+        m_inkM = 1.0f;
+    }
+    /// Inks \a faces (kept by keepInkFaces(), \a offset from here) as seen from the eye.
+    void inkFaces(const QVector<RaceView::FanInkFace> &faces, const QVector3D &offset)
+    {
+        if (m_inkM <= 0.0f)
+            return;
+        for (const RaceView::FanInkFace &face : faces) {
+            const QVector3D a = face.a + offset, b = face.b + offset, c = face.c + offset, inside = face.inside + offset;
+            const QVector3D toEye = m_eye - (a + b + c) / 3.0f;
+            const float turnedAway = QVector3D::dotProduct(face.normal, toEye);
+            if (turnedAway >= 0.0f || turnedAway * turnedAway >= 0.3f * toEye.lengthSquared())
+                continue;
+            const float width = m_inkM * face.share;
+            auto out = [&](const QVector3D &corner) {
+                const QVector3D away = corner - inside;
+                return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : face.normal) * width;
+            };
+            const QVector3D outA = out(a), outB = out(b), outC = out(c);
+            for (const QVector3D *corner : {&outA, &outB, &outC})
+                m_out.append({corner->x(), corner->y(), corner->z(), face.dark});
+        }
+    }
     void setInkWidth(float inkM) { m_inkM = inkM; }
 
     /// A face of a shape around \a inside, lit on its outer side.
@@ -668,6 +696,13 @@ public:
         if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
             normal = -normal;
         add(a, b, c, toonLit(colour, normal), 1.0);
+        if (m_inkFaces) {
+            if (m_inkM > 0.0f) {
+                const QColor dark(colour.red() * 56 / 255, colour.green() * 56 / 255, colour.blue() * 64 / 255);
+                m_inkFaces->append({a, b, c, inside, normal, packColour(dark), m_inkM});
+            }
+            return;
+        }
         // Only faces turned just away from the eye: those further round lie behind the shape.
         const QVector3D toEye = m_eye - (a + b + c) / 3.0f;
         const float turnedAway = QVector3D::dotProduct(normal, toEye);
@@ -777,6 +812,7 @@ private:
     std::optional<QColor> m_glow;
     QVector3D m_eye;
     float m_inkM = 0.0f;
+    QVector<RaceView::FanInkFace> *m_inkFaces = nullptr;
 };
 
 // A light shade on the ground where a body meets it, \a alongR by \a acrossR
@@ -3187,6 +3223,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         + 21 * (rounded(g_toonSun.x()) + 101 * (rounded(g_toonSun.y()) + 101 * rounded(g_toonSun.z())));
     if (fanLight != m_fanLight) {
         m_fanBodies.clear();
+        m_fanNearBodies.clear();
         m_fanLight = fanLight;
     }
     const RaceScenery::Surroundings *land = course.surroundings();
@@ -3438,13 +3475,53 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
                     const float fromEyeM = (feet - eye).length();
                     const FanDetail detail = fromEyeM < 12.0f ? FanDetail::Near : fromEyeM < 55.0f ? FanDetail::Middle : FanDetail::Far;
-                    // Far off and not cheering, a fan stands still: built once, arms and all.
-                    const bool still = detail == FanDetail::Far && cheer <= 0.0;
+                    // Not cheering, clapping or waving a flag (or far off, where nobody claps
+                    // and a flag's flutter is too small to see), a fan stands still: built once, arms and all.
+                    const bool armsMove = detail != FanDetail::Far && (scatter(seed, 9) < 0.4 || scatter(seed, 10) < 0.18);
+                    const bool still = cheer <= 0.0 && !armsMove;
+                    // Each cached body is kept in metres from the fixed spot, moved to here as it is copied.
+                    auto copyMoved = [&](const QVector<GpuVertex> &built) {
+                        const qsizetype first = m_gpuRiders.size();
+                        m_gpuRiders.resize(first + built.size());
+                        GpuVertex *to = m_gpuRiders.data() + first;
+                        const float dx = fixedSpot.x(), dy = fixedSpot.y(), dz = fixedSpot.z();
+                        for (const GpuVertex &vertex : built)
+                            *to++ = {vertex.x - dx, vertex.y - dy, vertex.z - dz, vertex.rgba};
+                    };
+                    auto movedToFixedSpot = [&](QVector<GpuVertex> &built) {
+                        for (GpuVertex &vertex : built) {
+                            vertex.x += fixedSpot.x();
+                            vertex.y += fixedSpot.y();
+                            vertex.z += fixedSpot.z();
+                        }
+                    };
                     if (detail == FanDetail::Near) {
-                        // Near ones are inked round as seen from here: built afresh.
-                        // The ink grows in as they come closer rather than switching on.
+                        // Near ones are inked round as seen from here: the body is
+                        // kept with the faces that may take ink, and only the ink is
+                        // redone. It grows in as they come closer rather than switching on.
+                        const qint64 key = seed * 4 + (cheer > 0.0 ? 1 : 0) + (still ? 2 : 0);
+                        auto cached = m_fanNearBodies.constFind(key);
+                        if (cached == m_fanNearBodies.constEnd()) {
+                            if (m_fanNearBodies.size() > 2000)
+                                m_fanNearBodies.clear();
+                            NearFan built;
+                            RiderMesh bodyMesh(built.vertices, 1.0);
+                            bodyMesh.keepInkFaces(&built.ink);
+                            // The smile is all of the body that cheering changes.
+                            buildSpectator(bodyMesh, feet, facing, seed, cheer > 0.0 ? 1.0 : 0.0, 0.0, detail,
+                                           still ? FanPart::All : FanPart::Body);
+                            movedToFixedSpot(built.vertices);
+                            for (FanInkFace &face : built.ink) {
+                                for (QVector3D *corner : {&face.a, &face.b, &face.c, &face.inside})
+                                    *corner += fixedSpot;
+                            }
+                            cached = m_fanNearBodies.insert(key, built);
+                        }
+                        copyMoved(cached->vertices);
                         fans.ink(eye, 0.018f * std::clamp((12.0f - fromEyeM) / 6.0f, 0.0f, 1.0f));
-                        buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::All);
+                        fans.inkFaces(cached->ink, -fixedSpot);
+                        if (!still)
+                            buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
                     } else {
                         fans.ink(eye, 0.0f);
                         const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
@@ -3455,19 +3532,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             QVector<GpuVertex> built;
                             RiderMesh bodyMesh(built, 1.0);
                             buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body);
-                            for (GpuVertex &vertex : built) {
-                                vertex.x += fixedSpot.x();
-                                vertex.y += fixedSpot.y();
-                                vertex.z += fixedSpot.z();
-                            }
+                            movedToFixedSpot(built);
                             cached = m_fanBodies.insert(key, built);
                         }
-                        for (GpuVertex vertex : *cached) {
-                            vertex.x -= fixedSpot.x();
-                            vertex.y -= fixedSpot.y();
-                            vertex.z -= fixedSpot.z();
-                            m_gpuRiders.append(vertex);
-                        }
+                        copyMoved(*cached);
                         if (!still)
                             buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
                     }
