@@ -1443,7 +1443,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const double firstEast = std::floor(frame.eyeMap.x() / kBirdSquareM) - 1.0;
         const double firstNorth = std::floor(frame.eyeMap.y() / kBirdSquareM) - 1.0;
         for (int flock = 0; flock < 9; ++flock) {
-            const QPointF corner((firstEast + static_cast<double>(flock % 3)) * kBirdSquareM, (firstNorth + static_cast<double>(flock / 3)) * kBirdSquareM);
+            const int column = flock % 3;
+            const int row = flock / 3;
+            const QPointF corner((firstEast + column) * kBirdSquareM, (firstNorth + row) * kBirdSquareM);
             double highestM = -1e9;
             for (int across = 0; across <= 4; ++across)
                 for (int up = 0; up <= 4; ++up)
