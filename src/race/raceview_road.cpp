@@ -2355,6 +2355,16 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
+    // Each region's own light, faintly: Provence and the Riviera warm, the Alps cool and clear.
+    if (const RaceScenery::Surroundings *looks = course.surroundings()) {
+        const QString &style = looks->houseStyle();
+        const QColor look = style == QLatin1String("provence") ? QColor(0xff, 0xf8, 0xec)
+            : style == QLatin1String("riviera")                ? QColor(0xff, 0xfb, 0xf1)
+            : style == QLatin1String("alpine")                 ? QColor(0xf6, 0xfa, 0xff)
+                                                               : QColor(Qt::white);
+        frame.tint = QColor::fromRgbF(frame.tint.redF() * look.redF(), frame.tint.greenF() * look.greenF(),
+                                      frame.tint.blueF() * look.blueF());
+    }
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.sunShadowShare = sunShadowShareAt(daylight.sunElevationDeg);
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);

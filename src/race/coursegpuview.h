@@ -192,6 +192,8 @@ private:
     quint32 m_buildingVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_propPipeline;
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
+    std::unique_ptr<QRhiGraphicsPipeline> m_glowPipeline;
+    std::unique_ptr<QRhiBuffer> m_glowQuad;
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
     std::array<TreeKindDraw, 6> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two)

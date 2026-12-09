@@ -246,6 +246,8 @@ void CourseGpuView::releaseResources()
     m_buildingVertexCount = 0;
     m_buildingBlocks.clear();
     m_propPipeline.reset();
+    m_glowPipeline.reset();
+    m_glowQuad.reset();
     m_propInstances.reset();
     m_propShapes.reset();
     m_propCount = 0;
@@ -813,6 +815,16 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                         static_cast<quint32>(propShapes.size() * sizeof(GpuShapes::Vertex))));
     m_propShapes->create();
     uploads->uploadStaticBuffer(m_propShapes.get(), propShapes.constData());
+    // The glow round a lamp: a square, -1..1, turned to face you in glow.vert.
+    const std::array<GpuShapes::Vertex, 6> glowQuad = {{{-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU},
+                                                        {-1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0xffffffffU}}};
+    m_glowQuad.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(glowQuad)));
+    m_glowQuad->create();
+    uploads->uploadStaticBuffer(m_glowQuad.get(), glowQuad.data());
     qInfo().noquote() << QStringLiteral("Course on the GPU: %1 ground triangles, %2 building triangles, %3 trees (%6 triangles), %4 posts and lamps, built in %5 ms")
                              .arg(m_terrainIndexCount / 3).arg(m_buildingVertexCount / 3).arg(m_treeCount).arg(m_propCount)
                              .arg(buildTimer.elapsed()).arg(m_treeTriangles);
@@ -1089,6 +1101,24 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {1, 4, QRhiVertexInputAttribute::Float, offsetof(RaceView::GpuProp, riseM)}});
     m_propPipeline = pipeline(QStringLiteral("prop"), propLayout, true);
     m_sunProps = sunPipeline(QStringLiteral("prop"), propLayout);
+    m_glowPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_glowPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("glow.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("glow.frag"))}});
+    m_glowPipeline->setVertexInputLayout(propLayout);
+    m_glowPipeline->setShaderResourceBindings(ownBindings());
+    m_glowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_glowPipeline->setSampleCount(sampleCount());
+    m_glowPipeline->setDepthTest(true);
+    m_glowPipeline->setDepthWrite(false);
+    m_glowPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    QRhiGraphicsPipeline::TargetBlend glowAdded;
+    glowAdded.enable = true;
+    glowAdded.srcColor = QRhiGraphicsPipeline::One;
+    glowAdded.dstColor = QRhiGraphicsPipeline::One;
+    glowAdded.srcAlpha = QRhiGraphicsPipeline::Zero;
+    glowAdded.dstAlpha = QRhiGraphicsPipeline::One;
+    m_glowPipeline->setTargetBlends({glowAdded});
+    m_glowPipeline->create();
 
 
     m_tintPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -2041,6 +2071,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setShaderResources(m_shaftAddBindings.get());
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
+    }
+    // After dark, a soft glow round each street lamp near by.
+    if (frame.night > 0.01 && m_glowQuad && m_propKinds.at(1).instanceCount > 0) {
+        const TreeKindDraw &lamps = m_propKinds.at(1);
+        commands->setGraphicsPipeline(m_glowPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput glowInput[] = {
+            {m_glowQuad.get(), 0}, {m_propInstances.get(), lamps.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
+        commands->setVertexInput(0, 2, glowInput);
+        commands->draw(6, lamps.instanceCount);
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());
