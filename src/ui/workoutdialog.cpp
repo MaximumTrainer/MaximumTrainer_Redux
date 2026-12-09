@@ -1099,6 +1099,7 @@ void WorkoutDialog::adjustWorkoutDifficulty(int percentageIncrease) {
         ui->widget_workoutPlot->flashDifficulty(false);
 
     currentWorkoutDifficultyPercentage = percentageIncrease;
+    updateCourseWorkoutCard(static_cast<int>(timeElapsed_sec));
 }
 
 
@@ -1298,6 +1299,8 @@ void WorkoutDialog::applyMoveToInterval(int nbIntervalToDelete) {
     //start timer ignore click (click on QDialog response trigger a new click event)
     bignoreClickPlot = true;
     timerIgnoreClickPlot->start(500);
+    // Shown at once, even while paused (the card otherwise follows the clock).
+    updateCourseWorkoutCard(static_cast<int>(timeElapsed_sec));
 }
 
 
@@ -3476,6 +3479,8 @@ void WorkoutDialog::showRaceView() {
     connect(this, &WorkoutDialog::F6previous, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioPrevious); });
     connect(this, &WorkoutDialog::F7playPause, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioPlayPause); });
     connect(this, &WorkoutDialog::F8next, m_raceView, [this]() { m_raceView->flashTopBarButton(RaceView::TopBarButton::RadioNext); });
+    connect(m_raceView, &RaceView::workoutEasierClicked, this, &WorkoutDialog::decreaseDifficulty);
+    connect(m_raceView, &RaceView::workoutHarderClicked, this, &WorkoutDialog::increaseDifficulty);
     connect(m_raceView, &RaceView::workoutSkipClicked, this, [this]() {
         if (!canSkipInterval())
             return;
@@ -3747,6 +3752,7 @@ void WorkoutDialog::updateCourseWorkoutCard(int elapsedSec) {
     card.progress = totalSec > 0.0 ? elapsedSec / totalSec : 0.0;
     card.elapsedSec = elapsedSec;
     card.canSkip = canSkipInterval();
+    card.difficultyPct = currentWorkoutDifficultyPercentage;
     card.totalSec = static_cast<int>(totalSec);
     if (now.getPowerStepType() != Interval::NONE) {
         const double ftpShare = now.getFTP_start() + (now.getFTP_end() - now.getFTP_start()) * share;

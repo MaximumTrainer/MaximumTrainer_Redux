@@ -106,6 +106,7 @@ public:
         int elapsedSec = 0;
         int totalSec = 0;
         bool canSkip = false;      ///< a button skips to the next interval
+        int difficultyPct = 0;     ///< the whole workout made harder (+) or easier (-)
     };
     void setWorkoutCard(const WorkoutCard &card) { m_workoutCard = card; }
     const WorkoutCard &workoutCard() const { return m_workoutCard; }
@@ -117,6 +118,8 @@ public:
     const QString &cue() const { return m_cue; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
     QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
+    QRectF workoutCardEasierRect() const { return m_workoutCardEasierRect; }
+    QRectF workoutCardHarderRect() const { return m_workoutCardHarderRect; }
     bool workoutCardHidden() const { return m_workoutCardHidden; }
     /// The workout is over (you ride on): no card, message or cue.
     void clearWorkout();
@@ -324,6 +327,8 @@ signals:
     void gearDownClicked();
     void topBarClicked(RaceView::TopBarButton button);
     void workoutSkipClicked();
+    void workoutEasierClicked();
+    void workoutHarderClicked();
     /// The graphics card could not draw the road after all, and why.
     void roadUnavailable(const QString &why);
 
@@ -504,6 +509,8 @@ private:
     bool m_workoutCardHidden = false;
     mutable QRectF m_workoutCardToggleRect;
     mutable QRectF m_workoutCardSkipRect;
+    mutable QRectF m_workoutCardEasierRect;
+    mutable QRectF m_workoutCardHarderRect;
     quint64 m_lastPressTimestamp = 0;
     QString m_gpuFailReason;
     TopBar m_topBar;
