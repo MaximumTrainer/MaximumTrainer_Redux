@@ -370,6 +370,26 @@ double hourOfDay()
     return now.hour() + now.minute() / 60.0;
 }
 
+// The day's weather on a course: most days fair, some grey, a few with
+// light rain; one course keeps its weather all day. MT_RACE_WEATHER (fair,
+// grey or rain) to see another.
+enum class Weather { Fair, Grey, Rain };
+Weather weatherOn(const QString &courseId)
+{
+    const QString forced = qEnvironmentVariable("MT_RACE_WEATHER");
+    if (forced == QLatin1String("fair"))
+        return Weather::Fair;
+    if (forced == QLatin1String("grey"))
+        return Weather::Grey;
+    if (forced == QLatin1String("rain"))
+        return Weather::Rain;
+    quint32 seed = 2166136261U ^ static_cast<quint32>(QDate::currentDate().toJulianDay());
+    for (const QChar letter : courseId)
+        seed = (seed ^ letter.unicode()) * 16777619U;
+    const double roll = static_cast<double>(seed % 1000U) / 1000.0;
+    return roll < 0.72 ? Weather::Fair : roll < 0.9 ? Weather::Grey : Weather::Rain;
+}
+
 QVector3D skyDirection(double azimuthDeg, double elevationDeg)
 {
     const double azimuth = qDegreesToRadians(azimuthDeg);
@@ -2385,6 +2405,16 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
     frame.tint = daylight.tint;
+    // Each region's own light, faintly: Provence and the Riviera warm, the Alps cool and clear.
+    if (const RaceScenery::Surroundings *looks = course.surroundings()) {
+        const QString &style = looks->houseStyle();
+        const QColor look = style == QLatin1String("provence") ? QColor(0xff, 0xf8, 0xec)
+            : style == QLatin1String("riviera")                ? QColor(0xff, 0xfb, 0xf1)
+            : style == QLatin1String("alpine")                 ? QColor(0xf6, 0xfa, 0xff)
+                                                               : QColor(Qt::white);
+        frame.tint = QColor::fromRgbF(frame.tint.redF() * look.redF(), frame.tint.greenF() * look.greenF(),
+                                      frame.tint.blueF() * look.blueF());
+    }
     frame.sunUp = daylight.sunElevationDeg >= -3.0;
     frame.sunShadowShare = sunShadowShareAt(daylight.sunElevationDeg);
     frame.toSun = skyDirection(daylight.sunAzimuthDeg, daylight.sunElevationDeg);
@@ -2396,6 +2426,28 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // The clouds paintClouds draws, drifting with the world's clock.
     frame.cloudTop = fade(Qt::white, daylight.skyHorizon, 0.25);
     frame.cloudUnder = fade(QColor(0xd4, 0xda, 0xe2), daylight.skyTop, 0.35);
+    // A grey day: a pale grey sky, soft shadows, a dimmer sun; in the rain
+    // darker still, the road wet. Early in the morning a mist lies over the
+    // land, lifting by half past nine.
+    const Weather weather = weatherOn(course.id());
+    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.75 : 1.0;
+    const double rain = weather == Weather::Rain ? 1.0 : 0.0;
+    const double hour = hourOfDay();
+    const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
+    if (grey > 0.0) {
+        auto greyed = [&](const QColor &colour, double lighter) {
+            const int level = std::clamp(static_cast<int>(qGray(colour.rgb()) * lighter), 0, 255);
+            return fade(colour, QColor(level, level, std::min(255, level + 6)), 0.85 * grey);
+        };
+        frame.skyTop = greyed(frame.skyTop, 1.15);
+        frame.skyHorizon = greyed(frame.skyHorizon, 1.02);
+        frame.cloudTop = greyed(frame.cloudTop, 0.92);
+        frame.cloudUnder = greyed(frame.cloudUnder, 0.8);
+        frame.sunColour = fade(frame.sunColour, QColor(0xc8, 0xcc, 0xd2), 0.6 * grey);
+        frame.sunShadowShare *= 1.0 - 0.75 * grey;
+        frame.tint = fade(frame.tint, QColor(0xd6, 0xda, 0xe0), 0.25 * grey + 0.3 * rain);
+    }
+    frame.weather = QVector4D(static_cast<float>(rain), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
     const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
@@ -2408,10 +2460,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         };
         frame.clouds.at(cloud) = box(azimuth, elevation, width * 0.9, width * 0.6);
         frame.puffs.at(cloud * 6) = box(0.0, -height * 0.25, width * 0.5, height * 0.45);
+        // Heaped up in the middle like a cumulus: bigger, higher puffs there.
         for (int part = 0; part < 5; ++part) {
             const double along = (scatter(seed * 7 + part, 34) - 0.5) * width * 0.7;
-            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width;
-            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25, size, size * 0.62);
+            const double middle = 1.0 - std::abs(along) / (width * 0.35);
+            const double size = (0.18 + scatter(seed * 7 + part, 35) * 0.16) * width * (0.85 + 0.45 * middle);
+            frame.puffs.at(cloud * 6 + 1 + static_cast<std::size_t>(part)) = box(along, size * 0.25 + height * 0.9 * middle, size, size * 0.66);
         }
     }
 

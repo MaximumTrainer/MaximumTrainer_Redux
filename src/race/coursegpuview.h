@@ -48,10 +48,28 @@ protected:
 
 private:
     // What the worker thread works out for the card: the ground mesh and the trees in kind order.
+    /// A corner of the shade round a building's foot.
+    struct ApronVertex {
+        float eastM = 0.0f;
+        float northM = 0.0f;
+        float elevationM = 0.0f;
+        float out = 0.0f;   // 0 at the wall, 1 at the rim
+    };
+    struct ApronBlock {
+        float minEastM = 0.0f;
+        float minNorthM = 0.0f;
+        float maxEastM = 0.0f;
+        float maxNorthM = 0.0f;
+        quint32 firstVertex = 0;
+        quint32 vertexCount = 0;
+    };
     struct PreparedScene {
         CourseTerrainMesh mesh;
         QVector<RaceView::GpuTree> trees;
+        QVector<ApronVertex> aprons;
+        QVector<ApronBlock> apronBlocks;
     };
+    static void buildAprons(const RaceScenery::Surroundings &land, PreparedScene &prepared);
     void buildScene(PreparedScene prepared);
     /// The ground tiles in view, at the detail their distance calls for, as
     /// index ranges (first, count) to draw.
@@ -153,6 +171,9 @@ private:
     // A soft dark disc on the ground under each nearby tree, multiplied in.
     std::unique_ptr<QRhiGraphicsPipeline> m_treeShadowPipeline;
     std::unique_ptr<QRhiBuffer> m_treeShadowDisc;
+    std::unique_ptr<QRhiGraphicsPipeline> m_apronPipeline;
+    std::unique_ptr<QRhiBuffer> m_apronVertices;
+    QVector<ApronBlock> m_apronBlocks;
     quint32 m_treeShadowVertexCount = 0;
     quint32 m_treeCount = 0;
     quint64 m_treeTriangles = 0;   // drawn (near and far shapes both counted)
@@ -171,10 +192,13 @@ private:
     quint32 m_buildingVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_propPipeline;
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
+    std::unique_ptr<QRhiGraphicsPipeline> m_glowPipeline;
+    std::unique_ptr<QRhiBuffer> m_glowQuad;
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
     std::array<TreeKindDraw, 7> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
     std::unique_ptr<QRhiBuffer> m_landmarkVertices;
     quint32 m_landmarkVertexCount = 0;
