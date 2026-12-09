@@ -65,14 +65,13 @@ for src in "$SHOTS"/out/*.png; do
   fi
 done
 
-# The course view is rendered on its own: Mont-Royal, 150 m from the top of
-# Camillien-Houde on the first lap, between the fans, drawn on the graphics
-# card (it needs a display) in the afternoon light whatever the time the
-# script runs.
+# A course ride, the whole window at 1280x720: the start of Milan-San Remo,
+# in the bunch between the fans, 10 s in; the shot taken 5 s apart, the
+# second one kept.
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
-  MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_PREVIEW_DARK=1 MT_RACE_VIDEO_WKG=2.4 MT_RACE_VIDEO_SIZE=1350x640 MT_RACE_VIDEO_FRAMES=1 \
-    "${RUN[@]}" --race-video "$SHOTS/race" mont-royal 38160
-  cp "$SHOTS/race/frame-00000.png" "$DEST/screenshot_course_race.png"
+  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_SIZE=1280x720 \
+    "${RUN[@]}" --ride-course milan-sanremo "$SHOTS/race" 10
+  cp "$SHOTS/race/screen-03.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
