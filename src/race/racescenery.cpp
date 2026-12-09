@@ -497,7 +497,11 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
 {
     constexpr double kReachM = 40.0;      // from the road's middle; the fitted ground beyond
     constexpr double kFadeM = 12.0;       // and blended back into it over this
-    constexpr double kShoulderM = 4.8;    // the road and a level shoulder, from its middle
+    constexpr double kShoulderM = 4.8;    // the road and a level shoulder, from its middle; the ground may fall away beyond
+    // It may rise only from where no grid triangle that reaches the road
+    // (half its width, then a cell's diagonal) has a corner, or the
+    // triangle's slope would cut over the asphalt's edge.
+    constexpr double kCutFromM = 3.6 + 1.5 * kBenchStepM;
     constexpr double kUnderRoadM = 0.3;
     // Real metres a metre out; drawn half as steep again (about 42 and 37 degrees).
     constexpr double kCutSlope = 0.6;
@@ -580,22 +584,23 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
                             roadM = roadHeightsM.at(index) + (roadHeightsM.at(other) - roadHeightsM.at(index)) * t;
                         }
                     }
-                    const double outM = std::max(0.0, closestM - kShoulderM);
+                    const double fallOutM = std::max(0.0, closestM - kShoulderM);
+                    const double riseOutM = std::max(0.0, closestM - kCutFromM);
                     const double levelM = roadM - kUnderRoadM;
                     if (closestM < nearestM) {
                         nearestM = closestM;
-                        nearestLowM = levelM - kFillSlope * outM;
-                        nearestHighM = levelM + kCutSlope * outM;
+                        nearestLowM = levelM - kFillSlope * fallOutM;
+                        nearestHighM = levelM + kCutSlope * riseOutM;
                     }
-                    if (closestM < kShoulderM + 1.5 * kBenchStepM)
-                        nearHighM = std::min(nearHighM, levelM + kCutSlope * outM);
-                    if (levelM - kFillSlope * outM > lowM) {
-                        lowM = levelM - kFillSlope * outM;
-                        lowOutM = outM;
+                    if (riseOutM <= 0.0)
+                        nearHighM = std::min(nearHighM, levelM);
+                    if (levelM - kFillSlope * fallOutM > lowM) {
+                        lowM = levelM - kFillSlope * fallOutM;
+                        lowOutM = fallOutM;
                     }
-                    if (levelM + kCutSlope * outM < highM) {
-                        highM = levelM + kCutSlope * outM;
-                        highOutM = outM;
+                    if (levelM + kCutSlope * riseOutM < highM) {
+                        highM = levelM + kCutSlope * riseOutM;
+                        highOutM = riseOutM;
                     }
                 }
             }
@@ -608,9 +613,8 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
             const double share = lowOutM + highOutM > 1e-6 ? highOutM / (lowOutM + highOutM) : 0.5;
             benchM = std::clamp(highM + (lowM - highM) * share, std::min(nearestLowM, nearestHighM), nearestHighM);
         }
-        // A grid corner within a cell and a half of a road never stands over
-        // it, or the ground would rise over that road between corners; an
-        // upper road there sits on a ledge its verge banks down from.
+        // A grid corner whose triangles reach a road never stands over it;
+        // an upper road there sits on a ledge its verge banks down from.
         benchM = std::min(benchM, nearHighM);
         const double fade = std::clamp((nearestM - (kReachM - kFadeM)) / kFadeM, 0.0, 1.0);
         return benchM + (fittedM - benchM) * fade * fade * (3.0 - 2.0 * fade);

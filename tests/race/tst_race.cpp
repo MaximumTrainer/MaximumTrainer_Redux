@@ -97,6 +97,7 @@ private slots:
     void surroundings_bundledCoursesHaveTheirGround_data();
     void surroundings_bundledCoursesHaveTheirGround();
     void surroundings_roadSitsOnTheGround();
+    void surroundings_roadEdgesClearOfTheGround();
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
@@ -986,6 +987,39 @@ void TstRace::surroundings_roadSitsOnTheGround()
         QVERIFY2(overM < 0.5, qPrintable(QStringLiteral("%1: ground %2 m over the road").arg(id).arg(overM)));
         const double typicalM = belowM.at(belowM.size() * 3 / 4);
         QVERIFY2(typicalM < 2.0, qPrintable(QStringLiteral("%1: %2 m under the road").arg(id).arg(typicalM)));
+    }
+}
+
+void TstRace::surroundings_roadEdgesClearOfTheGround()
+{
+    // The ground between grid corners as drawn never rises over the asphalt
+    // anywhere across it: on the switchbacks a cut slope's triangles did.
+    constexpr double kHalfWidthM = 3.5;
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        auto mapAt = [&](double distanceM) {
+            const RaceCourse::Point point = course.pointAt(distanceM);
+            return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+        };
+        double worstM = 0.0;
+        double worstAtM = 0.0;
+        for (double distanceM = 2.0; distanceM < course.lapDistanceM() - 2.0; distanceM += 1.0) {
+            const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+            const double length = std::hypot(way.x(), way.y());
+            if (length < 0.1)
+                continue;
+            const QPointF right(way.y() / length, -way.x() / length);
+            for (const double lateralM : {-kHalfWidthM, -kHalfWidthM / 2.0, kHalfWidthM / 2.0, kHalfWidthM}) {
+                const double overM = course.surroundings()->heightAt(mapAt(distanceM) + right * lateralM) - course.elevationAt(distanceM);
+                if (overM > worstM) {
+                    worstM = overM;
+                    worstAtM = distanceM;
+                }
+            }
+        }
+        QVERIFY2(worstM < 0.15, qPrintable(QStringLiteral("%1: ground %2 m over the road at %3 m").arg(id).arg(worstM).arg(worstAtM)));
     }
 }
 
