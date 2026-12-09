@@ -130,6 +130,10 @@ public:
     /// Ground height (m), smoothly between grid points: the fine grid near
     /// the road, the coarse one beyond; the nearest edge value outside both.
     double heightAt(const QPointF &mapMetres) const;
+    /// The level of the road the ground at \a mapMetres stands over (the
+    /// lowest at or below it, else the nearest), where benchRoad() shaped
+    /// the ground; exact at the bench grid's corners.
+    std::optional<double> benchRoadLevelAt(const QPointF &mapMetres) const;
     /// The ground as it was before benchRoad() cut and filled it.
     double unbenchedHeightAt(const QPointF &mapMetres) const;
     /// The fine roadside cover where there is one, else the coarse grid.
@@ -206,6 +210,7 @@ private:
     void settleOnGround();
     void terraceUnderHouses(const QVector<QPointF> &road);
     std::optional<double> benchHeightAt(const QPointF &mapMetres) const;
+    std::optional<double> sampledBench(const QHash<qint64, QVector<float>> &tiles, const QPointF &mapMetres) const;
     static constexpr double kBuildingCellM = 20.0;
     static int cellOf(double metres) { return static_cast<int>(std::floor(metres / kBuildingCellM)); }
     static qint64 cellKey(int x, int y) { return (static_cast<qint64>(x) << 32) ^ static_cast<quint32>(y); }
@@ -220,6 +225,7 @@ private:
     QVector<float> m_roadsideLight;
     Grid m_benchGrid;
     QHash<qint64, QVector<float>> m_bench;   // (kBenchTileCells + 1)^2 heights a tile, by cellKey(tile col, row)
+    QHash<qint64, QVector<float>> m_benchRoadLevel;   // likewise, benchRoadLevelAt() (NaN for a tile out of reach)
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
     QString m_houseStyle;

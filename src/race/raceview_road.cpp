@@ -2142,13 +2142,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 if (!clearOfRoad(onFirstLap(distance, tuftMap), kRoadHalfWidthM + 0.4) || land->nearBuilding(tuftMap, 0.8))
                     continue;
-                // None up a face too steep to hold soil (a wall, a cut),
-                // measured as the ground's shading is, across a bench cell.
-                constexpr double kProbeM = RaceScenery::Surroundings::kBenchStepM;
-                const double riseEast = land->heightAt(tuftMap + QPointF(kProbeM, 0.0)) - land->heightAt(tuftMap - QPointF(kProbeM, 0.0));
-                const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, kProbeM)) - land->heightAt(tuftMap - QPointF(0.0, kProbeM));
+                // None up a face too steep to hold soil (a wall, a cut): the
+                // slope across a bench cell, and right where it stands, so
+                // none at the foot of a wall either.
                 constexpr double kSteepestTuft = 0.5;   // real metres a metre: a cut's face, not a meadow
-                if (std::hypot(riseEast, riseNorth) / (2.0 * kProbeM) > kSteepestTuft)
+                auto tooSteep = [&](double probeM) {
+                    const double riseEast = land->heightAt(tuftMap + QPointF(probeM, 0.0)) - land->heightAt(tuftMap - QPointF(probeM, 0.0));
+                    const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, probeM)) - land->heightAt(tuftMap - QPointF(0.0, probeM));
+                    return std::hypot(riseEast, riseNorth) / (2.0 * probeM) > kSteepestTuft;
+                };
+                if (tooSteep(RaceScenery::Surroundings::kBenchStepM) || tooSteep(1.0))
                     continue;
                 // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
