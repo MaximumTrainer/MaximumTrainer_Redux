@@ -1310,6 +1310,7 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
         m_vergeRoom.resize(samples * 2);
         m_edgeOnOtherRoad.fill(false, samples * 2);
         QVector<qsizetype> nearby;
+        QVector<qsizetype> close;   // every piece within reach, this stretch's own too
         for (qsizetype sample = 0; sample < samples; ++sample) {
             const double at = std::min(sample * kStepM, roadM);
             const QPointF here = project(at);
@@ -1317,6 +1318,7 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
             const double length = std::max(1e-6, std::hypot(ahead.x(), ahead.y()));
             const QPointF right(ahead.y() / length, -ahead.x() / length);
             nearby.clear();
+            close.clear();
             for (qsizetype index = 0; index + 1 < onMap.size(); ++index) {
                 // How far along the road the whole segment is from here: a
                 // long one can run from behind to ahead, through here.
@@ -1336,6 +1338,8 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
                 const double straightM = std::hypot(gap.x(), gap.y());
                 if (straightM < 60.0 && apart > kWindingShare * straightM + kWindingSlackM)
                     nearby.append(index);
+                if (straightM < kRealVergeWidthM + kClearOfItM)
+                    close.append(index);
             }
             for (const int sideIndex : {0, 1}) {
                 const double sign = sideIndex == 0 ? -1.0 : 1.0;
@@ -1355,7 +1359,7 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
                     }
                 }
                 double room = kRealVergeWidthM;
-                const int steps = nearby.isEmpty() ? 0 : static_cast<int>((kRealVergeWidthM - kRoadHalfWidthM) / 0.5);
+                const int steps = static_cast<int>((kRealVergeWidthM - kRoadHalfWidthM) / 0.5);
                 for (int step = 1; step <= steps; ++step) {
                     const double out = kRoadHalfWidthM + 0.5 * step;
                     const QPointF edge = here + right * (sign * out);
@@ -1371,6 +1375,19 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
                             clear = false;
                             break;
                         }
+                    }
+                    // Nor where the road itself, past a sharp corner, runs
+                    // clearly nearer than the stretch the verge belongs to.
+                    constexpr double kNearerByM = 0.5;
+                    for (qsizetype at = 0; clear && at < close.size(); ++at) {
+                        const QPointF from = onMap.at(close.at(at));
+                        const QPointF segment = onMap.at(close.at(at) + 1) - from;
+                        const double lengthSq = std::max(1e-9, QPointF::dotProduct(segment, segment));
+                        const double share = std::clamp(QPointF::dotProduct(edge - from, segment) / lengthSq, 0.0, 1.0);
+                        const QPointF gap = edge - (from + segment * share);
+                        const double gapM = std::hypot(gap.x(), gap.y());
+                        if (gapM < kClearOfItM && gapM < out - kNearerByM)
+                            clear = false;
                     }
                     if (!clear) {
                         room = std::max(kRoadHalfWidthM + 0.3, out - 1.0);
@@ -2580,6 +2597,30 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
         asphalt.setAlpha(254);   // grain in the shader
         quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, asphalt);
+        // Where a corner is too sharp for the road's inside edge (held in
+        // short so it does not fold), the corner's inside is paved: a disc
+        // of the road's width round the line, sloping with it, a little
+        // under the road so it shows only where the road leaves a gap.
+        if (std::min(far.reachLeftM, far.reachRightM) < kRoadHalfWidthM && far.distance > near.distance) {
+            const double rise = (far.height - near.height) / (far.distance - near.distance);
+            const QPointF forward(-far.right.y(), far.right.x());
+            const quint32 rgba = packColour(asphalt);
+            constexpr int kRim = 20;
+            constexpr double kUnderM = -0.06;
+            auto rimAt = [&](int step) {
+                const double angle = 2.0 * M_PI * step / kRim;
+                const QPointF offset = (far.right * std::cos(angle) + forward * std::sin(angle)) * kRoadHalfWidthM;
+                const QPointF ground = far.ground + offset;
+                const double up = far.height + kUnderM + rise * QPointF::dotProduct(offset, forward);
+                return QVector3D(static_cast<float>(ground.x() - pose.origin.x()), static_cast<float>(up),
+                                 static_cast<float>(-(ground.y() - pose.origin.y())));
+            };
+            const QVector3D middle(static_cast<float>(far.ground.x() - pose.origin.x()), static_cast<float>(far.height + kUnderM),
+                                   static_cast<float>(-(far.ground.y() - pose.origin.y())));
+            for (int step = 0; step < kRim; ++step)
+                for (const QVector3D &corner : {middle, rimAt(step), rimAt(step + 1)})
+                    frame.road.append({corner.x(), corner.y(), corner.z(), rgba});
+        }
         // Centre dashes, 6 m on, 6 m off, cut where they start and end so
         // they slide past smoothly rather than a slice at a time.
         constexpr double kDashM = 6.0;
