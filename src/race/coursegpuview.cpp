@@ -183,7 +183,22 @@ void CourseGpuView::releaseResources()
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
     m_riderPipeline.reset();
-    m_lightPipeline.reset();
+    m_shaftSkyPipeline.reset();
+    m_shaftTerrainPipeline.reset();
+    m_shaftBuildingPipeline.reset();
+    m_shaftTreePipeline.reset();
+    m_shaftRaysPipeline.reset();
+    m_shaftAddPipeline.reset();
+    m_shaftRaysBindings.reset();
+    m_shaftAddBindings.reset();
+    m_shaftMaskTarget.reset();
+    m_shaftRaysTarget.reset();
+    m_shaftMaskPass.reset();
+    m_shaftRaysPass.reset();
+    m_shaftMask.reset();
+    m_shaftRays.reset();
+    m_shaftSampler.reset();
+    m_shaftSize = QSize();
     m_shadowPipeline.reset();
     m_landmarkPipeline.reset();
     m_landmarkVertices.reset();
@@ -247,6 +262,16 @@ void CourseGpuView::releaseResources()
     m_butterflyVertexCount = 0;
     m_butterflyCount = 0;
     m_butterflyPipeline.reset();
+    m_leafShape.reset();
+    m_leafInstances.reset();
+    m_leafCount = 0;
+    m_leafVertexCount = 0;
+    m_leafPipeline.reset();
+    m_animalShape.reset();
+    m_animalInstances.reset();
+    m_animalFirstVertex = {};
+    m_animalFirstInstance = {};
+    m_animalPipeline.reset();
     m_groundBirdInstances.reset();
     m_groundBirdCount = 0;
     m_groundBirdPipeline.reset();
@@ -499,6 +524,138 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                     static_cast<quint32>(butterflies.size() * sizeof(RaceView::GpuGrass))));
         m_butterflyInstances->create();
         uploads->uploadStaticBuffer(m_butterflyInstances.get(), butterflies.constData());
+    }
+    // A leaf or petal: a pointed oval on a short stem, the one half a shade
+    // darker as if folded on the midrib (leaf.vert sizes, tints and tumbles it).
+    const QVector<RaceView::GpuGrass> &leaves = m_view->gpuLeaves();
+    if (!leaves.isEmpty()) {
+        QVector<GpuShapes::Vertex> leaf;
+        constexpr std::array<std::array<float, 2>, 8> kRim{{{0.0f, 0.5f}, {0.19f, 0.3f}, {0.25f, 0.02f}, {0.17f, -0.28f},
+                                                            {0.0f, -0.42f}, {-0.17f, -0.28f}, {-0.25f, 0.02f}, {-0.19f, 0.3f}}};
+        for (std::size_t corner = 0; corner < kRim.size(); ++corner) {
+            const auto &from = kRim.at(corner);
+            const auto &to = kRim.at((corner + 1) % kRim.size());
+            const quint32 rgba = corner < 4 ? 0xffffffffU : 0xffd8d8d8U;
+            leaf.append({0.0f, 0.0f, 0.04f, 0.0f, 1.0f, 0.0f, rgba});
+            leaf.append({from.at(0), 0.0f, from.at(1), 0.0f, 1.0f, 0.0f, rgba});
+            leaf.append({to.at(0), 0.0f, to.at(1), 0.0f, 1.0f, 0.0f, rgba});
+        }
+        for (const auto &corner : {std::array<float, 2>{0.02f, -0.4f}, std::array<float, 2>{-0.02f, -0.4f}, std::array<float, 2>{0.0f, -0.6f}})
+            leaf.append({corner.at(0), 0.0f, corner.at(1), 0.0f, 1.0f, 0.0f, 0xff707070U});
+        m_leafVertexCount = static_cast<quint32>(leaf.size());
+        m_leafShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                           static_cast<quint32>(leaf.size() * sizeof(GpuShapes::Vertex))));
+        m_leafShape->create();
+        uploads->uploadStaticBuffer(m_leafShape.get(), leaf.constData());
+        m_leafCount = static_cast<quint32>(leaves.size());
+        m_leafInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                               static_cast<quint32>(leaves.size() * sizeof(RaceView::GpuGrass))));
+        m_leafInstances->create();
+        uploads->uploadStaticBuffer(m_leafInstances.get(), leaves.constData());
+    }
+    // Cows, sheep and goats, one mesh each in one buffer (animal.vert keeps the
+    // instance's own): rounded prisms, toon style. A vertex's alpha tags its
+    // species and part (body, head, tail); white takes the instance's coat.
+    const QVector<RaceView::GpuGrass> &animals = m_view->gpuAnimals();
+    if (!animals.isEmpty()) {
+        QVector<GpuShapes::Vertex> mesh;
+        auto tag = [](quint32 rgb, int species, int part) {
+            const quint32 alpha = static_cast<quint32>(species * 64 + part * 16 + 8);
+            return (rgb & 0x00ffffffU) | (alpha << 24);
+        };
+        // A tube from a to b, ellipses of half widths (wide, tall) at each end, capped.
+        auto tube = [&mesh](QVector3D a, QVector3D b, float wideA, float tallA, float wideB, float tallB, quint32 rgba, int sides = 8) {
+            const QVector3D along = (b - a).normalized();
+            const QVector3D helper = std::abs(along.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(0, 0, 1);
+            const QVector3D first = QVector3D::crossProduct(helper, along).normalized();
+            const QVector3D second = QVector3D::crossProduct(along, first);
+            auto rim = [&](const QVector3D &centre, float wide, float tall, int step) {
+                const double angle = 2.0 * M_PI * step / sides;
+                return centre + first * (wide * static_cast<float>(std::cos(angle))) + second * (tall * static_cast<float>(std::sin(angle)));
+            };
+            auto put = [&mesh, rgba](const QVector3D &point, const QVector3D &normal) {
+                mesh.append({point.x(), point.y(), point.z(), normal.x(), normal.y(), normal.z(), rgba});
+            };
+            for (int step = 0; step < sides; ++step) {
+                const QVector3D p0 = rim(a, wideA, tallA, step), p1 = rim(a, wideA, tallA, step + 1);
+                const QVector3D q0 = rim(b, wideB, tallB, step), q1 = rim(b, wideB, tallB, step + 1);
+                const QVector3D n0 = (p0 - a).normalized(), n1 = (p1 - a).normalized();
+                put(p0, n0); put(p1, n1); put(q1, n1);
+                put(p0, n0); put(q1, n1); put(q0, n0);
+                put(a, -along); put(p1, -along); put(p0, -along);
+                put(b, along); put(q0, along); put(q1, along);
+            }
+        };
+        constexpr quint32 kCoat = 0xffffffU;   // bytes r, g, b in memory: little endian 0xbbggrr
+        auto rgb = [](int r, int g, int b) { return static_cast<quint32>(r) | (static_cast<quint32>(g) << 8) | (static_cast<quint32>(b) << 16); };
+        const quint32 dark = rgb(0x2a, 0x24, 0x22), hoof = rgb(0x3a, 0x30, 0x2a), pink = rgb(0xe6, 0xa8, 0x9c), horn = rgb(0xe8, 0xdc, 0xc0);
+        m_animalFirstVertex.at(0) = 0;
+        // Cow.
+        tube({0, 0.98f, -0.8f}, {0, 1.02f, 0.74f}, 0.4f, 0.42f, 0.38f, 0.4f, tag(kCoat, 0, 0), 10);
+        tube({0, 0.62f, -0.42f}, {0, 0.6f, -0.24f}, 0.12f, 0.1f, 0.1f, 0.08f, tag(pink, 0, 0), 6);
+        for (const float x : {-0.22f, 0.22f})
+            for (const float z : {-0.6f, 0.54f}) {
+                tube({x, 0.05f, z}, {x, 0.8f, z}, 0.095f, 0.095f, 0.12f, 0.12f, tag(kCoat, 0, 0), 6);
+                tube({x, 0.0f, z}, {x, 0.1f, z}, 0.1f, 0.1f, 0.1f, 0.1f, tag(hoof, 0, 0), 6);
+            }
+        tube({0, 1.12f, 0.62f}, {0, 1.2f, 0.92f}, 0.18f, 0.2f, 0.15f, 0.17f, tag(kCoat, 0, 1), 8);
+        tube({0, 1.24f, 0.9f}, {0, 1.06f, 1.3f}, 0.16f, 0.17f, 0.13f, 0.13f, tag(kCoat, 0, 1), 8);
+        tube({0, 1.04f, 1.26f}, {0, 1.0f, 1.4f}, 0.13f, 0.11f, 0.11f, 0.09f, tag(pink, 0, 1), 8);
+        for (const float x : {-1.0f, 1.0f}) {
+            tube({x * 0.1f, 1.33f, 0.98f}, {x * 0.24f, 1.4f, 0.94f}, 0.025f, 0.025f, 0.012f, 0.012f, tag(horn, 0, 1), 5);
+            tube({x * 0.14f, 1.27f, 0.94f}, {x * 0.3f, 1.22f, 0.9f}, 0.05f, 0.03f, 0.06f, 0.02f, tag(kCoat, 0, 1), 5);
+            tube({x * 0.13f, 1.2f, 1.08f}, {x * 0.15f, 1.2f, 1.1f}, 0.03f, 0.03f, 0.03f, 0.03f, tag(dark, 0, 1), 5);
+        }
+        tube({0, 1.24f, -0.76f}, {0, 0.62f, -0.86f}, 0.03f, 0.03f, 0.02f, 0.02f, tag(kCoat, 0, 2), 5);
+        tube({0, 0.66f, -0.85f}, {0, 0.5f, -0.88f}, 0.05f, 0.05f, 0.02f, 0.02f, tag(dark, 0, 2), 5);
+        m_animalFirstVertex.at(1) = static_cast<quint32>(mesh.size());
+        // Sheep: a fluffy body, black face and legs.
+        tube({0, 0.66f, -0.5f}, {0, 0.68f, 0.46f}, 0.33f, 0.31f, 0.31f, 0.29f, tag(kCoat, 1, 0), 10);
+        tube({0, 0.62f, -0.4f}, {0, 0.64f, 0.36f}, 0.37f, 0.36f, 0.36f, 0.35f, tag(kCoat, 1, 0), 10);
+        for (const float x : {-0.14f, 0.14f})
+            for (const float z : {-0.32f, 0.3f})
+                tube({x, 0.0f, z}, {x, 0.42f, z}, 0.045f, 0.045f, 0.05f, 0.05f, tag(dark, 1, 0), 6);
+        tube({0, 0.86f, 0.4f}, {0, 0.72f, 0.78f}, 0.13f, 0.14f, 0.08f, 0.09f, tag(dark, 1, 1), 8);
+        tube({0, 0.94f, 0.4f}, {0, 0.92f, 0.56f}, 0.15f, 0.08f, 0.12f, 0.06f, tag(kCoat, 1, 1), 8);
+        for (const float x : {-1.0f, 1.0f}) {
+            tube({x * 0.1f, 0.86f, 0.5f}, {x * 0.26f, 0.8f, 0.46f}, 0.04f, 0.02f, 0.05f, 0.02f, tag(dark, 1, 1), 5);
+            tube({x * 0.09f, 0.83f, 0.62f}, {x * 0.115f, 0.83f, 0.64f}, 0.025f, 0.025f, 0.025f, 0.025f, tag(rgb(0xe8, 0xe0, 0xc8), 1, 1), 5);
+        }
+        tube({0, 0.7f, -0.52f}, {0, 0.5f, -0.6f}, 0.06f, 0.06f, 0.04f, 0.04f, tag(kCoat, 1, 2), 5);
+        m_animalFirstVertex.at(2) = static_cast<quint32>(mesh.size());
+        // Goat: slim, horns swept back, a beard.
+        tube({0, 0.62f, -0.46f}, {0, 0.64f, 0.42f}, 0.2f, 0.22f, 0.19f, 0.2f, tag(kCoat, 2, 0), 8);
+        for (const float x : {-0.11f, 0.11f})
+            for (const float z : {-0.34f, 0.32f}) {
+                tube({x, 0.04f, z}, {x, 0.48f, z}, 0.035f, 0.035f, 0.042f, 0.042f, tag(kCoat, 2, 0), 6);
+                tube({x, 0.0f, z}, {x, 0.06f, z}, 0.04f, 0.04f, 0.04f, 0.04f, tag(hoof, 2, 0), 6);
+            }
+        tube({0, 0.7f, 0.36f}, {0, 0.92f, 0.55f}, 0.1f, 0.11f, 0.08f, 0.09f, tag(kCoat, 2, 1), 8);
+        tube({0, 0.97f, 0.54f}, {0, 0.82f, 0.82f}, 0.085f, 0.09f, 0.055f, 0.06f, tag(kCoat, 2, 1), 8);
+        tube({0, 0.78f, 0.76f}, {0, 0.62f, 0.72f}, 0.03f, 0.02f, 0.012f, 0.012f, tag(dark, 2, 1), 5);
+        for (const float x : {-1.0f, 1.0f}) {
+            tube({x * 0.04f, 1.02f, 0.58f}, {x * 0.07f, 1.13f, 0.44f}, 0.025f, 0.025f, 0.01f, 0.01f, tag(rgb(0x5a, 0x4a, 0x3a), 2, 1), 5);
+            tube({x * 0.07f, 0.95f, 0.6f}, {x * 0.18f, 0.9f, 0.56f}, 0.035f, 0.015f, 0.04f, 0.012f, tag(kCoat, 2, 1), 5);
+            tube({x * 0.065f, 0.92f, 0.68f}, {x * 0.08f, 0.92f, 0.7f}, 0.02f, 0.02f, 0.02f, 0.02f, tag(dark, 2, 1), 5);
+        }
+        tube({0, 0.74f, -0.44f}, {0, 0.84f, -0.52f}, 0.03f, 0.03f, 0.015f, 0.015f, tag(kCoat, 2, 2), 5);
+        m_animalFirstVertex.at(3) = static_cast<quint32>(mesh.size());
+        m_animalShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                             static_cast<quint32>(mesh.size() * sizeof(GpuShapes::Vertex))));
+        m_animalShape->create();
+        uploads->uploadStaticBuffer(m_animalShape.get(), mesh.constData());
+        QVector<RaceView::GpuGrass> bySpecies = animals;
+        std::stable_sort(bySpecies.begin(), bySpecies.end(),
+                         [](const RaceView::GpuGrass &a, const RaceView::GpuGrass &b) { return a.heightM < b.heightM; });
+        for (std::size_t species = 0; species < 3; ++species) {
+            const float nextSpecies = static_cast<float>(species) + 1.0f;
+            m_animalFirstInstance.at(species + 1) = static_cast<quint32>(
+                std::count_if(bySpecies.cbegin(), bySpecies.cend(), [nextSpecies](const RaceView::GpuGrass &animal) { return animal.heightM < nextSpecies; }));
+        }
+        m_animalInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                                 static_cast<quint32>(bySpecies.size() * sizeof(RaceView::GpuGrass))));
+        m_animalInstances->create();
+        uploads->uploadStaticBuffer(m_animalInstances.get(), bySpecies.constData());
     }
     const QVector<RaceView::GpuGrass> &groundBirds = m_view->gpuGroundBirds();
     if (!groundBirds.isEmpty() && m_gullVertexCount > 0) {
@@ -761,24 +918,6 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     riderBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
     m_riderPipeline->setTargetBlends({riderBlend});
     m_riderPipeline->create();
-    m_lightPipeline.reset(m_rhi->newGraphicsPipeline());
-    m_lightPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("world.vert"))},
-                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("light.frag"))}});
-    m_lightPipeline->setVertexInputLayout(meshLayout);
-    m_lightPipeline->setShaderResourceBindings(ownBindings());
-    m_lightPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_lightPipeline->setSampleCount(sampleCount());
-    m_lightPipeline->setDepthTest(true);
-    m_lightPipeline->setDepthWrite(false);
-    m_lightPipeline->setCullMode(QRhiGraphicsPipeline::None);
-    QRhiGraphicsPipeline::TargetBlend added;
-    added.enable = true;
-    added.srcColor = QRhiGraphicsPipeline::One;
-    added.dstColor = QRhiGraphicsPipeline::One;
-    added.srcAlpha = QRhiGraphicsPipeline::Zero;
-    added.dstAlpha = QRhiGraphicsPipeline::One;
-    m_lightPipeline->setTargetBlends({added});
-    m_lightPipeline->create();
     m_sunRiders = sunPipeline(QStringLiteral("world"), meshLayout);
     // Their shadows: each pixel of the road darkened once, however many fall on it.
     m_shadowPipeline.reset(m_rhi->newGraphicsPipeline());
@@ -913,6 +1052,69 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_treePipeline->setDepthWrite(true);
     m_treePipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_treePipeline->create();
+
+    // Sun shafts: at a quarter of the screen, how far off the ground, trees
+    // and buildings stand, then the sunlit air marched to them through the
+    // sun's shadow map; sized when first drawn (render()).
+    m_shaftMask.reset(m_rhi->newTexture(QRhiTexture::RGBA16F, QSize(16, 16), 1, QRhiTexture::RenderTarget));
+    m_shaftMask->create();
+    m_shaftRays.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(16, 16), 1, QRhiTexture::RenderTarget));
+    m_shaftRays->create();
+    m_shaftMaskTarget.reset(m_rhi->newTextureRenderTarget({QRhiColorAttachment(m_shaftMask.get())}));
+    m_shaftMaskPass.reset(m_shaftMaskTarget->newCompatibleRenderPassDescriptor());
+    m_shaftMaskTarget->setRenderPassDescriptor(m_shaftMaskPass.get());
+    m_shaftMaskTarget->create();
+    m_shaftRaysTarget.reset(m_rhi->newTextureRenderTarget({QRhiColorAttachment(m_shaftRays.get())}));
+    m_shaftRaysPass.reset(m_shaftRaysTarget->newCompatibleRenderPassDescriptor());
+    m_shaftRaysTarget->setRenderPassDescriptor(m_shaftRaysPass.get());
+    m_shaftRaysTarget->create();
+    m_shaftSize = QSize(16, 16);
+    m_shaftSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                           QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_shaftSampler->create();
+    auto shaftBindings = [&](QRhiTexture *texture) {
+        std::unique_ptr<QRhiShaderResourceBindings> made(m_rhi->newShaderResourceBindings());
+        made->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, everyStage, m_frameUniforms.get()),
+                           QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, texture,
+                                                                     m_shaftSampler.get()),
+                           sunDepth});
+        made->create();
+        return made;
+    };
+    m_shaftRaysBindings = shaftBindings(m_shaftMask.get());
+    m_shaftAddBindings = shaftBindings(m_shaftRays.get());
+    auto shaftPipeline = [&](const QString &vertexShader, const QString &fragmentShader, const QRhiVertexInputLayout &layout,
+                             QRhiRenderPassDescriptor *pass, QRhiShaderResourceBindings *bindings) {
+        std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
+        made->setShaderStages({{QRhiShaderStage::Vertex, loadShader(vertexShader + QStringLiteral(".vert"))},
+                               {QRhiShaderStage::Fragment, loadShader(fragmentShader + QStringLiteral(".frag"))}});
+        made->setVertexInputLayout(layout);
+        made->setShaderResourceBindings(bindings);
+        made->setRenderPassDescriptor(pass);
+        made->setCullMode(QRhiGraphicsPipeline::None);
+        return made;
+    };
+    m_shaftSkyPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftsky"), skyLayout, m_shaftMaskPass.get(), ownBindings());
+    m_shaftTerrainPipeline = shaftPipeline(QStringLiteral("terrain"), QStringLiteral("shaftmask"), terrainLayout, m_shaftMaskPass.get(),
+                                           m_terrainBindings.get());
+    m_shaftBuildingPipeline = shaftPipeline(QStringLiteral("building"), QStringLiteral("shaftmask"), buildingLayout,
+                                            m_shaftMaskPass.get(), ownBindings());
+    m_shaftTreePipeline = shaftPipeline(QStringLiteral("tree"), QStringLiteral("shaftmask"), treeLayout, m_shaftMaskPass.get(), ownBindings());
+    m_shaftRaysPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftmarch"), skyLayout, m_shaftRaysPass.get(),
+                                        m_shaftRaysBindings.get());
+    m_shaftAddPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftadd"), skyLayout, renderTarget()->renderPassDescriptor(),
+                                       m_shaftAddBindings.get());
+    m_shaftAddPipeline->setSampleCount(sampleCount());
+    QRhiGraphicsPipeline::TargetBlend added;
+    added.enable = true;
+    added.srcColor = QRhiGraphicsPipeline::One;
+    added.dstColor = QRhiGraphicsPipeline::One;
+    added.srcAlpha = QRhiGraphicsPipeline::Zero;
+    added.dstAlpha = QRhiGraphicsPipeline::One;
+    m_shaftAddPipeline->setTargetBlends({added});
+    for (auto *made : {m_shaftSkyPipeline.get(), m_shaftTerrainPipeline.get(), m_shaftBuildingPipeline.get(), m_shaftTreePipeline.get(),
+                       m_shaftRaysPipeline.get(), m_shaftAddPipeline.get()})
+        made->create();
     m_sunTrees = sunPipeline(QStringLiteral("tree"), treeLayout);
     m_treeOutlinePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treeOutlinePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeoutline.vert"))},
@@ -967,6 +1169,28 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_groundBirdPipeline->setDepthWrite(true);
     m_groundBirdPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_groundBirdPipeline->create();
+    m_leafPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_leafPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("leaf.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_leafPipeline->setVertexInputLayout(grassLayout);
+    m_leafPipeline->setShaderResourceBindings(ownBindings());
+    m_leafPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_leafPipeline->setSampleCount(sampleCount());
+    m_leafPipeline->setDepthTest(true);
+    m_leafPipeline->setDepthWrite(true);
+    m_leafPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_leafPipeline->create();
+    m_animalPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_animalPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("animal.vert"))},
+                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+    m_animalPipeline->setVertexInputLayout(grassLayout);
+    m_animalPipeline->setShaderResourceBindings(ownBindings());
+    m_animalPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    m_animalPipeline->setSampleCount(sampleCount());
+    m_animalPipeline->setDepthTest(true);
+    m_animalPipeline->setDepthWrite(true);
+    m_animalPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_animalPipeline->create();
     QRhiVertexInputLayout gullLayout;
     gullLayout.setBindings({{sizeof(GpuShapes::Vertex)}});
     gullLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(GpuShapes::Vertex, x)},
@@ -1204,6 +1428,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // A steady breeze from the west-south-west, by the wall clock: the grass moves while you stand still too.
     const QVector2D windWay = QVector2D(0.85f, -0.53f).normalized();
     uniforms.birds = m_birds;
+    uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);
@@ -1486,12 +1711,72 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->endPass();
     }
 
+    // Sun shafts, only looking towards a low sun (as shaftStrength() and
+    // shaftPhase() in shafts.glsl).
+    const QVector3D forwardFlat = QVector3D(forward.x(), 0.0f, forward.z()).normalized();
+    const QVector3D sunFlat = QVector3D(frame.toSun.x(), 0.0f, frame.toSun.z()).normalized();
+    const float sunElevationDeg = qRadiansToDegrees(std::asin(std::clamp(frame.toSun.normalized().y(), -1.0f, 1.0f)));
+    const bool shafts = sunShadows && QVector3D::dotProduct(forwardFlat, sunFlat) > 0.0f && sunElevationDeg > 0.5f
+        && sunElevationDeg < 48.0f;
+    const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
+    if (shafts) {
+        const QSize shaftSize(std::max(16, pixels.width() / 4), std::max(16, pixels.height() / 4));
+        if (shaftSize != m_shaftSize) {
+            m_shaftSize = shaftSize;
+            for (QRhiTexture *texture : {m_shaftMask.get(), m_shaftRays.get()}) {
+                texture->setPixelSize(shaftSize);
+                texture->create();
+            }
+            m_shaftMaskTarget->create();
+            m_shaftRaysTarget->create();
+            m_shaftRaysBindings->create();
+            m_shaftAddBindings->create();
+        }
+        const QRhiViewport shaftView(0.0f, 0.0f, static_cast<float>(shaftSize.width()), static_cast<float>(shaftSize.height()));
+        commands->beginPass(m_shaftMaskTarget.get(), Qt::black, {1.0f, 0}, updates);
+        updates = nullptr;
+        commands->setViewport(shaftView);
+        commands->setGraphicsPipeline(m_shaftSkyPipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+        if (m_terrainIndexCount > 0) {
+            commands->setGraphicsPipeline(m_shaftTerrainPipeline.get());
+            commands->setShaderResources();
+            const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
+            commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+            for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
+                commands->drawIndexed(count, 1, first);
+        }
+        if (m_buildingVertexCount > 0) {
+            commands->setGraphicsPipeline(m_shaftBuildingPipeline.get());
+            commands->setShaderResources();
+            const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
+            commands->setVertexInput(0, 1, &buildingInput);
+            for (const auto &[first, count] : pickBuildings(frame, projection * frame.view))
+                commands->draw(count, 1, first);
+        }
+        if (!pickedTrees.isEmpty()) {
+            commands->setGraphicsPipeline(m_shaftTreePipeline.get());
+            commands->setShaderResources();
+            drawTrees(commands, m_nearTrees, true);
+            drawTrees(commands, m_farTrees, false);
+        }
+        commands->endPass();
+        commands->beginPass(m_shaftRaysTarget.get(), Qt::black, {1.0f, 0});
+        commands->setViewport(shaftView);
+        commands->setGraphicsPipeline(m_shaftRaysPipeline.get());
+        commands->setShaderResources(m_shaftRaysBindings.get());
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+        commands->endPass();
+    }
+
     commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0}, updates);
     commands->setViewport({0.0f, 0.0f, static_cast<float>(pixels.width()), static_cast<float>(pixels.height())});
 
     commands->setGraphicsPipeline(m_skyPipeline.get());
     commands->setShaderResources();
-    const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
     commands->setVertexInput(0, 1, &sky);
     commands->draw(6);
 
@@ -1568,6 +1853,27 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 2, birdInput);
         commands->draw(m_gullVertexCount, m_groundBirdCount);
     }
+    if (m_leafCount > 0) {
+        commands->setGraphicsPipeline(m_leafPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput leafInput[] = {{m_leafShape.get(), 0}, {m_leafInstances.get(), 0}};
+        commands->setVertexInput(0, 2, leafInput);
+        commands->draw(m_leafVertexCount, m_leafCount);
+    }
+    if (m_animalFirstInstance.at(3) > 0) {
+        commands->setGraphicsPipeline(m_animalPipeline.get());
+        commands->setShaderResources();
+        for (std::size_t species = 0; species < 3; ++species) {
+            const quint32 herd = m_animalFirstInstance.at(species + 1) - m_animalFirstInstance.at(species);
+            if (herd == 0)
+                continue;
+            const QRhiCommandBuffer::VertexInput animalInput[] = {
+                {m_animalShape.get(), 0},
+                {m_animalInstances.get(), m_animalFirstInstance.at(species) * static_cast<quint32>(sizeof(RaceView::GpuGrass))}};
+            commands->setVertexInput(0, 2, animalInput);
+            commands->draw(m_animalFirstVertex.at(species + 1) - m_animalFirstVertex.at(species), herd, m_animalFirstVertex.at(species));
+        }
+    }
     if (m_nearTreeTotal > 0 && m_treeShadowVertexCount > 0) {
         commands->setGraphicsPipeline(m_treeShadowPipeline.get());
         commands->setShaderResources();
@@ -1597,20 +1903,18 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &panelInput);
         commands->draw(panelCount);
     }
-    const auto shaftCount = static_cast<quint32>(m_view->gpuLightShaftVertices());
-    if (riderCount > shadowCount + shaftCount) {
+    if (riderCount > shadowCount) {
         commands->setGraphicsPipeline(m_riderPipeline.get());
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
-        commands->draw(riderCount - shadowCount - shaftCount, 1, shadowCount);
+        commands->draw(riderCount - shadowCount, 1, shadowCount);
     }
-    if (shaftCount > 0) {
-        commands->setGraphicsPipeline(m_lightPipeline.get());
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput shaftInput(m_riderVertices.get(), 0);
-        commands->setVertexInput(0, 1, &shaftInput);
-        commands->draw(shaftCount, 1, riderCount - shaftCount);
+    if (shafts) {
+        commands->setGraphicsPipeline(m_shaftAddPipeline.get());
+        commands->setShaderResources(m_shaftAddBindings.get());
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
     }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());
