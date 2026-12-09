@@ -1542,7 +1542,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.originEye = {static_cast<float>(frame.originMap.x()), static_cast<float>(frame.originMap.y()),
                           static_cast<float>(frame.eyeMap.x()), static_cast<float>(frame.eyeMap.y())};
     // Thicker on a grey or rainy day, thickest in the morning mist.
-    const float hazeM = kHazeM * (1.0f - 0.3f * frame.weather.w() - 0.2f * frame.weather.y()) * (1.0f - 0.6f * frame.weather.z());
+    const float hazeM = kHazeM * (1.0f - 0.3f * frame.weather.w() - 0.35f * frame.weather.y()) * (1.0f - 0.6f * frame.weather.z());
     uniforms.params = {static_cast<float>(frame.originElevationM), kElevationScale, kEarthRadiusM, hazeM};
     // The haze takes on the sky's colour at its horizon, a little of it; the mist is paler.
     const float pale = 0.5f * frame.weather.z();

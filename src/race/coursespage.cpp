@@ -368,7 +368,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     weatherRow->setSpacing(4);
     const QString savedWeather = AppSettings::read(settings, Keys::Weather);
     const std::array<std::pair<QString, QString>, 4> weathers{{
-        {QStringLiteral("random"), tr("Random: each course has its own weather each day, most days fair")},
+        {QStringLiteral("random"), tr("Random: each course has its own weather each day, most days sunny")},
         {QStringLiteral("fair"), tr("Sunny")},
         {QStringLiteral("grey"), tr("Overcast")},
         {QStringLiteral("rain"), tr("Rain")},

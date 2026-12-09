@@ -111,6 +111,8 @@ void main()
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
     colour *= 1.0 - 0.12 * frame.weather.x;
+    if (frame.weather.y > 0.0)
+        colour = mix(colour, colour * 0.7 + frame.skyHorizon.rgb * 0.35, 0.4 * frame.weather.y * rainHits(vMap, 0.35, pixelM, frame.wind.x * 1.2));
     if (forest > 0.0)
         colour = mix(colour, forestCanopy(colour, vMap, pixelM, vDistance, conifer), forest);
     // Along the road (alpha: metres over the road beneath, 128 level, four

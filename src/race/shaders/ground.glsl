@@ -188,3 +188,27 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     painted.b = mix(painted.b, min(painted.b, 0.55 * painted.g), teal);
     return painted;
 }
+
+// Raindrops landing on the ground at \a map (metres): a small ring that
+// spreads and fades where each drop hits, about a third of the cells hit at once.
+// \a cellM sets how far apart drops land; 0..1, shown only where a cell spans
+// a few pixels.
+float rainHits(vec2 map, float cellM, float pixelM, float seconds)
+{
+    float shown = 1.0 - smoothstep(cellM * 0.08, cellM * 0.25, pixelM);
+    if (shown <= 0.0)
+        return 0.0;
+    vec2 scaled = map / cellM;
+    vec2 cell = floor(scaled);
+    vec2 within = fract(scaled) - 0.5;
+    float seed = hash12(cell + 17.0);
+    float clock = seconds * (1.1 + 0.5 * seed) + seed * 7.0;
+    float life = fract(clock);
+    // Each landing somewhere new in the cell, and only some cells at a time.
+    vec2 drop = cell + floor(clock) * vec2(3.7, 1.3);
+    float landing = step(hash12(drop + 5.0), 0.3);
+    vec2 centre = (vec2(hash12(drop + 3.0), hash12(drop + 9.0)) - 0.5) * 0.6;
+    float reach = 0.04 + 0.3 * sqrt(life);
+    float ring = landing * (1.0 - smoothstep(0.0, 0.035, abs(length(within - centre) - reach)));
+    return ring * (1.0 - life) * (1.0 - life) * shown;
+}
