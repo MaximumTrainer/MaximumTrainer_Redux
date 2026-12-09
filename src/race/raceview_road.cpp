@@ -2298,12 +2298,25 @@ bool RaceView::pavementBeside(double distance, int side) const
         && ((paved(stretch - 1) && (paved(stretch - 2) || paved(stretch + 1))) || (paved(stretch + 1) && paved(stretch + 2)));
 }
 
+double RaceView::pavementWidthBeside(double distance, int side) const
+{
+    if (!pavementBeside(distance, side))
+        return 0.0;
+    constexpr double kStretchM = 20.0;
+    return townStretchRoomM(static_cast<qint64>(std::floor(distance / kStretchM)), side);
+}
+
 bool RaceView::townStretchBeside(qint64 stretch, int side) const
+{
+    return townStretchRoomM(stretch, side) >= 0.0;
+}
+
+double RaceView::townStretchRoomM(qint64 stretch, int side) const
 {
     const RaceCourse &course = m_race->course();
     const RaceScenery::Surroundings *land = course.surroundings();
     if (!land)
-        return false;
+        return -1.0;
     const double firstDistance = -kStartGridM - kLeadInM;
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
     constexpr double kStretchM = 20.0;
@@ -2324,10 +2337,25 @@ bool RaceView::townStretchBeside(qint64 stretch, int side) const
     const bool pavement = land->coverAt(beside(start + kStretchM / 2, kRoadHalfWidthM + 6.0)) == Cover::Town
         && (land->nearBuilding(beside(start + 5.0, kRoadHalfWidthM + 9.0), kHouseReachM)
             || land->nearBuilding(beside(start + 15.0, kRoadHalfWidthM + 9.0), kHouseReachM));
+    double roomM = -1.0;
+    if (pavement) {
+        // Map houses stand where they stand: on a tight bend the pavement
+        // narrows to the wall rather than run into it.
+        roomM = 0.0;
+        for (const double widthM : {kPavementM, 2.0, 1.4, 0.9}) {
+            bool clear = true;
+            for (int step = 0; clear && step <= 8; ++step)
+                clear = !land->nearBuilding(beside(start + step * kStretchM / 8.0, kRoadHalfWidthM + widthM), 0.2);
+            if (clear) {
+                roomM = widthM;
+                break;
+            }
+        }
+    }
     if (m_pavementStretches.size() > 20000)
         m_pavementStretches.clear();
-    m_pavementStretches.insert(key, pavement);
-    return pavement;
+    m_pavementStretches.insert(key, roomM);
+    return roomM;
 }
 
 const QVector<RaceView::GpuProp> &RaceView::gpuProps() const
@@ -2611,7 +2639,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 vergeReach[index * 2 + column] = std::min(vergeReach.at(index * 2 + column),
                                                           std::max(kRoadHalfWidthM, bendReach.at(other * 2 + column) + kNarrowingPerM * apartM));
         }
-    auto pavementAt = [&](double distance, int side) { return pavementBeside(distance, side); };
+    auto pavementAt = [&](double distance, int side) { return pavementWidthBeside(distance, side); };
     // Where the centre line stops for a word painted across it (sorted along the road).
     QVector<QPair<double, double>> centreGaps;
     for (const RoadWord &word : roadWords(yourDistance - kCameraBackM - 10.0, yourDistance + 230.0))
@@ -2709,11 +2737,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         constexpr double kPavementStretchM = 20.0;
         inStretches(kPavementStretchM, [&](const Station &from, const Station &to, double middle) {
             for (const int side : {-1, 1}) {
-                if (!pavementAt(middle, side))
+                const double pavementM = pavementAt(middle, side);
+                if (pavementM <= 0.0)
                     continue;
                 QColor paving = fade(QColor(0xc4, 0xbd, 0xae), kHaze, haze * 0.6);
                 paving.setAlpha(253);
-                quad(from, to, side * (kRoadHalfWidthM + 0.15), side * (kRoadHalfWidthM + kPavementM), kKerbM, paving);
+                quad(from, to, side * (kRoadHalfWidthM + 0.15), side * (kRoadHalfWidthM + pavementM), kKerbM, paving);
                 const QColor kerbColour = fade(QColor(0xd8, 0xd3, 0xc8), kHaze, haze * 0.6);
                 quad(from, to, side * kRoadHalfWidthM, side * (kRoadHalfWidthM + 0.15), kKerbM + 0.005, kerbColour);
                 const double edge = side * kRoadHalfWidthM;
@@ -3179,7 +3208,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             && !(land && (land->coverAt(onMap) == Cover::Water || land->nearBuilding(onMap, 0.8)
                                           || land->barrierAt(lapAlong, side > 0) != RaceScenery::Surroundings::Barrier::None));
                         if (spot.there) {
-                            const bool onPavement = outM <= kRoadHalfWidthM + kPavementM && pavementBeside(spot.along, side);
+                            const bool onPavement = outM <= kRoadHalfWidthM + pavementWidthBeside(spot.along, side);
                             // On the verge's bank, which falls (or rises) to the ground beside the road.
                             const double roadM = course.elevationAt(std::clamp(spot.along, firstDistance, lastDistance));
                             const double standM = land && !onPavement

@@ -457,8 +457,10 @@ private:
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
     bool pavementBeside(double distance, int side) const;
+    double pavementWidthBeside(double distance, int side) const;   // 0 where there is none
     bool townStretchBeside(qint64 stretch, int side) const;   // town and houses beside this 20 m stretch
-    mutable QHash<qint64, bool> m_pavementStretches;   // by 20 m stretch and side
+    double townStretchRoomM(qint64 stretch, int side) const;  // < 0 out of town, else the pavement's width
+    mutable QHash<qint64, double> m_pavementStretches;   // by 20 m stretch and side
     double gapM(int riderIndex) const;
     bool sprinting(int riderIndex) const;             // metres ahead of you (negative: behind)
     QPointF routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin = 28.0) const;
