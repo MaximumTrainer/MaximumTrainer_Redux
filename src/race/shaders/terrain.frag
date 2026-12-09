@@ -4,6 +4,7 @@ layout(location = 1) in float vDistance;
 layout(location = 2) in vec2 vMap;
 layout(location = 3) in vec4 vSunMap;
 layout(location = 4) in vec3 vNormal;
+layout(location = 5) in float vUp;
 layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D cover;
 layout(binding = 3) uniform sampler2D coverNormals;
@@ -12,6 +13,24 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "noise.glsl"
 #include "ground.glsl"
 #include "toon.glsl"
+
+// A dry-stone retaining wall, as the steep cuts and banks along an alpine
+// road are faced: courses of pale limestone blocks, each its own shade,
+// with dark joints, laid level whatever the face's lean.
+vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
+{
+    vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
+    float alongM = dot(map, across);
+    float course = floor(up / 0.55);
+    vec2 block = vec2(floor((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), course);
+    vec2 within = vec2(fract((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), fract(up / 0.55));
+    vec3 stone = vec3(0.71, 0.68, 0.6) * (0.82 + 0.3 * hash12(block + 7.7));
+    stone = mix(stone, stone * vec3(1.02, 0.97, 0.88), step(0.7, hash12(block + 1.9)));
+    stone = mix(stone, vec3(0.64, 0.61, 0.54), smoothstep(0.06, 0.25, pixelM));
+    float jointShown = 1.0 - smoothstep(0.03, 0.08, pixelM);
+    float joint = max(1.0 - smoothstep(0.0, 0.07, within.y), 1.0 - smoothstep(0.0, 0.05, min(within.x, 1.0 - within.x)));
+    return mix(stone, stone * 0.55, joint * jointShown);
+}
 
 void main()
 {
@@ -22,6 +41,16 @@ void main()
     vec3 normal = normalize(vNormal);
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
-    colour = sunShaded(toonColour(groundDetail(colour, vMap, pixelM)), mix(1.0, sunLit(vSunMap), sunny));
+    colour = groundDetail(colour, vMap, pixelM);
+    // Where the road was cut in or built up (alpha 254), what is too steep to stand is a wall.
+    if (vColour.a > 0.5 && vColour.a < 0.999) {
+        // The cut's mask is a corner's; a ragged noise edge keeps the
+        // grid's triangles out of the rock's outline.
+        float cut = smoothstep(0.55, 0.45, normal.y) * clamp((1.0 - vColour.a) * 255.0, 0.0, 1.0);
+        float wall = smoothstep(0.45, 0.6, cut + 0.3 * (valueNoise(vMap / 2.3 + vec2(0.0, vUp * 0.4)) - 0.5));
+        if (wall > 0.0)
+            colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
+    }
+    colour = sunShaded(toonColour(colour), mix(1.0, sunLit(vSunMap), sunny));
     fragColour = vec4(aerial(colour, vDistance), 1.0);
 }

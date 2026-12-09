@@ -4,6 +4,7 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 colour;     // alpha: part * 16 (0 body, 1 head, 2 tail) after species * 64; white takes the coat
 layout(location = 3) in vec4 home;       // map metres east, north; ground elevation; species + its own seed (fraction)
 layout(location = 4) in vec4 coat;       // alpha below 0.9: patched black and white
+layout(location = 5) in vec2 slope;      // the ground's rise a metre east and north there
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec4 vSunMap;
@@ -73,7 +74,7 @@ void main()
     }
     vec2 placed = here + right * body.x + heading * body.z;
     vec2 eyeTo = placed - frame.originEye.zw;
-    float up = (home.z - frame.params.x) * frame.params.y - dot(eyeTo, eyeTo) / (2.0 * frame.params.z) + body.y;
+    float up = (home.z + dot(slope, here - home.xy) - frame.params.x) * frame.params.y - dot(eyeTo, eyeTo) / (2.0 * frame.params.z) + body.y;
     vec3 world = vec3(placed.x - frame.originEye.x, up, -(placed.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vec2 normalMap = right * bodyNormal.x + heading * bodyNormal.z;

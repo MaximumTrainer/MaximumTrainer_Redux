@@ -39,10 +39,11 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
         ? QRectF(sampleAt(fine, 0, 0), sampleAt(fine, fine.cols - 1, fine.rows - 1))
         : QRectF();
     std::array<QVector<quint32>, kLevels> levelIndices;
+    constexpr int kFineCellsABenchTile = RaceScenery::Surroundings::kBenchTileCells / 4;
 
     // The fine grid's colour comes from its cover picture in the shader; the
     // light from the sun of the moment on each corner's normal.
-    auto addGrid = [&](const Grid &grid, bool isFine) {
+    auto addGrid = [&](const Grid &grid, bool isFine, bool givesWayToBench, bool isBench = false) {
         if (grid.cols < 2 || grid.rows < 2)
             return;
         const auto first = static_cast<quint32>(mesh.vertices.size());
@@ -51,7 +52,9 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 const QPointF map = sampleAt(grid, col, row);
                 quint32 rgba = packRgb(land.unlitColourAt(map)) & 0x00ffffffU;   // alpha 0: a coarse corner
                 if (isFine)
-                    rgba |= 0xff000000U;
+                    rgba |= isBench && std::abs(land.heightAt(map) - land.unbenchedHeightAt(map)) > 1.0
+                        ? 0xfe000000U   // 254: cut or built up for the road
+                        : 0xff000000U;
                 mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()),
                                       static_cast<float>(land.heightAt(map)), rgba, normalAt(land, map, grid.step)});
             }
@@ -129,6 +132,8 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                             if (!isFine && !fineArea.isNull()
                                 && fineArea.contains(sampleAt(grid, col, row) + QPointF(grid.step / 2, grid.step / 2)))
                                 continue;
+                            if (givesWayToBench && land.hasBenchTile(col / kFineCellsABenchTile, row / kFineCellsABenchTile))
+                                continue;
                             out.append({corner(col, row), corner(nextCol, row), corner(nextCol, nextRow),
                                         corner(col, row), corner(nextCol, nextRow), corner(col, nextRow)});
                         }
@@ -148,13 +153,23 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                         }
                         out.append({corner(colA, rowA), corner(colB, rowB), top + 1, corner(colA, rowA), top + 1, top});
                     };
+                    // None along a cell the bench draws instead: its top ran
+                    // straight between corners 20 m apart, over a road that
+                    // crossed the edge between them.
+                    auto benched = [&](int col, int row) {
+                        return givesWayToBench && land.hasBenchTile(col / kFineCellsABenchTile, row / kFineCellsABenchTile);
+                    };
                     for (qsizetype c = 0; c + 1 < cols.size(); ++c) {
-                        skirt(cols.at(c), row0, cols.at(c + 1), row0);
-                        skirt(cols.at(c), row1, cols.at(c + 1), row1);
+                        if (!benched(cols.at(c), row0))
+                            skirt(cols.at(c), row0, cols.at(c + 1), row0);
+                        if (!benched(cols.at(c), row1 - 1))
+                            skirt(cols.at(c), row1, cols.at(c + 1), row1);
                     }
                     for (qsizetype r = 0; r + 1 < rows.size(); ++r) {
-                        skirt(col0, rows.at(r), col0, rows.at(r + 1));
-                        skirt(col1, rows.at(r), col1, rows.at(r + 1));
+                        if (!benched(col0, rows.at(r)))
+                            skirt(col0, rows.at(r), col0, rows.at(r + 1));
+                        if (!benched(col1 - 1, rows.at(r)))
+                            skirt(col1, rows.at(r), col1, rows.at(r + 1));
                     }
                 }
                 if (tileIndices.front().isEmpty())
@@ -170,8 +185,15 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 mesh.tiles.append(tile);
             }
     };
-    addGrid(coarse, false);
-    addGrid(fine, true);
+    addGrid(coarse, false, false);
+    addGrid(fine, true, true);
+    // Along the road, the bench grid's tiles in the fine one's place.
+    const Grid bench = land.benchGrid();
+    for (const QPoint &tile : land.benchTiles())
+        addGrid({bench.x0 + tile.x() * RaceScenery::Surroundings::kBenchTileCells * bench.step,
+                 bench.y0 + tile.y() * RaceScenery::Surroundings::kBenchTileCells * bench.step, bench.step,
+                 RaceScenery::Surroundings::kBenchTileCells + 1, RaceScenery::Surroundings::kBenchTileCells + 1},
+                true, false, true);
     // One index list: the first level's, then the second's, then the third's.
     for (int level = 0; level < kLevels; ++level) {
         const auto offset = static_cast<quint32>(mesh.indices.size());

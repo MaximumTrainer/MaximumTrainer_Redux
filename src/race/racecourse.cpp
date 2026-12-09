@@ -99,6 +99,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         surroundings->placeShopfronts(road);
         surroundings->keepRoadDry(road);
         surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
+        surroundings->benchRoad(road, roadHeights);
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }
     QVector<ClimbName> names;

@@ -7,6 +7,7 @@ layout(location = 1) out float vDistance;
 layout(location = 2) out vec2 vMap;
 layout(location = 3) out vec4 vSunMap;
 layout(location = 4) out vec3 vNormal;
+layout(location = 5) out float vUp;          // drawn metres up, for what is laid in courses
 #include "frame.glsl"
 #include "shadowspace.glsl"
 void main()
@@ -31,6 +32,7 @@ void main()
     }
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vColour = colour;
+    vUp = (mapPosition.z - frame.params.x) * frame.params.y;
     vDistance = length(fromEye);
     vMap = mapPosition.xy;
     // A slope turning from the sun meets its rays at a graze, where the

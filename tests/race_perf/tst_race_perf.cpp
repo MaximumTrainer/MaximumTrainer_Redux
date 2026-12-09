@@ -20,11 +20,13 @@
 #include <QRandomGenerator>
 #include <QTest>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "powerzones.h"
 #include "racebot.h"
 #include "racecourse.h"
+#include "racescenery.h"
 #include "racesimulation.h"
 #include "raceview.h"
 
@@ -171,6 +173,64 @@ private slots:
             QVERIFY2(ratio <= budget, qPrintable(QStringLiteral("%1 costs %2 x the reference work, budget %3")
                                                      .arg(QString::fromLatin1(QTest::currentDataTag()))
                                                      .arg(ratio, 0, 'f', 2).arg(budget, 0, 'f', 2)));
+    }
+
+    // Not a cost, but drawn from the same lists: what stands on the ground
+    // stands on it. Nothing is buried under the ground as drawn, and away
+    // from the road (where no verge bank is drawn over it) nothing floats.
+    void standsOnTheGround_data() {
+        QTest::addColumn<QString>("courseId");
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
+            QTest::newRow(id) << QString::fromLatin1(id);
+    }
+
+    void standsOnTheGround() {
+        QFETCH(QString, courseId);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        if (!course || !course->surroundings())
+            QFAIL("no course or no surroundings");
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        const RaceScenery::Surroundings *land = course->surroundings();
+        const RaceCourse::Point origin = course->points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        QVector<QPointF> route;
+        for (const RaceCourse::Point &point : course->points())
+            route.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0));
+        constexpr double kToleranceM = 0.3;
+        constexpr double kClearOfVergeM = 20.0;
+        QStringList wrong;
+        auto check = [&](const char *what, double eastM, double northM, double elevationM) {
+            const QPointF at(eastM, northM);
+            const double groundM = land->heightAt(at);
+            if (elevationM < groundM - kToleranceM)
+                wrong.append(QStringLiteral("%1 at (%2, %3) %4 m under").arg(QLatin1String(what)).arg(eastM, 0, 'f', 0).arg(northM, 0, 'f', 0)
+                                 .arg(groundM - elevationM, 0, 'f', 1));
+            else if (elevationM > groundM + kToleranceM && RaceScenery::distanceToRoute(route, at) > kClearOfVergeM)
+                wrong.append(QStringLiteral("%1 at (%2, %3) %4 m over").arg(QLatin1String(what)).arg(eastM, 0, 'f', 0).arg(northM, 0, 'f', 0)
+                                 .arg(elevationM - groundM, 0, 'f', 1));
+        };
+        for (const RaceView::GpuTree &tree : view.gpuTrees())
+            check("tree", tree.eastM, tree.northM, tree.elevationM);
+        const QVector<RaceView::GpuGrass> &grass = view.gpuGrass();
+        for (qsizetype index = 0; index < grass.size(); index += 37)
+            check("tuft", grass.at(index).eastM, grass.at(index).northM, grass.at(index).elevationM);
+        // Nor any tuft on a face the ground's shading draws as rock: its
+        // slope taken as the shading takes it, across a bench cell.
+        constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;
+        constexpr double kRockSlope = 0.9;
+        for (const RaceView::GpuGrass &tuft : grass) {
+            const QPointF at(tuft.eastM, tuft.northM);
+            const double east = land->heightAt(at + QPointF(kCellM, 0.0)) - land->heightAt(at - QPointF(kCellM, 0.0));
+            const double north = land->heightAt(at + QPointF(0.0, kCellM)) - land->heightAt(at - QPointF(0.0, kCellM));
+            if (std::hypot(east, north) / (2.0 * kCellM) > kRockSlope)
+                wrong.append(QStringLiteral("tuft on rock at (%1, %2)").arg(at.x(), 0, 'f', 0).arg(at.y(), 0, 'f', 0));
+        }
+        for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
+            check("animal", animal.eastM, animal.northM, animal.elevationM);
+        for (qsizetype index = 0; index < std::min<qsizetype>(wrong.size(), 12); ++index)
+            qInfo().noquote() << wrong.at(index);
+        QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 off the ground").arg(wrong.size())));
     }
 };
 

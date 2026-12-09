@@ -263,7 +263,15 @@ public:
     /// Cows, sheep and goats out in the fields (a GpuGrass each: heightM the
     /// species, 0 cow, 1 sheep, 2 goat, plus its own seed as the fraction;
     /// rgba its coat, alpha below 255 patched black and white).
-    const QVector<GpuGrass> &gpuAnimals() const;
+    /// A grazing animal: its spot, the ground's height and slope there (rise
+    /// a metre east and north, so it keeps its feet on it as it wanders),
+    /// species + its own seed, and its coat.
+    struct GpuAnimal {
+        float eastM, northM, elevationM, kind;
+        quint32 rgba;
+        float slopeEast, slopeNorth;
+    };
+    const QVector<GpuAnimal> &gpuAnimals() const;
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
@@ -355,7 +363,7 @@ private:
     mutable QVector<GpuGrass> m_gpuButterflies;
     mutable QVector<GpuGrass> m_gpuGroundBirds;
     mutable QVector<GpuGrass> m_gpuLeaves;
-    mutable QVector<GpuGrass> m_gpuAnimals;
+    mutable QVector<GpuAnimal> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
     /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.
@@ -386,6 +394,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<QPointF> m_landmarkFacing;      // the way a sign's riders come: the leg up to a hairpin
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
     bool m_courseLoading = false;
@@ -434,6 +443,7 @@ private:
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
     bool pavementBeside(double distance, int side) const;
+    bool townStretchBeside(qint64 stretch, int side) const;   // town and houses beside this 20 m stretch
     mutable QHash<qint64, bool> m_pavementStretches;   // by 20 m stretch and side
     double gapM(int riderIndex) const;
     bool sprinting(int riderIndex) const;             // metres ahead of you (negative: behind)
