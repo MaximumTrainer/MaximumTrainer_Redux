@@ -316,9 +316,9 @@ struct DayLight {
     double sunElevationDeg;
 };
 
-// Long summer days, so early and late riders see the sun: up at 5:45, down
+// Long summer days, so early and late riders see the sun: up at 5:15, down
 // at 20:00, the sky's colours keyed to each.
-constexpr double kSunriseHour = 5.75;
+constexpr double kSunriseHour = 5.25;
 constexpr double kSunsetHour = 20.0;
 
 DayLight dayLightAt(double hour)
