@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -330,7 +331,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_botCount->setObjectName(QStringLiteral("coursesBotCount"));
     m_botCount->setRange(1, RaceBot::kMaxBots);
     m_botCount->setValue(AppSettings::read(settings, Keys::Bots));
-    m_botCount->setMinimumWidth(100);
+    m_botCount->setMinimumWidth(120);
     auto wattsPerKgBox = [this](const QString &objectName, double value) {
         auto *box = new QDoubleSpinBox(this);
         box->setObjectName(objectName);
@@ -339,7 +340,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         box->setSingleStep(0.1);
         box->setSuffix(tr(" W/kg"));
         box->setValue(value);
-        box->setMinimumWidth(100);
+        box->setMinimumWidth(120);
         return box;
     };
     m_minWattsPerKg = wattsPerKgBox(QStringLiteral("coursesMinWkg"), AppSettings::read(settings, Keys::MinWattsPerKg));
@@ -349,26 +350,37 @@ CoursesPage::CoursesPage(QWidget *parent)
     rangeRow->addWidget(new QLabel(tr("to"), this));
     rangeRow->addWidget(m_maxWattsPerKg);
     rangeRow->addStretch(1);
-    auto *countRow = new QHBoxLayout();
-    countRow->addWidget(m_botCount);
-    countRow->addStretch(1);
-    settingsForm->addRow(tr("Bots"), countRow);
-    settingsForm->addRow(tr("Bot strength"), rangeRow);
     m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
     m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
     m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
                                        "at 60 % of FTP a 3.0 W/kg bot rides 1.8 W/kg. "
                                        "Off, the bots ride their own steady pace."));
     m_botsFollowWorkout->setChecked(AppSettings::read(settings, Keys::BotsFollowWorkout));
-    settingsForm->addRow(QString(), m_botsFollowWorkout);
+    // Only with a workout picked; it keeps its room so nothing moves.
+    QSizePolicy followPolicy = m_botsFollowWorkout->sizePolicy();
+    followPolicy.setRetainSizeWhenHidden(true);
+    m_botsFollowWorkout->setSizePolicy(followPolicy);
     m_botsFollowWorkout->setVisible(selectedWorkout() >= 0);
+    auto *countRow = new QHBoxLayout();
+    countRow->addWidget(m_botCount);
+    countRow->addSpacing(16);
+    countRow->addWidget(m_botsFollowWorkout);
+    countRow->addStretch(1);
+    auto *botsBox = new QGroupBox(tr("Bots"), this);
+    botsBox->setObjectName(QStringLiteral("coursesBotsBox"));
+    auto *botsForm = new QFormLayout(botsBox);
+    botsForm->addRow(tr("How many"), countRow);
+    botsForm->addRow(tr("Strength"), rangeRow);
+    auto *botsBoxRow = new QHBoxLayout();
+    botsBoxRow->addWidget(botsBox);
+    botsBoxRow->addStretch(1);
     // Kept as soon as it is picked, for every ride after, restarts included.
     auto *weatherGroup = new QButtonGroup(this);
     auto *weatherRow = new QHBoxLayout();
     weatherRow->setSpacing(4);
     const QString savedWeather = AppSettings::read(settings, Keys::Weather);
     const std::array<std::pair<QString, QString>, 4> weathers{{
-        {QStringLiteral("random"), tr("Random: each course has its own weather each day, most days fair")},
+        {QStringLiteral("random"), tr("Random: each course has its own weather each day, most days sunny")},
         {QStringLiteral("fair"), tr("Sunny")},
         {QStringLiteral("grey"), tr("Overcast")},
         {QStringLiteral("rain"), tr("Rain")},
@@ -395,8 +407,11 @@ CoursesPage::CoursesPage(QWidget *parent)
     if (!weatherGroup->checkedButton())
         weatherGroup->buttons().constFirst()->setChecked(true);
     weatherRow->addStretch(1);
-    settingsForm->addRow(tr("Weather"), weatherRow);
     layout->addLayout(settingsForm);
+    layout->addLayout(botsBoxRow);
+    auto *weatherForm = new QFormLayout();
+    weatherForm->addRow(tr("Weather"), weatherRow);
+    layout->addLayout(weatherForm);
     // Keep the range the right way round as either end is edited.
     connect(m_minWattsPerKg, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         if (m_maxWattsPerKg->value() < value) m_maxWattsPerKg->setValue(value);
