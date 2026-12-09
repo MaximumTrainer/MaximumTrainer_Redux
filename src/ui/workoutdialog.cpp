@@ -2092,8 +2092,8 @@ void WorkoutDialog::followRoadSlope() {
     m_freeRideGearTimer->start(1000);
 }
 
-// Past a course's finish the road goes on: more laps of a loop, or back the
-// way you came on a point-to-point road. Nothing more is recorded.
+// Past a course's finish the road goes on, for you and the bots: more laps of
+// a loop, or back the way you came on a point-to-point road. Nothing more is recorded.
 void WorkoutDialog::rideOnAfterCourse() {
     constexpr double kRideOnRoadM = 250000.0;
     if (!isCourseRide() || m_courseRidingOn || !m_race->youFinished())
@@ -3052,6 +3052,11 @@ void WorkoutDialog::showPostWorkoutPanel()
     });
     widgetPostWorkout->setProfileNote(m_profileNote);
     placePostWorkoutOverlays();
+    // Past a course's finish everyone rides on: the summary waits in its tab.
+    if (m_courseRidingOn || (isCourseRide() && m_race->youFinished())) {
+        minimizePostWorkoutPanel();
+        return;
+    }
     widgetPostWorkout->show();
     widgetPostWorkout->raise();
 }
@@ -3684,7 +3689,18 @@ void WorkoutDialog::stepRace() {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->riders().size()
                 << "in" << *finish << "s";
         achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
-        workoutOver();   // save, upload and show the summary, as for a workout
+        const int place = m_race->yourPosition();
+        const auto field = static_cast<int>(m_race->riders().size());
+        workoutOver();   // save and upload, as for a workout
+        // Nobody stops at the line: you and the bots ride on, the summary
+        // waiting in its tab at the bottom.
+        rideOnAfterCourse();
+        startRideOnClock();
+        m_raceView->setMessage(field > 1 ? tr("Finished %1 of %2 - riding on").arg(place).arg(field) : tr("Finished - riding on"));
+        QTimer::singleShot(8000, this, [this]() {
+            if (m_raceView)
+                m_raceView->setMessage(QString());
+        });
     }
     m_raceView->nextFrame();
 }

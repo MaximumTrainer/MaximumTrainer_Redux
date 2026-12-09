@@ -74,6 +74,7 @@ private slots:
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
     void race_finishersAreRankedByTime();
+    void race_everyoneRidesOnPastTheLine();
     void bots_sprintForTheLine();
     void bots_rideYourBikeAtAboutYourWeight();
     void youAtTheirPace_holdTheWheelsOnCentralPark();
@@ -529,6 +530,53 @@ void TstRace::race_finishersAreRankedByTime()
 
     const double minutes = *race.you().finishTimeSec / 60.0;
     QVERIFY2(minutes > 50.0 && minutes < 90.0, qPrintable(QString::number(minutes)));
+}
+
+// Past your finish nobody stops at the line: the bots ahead roll on ahead of
+// you, those behind still race to the line and then roll on, and the results stand.
+void TstRace::race_everyoneRidesOnPastTheLine()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    RaceSimulation race(course, QStringLiteral("You"), 70, 0, 0.30);
+    race.addBot(RaceBot(QStringLiteral("Slow"), 2.2, 70, 1));
+    race.addBot(RaceBot(QStringLiteral("Fast"), 4.0, 70, 2));
+    race.setYourPower(3.0 * 70);
+    while (!race.youFinished() && race.elapsedSec() < 3 * 3600)
+        race.step(0.5);
+    QVERIFY(race.youFinished());
+    const double finishM = course.totalDistanceM();
+    const double yourSec = *race.you().finishTimeSec;
+    QCOMPARE(race.yourPosition(), 2);
+
+    race.rideOn(course.endless(250000.0));
+    QVERIFY(!race.youFinished());
+    QCOMPARE(race.resultSec(0), std::optional<double>(yourSec));
+    QCOMPARE(race.finishLineM(), finishM);
+    const RaceSimulation::Rider &fast = race.riders().at(2);
+    QVERIFY2(fast.distanceM > finishM + 20.0, qPrintable(QString::number(fast.distanceM - finishM)));   // as far ahead as their lead
+    const double fastAt = fast.distanceM;
+    const double slowAt = race.riders().at(1).distanceM;
+    const double youAt = race.you().distanceM;
+    for (int tick = 0; tick < 120; ++tick) {
+        race.setYourPower(1.5 * 70);
+        race.step(0.5);
+    }
+    QVERIFY(race.riders().at(2).distanceM > fastAt + 100.0);   // the winner rides on, easy
+    QVERIFY(race.riders().at(1).distanceM > slowAt + 100.0);   // the last still racing
+    QVERIFY(race.you().distanceM > youAt + 100.0);
+    QCOMPARE(race.yourPosition(), 2);                           // the results stand
+    QCOMPARE(race.riders().at(race.standings().constFirst()).name, QStringLiteral("Fast"));
+    // The last bot finishes after you and rides on past the line.
+    for (int tick = 0; tick < 3600 * 2 && !race.riders().at(1).finishTimeSec; ++tick) {
+        race.setYourPower(1.5 * 70);
+        race.step(0.5);
+    }
+    QVERIFY(race.riders().at(1).finishTimeSec);
+    QVERIFY(*race.riders().at(1).finishTimeSec > yourSec);
+    QCOMPARE(race.yourPosition(), 2);
+    const double slowFinishedAt = race.riders().at(1).distanceM;
+    race.step(1.0);
+    QVERIFY(race.riders().at(1).distanceM > slowFinishedAt);
 }
 
 void TstRace::bots_sprintForTheLine()

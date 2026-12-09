@@ -72,9 +72,10 @@ public:
     /// Every bot rides at \a share of its own power (1 = its usual pace).
     void setBotEffort(double share) { m_botEffort = share; }
 
-    /// After the finish: you ride on, alone, along \a road (the course's
-    /// endless road: more laps, or back the way you came), from where you
-    /// stopped. The bots and every ghost stay behind.
+    /// After your finish: everyone rides on along \a road (the course's
+    /// endless road: more laps, or back the way you came). Bots who finished
+    /// before you are ahead by their lead and ride easy; the results stand
+    /// (resultSec()). Every ghost stays behind.
     void rideOn(RaceCourse road);
 
     /// Advance the race by \a dtSec of riding.
@@ -85,6 +86,10 @@ public:
     const Rider &you() const { return m_riders.constFirst(); }
     double elapsedSec() const { return m_elapsedSec; }
     bool youFinished() const { return you().finishTimeSec.has_value(); }
+    /// The time a rider finished in, if they have; yours too once you ride on.
+    std::optional<double> resultSec(int riderIndex) const;
+    /// Where the course finishes, also once the road goes on past it.
+    double finishLineM() const { return m_finishLineM; }
 
     /// Rider indexes in race order: finishers by time, then by distance.
     QVector<int> standings() const;
@@ -155,7 +160,12 @@ private:
     void steerYou(double dtSec);
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
+    // Out of the race: finished, until everyone rides on past the line.
+    bool outOfRace(const Rider &rider) const { return rider.finishTimeSec && !m_rollingOn; }
     std::optional<RaceGhost> m_bestRide;
+    double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
+    std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line
+    bool m_rollingOn = false;                // past your finish: everyone rides on, the results stand
     QHash<QString, RaceGhost> m_climbGhosts;
     QVector<ClimbEffort> m_climbEfforts;
     QVector<std::optional<double>> m_climbStartSec;   // per climb, once you pass its foot

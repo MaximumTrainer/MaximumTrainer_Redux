@@ -56,6 +56,7 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
                                double referenceCda)
     : m_course(std::move(course)), m_referenceCda(referenceCda)
 {
+    m_finishLineM = m_course.totalDistanceM();
     Rider you;
     you.name = std::move(yourName);
     you.isYou = true;
@@ -69,23 +70,39 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
 
 void RaceSimulation::rideOn(RaceCourse road)
 {
+    // Everyone rolls on past the line: those who finished before you are as
+    // far ahead as their lead (riding easy since), and the results stand.
+    constexpr double kEasyAfterLineMps = 7.0;
+    constexpr double kFurthestAheadM = 600.0;
     m_course = std::move(road);
-    Rider you = m_riders.constFirst();
+    Rider &you = m_riders.first();
+    m_yourResultSec = you.finishTimeSec;
     you.finishTimeSec.reset();
-    you.draftingBehind = -1;
     m_yourWheel = -1;
-    you.draftReduction = 0.0;
-    you.powerSaving = 0.0;
-    you.ridersSheltering = 0;
-    m_riders = {you};
-    m_bots.clear();
-    m_smoothedPowerW.resize(1);
-    m_smoothedSpeedMps.resize(1);
-    m_strongForSec.resize(1);
-    m_tuckingIn.resize(1);
+    for (int index = 1; index < m_riders.size(); ++index) {
+        Rider &rider = m_riders[index];
+        if (rider.finishTimeSec && m_yourResultSec) {
+            const double leadSec = std::max(0.0, *m_yourResultSec - *rider.finishTimeSec);
+            rider.distanceM = m_finishLineM + std::min(kFurthestAheadM, leadSec * kEasyAfterLineMps);
+            rider.speedMps = std::min(rider.speedMps, kEasyAfterLineMps + 2.0);
+        }
+    }
+    for (Rider &rider : m_riders) {
+        rider.draftingBehind = -1;
+        rider.draftReduction = 0.0;
+        rider.powerSaving = 0.0;
+        rider.ridersSheltering = 0;
+    }
+    m_rollingOn = true;
     m_bestRide.reset();
     m_climbGhosts.clear();
     m_climbStartSec.clear();
+}
+
+std::optional<double> RaceSimulation::resultSec(int riderIndex) const
+{
+    const Rider &rider = m_riders.at(riderIndex);
+    return rider.isYou && !rider.finishTimeSec ? m_yourResultSec : rider.finishTimeSec;
 }
 
 void RaceSimulation::setYourPower(double watts)
@@ -149,7 +166,7 @@ std::optional<double> RaceSimulation::groupCentreFor(int riderIndex) const
         const Rider &rider = m_riders.at(other);
         const double apart = std::abs(rider.distanceM - me.distanceM);
         // A bot never moves for you: it keeps to the bots around it.
-        if (other == riderIndex || rider.finishTimeSec || apart >= kBunchM || (!me.isYou && rider.isYou))
+        if (other == riderIndex || outOfRace(rider) || apart >= kBunchM || (!me.isYou && rider.isYou))
             continue;
         const double weight = 1.0 - apart / kBunchM;
         weighted += weight * rider.lateralM;
@@ -193,7 +210,7 @@ void RaceSimulation::updateDrafting()
         rider.ridersSheltering = 0;
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
-            if (&ahead == &rider || ahead.finishTimeSec)
+            if (&ahead == &rider || outOfRace(ahead))
                 continue;
             const double gap = ahead.distanceM - rider.distanceM;
             if (gap <= 0.0)
@@ -241,7 +258,7 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     QVector<int> wheelsAhead;
     for (int index = 0; index < m_riders.size(); ++index) {
         const double gapAhead = m_riders.at(index).distanceM - me.distanceM;
-        if (index != riderIndex && gapAhead > 0.0 && gapAhead <= kHoldRangeM && !m_riders.at(index).finishTimeSec
+        if (index != riderIndex && gapAhead > 0.0 && gapAhead <= kHoldRangeM && !outOfRace(m_riders.at(index))
             && !m_riders.at(index).isYou && inLine(riderIndex, index))
             wheelsAhead.append(index);
     }
@@ -325,7 +342,7 @@ void RaceSimulation::steerYou(double dtSec)
     Rider &me = m_riders[0];
     auto gapTo = [&](int index) { return m_riders.at(index).distanceM - me.distanceM; };
     auto usable = [&](int index) {
-        if (index <= 0 || index >= m_riders.size() || m_riders.at(index).finishTimeSec)
+        if (index <= 0 || index >= m_riders.size() || outOfRace(m_riders.at(index)))
             return false;
         const double gap = gapTo(index);
         return gap > kFromM && gap < kShelterSeekM;
@@ -357,7 +374,7 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
     // You and the bots ride through each other: a bot never swerves for you,
     // so the wheel you follow holds its line.
     const auto ignored = [&](int other) {
-        return other == riderIndex || m_riders.at(other).isYou || m_riders.at(other).finishTimeSec;
+        return other == riderIndex || m_riders.at(other).isYou || outOfRace(m_riders.at(other));
     };
     const auto isFree = [&](double lateral, double fromGapM, double toGapM) {
         for (int other = 0; other < m_riders.size(); ++other) {
@@ -465,7 +482,7 @@ void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
             const double gap = ahead.distanceM - me.distanceM;
-            if (other == riderIndex || ahead.finishTimeSec || gap <= kBikeLengthM || gap >= kShelterSeekM)
+            if (other == riderIndex || outOfRace(ahead) || gap <= kBikeLengthM || gap >= kShelterSeekM)
                 continue;
             const double score = gap + laneWeight * std::abs(ahead.lateralM - lane);
             if (score >= bestScore || !isFree(ahead.lateralM, 0.0, gap - 0.1))
@@ -509,24 +526,28 @@ void RaceSimulation::step(double dtSec)
         for (int index = 0; index < m_riders.size(); ++index)
             m_smoothedSpeedMps[index] = m_riders.at(index).speedMps;
     }
-    const double total = m_course.totalDistanceM();
+    const double total = m_finishLineM;
+    // Past the line a bot rides easy; you ride as you like.
+    constexpr double kEasyShareOfFtp = 0.55;
     for (int index = 0; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (rider.finishTimeSec)
+        if (outOfRace(rider))
             continue;
+        const bool pastLine = rider.finishTimeSec.has_value();
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
         double watts = rider.isYou ? m_yourPowerW
+            : pastLine             ? kEasyShareOfFtp * rider.ftpWattsPerKg * rider.riderKg
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!rider.isYou && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!rider.isYou && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;
             bool groupAhead = false;
             for (const Rider &other : std::as_const(m_riders)) {
                 const double gap = other.distanceM - rider.distanceM;
-                if (&other == &rider || other.finishTimeSec)
+                if (&other == &rider || outOfRace(other))
                     continue;
                 if (gap > -RacePhysics::kDraftRangeM && gap <= kBikeLengthM)
                     alone = false;
@@ -554,16 +575,20 @@ void RaceSimulation::step(double dtSec)
         rider.distanceM += rider.speedMps * dtSec;
         double after = rider.distanceM;
         double endSec = m_elapsedSec + dtSec;
-        if (rider.distanceM >= total) {
+        // Your finish counts once: riding on, you cross the line again on the next lap.
+        const bool crossesLine = !pastLine && before < total && rider.distanceM >= total && !(rider.isYou && m_yourResultSec);
+        if (crossesLine) {
             const double share = rider.speedMps > 0.0 ? (total - before) / (rider.speedMps * dtSec) : 1.0;
             rider.finishTimeSec = m_elapsedSec + std::clamp(share, 0.0, 1.0) * dtSec;
-            rider.distanceM = total;
-            after = total;
-            endSec = *rider.finishTimeSec;
+            if (!m_rollingOn) {
+                rider.distanceM = total;
+                after = total;
+                endSec = *rider.finishTimeSec;
+            }
         }
         if (rider.isYou)
             noteYourProgress(before, after, m_elapsedSec, endSec);
-        if (!rider.finishTimeSec)
+        if (!outOfRace(rider))
             steer(index, heldBehind, dtSec);
     }
     m_elapsedSec += dtSec;
@@ -673,13 +698,13 @@ QVector<int> RaceSimulation::standings() const
     for (int index = 0; index < order.size(); ++index)
         order[index] = index;
     std::stable_sort(order.begin(), order.end(), [this](int left, int right) {
-        const Rider &a = m_riders.at(left);
-        const Rider &b = m_riders.at(right);
-        if (a.finishTimeSec && b.finishTimeSec)
-            return *a.finishTimeSec < *b.finishTimeSec;
-        if (a.finishTimeSec != b.finishTimeSec)
-            return a.finishTimeSec.has_value();
-        return a.distanceM > b.distanceM;
+        const std::optional<double> a = resultSec(left);
+        const std::optional<double> b = resultSec(right);
+        if (a && b)
+            return *a < *b;
+        if (a.has_value() != b.has_value())
+            return a.has_value();
+        return m_riders.at(left).distanceM > m_riders.at(right).distanceM;
     });
     return order;
 }
@@ -693,8 +718,8 @@ double RaceSimulation::gapToYouSec(int riderIndex) const
 {
     const Rider &other = m_riders.at(riderIndex);
     const Rider &me = you();
-    if (other.finishTimeSec && me.finishTimeSec)
-        return *other.finishTimeSec - *me.finishTimeSec;
+    if (const std::optional<double> theirs = resultSec(riderIndex), mine = resultSec(0); theirs && mine)
+        return *theirs - *mine;
     const double speed = std::max(kMinGapSpeedMps, me.finishTimeSec ? other.speedMps : me.speedMps);
     return (me.distanceM - other.distanceM) / speed;
 }

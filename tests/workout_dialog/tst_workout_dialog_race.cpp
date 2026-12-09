@@ -586,7 +586,7 @@ private slots:
 
     // Past the finish of a point-to-point road, "Keep riding" turns you round:
     // you roll back the way you came, alone, and nothing more is recorded.
-    void courseFinish_keepRidingTurnsYouRound()
+    void courseFinish_everyoneRidesOnAndTurnsRound()
     {
         m_account->start_trigger = 3;
         m_account->isOffline = true;
@@ -615,12 +615,15 @@ private slots:
         });
         const qint64 fitSize = QFileInfo(fitPath).size();
         QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")) != nullptr);
-        const double finishM = dialog->race()->you().distanceM;
-        QVERIFY(dialog->race()->riders().size() > 1);
-
-        dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding"))->click();
-        QCOMPARE(dialog->race()->riders().size(), 1);
+        // Nobody stops at the line: you ride on at once with the bots, your
+        // result kept, the summary folded into its tab while the ride saves.
         QVERIFY(!dialog->race()->youFinished());
+        QCOMPARE(dialog->race()->riders().size(), 4);
+        QVERIFY(dialog->race()->resultSec(0).has_value());
+        QVERIFY(!dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding"))->isVisible());
+        auto *summaryTab = dialog->findChild<QPushButton *>(QStringLiteral("btnSummaryTab"));
+        QVERIFY(summaryTab && summaryTab->isVisible());
+        const double finishM = dialog->race()->finishLineM();
         clock.restart();
         while (dialog->race()->you().distanceM < finishM + 30.0 && clock.elapsed() < 30000) {
             dialog->PowerDataReceived(1, 900);
