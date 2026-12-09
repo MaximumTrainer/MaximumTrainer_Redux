@@ -81,7 +81,9 @@ void main()
         hide();
         return;
     }
-    float up = height - dot(fromEye, fromEye) / (2.0 * frame.params.z) + body.y;
+    // Over the highest ground in its square, so it never flies into a hillside.
+    float groundM = frame.birdGround[flock / 4][flock % 4];
+    float up = height + (groundM - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z) + body.y;
     vec3 world = vec3(placed.x - frame.originEye.x, up, -(placed.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = kNoSunMap;

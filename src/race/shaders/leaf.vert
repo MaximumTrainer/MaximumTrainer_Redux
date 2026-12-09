@@ -11,8 +11,9 @@ layout(location = 2) out vec4 vSunMap;
 #include "shadowspace.glsl"
 #include "toon.glsl"
 // Leaves fluttering down from the trees in the woods by the road, drifting
-// with the wind and tumbling, a moment on the ground, then another; and in a
-// gust a few petals lifted off a flower drift and carried along.
+// with the wind and tumbling, then lying on the ground a good while (till
+// you have passed) before another falls; and in a gust a few petals lifted
+// off a flower drift and carried along.
 const float kShownM = 45.0;
 
 void hide()
@@ -50,14 +51,15 @@ void main()
         drift = downwind * 9.0 * flight + across * 0.7 * sin(seconds * 1.7 + seed * 9.0);
         size = 0.1 * smoothstep(0.0, 0.08, flight) * (1.0 - smoothstep(0.9, 1.0, flight));
     } else {
-        float cycleS = 9.0 + 6.0 * seed;
+        float cycleS = 30.0 + 20.0 * seed;
         float phase = fract(seconds / cycleS + seed);
-        float falling = min(phase / 0.8, 1.0);
-        heightM = mix(home.w, 0.03, falling);
+        float falling = min(phase / 0.3, 1.0);
+        // To the ground where it lands (tint alpha: that ground over the tree's foot, -4..4 m).
+        heightM = mix(home.w, 0.03 + (tint.a - 0.5) * 8.0, falling);
         // Side to side as it falls, the swing dying away on the ground.
         float swing = (1.0 - step(1.0, falling)) * 0.9 * sin(seconds * 2.2 + seed * 11.0);
         drift = downwind * 4.5 * falling + across * swing;
-        size = 0.22 * smoothstep(0.0, 0.05, phase) * (1.0 - smoothstep(0.92, 1.0, phase));
+        size = 0.22 * smoothstep(0.0, 0.02, phase) * (1.0 - smoothstep(0.97, 1.0, phase));
     }
     // Tumbling: rocked side to side and turned about the upright.
     float spin = seconds * (petal ? 4.0 : 2.4) + seed * 30.0;

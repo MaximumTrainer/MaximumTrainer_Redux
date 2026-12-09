@@ -64,6 +64,7 @@ struct FrameUniforms {
     std::array<float, 4> cascadeDepth;
     std::array<float, 4> shadow;
     std::array<float, 4> toonSun;
+    std::array<float, 12> birdGround;
     std::array<float, 4> weather;
 };
 
@@ -1576,8 +1577,26 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.cloudUnder = rgb(frame.cloudUnder);
     uniforms.roadside = m_roadside;
     // A steady breeze from the west-south-west, by the wall clock: the grass moves while you stand still too.
-    const QVector2D windWay = QVector2D(0.85f, -0.53f).normalized();
+    const QVector2D windWay(static_cast<float>(RaceView::kWindEast), static_cast<float>(-RaceView::kWindNorth));
     uniforms.birds = m_birds;
+    // Each bird square's highest ground, for its flock to wheel over (gull.vert's squares).
+    if (const RaceScenery::Surroundings *birdLand = m_view->race()->course().surroundings()) {
+        constexpr double kBirdSquareM = 90.0;
+        const double firstEast = std::floor(frame.eyeMap.x() / kBirdSquareM) - 1.0;
+        const double firstNorth = std::floor(frame.eyeMap.y() / kBirdSquareM) - 1.0;
+        for (int flock = 0; flock < 9; ++flock) {
+            const int column = flock % 3;
+            const int row = flock / 3;
+            const QPointF corner((firstEast + column) * kBirdSquareM, (firstNorth + row) * kBirdSquareM);
+            double highestM = -1e9;
+            for (int across = 0; across <= 4; ++across)
+                for (int up = 0; up <= 4; ++up)
+                    highestM = std::max(highestM, birdLand->heightAt(corner + QPointF(across, up) * (kBirdSquareM / 4.0)));
+            uniforms.birdGround.at(static_cast<std::size_t>(flock)) = static_cast<float>(highestM);
+        }
+    } else {
+        uniforms.birdGround.fill(static_cast<float>(frame.originElevationM));
+    }
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {

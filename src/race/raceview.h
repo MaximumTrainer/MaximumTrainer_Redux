@@ -258,6 +258,11 @@ public:
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
     /// A tuft of grass beside the road: where it stands, how tall, its colour.
+    /// The way the wind blows over the course (map east, north) and how far
+    /// it carries a falling leaf (leaf.vert).
+    static constexpr double kWindEast = 0.8486;
+    static constexpr double kWindNorth = 0.5291;
+    static constexpr double kLeafDriftM = 4.5;
     struct GpuGrass {
         float eastM, northM, elevationM, heightM;
         quint32 rgba;

@@ -1948,14 +1948,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             continue;
         static const std::array<QColor, 4> kLeaves{QColor(0x7f, 0xae, 0x3a), QColor(0xc8, 0xb4, 0x3a), QColor(0x9c, 0xb8, 0x4a),
                                                    QColor(0xd0, 0x8a, 0x3a)};
-        for (int leaf = 0; leaf < 5; ++leaf) {
-            const qint64 leafKey = index * 5 + leaf;
+        for (int leaf = 0; leaf < 12; ++leaf) {
+            const qint64 leafKey = index * 12 + leaf;
             const double angle = 6.2832 * scatter(leafKey, 80);
             const double outM = tree.heightM * 0.22 * std::sqrt(scatter(leafKey, 81));
             const QPointF from = treeMap + QPointF(std::cos(angle), std::sin(angle)) * outM;
+            // Where the wind lays it (leaf.vert): its alpha, the ground there over its tree's foot (-4..4 m).
+            const QPointF landing = from + QPointF(kWindEast, kWindNorth) * kLeafDriftM;
+            const double dropM = std::clamp(land->heightAt(landing) - tree.elevationM, -4.0, 4.0);
+            QColor colour = kLeaves.at(static_cast<std::size_t>(scatter(leafKey, 83) * 3.999));
+            colour.setAlphaF(static_cast<float>(dropM / 8.0 + 0.5));
             m_gpuLeaves.append({static_cast<float>(from.x()), static_cast<float>(from.y()), tree.elevationM,
-                                static_cast<float>(tree.heightM * (0.45 + 0.2 * scatter(leafKey, 82))),
-                                packColour(kLeaves.at(static_cast<std::size_t>(scatter(leafKey, 83) * 3.999)))});
+                                static_cast<float>(tree.heightM * (0.45 + 0.2 * scatter(leafKey, 82))), packColour(colour)});
         }
     }
     // Delineator posts every 50 m along open roads, as in the Alps and
@@ -2166,10 +2170,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 && cover != Cover::Scrub && cover != Cover::Vineyard)
                 continue;
             const int flock = 1 + static_cast<int>(scatter(spotKey, 73) * 2.999);
+            // The ground's rise a metre east and north (-1..1 as 0..255): it hops along the slope.
+            constexpr double kSlopeStepM = 3.0;
+            auto riseByte = [](double rise) { return static_cast<quint32>(std::lround((std::clamp(rise, -1.0, 1.0) * 0.5 + 0.5) * 255.0)); };
+            const double riseEast = (land->heightAt(home + QPointF(kSlopeStepM, 0)) - land->heightAt(home - QPointF(kSlopeStepM, 0))) / (2.0 * kSlopeStepM);
+            const double riseNorth = (land->heightAt(home + QPointF(0, kSlopeStepM)) - land->heightAt(home - QPointF(0, kSlopeStepM))) / (2.0 * kSlopeStepM);
+            const quint32 slope = riseByte(riseEast) | (riseByte(riseNorth) << 8);
             for (int bird = 0; bird < flock; ++bird)
                 m_gpuGroundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
                                          static_cast<float>(land->heightAt(home)),
-                                         static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), 0U});
+                                         static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), slope});
         }
         // Now and then a herd grazing out in the fields: cows on farmland and
         // low meadows, sheep on high meadows and scrub, goats on bare rock.
