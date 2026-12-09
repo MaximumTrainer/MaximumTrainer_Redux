@@ -196,6 +196,7 @@ private:
     quint32 m_propCount = 0;
     std::array<TreeKindDraw, 6> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
     std::unique_ptr<QRhiBuffer> m_landmarkVertices;
     quint32 m_landmarkVertexCount = 0;

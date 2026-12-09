@@ -110,6 +110,7 @@ void main()
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
     colour = groundDetail(colour, vMap, pixelM);
+    colour *= 1.0 - 0.12 * frame.weather.x;
     if (forest > 0.0)
         colour = mix(colour, forestCanopy(colour, vMap, pixelM, vDistance, conifer), forest);
     // Along the road (alpha: metres over the road beneath, 128 level, four

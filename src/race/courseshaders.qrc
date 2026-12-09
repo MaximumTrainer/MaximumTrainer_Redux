@@ -24,6 +24,7 @@
         <file alias="prop.vert.qsb">shaders/prop.vert.qsb</file>
         <file alias="prop.frag.qsb">shaders/prop.frag.qsb</file>
         <file alias="tint.frag.qsb">shaders/tint.frag.qsb</file>
+        <file alias="rain.frag.qsb">shaders/rain.frag.qsb</file>
         <file alias="treeshadow.vert.qsb">shaders/treeshadow.vert.qsb</file>
         <file alias="treeshadow.frag.qsb">shaders/treeshadow.frag.qsb</file>
         <file alias="apron.vert.qsb">shaders/apron.vert.qsb</file>

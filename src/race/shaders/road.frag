@@ -62,5 +62,19 @@ void main()
         colour = mix(colour, colour * vec3(0.6, 0.6, 0.62), wear * wearShown * 0.6);
     }
     float awayM = length(vMap - frame.originEye.zw);
-    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, awayM)), shadowed)), awayM), 1.0);
+    // A wet road: darker, with the sky in it, most in the puddles and where
+    // it is seen at a slant; the verge only darker.
+    float wet = frame.weather.x;
+    if (wet > 0.0) {
+        if (kind > 252.5) {
+            float away = length(vMap - frame.originEye.zw);
+            float puddle = paintedStep(0.74, valueNoise(vMap / vec2(1.4, 2.6) + 77.0)) * (1.0 - smoothstep(0.3, 2.0, pixelM));
+            float sheen = mix(0.08 + 0.2 * smoothstep(8.0, 150.0, away), 0.45, puddle);
+            colour = mix(colour * 0.68, frame.skyHorizon.rgb * 0.72, sheen * wet);
+            shadowed *= 1.0 - 0.5 * puddle * wet;
+        } else {
+            colour *= 1.0 - 0.12 * wet;
+        }
+    }
+    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed)), length(vMap - frame.originEye.zw)), 1.0);
 }
