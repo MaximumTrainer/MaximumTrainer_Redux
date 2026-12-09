@@ -28,6 +28,7 @@ layout(std140, binding = 0) uniform Frame {
     vec4 cascadeDepth;     // each cascade's depth a metre
     vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the sun's own pass (z)
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
+    vec4 birdGround[3];    // the highest ground in each of gull.vert's nine squares round you, metres
 } frame;
 
 // Distance as a painter shows it: crisp up close, then colours cool and
