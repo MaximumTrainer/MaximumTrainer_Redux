@@ -13,6 +13,9 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "noise.glsl"
 #include "ground.glsl"
 #include "toon.glsl"
+#ifndef IN_MIRROR
+#include "mirror.glsl"
+#endif
 
 // A dry-stone retaining wall, as the steep cuts and banks along an alpine
 // road are faced: courses of pale limestone blocks, each its own shade,
@@ -89,6 +92,8 @@ void main()
     if (vColour.a > 0.0)
         colour = coverColour(vMap);
     vec3 normal = normalize(vNormal);
+    // Open water (its cover is blue above all), for its reflections below.
+    float waterHere = paintedStep(0.35, clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0));
     // Forest and conifer covers: deep, saturated greens (their cover colours).
     float coverLight = dot(colour, vec3(0.3, 0.55, 0.15));
     float forest = smoothstep(0.42, 0.37, coverLight) * clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
@@ -146,5 +151,37 @@ void main()
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }
     colour = sunShaded(toonColour(colour), mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
-    fragColour = vec4(aerial(colour, vDistance), 1.0);
+#ifndef IN_MIRROR
+    // Water mirrors the world: the banks, trees and houses and the sky, traced
+    // in the scene drawn at half size, most at a slant (water's Fresnel), on
+    // a surface stirred by two sets of wavelets drifting with the wind; the
+    // sun's path glitters on it. Foam and surf stay white.
+    if (waterHere > 0.0 && frame.mirror.x > 0.5) {
+        vec3 world = vec3(vMap.x - frame.originEye.x, vUp, -(vMap.y - frame.originEye.y));
+        float seconds = frame.wind.x;
+        vec2 drift = vec2(frame.wind.y, -frame.wind.z) * seconds;
+        vec2 waveA = vec2(valueNoise((vMap + drift * 0.6) / 1.7), valueNoise((vMap + drift * 0.6) / 1.7 + 13.0)) - 0.5;
+        vec2 waveB = vec2(valueNoise((vMap - drift * 0.35) / 0.6 + 29.0), valueNoise((vMap - drift * 0.35) / 0.6 + 47.0)) - 0.5;
+        // Wavelets under a pixel, and seen at a slant, read as a calmer mirror.
+        float calmFar = 1.0 - smoothstep(0.05, 0.6, pixelM);
+        vec2 tilt = (waveA * 0.08 + waveB * 0.03 * calmFar) * (0.15 + 0.85 * calmFar) * (0.6 + 0.6 * frame.wind.w);
+        vec3 surface = normalize(vec3(tilt.x, 1.0, -tilt.y));
+        vec3 view = normalize(world - frame.eyeWorld.xyz);
+        vec3 bounce = reflect(view, surface);
+        bounce.y = abs(bounce.y);
+        float facing = clamp(dot(-view, surface), 0.0, 1.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+        vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 0.5, 1.25, 0.4);
+        float foam = smoothstep(0.82, 0.95, min(colour.r, min(colour.g, colour.b)));
+        // Painted water keeps its own blue under the mirror image, which takes its tint.
+        float reflectance = clamp(0.1 + 0.9 * fresnel, 0.0, 0.6) * (1.0 - 0.45 * smoothstep(150.0, 1200.0, vDistance))
+            * waterHere * (1.0 - foam);
+        vec3 tinted = mirrored * mix(vec3(1.0), colour / max(max(colour.r, colour.g), max(colour.b, 0.05)), 0.45);
+        colour = mix(colour, tinted, reflectance);
+        float sunPath = pow(max(dot(bounce, frame.sun.xyz), 0.0), 700.0) * frame.sun.w * (1.0 - frame.weather.w);
+        colour += frame.sunColour.rgb * paintedStep(0.35, sunPath) * 0.9 * waterHere * (1.0 - foam);
+    }
+#endif
+    // Open water keeps its blue further into the haze than the land does.
+    fragColour = vec4(aerial(colour, vDistance * (1.0 - 0.35 * waterHere)), 1.0);
 }
