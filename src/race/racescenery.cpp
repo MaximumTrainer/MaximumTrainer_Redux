@@ -1195,12 +1195,21 @@ quint32 Surroundings::horizonColourAt(const QPointF &mapMetres) const
     const int col = std::clamp(static_cast<int>((mapMetres.x() - m_horizon.x0) / m_horizon.step), 0, m_horizon.cols - 1);
     const int row = std::clamp(static_cast<int>((mapMetres.y() - m_horizon.y0) / m_horizon.step), 0, m_horizon.rows - 1);
     const auto cover = static_cast<Cover>(m_horizonCover.at(static_cast<qsizetype>(row) * m_horizon.cols + col));
-    return cover == Cover::Town ? m_townRgb : coverRgb(cover);
+    return localRgb(cover);
 }
 
 bool Surroundings::contains(const QPointF &mapMetres) const
 {
     return m_terrain.contains(mapMetres);
+}
+
+quint32 Surroundings::localRgb(Cover cover) const
+{
+    if (cover == Cover::Town)
+        return m_townRgb;
+    if (cover == Cover::Rock && m_rockRgb != 0)
+        return m_rockRgb;
+    return coverRgb(cover);
 }
 
 quint32 Surroundings::coverRgb(Cover cover)
@@ -1232,9 +1241,13 @@ void Surroundings::bakeColours()
         : village                                                 ? 0xa4aa6a
                                                                   : coverRgb(Cover::Town);
     m_townRgb = townRgb;
+    // Provence's bare rock is the white limestone of the Ventoux's upper
+    // slopes (the map tags it rock or scree); a little under the Limestone
+    // cover's white, so sunlit scree does not burn out.
+    m_rockRgb = m_houseStyle == QLatin1String("provence") ? 0xdcd8ce : coverRgb(Cover::Rock);
     // Shade with the light: a slope facing away from the sun is darker.
-    auto paint = [townRgb](Cover cover, double light) {
-        const quint32 rgb = cover == Cover::Town ? townRgb : coverRgb(cover);
+    auto paint = [this](Cover cover, double light) {
+        const quint32 rgb = localRgb(cover);
         const double factor = lightFactor(light);
         auto channel = [&](int shift) {
             return static_cast<quint32>(std::clamp(((rgb >> shift) & 0xff) * factor, 0.0, 255.0)) << shift;
@@ -1260,14 +1273,13 @@ QVector<quint32> Surroundings::roadsideCoverColours() const
     QVector<quint32> colours;
     colours.reserve(m_roadsideCover.size());
     for (const quint8 cover : m_roadsideCover)
-        colours.append(static_cast<Cover>(cover) == Cover::Town ? m_townRgb : coverRgb(static_cast<Cover>(cover)));
+        colours.append(localRgb(static_cast<Cover>(cover)));
     return colours;
 }
 
 quint32 Surroundings::unlitColourAt(const QPointF &mapMetres) const
 {
-    const Cover cover = coverAt(mapMetres);
-    return cover == Cover::Town ? m_townRgb : coverRgb(cover);
+    return localRgb(coverAt(mapMetres));
 }
 
 quint32 Surroundings::colourAt(const QPointF &mapMetres) const

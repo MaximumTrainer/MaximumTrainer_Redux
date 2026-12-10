@@ -1,5 +1,7 @@
 #include "gpushapes.h"
 
+#include <array>
+
 #include <QtMath>
 
 #include <algorithm>
@@ -696,6 +698,42 @@ QVector<Vertex> tree(int kind, bool near)
     return shapes.vertices;
 }
 
+// A boulder: a ball of facets, each corner pushed in or out a little,
+// sunk a third into the ground; flat-shaded, each facet its own shade.
+void boulder(Builder &shapes, const QVector3D &centre, const QVector3D &radii, const QColor &stone, quint32 seed)
+{
+    Dice dice(seed);
+    constexpr int kRings = 4;
+    constexpr int kSegments = 7;
+    std::array<std::array<QVector3D, kSegments>, kRings + 1> corner{};
+    for (int ring = 0; ring <= kRings; ++ring)
+        for (int segment = 0; segment < kSegments; ++segment) {
+            const float up = static_cast<float>(M_PI) * (static_cast<float>(ring) / kRings - 0.5f);
+            const float round = 2.0f * static_cast<float>(M_PI) * (static_cast<float>(segment) + 0.5f * static_cast<float>(ring % 2)) / kSegments;
+            const float push = ring == 0 || ring == kRings ? 1.0f : dice.between(0.78f, 1.12f);
+            corner.at(static_cast<std::size_t>(ring)).at(static_cast<std::size_t>(segment)) =
+                centre + QVector3D(std::cos(up) * std::cos(round) * radii.x(), std::sin(up) * radii.y(), std::cos(up) * std::sin(round) * radii.z()) * push;
+        }
+    auto shade = [&] { return stone.darker(static_cast<int>(dice.between(92.0f, 112.0f))); };
+    for (std::size_t ring = 0; ring < kRings; ++ring)
+        for (std::size_t segment = 0; segment < kSegments; ++segment) {
+            const std::size_t next = (segment + 1) % kSegments;
+            const QVector3D &a = corner.at(ring).at(segment);
+            const QVector3D &b = corner.at(ring).at(next);
+            const QVector3D &c = corner.at(ring + 1).at(next);
+            const QVector3D &d = corner.at(ring + 1).at(segment);
+            // Outward-facing whichever way the corners were listed.
+            const QVector3D outward = (a + b + c + d) / 4.0f - centre;
+            if (QVector3D::dotProduct(QVector3D::crossProduct(b - a, c - a), outward) >= 0.0f) {
+                shapes.flatTriangle(a, b, c, shade());
+                shapes.flatTriangle(a, c, d, shade());
+            } else {
+                shapes.flatTriangle(a, c, b, shade());
+                shapes.flatTriangle(a, d, c, shade());
+            }
+        }
+}
+
 QVector<Vertex> prop(int kind)
 {
     Builder shapes;
@@ -722,6 +760,13 @@ QVector<Vertex> prop(int kind)
         shapes.tube({-0.6f, 0.68f, 0}, {0.6f, 0.68f, 0}, 0.68f, 0.68f, straw, 12);
         shapes.tube({0.6f, 0.68f, 0}, {0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
         shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
+    } else if (kind == 7 || kind == 8) {
+        // A boulder fallen from the slope above with a couple of smaller
+        // stones by it: white limestone (7, the Ventoux) or grey rock (8, the Alps).
+        const QColor stone = kind == 7 ? QColor(0xbd, 0xb7, 0xa9) : QColor(0x86, 0x83, 0x7d);   // weathered, darker than the scree round them
+        boulder(shapes, {0, 0.28f, 0}, {0.85f, 0.62f, 0.7f}, stone, 3);
+        boulder(shapes, {1.15f, 0.1f, 0.45f}, {0.38f, 0.26f, 0.32f}, stone, 7);
+        boulder(shapes, {-0.7f, 0.06f, -0.85f}, {0.26f, 0.18f, 0.24f}, stone, 11);
     } else if (kind == 6) {
         // A small sailing boat at its mooring, its hull half in the water.
         const QColor hull(0xf2, 0xf0, 0xea);

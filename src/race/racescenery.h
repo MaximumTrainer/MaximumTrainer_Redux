@@ -148,6 +148,8 @@ public:
 
     /// 0xRRGGBB of ground with this cover in full sun.
     static quint32 coverRgb(Cover cover);
+    /// This place's colour for \a cover: its villages' gardens, its own rock.
+    quint32 localRgb(Cover cover) const;
     /// The ground's colour there, in its light: fine near the road, coarse beyond.
     quint32 colourAt(const QPointF &mapMetres) const;
     /// The same, blended smoothly between the fine cells near the road.
@@ -249,6 +251,7 @@ private:
     QVector<quint32> m_coarseColours;
     QVector<quint32> m_fineColours;
     quint32 m_townRgb = 0;
+    quint32 m_rockRgb = 0;
     double m_highestM = 0.0;
 };
 
