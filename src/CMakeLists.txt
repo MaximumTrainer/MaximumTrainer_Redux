@@ -44,6 +44,7 @@ target_sources(mt_core PRIVATE
     persistence/db/intervals_icu_api.cpp persistence/db/intervals_icu_oauth_flow.cpp
     persistence/db/strava_service.cpp persistence/db/strava_oauth_flow.cpp
     persistence/db/concept2_client.cpp persistence/db/concept2_oauth_flow.cpp
+    persistence/db/concept2_result.cpp persistence/db/concept2_uploader.cpp
     persistence/file/xmlutil.cpp persistence/file/fitactivitycreator.cpp persistence/file/fitworkoutwriter.cpp
     persistence/file/fitactivityreader.cpp persistence/file/fitactivitydetailreader.cpp
     persistence/file/importerworkout.cpp persistence/file/importerworkoutzwo.cpp

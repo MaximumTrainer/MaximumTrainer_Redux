@@ -65,6 +65,7 @@ private slots:
     void slotPostStravaUploadDone();
     void slotPostStravaCheckStatus();
     void slotPostStravaStatusDone();
+    void uploadToConcept2();
 
 private:
     void fitToContents();
@@ -95,6 +96,7 @@ private:
     qint64         stravaUploadID_post         = 0;
     QNetworkReply *replyPostIntervalsIcuUpload = nullptr;
     bool           m_stravaUpload401Retried    = false;
+    bool           m_concept2Uploading         = false;
     QLabel        *m_ftpStatus                 = nullptr;
     QLabel        *m_profileNote               = nullptr;
     RideTrend      m_trend;

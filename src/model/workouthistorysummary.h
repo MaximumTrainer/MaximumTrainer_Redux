@@ -17,6 +17,9 @@ struct WorkoutHistorySummary
     double    tss            = 0.0;
     double    totalDistanceKm= 0.0;
     int       calories       = 0;
+    int       maxHrBpm       = 0;
+    int       totalStrokes   = 0;
+    bool      rowing         = false; ///< session sport is rowing
     bool      valid          = false;
 };
 

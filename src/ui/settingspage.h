@@ -116,6 +116,7 @@ private:
     QLabel *m_concept2Status = nullptr;
     QPushButton *m_concept2Connect = nullptr;
     QPushButton *m_concept2Disconnect = nullptr;
+    QCheckBox *m_concept2AutoUpload = nullptr;
     bool m_concept2Linking = false;
     QCheckBox *m_dropoutEnabled = nullptr;
     QSpinBox *m_dropoutTimeout = nullptr;

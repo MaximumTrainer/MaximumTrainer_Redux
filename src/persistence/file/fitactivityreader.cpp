@@ -97,4 +97,13 @@ void FitActivityReader::OnMesg(fit::SessionMesg &mesg)
 
     if (mesg.IsTotalCaloriesValid())
         m_summary.calories = static_cast<int>(mesg.GetTotalCalories());
+
+    if (mesg.IsMaxHeartRateValid())
+        m_summary.maxHrBpm = static_cast<int>(mesg.GetMaxHeartRate());
+
+    if (mesg.IsTotalStrokesValid())
+        m_summary.totalStrokes = static_cast<int>(mesg.GetTotalStrokes());
+
+    if (mesg.IsSportValid())
+        m_summary.rowing = mesg.GetSport() == FIT_SPORT_ROWING;
 }

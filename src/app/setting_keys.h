@@ -9,6 +9,7 @@
 #include <QSize>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 ///
 /// Every persisted setting, by QSettings group. Paths are on-disk names: never
@@ -197,6 +198,9 @@ inline const SettingKey<QString> RelayUrl {"group_relay_url", QString()};
 namespace Concept2 {
 inline constexpr SettingKey<qlonglong> TokenExpiresAt {"concept2/token_expires_at", 0};
 inline const SettingKey<QString>       UserName       {"concept2/user_name",        QString()};
+inline constexpr SettingKey<bool>      AutoUpload     {"concept2/auto_upload",      false};
+/// Activity file name -> Logbook result id, so a workout is never sent twice.
+inline const SettingKey<QVariantMap>   UploadedResults {"concept2/uploaded_results", QVariantMap()};
 } // namespace Concept2
 
 namespace Courses {

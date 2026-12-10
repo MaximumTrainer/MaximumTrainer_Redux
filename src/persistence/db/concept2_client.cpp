@@ -142,7 +142,26 @@ void clearCredentials()
     AppSettings::remove(SettingKeys::Concept2::UserName);
 }
 
+bool uploadAvailable()
+{
+#ifdef GC_WASM_BUILD
+    return false;
+#else
+    return configured() && loadTokens().isLinked();
+#endif
+}
+
 } // namespace Concept2
+
+Concept2Client *Concept2Client::fromSavedLink(QNetworkAccessManager *networkManager, QObject *parent)
+{
+    auto *client = new Concept2Client(networkManager, parent);
+    client->setTokens(Concept2::loadTokens());
+    connect(client, &Concept2Client::tokensChanged, client, [](const Concept2Tokens &tokens) {
+        Concept2::saveTokens(tokens);
+    });
+    return client;
+}
 
 Concept2Client::Concept2Client(QNetworkAccessManager *networkManager, QObject *parent)
     : QObject(parent),
