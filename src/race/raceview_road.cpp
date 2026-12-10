@@ -2009,6 +2009,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kCrownClearM = 3.5;
                 if (land->nearBuilding(treeMap, kCrownClearM))
                     continue;
+                // None on a face too steep to hold soil, or on the lip of one (its trunk would stand out of the hill).
+                constexpr double kSteepestTree = 0.6;
+                constexpr double kTreeProbeM = 2.5;
+                const double treeRiseEast = land->heightAt(treeMap + QPointF(kTreeProbeM, 0.0)) - land->heightAt(treeMap - QPointF(kTreeProbeM, 0.0));
+                const double treeRiseNorth = land->heightAt(treeMap + QPointF(0.0, kTreeProbeM)) - land->heightAt(treeMap - QPointF(0.0, kTreeProbeM));
+                if (std::hypot(treeRiseEast, treeRiseNorth) / (2.0 * kTreeProbeM) > kSteepestTree)
+                    continue;
                 constexpr double kMappedTreeReachM = 25.0;
                 if (land->nearMappedTree(treeMap, kMappedTreeReachM))
                     continue;
@@ -2393,7 +2400,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, probeM)) - land->heightAt(tuftMap - QPointF(0.0, probeM));
                     return std::hypot(riseEast, riseNorth) / (2.0 * probeM) > kSteepestTuft;
                 };
-                if (tooSteep(RaceScenery::Surroundings::kBenchStepM) || tooSteep(1.0))
+                // Nor on the lip of a wall: the drop just beyond it counts too.
+                if (tooSteep(RaceScenery::Surroundings::kBenchStepM) || tooSteep(1.0) || tooSteep(3.0))
                     continue;
                 // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
@@ -3722,11 +3730,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     QVector<WetRider> wetRiders;
     const bool raining = weatherOn(course.id(), m_weatherChoice) == Weather::Rain;
+    // On a loop a rider laps apart is on this same road: drawn where they are on it.
+    const double lapM = course.lapDistanceM();
+    auto onThisRoad = [&](double distanceM) {
+        if (!course.isLoop())
+            return distanceM;
+        const double apartM = distanceM - yourDistance;
+        return yourDistance + apartM - lapM * std::round(apartM / lapM);
+    };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
-        if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
+        const double onRoadM = onThisRoad(rider.distanceM);
+        if (std::abs(onRoadM - yourDistance) > kViewDistanceM)
             continue;
-        const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
+        const double distance = std::clamp(onRoadM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
         const QVector3D ground = toWorld(ground2d, height(distance));

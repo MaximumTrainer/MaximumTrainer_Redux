@@ -73,7 +73,7 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
     vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
     float alongM = dot(map, across);
     float stratum = valueNoise(vec2(alongM / 40.0, up / 2.6));
-    vec3 rock = mix(vec3(0.6, 0.58, 0.53), vec3(0.72, 0.69, 0.62), paintedStep(0.5, stratum));
+    vec3 rock = mix(vec3(0.53, 0.52, 0.49), vec3(0.62, 0.6, 0.55), paintedStep(0.5, stratum));
     rock = mix(rock, rock * vec3(0.92, 0.94, 1.0), paintedStep(0.62, valueNoise(map / 11.0 + 3.7)));
     float crack = paintedStep(0.86, valueNoise(vec2(alongM / 2.2, up / 14.0) + 19.0)) * (1.0 - smoothstep(0.3, 1.5, pixelM));
     return mix(rock, rock * 0.62, crack);
@@ -81,7 +81,10 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
 
 void main()
 {
-    float pixelM = length(fwidth(vMap));
+    // A pixel's size on the surface itself: on a steep face the map moves
+    // little from pixel to pixel while the face climbs.
+    vec3 drawn = vec3(vMap.x, vUp, -vMap.y);
+    float pixelM = length(fwidth(drawn));
     vec3 colour = vColour.rgb;
     if (vColour.a > 0.0)
         colour = coverColour(vMap);
@@ -109,7 +112,12 @@ void main()
     forest *= (1.0 - cliff) * (1.0 - snow);
     colour *= groundLight(normal);
     float sunny = groundTakesShadow(normal);
-    colour = groundDetail(colour, vMap, pixelM);
+    // The ground's painted strokes and patches are for the ground seen from
+    // above; laid on a steep face they draw out into streaks down it (rock
+    // and walls carry their own).
+    float steepFace = smoothstep(0.6, 0.4, normal.y);
+    if (steepFace < 1.0)
+        colour = mix(groundDetail(colour, vMap, pixelM), colour, steepFace);
     colour *= 1.0 - 0.12 * frame.weather.x;
     if (frame.weather.y > 0.0)
         colour = mix(colour, colour * 0.7 + frame.skyHorizon.rgb * 0.35, 0.4 * frame.weather.y * rainHits(vMap, 0.35, pixelM, frame.wind.x * 1.2));
@@ -127,10 +135,12 @@ void main()
         // Steep by its corners' normals, for a ragged outline, and by the
         // triangle's own face, so a gentle slope at a cliff's foot, whose
         // corners lean with the cliff, stays grass.
-        vec3 drawn = vec3(vMap.x, vUp, -vMap.y);
         vec3 face = normalize(cross(dFdx(drawn), dFdy(drawn)));
         float steep = smoothstep(0.55, 0.45, normal.y) * smoothstep(0.75, 0.65, abs(face.y));
         float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
+        // Too steep for a grassy bank (an upper leg of a hairpin over a lower
+        // one): masonry all the way up, as the real road is held there.
+        low = max(low, smoothstep(0.45, 0.33, normal.y + 0.08 * ragged));
         float wall = smoothstep(0.45, 0.6, steep + 0.3 * ragged) * low;
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);

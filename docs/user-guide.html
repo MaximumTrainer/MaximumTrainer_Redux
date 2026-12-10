@@ -1240,6 +1240,7 @@
               the app); otherwise you can edit it on this page or in Settings.</li>
           <li>Pick the <strong>Weather</strong>: random (each course its own each day), sunny, overcast or rain.</li>
           <li>Selecting a course previews its route and lap profile, with each named climb and your best up it.</li>
+          <li>On a loop, pick how many laps in its row: length, climbing, time and your best follow.</li>
           <li><strong>Double-click</strong> the course (or press <kbd>Enter</kbd>), choose your connection method, and
               click <strong>Start Course</strong>.</li>
         </ol>
@@ -1312,7 +1313,9 @@
           otherwise the trainer rides a flat road. Press <strong>Keep riding</strong> on the panel to fold
           the summary into a <strong>Workout summary</strong> tab at the bottom of the window; click the tab
           to bring it back, with its upload status and links (uploads already in progress still finish).
-          The workout is already saved, so the extra riding is not recorded; the ride time keeps counting. Press <strong>Finish &amp; exit</strong> in the top bar (or <kbd>Esc</kbd>) when you are done.
+          The finish does not end the activity: the extra riding is recorded in it as one more lap. Press
+          <strong>Save ride</strong> on the panel, or <strong>End ride</strong> in the top bar (or <kbd>Esc</kbd>, or close the
+          window) when you are done: the ride is saved and uploaded, and <strong>Close</strong> closes the window.
           On a course nobody stops at the line: you and the bots ride on (more laps of a loop, or back the way
           you came on a point-to-point road) behind the summary, and the results stand.
         </p>
@@ -1426,7 +1429,7 @@
         </ol>
 
         <h3>Uploading after a workout</h3>
-        <p>On a normal finish, the <strong>Workout Complete!</strong> panel handles uploads:</p>
+        <p>Uploads start when the ride is saved (<strong>Save ride</strong>, <strong>End ride</strong> or closing the window after the finish), with everything ridden since the finish:</p>
         <ul>
           <li><strong>Strava</strong> - a linked Strava always uploads on its own and the panel shows the status; if it fails, a <strong>Retry upload to Strava</strong> button appears. To stop uploading, unlink Strava.</li>
           <li><strong>Intervals.icu</strong> - with auto-upload on it uploads on its own; with it off the panel shows an <strong>Upload to Intervals.icu</strong> button. Toggle it in <strong>Settings → Accounts</strong>.</li>

@@ -203,6 +203,16 @@ RaceCourse RaceCourse::endless(double minDistanceM) const
     return course;
 }
 
+RaceCourse RaceCourse::withLaps(int laps) const
+{
+    if (!m_loop || laps == m_laps)
+        return *this;
+    RaceCourse course = *this;
+    course.m_laps = std::max(1, laps);
+    course.findClimbs(m_climbNames);
+    return course;
+}
+
 void RaceCourse::findClimbs(const QVector<ClimbName> &names)
 {
     m_climbNames = names;

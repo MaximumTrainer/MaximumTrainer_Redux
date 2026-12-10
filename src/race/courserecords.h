@@ -8,8 +8,9 @@
 
 #include <optional>
 
-/// Your bests on one course, kept between rides: the fastest finish, and the
-/// fastest time up each climb with the whole climb, to come back as a ghost.
+/// Your bests on one course, kept between rides: the fastest finish for
+/// each number of laps, and the fastest time up each climb with the whole
+/// climb, to come back as a ghost.
 class CourseRecords
 {
 public:
@@ -18,6 +19,7 @@ public:
         QDateTime date;
         double lapDistanceM = 0.0;   // to spot a ride on an older version of the road
         QVector<float> track;        // race distance at each second
+        int laps = 0;                // of a loop; 0: from the track (an older record)
     };
     struct Climb {
         double seconds = 0.0;
@@ -31,9 +33,9 @@ public:
     bool save() const;
 
     QString courseId() const { return m_courseId; }
-    const std::optional<Ride> &best() const { return m_best; }
-    /// The best ride, if it was ridden on this version of the road.
-    std::optional<Ride> bestOn(double lapDistanceM) const;
+    bool hasRides() const { return !m_bests.isEmpty(); }
+    /// The best ride of \a laps laps, if it was ridden on this version of the road.
+    std::optional<Ride> bestOn(double lapDistanceM, int laps = 1) const;
     std::optional<Climb> climb(const QString &key) const;
     /// The best up \a key, if ridden on a climb of this length (the same road).
     std::optional<Climb> climbOn(const QString &key, double lengthM) const;
@@ -49,7 +51,7 @@ public:
 
 private:
     QString m_courseId;
-    std::optional<Ride> m_best;
+    QHash<int, Ride> m_bests;   // by laps
     QHash<QString, Climb> m_climbs;
 };
 
