@@ -514,6 +514,7 @@ jobs:
                  build/tests/join_group_dialog_tests \
                  build/tests/race_dialog_tests \
                  build/tests/race_perf_tests \
+                 build/tests/sensors_widget_tests \
                  build/release/MaximumTrainer
 
     - name: Start Xvfb
@@ -534,6 +535,9 @@ jobs:
 
     - name: UI screens test
       run: ./build/tests/ui_screens_tests -v2
+
+    - name: Devices page slot captions (trainer / rower)
+      run: QT_QPA_PLATFORM=offscreen ./build/tests/sensors_widget_tests -v2
 
     - name: Workout dialog ERG pause/resume tests
       run: ./build/tests/workout_dialog_tests -v2

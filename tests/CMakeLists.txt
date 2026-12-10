@@ -213,6 +213,15 @@ if(TARGET Qt6::Bluetooth)
         QT Gui Widgets Bluetooth
         INCLUDES "${SRC}/btle")
 
+    mt_add_test(sensors_widget_tests
+        SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB}
+            "${SRC}/ui/sensorswidget.cpp" "${SRC}/btle/btle_sensor_store.cpp"
+            "${SRC}/btle/btle_scanner_dialog.cpp" "${SRC}/btle/btle_scanner_dialog.ui"
+            sensors_widget/tst_sensors_widget.cpp
+        QT Gui Widgets Bluetooth
+        INCLUDES "${TST}/sensors_widget/stubs" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/db"
+            "${SRC}/btle" "${SRC}/ui")
+
     mt_add_test(runtime_validation_tests
         SOURCES "${SRC}/btle/simulator_hub.cpp" integration/tst_runtime_validation.cpp
         QT Gui Widgets Bluetooth
