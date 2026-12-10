@@ -252,12 +252,14 @@ CoursesPage::CoursesPage(QWidget *parent)
 
     m_search = new QLineEdit(this);
     m_search->setObjectName(QStringLiteral("coursesSearch"));
+    m_search->setAccessibleName(tr("Search courses"));
     m_search->setPlaceholderText(tr("Search courses"));
     m_search->setClearButtonEnabled(true);
     layout->addWidget(m_search);
 
     m_courseList = new QTreeWidget(this);
     m_courseList->setObjectName(QStringLiteral("coursesList"));
+    m_courseList->setAccessibleName(tr("Courses"));
     m_courseList->setRootIsDecorated(false);
     m_courseList->setUniformRowHeights(true);
     m_courseList->setIconSize(kProfileThumb);
@@ -339,6 +341,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_weight->setWordWrap(true);
     m_weightEdit = new QDoubleSpinBox(this);
     m_weightEdit->setObjectName(QStringLiteral("coursesWeightEdit"));
+    m_weightEdit->setAccessibleName(tr("Your weight in kg"));
     m_weightEdit->setRange(30.0, 200.0);
     m_weightEdit->setDecimals(1);
     m_weightEdit->setSuffix(tr(" kg"));
