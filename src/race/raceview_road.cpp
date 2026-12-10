@@ -47,6 +47,7 @@ const QColor kShorts(0x2b, 0x2d, 0x33);
 const QColor kTyre(0x1c, 0x1d, 0x20);
 
 constexpr double kRoadHalfWidthM = 3.6;
+constexpr double kEdgeLineM = 0.3;   // the painted line along each edge
 constexpr double kLaneSpacingM = 1.0;
 constexpr int kLanes = 6;
 constexpr double kElevationScale = 1.5;   // climbs drawn steeper than they are, so they read as climbs
@@ -2914,12 +2915,20 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const double shoulderM = !merged && (barrierBeside(near.distance) || barrierBeside(far.distance)) ? kBarrierShoulderM : 0.0;
             vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeNearM, side * vergeFarM, verge, shoulderM);
             if (!merged)
-                quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - 0.3), 0.05,
+                quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - kEdgeLineM), 0.05,
                      fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
         }
         QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
         asphalt.setAlpha(254);   // grain in the shader
-        quad(near, far, -kRoadHalfWidthM, kRoadHalfWidthM, 0.04, asphalt);
+        // In strips: round a bend on a climb a slice twists, and across the
+        // whole road one quad's diagonal stood centimetres off it, through
+        // the edge lines in teeth and over the riders' wheels. Under each
+        // edge line a strip laid as the line is, so the two never cross.
+        constexpr std::array<double, 7> kStripsM{-kRoadHalfWidthM + kEdgeLineM, -2.2, -1.1, 0.0, 1.1, 2.2, kRoadHalfWidthM - kEdgeLineM};
+        quad(near, far, -kRoadHalfWidthM, -(kRoadHalfWidthM - kEdgeLineM), 0.04, asphalt);
+        for (std::size_t strip = 0; strip + 1 < kStripsM.size(); ++strip)
+            quad(near, far, kStripsM.at(strip), kStripsM.at(strip + 1), 0.04, asphalt);
+        quad(near, far, kRoadHalfWidthM, kRoadHalfWidthM - kEdgeLineM, 0.04, asphalt);
         // Where a corner is too sharp for the road's inside edge (held in
         // short so it does not fold), the corner's inside is paved: a disc
         // of the road's width round the line, sloping with it, a little

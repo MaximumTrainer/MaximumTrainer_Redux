@@ -26,7 +26,7 @@ layout(std140, binding = 0) uniform Frame {
     vec4 cascadeFar;       // view depth (metres) where each cascade ends
     vec4 cascadeBias;      // each cascade's depth bias
     vec4 cascadeDepth;     // each cascade's depth a metre
-    vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the sun's own pass (z)
+    vec4 shadow;           // shadows on (x), a texel of the atlas (y), 1 in the shadow pass (z); after dark, how many lamps cast into the atlas (w)
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
     vec4 birdGround[3];    // the highest ground in each of gull.vert's nine squares round you, metres
     vec4 weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
@@ -46,8 +46,11 @@ vec3 lampHead(vec4 lamp)
     return vec3(lamp.x - frame.originEye.x, up, -(lamp.y - frame.originEye.y));
 }
 
+float lampLit(int index, vec3 world, vec3 normal, vec3 toLamp);
+
 // The light the nearest lamps throw on a surface: a warm pool round each
-// foot, falling off with the square of the distance and gone by 24 m.
+// foot, falling off with the square of the distance and gone by 24 m;
+// shaded where something stands between (lampLit(), shadow.glsl).
 vec3 lampPools(vec3 world, vec3 normal)
 {
     float light = 0.0;
@@ -58,7 +61,10 @@ vec3 lampPools(vec3 world, vec3 normal)
         vec3 toLamp = lampHead(lamp) - world;
         float distanceSq = dot(toLamp, toLamp);
         float facing = max(dot(normal, toLamp * inversesqrt(max(distanceSq, 1e-4))), 0.0);
-        light += lamp.w * facing * 45.0 / (distanceSq + 6.0) * (1.0 - smoothstep(16.0 * 16.0, 24.0 * 24.0, distanceSq));
+        float pool = lamp.w * facing * 45.0 / (distanceSq + 6.0) * (1.0 - smoothstep(16.0 * 16.0, 24.0 * 24.0, distanceSq));
+        if (index < int(frame.shadow.w) && pool > 0.004)
+            pool *= lampLit(index, world, normal, toLamp);
+        light += pool;
     }
     return kLampLight * light;
 }

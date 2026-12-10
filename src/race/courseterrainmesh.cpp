@@ -4,9 +4,12 @@
 
 #include <QPointF>
 #include <QRectF>
+#include <QVector3D>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <utility>
 
 quint32 CourseTerrainMesh::packRgb(quint32 rgb)
 {
@@ -15,15 +18,30 @@ quint32 CourseTerrainMesh::packRgb(quint32 rgb)
 
 quint32 CourseTerrainMesh::normalAt(const RaceScenery::Surroundings &land, const QPointF &map, double stepM, bool onHorizon)
 {
-    auto height = [&](const QPointF &at) { return onHorizon ? land.horizonHeightAt(at) : land.heightAt(at); };
-    const double east = (height(map + QPointF(stepM, 0.0)) - height(map - QPointF(stepM, 0.0))) / (2.0 * stepM);
-    const double north = (height(map + QPointF(0.0, stepM)) - height(map - QPointF(0.0, stepM))) / (2.0 * stepM);
-    // Up the slope east and north; world z points south.
-    const double x = -east * kElevationScale;
-    const double z = north * kElevationScale;
-    const double length = std::sqrt(x * x + 1.0 + z * z);
-    auto byte = [](double value) { return static_cast<quint32>(std::clamp(std::lround((value * 0.5 + 0.5) * 255.0), 0L, 255L)); };
-    return byte(x / length) | (byte(1.0 / length) << 8) | (byte(z / length) << 16);
+    // The six triangles round the corner as the grid draws them (each cell
+    // cut from its south-west to its north-east corner), summed by area. A
+    // difference across the corner would cancel over a bank narrower than a
+    // cell: the tips of its steps would face straight up and be lit (and
+    // coloured) as level grass down the whole bank.
+    auto height = [&](double east, double north) {
+        const QPointF at = map + QPointF(east * stepM, north * stepM);
+        return (onHorizon ? land.horizonHeightAt(at) : land.heightAt(at)) * kElevationScale;
+    };
+    const double middleM = height(0.0, 0.0);
+    // In the world's axes (x east, y up, z south), anticlockwise seen from above.
+    const std::array<std::pair<double, double>, 6> ring{{{1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}, {-1.0, 0.0}, {-1.0, -1.0}, {0.0, -1.0}}};
+    std::array<QVector3D, 6> spokes;
+    for (std::size_t index = 0; index < ring.size(); ++index) {
+        const auto [east, north] = ring.at(index);
+        spokes.at(index) = QVector3D(static_cast<float>(east * stepM), static_cast<float>(height(east, north) - middleM),
+                                     static_cast<float>(-north * stepM));
+    }
+    QVector3D sum;
+    for (std::size_t index = 0; index < spokes.size(); ++index)
+        sum += QVector3D::crossProduct(spokes.at(index), spokes.at((index + 1) % spokes.size()));
+    const QVector3D normal = sum.length() > 1e-6f ? sum.normalized() : QVector3D(0.0f, 1.0f, 0.0f);
+    auto byte = [](float value) { return static_cast<quint32>(std::clamp(std::lround((value * 0.5f + 0.5f) * 255.0f), 0L, 255L)); };
+    return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16);
 }
 
 CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land)

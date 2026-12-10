@@ -11,7 +11,7 @@ layout(location = 2) out vec4 vSunMap;
 #include "shadowspace.glsl"
 #include "toon.glsl"
 // Leaves fluttering down from the trees in the woods by the road, drifting
-// with the wind and tumbling, then lying on the ground a good while (till
+// with the wind and tumbling, then lying still on the ground a good while (till
 // you have passed) before another falls; and in a gust a few petals lifted
 // off a flower drift and carried along.
 const float kShownM = 45.0;
@@ -39,6 +39,8 @@ void main()
     float heightM;
     vec2 drift;
     float size;
+    float clock = seconds;   // what turns it: a leaf's stops when it lands
+    float lying = 0.0;
     if (petal) {
         float cycleS = 14.0 + 8.0 * seed;
         float phase = fract(seconds / cycleS + seed);
@@ -60,13 +62,19 @@ void main()
         float swing = (1.0 - step(1.0, falling)) * 0.9 * sin(seconds * 2.2 + seed * 11.0);
         drift = downwind * 4.5 * falling + across * swing;
         size = 0.22 * smoothstep(0.0, 0.02, phase) * (1.0 - smoothstep(0.97, 1.0, phase));
+        clock = seconds - max(phase - 0.3, 0.0) * cycleS;
+        lying = smoothstep(0.26, 0.3, phase);
     }
     // Tumbling: rocked side to side and turned about the upright.
-    float spin = seconds * (petal ? 4.0 : 2.4) + seed * 30.0;
-    float roll = (petal ? 1.2 : 0.9) * sin(seconds * 3.1 + seed * 7.0);
+    float spin = clock * (petal ? 4.0 : 2.4) + seed * 30.0;
+    float roll = (petal ? 1.2 : 0.9) * sin(clock * 3.1 + seed * 7.0);
     vec3 own = vec3(position.x, position.z, 0.0) * size;
     own.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * own.xy;
     own.xz = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * own.xz;
+    // Settling flat as it lands, still at the heading it came down at.
+    vec3 laid = vec3(position.x, 0.0, position.z) * size;
+    laid.xz = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * laid.xz;
+    own = mix(own, laid, lying);
     vec2 placed = home.xy + drift + vec2(own.x, -own.z);
     vec2 eyeTo = placed - frame.originEye.zw;
     float up = (home.z - frame.params.x) * frame.params.y - dot(eyeTo, eyeTo) / (2.0 * frame.params.z) + heightM + own.y;

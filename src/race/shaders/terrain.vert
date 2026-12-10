@@ -15,7 +15,12 @@ void main()
     vec2 fromEye = mapPosition.xy - frame.originEye.zw;
     // Climbs drawn steeper than they are, and the ground curving away with the Earth.
     // A skirt hangs in the ground's view only: in the sun's it would cast a line of shade.
+    // Its full depth only where the tile beside may be drawn coarser (from
+    // 1.5 km); nearer, every tile has full detail and a skirt only bridges
+    // the fine grid's seam with the road's, or a deep one would hang in the
+    // air where a tile's edge crosses a steep bank.
     float drop = frame.shadow.z > 0.5 ? 0.0 : normal.w * 255.0 * 2.0;
+    drop = mix(min(drop, 2.0), drop, smoothstep(1400.0, 1480.0, length(fromEye)));
     float up = (mapPosition.z - drop - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 world = vec3(mapPosition.x - frame.originEye.x, up, -(mapPosition.y - frame.originEye.y));
     vNormal = normal.xyz * 2.0 - 1.0;
