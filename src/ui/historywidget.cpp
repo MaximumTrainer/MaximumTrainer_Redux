@@ -12,6 +12,7 @@
 #include "pmccalculator.h"
 #include "pmcdialog.h"
 #include "util.h"
+#include "account.h"
 #include "concept2_client.h"
 #include "concept2_uploader.h"
 
@@ -309,9 +310,11 @@ void HistoryWidget::showHistoryContextMenu(const QPoint &pos)
     } else {
         m_deleteAction->setEnabled(false);     // Refresh still available on empty area
     }
-    // Rowing activities not yet in the Logbook, when it is linked.
+    // Rowing mode only: rowing activities not yet in the Logbook, when it is linked.
     const WorkoutHistorySummary *summary = index.isValid() ? summaryForProxyRow(index) : nullptr;
-    m_concept2Action->setVisible(summary && summary->rowing && Concept2::uploadAvailable()
+    const auto *account = qApp->property("Account").value<Account *>();
+    m_concept2Action->setVisible(summary && summary->rowing && account && account->rowing_mode
+                                 && Concept2::uploadAvailable()
                                  && Concept2Uploader::uploadedResultId(summary->filePath) == 0);
     m_contextMenu->popup(m_tableView->viewport()->mapToGlobal(pos));
 }
