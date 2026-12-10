@@ -267,8 +267,10 @@ double RaceCourse::lapPosition(double raceDistanceM) const
         return m_loop && !m_upAndBack
                    ? std::fmod(std::fmod(raceDistanceM, m_lapDistanceM) + m_lapDistanceM, m_lapDistanceM)
                    : 0.0;
+    // On a loop the road goes on round past the finish (the line itself
+    // still the lap's end).
     if (m_loop) {
-        if (raceDistanceM >= totalDistanceM())
+        if (std::abs(raceDistanceM - totalDistanceM()) < 1e-6)
             return m_lapDistanceM;
         return std::fmod(raceDistanceM, m_lapDistanceM);
     }

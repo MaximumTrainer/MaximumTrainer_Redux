@@ -71,7 +71,8 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
 void RaceSimulation::rideOn(RaceCourse road)
 {
     // Everyone rolls on past the line: those who finished before you are as
-    // far ahead as their lead (riding easy since), and the results stand.
+    // far ahead as their lead (riding easy since; on a loop they really
+    // have), and the results stand.
     constexpr double kEasyAfterLineMps = 7.0;
     constexpr double kFurthestAheadM = 600.0;
     m_course = std::move(road);
@@ -81,7 +82,7 @@ void RaceSimulation::rideOn(RaceCourse road)
     m_yourWheel = -1;
     for (int index = 1; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (rider.finishTimeSec && m_yourResultSec) {
+        if (rider.finishTimeSec && m_yourResultSec && rider.distanceM <= m_finishLineM) {
             const double leadSec = std::max(0.0, *m_yourResultSec - *rider.finishTimeSec);
             rider.distanceM = m_finishLineM + std::min(kFurthestAheadM, leadSec * kEasyAfterLineMps);
             rider.speedMps = std::min(rider.speedMps, kEasyAfterLineMps + 2.0);
@@ -531,7 +532,7 @@ void RaceSimulation::step(double dtSec)
     constexpr double kEasyShareOfFtp = 0.55;
     for (int index = 0; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (outOfRace(rider))
+        if (outOfRace(rider) && !rollsPastLine(rider))
             continue;
         const bool pastLine = rider.finishTimeSec.has_value();
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
@@ -580,7 +581,7 @@ void RaceSimulation::step(double dtSec)
         if (crossesLine) {
             const double share = rider.speedMps > 0.0 ? (total - before) / (rider.speedMps * dtSec) : 1.0;
             rider.finishTimeSec = m_elapsedSec + std::clamp(share, 0.0, 1.0) * dtSec;
-            if (!m_rollingOn) {
+            if (!rollsPastLine(rider)) {
                 rider.distanceM = total;
                 after = total;
                 endSec = *rider.finishTimeSec;

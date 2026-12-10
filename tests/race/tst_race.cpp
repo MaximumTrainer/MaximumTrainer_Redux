@@ -51,7 +51,7 @@ class TstRace : public QObject
 private slots:
     void bundledCourses_loadWithSaneShape_data();
     void bundledCourses_loadWithSaneShape();
-    void loopCourse_wrapsLapsAndStopsAtTheFinish();
+    void loopCourse_wrapsLapsAndGoesOnPastTheFinish();
     void flatCourse_staysFlat();
     void climbs_areFoundOncePerLapAndNamed();
     void endless_loopAddsLapsAndClimbsUpAndBack();
@@ -75,6 +75,7 @@ private slots:
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
     void race_finishersAreRankedByTime();
     void race_everyoneRidesOnPastTheLine();
+    void loopRace_botsWhoFinishFirstRideOnRound();
     void bots_sprintForTheLine();
     void bots_rideYourBikeAtAboutYourWeight();
     void youAtTheirPace_holdTheWheelsOnCentralPark();
@@ -264,7 +265,7 @@ void TstRace::rideSummary_survivesASaveAndSitsBesideTheRide()
     QVERIFY(!CourseRideSummary::load(dir.filePath(QStringLiteral("missing.course.json"))));
 }
 
-void TstRace::loopCourse_wrapsLapsAndStopsAtTheFinish()
+void TstRace::loopCourse_wrapsLapsAndGoesOnPastTheFinish()
 {
     const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
     QVERIFY(course.laps() > 1);
@@ -276,8 +277,11 @@ void TstRace::loopCourse_wrapsLapsAndStopsAtTheFinish()
     QCOMPARE(third.longitude, first.longitude);
     QCOMPARE(third.elevationM, first.elevationM);
 
-    const RaceCourse::Point finish = course.pointAt(course.totalDistanceM() + 500.0);
-    QCOMPARE(finish.latitude, course.points().constLast().latitude);
+    // The line is the lap's end; past it the road goes on round.
+    QCOMPARE(course.pointAt(course.totalDistanceM()).latitude, course.points().constLast().latitude);
+    const RaceCourse::Point past = course.pointAt(course.totalDistanceM() + 500.0);
+    QCOMPARE(past.latitude, course.pointAt(500.0).latitude);
+    QCOMPARE(past.longitude, course.pointAt(500.0).longitude);
 }
 
 void TstRace::flatCourse_staysFlat()
@@ -534,6 +538,26 @@ void TstRace::race_finishersAreRankedByTime()
 
 // Past your finish nobody stops at the line: the bots ahead roll on ahead of
 // you, those behind still race to the line and then roll on, and the results stand.
+void TstRace::loopRace_botsWhoFinishFirstRideOnRound()
+{
+    // On a loop a bot that beats you over the line rides on round the road,
+    // easy, its result kept, instead of standing on the line.
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    RaceSimulation race(course, QStringLiteral("You"), 70, 0, 0.30);
+    race.addBot(RaceBot(QStringLiteral("Fast"), 4.5, 70, 1));
+    race.setYourPower(1.5 * 70);
+    const double finishM = race.finishLineM();
+    while (!race.riders().at(1).finishTimeSec && race.elapsedSec() < 3 * 3600)
+        race.step(0.25);
+    QVERIFY(race.riders().at(1).finishTimeSec.has_value());
+    const double resultSec = *race.riders().at(1).finishTimeSec;
+    for (int tick = 0; tick < 240; ++tick)
+        race.step(0.25);
+    QVERIFY(!race.youFinished());
+    QVERIFY2(race.riders().at(1).distanceM > finishM + 200.0, qPrintable(QString::number(race.riders().at(1).distanceM - finishM)));
+    QCOMPARE(*race.resultSec(1), resultSec);
+}
+
 void TstRace::race_everyoneRidesOnPastTheLine()
 {
     const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
