@@ -405,6 +405,7 @@ jobs:
                  build/tests/btle_hub_wasm_tests \
                  build/tests/btle_api_tests \
                  build/tests/workout_io_tests \
+                 build/tests/workout_activity_tests \
                  build/tests/workout_creator_tests \
                  build/tests/workout_parsing_tests
 
@@ -421,6 +422,11 @@ jobs:
       run: |
         export LD_LIBRARY_PATH="$PWD/build/qwtlib:$LD_LIBRARY_PATH"
         QT_QPA_PLATFORM=offscreen ./build/tests/workout_io_tests -v2
+
+    - name: Workout activity (cycling / rowing) tests
+      run: |
+        export LD_LIBRARY_PATH="$PWD/build/qwtlib:$LD_LIBRARY_PATH"
+        QT_QPA_PLATFORM=offscreen ./build/tests/workout_activity_tests -v2
 
     - name: Workout creator tests
       run: ./build/tests/workout_creator_tests -v2

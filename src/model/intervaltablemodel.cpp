@@ -31,6 +31,16 @@ void IntervalTableModel::setListInterval(QList<Interval> lstInterval) {
 
 }
 
+void IntervalTableModel::setActivity(Workout::Activity activity) {
+
+    if (m_activity == activity)
+        return;
+    m_activity = activity;
+    emit headerDataChanged(Qt::Horizontal, 3, 3);
+    if (!lstInterval.isEmpty())
+        emit QAbstractTableModel::dataChanged(index(0, 3), index(lstInterval.size() - 1, 6));
+}
+
 void IntervalTableModel::resetLstInterval() {
 
     beginResetModel();
@@ -193,10 +203,10 @@ QVariant IntervalTableModel::data(const QModelIndex &index, int role) const {
 
             QString toShow;
             if (interval.getCadenceStepType() == Interval::PROGRESSIVE) {
-                toShow +=  QString::number(cadenceStart) + "-" + QString::number(cadenceEnd) + " rpm";
+                toShow +=  QString::number(cadenceStart) + "-" + QString::number(cadenceEnd) + " " + Workout::cadenceUnit(m_activity);
             }
             else if (interval.getCadenceStepType() == Interval::FLAT) {
-                toShow +=  QString::number(cadenceStart) + " rpm";;
+                toShow +=  QString::number(cadenceStart) + " " + Workout::cadenceUnit(m_activity);
             }
             return toShow;
         }
@@ -261,7 +271,7 @@ QVariant IntervalTableModel::data(const QModelIndex &index, int role) const {
             int repeatCadence = interval.getRepeatIncreaseCadence();
             if (repeatCadence != 0) {
                 if (textToShow != "") textToShow += "\n";
-                textToShow += QString::number(repeatCadence) + " " + tr("rpm");
+                textToShow += QString::number(repeatCadence) + " " + Workout::cadenceUnit(m_activity);
             }
             double repeatLthr = interval.getRepeatIncreaseLTHR();
             if (repeatLthr != 0) {
@@ -338,7 +348,8 @@ QVariant IntervalTableModel::headerData(int section, Qt::Orientation  orientatio
             return tr("Target - Power (%FTP)");
         }
         else if (section == 3) {
-            return tr("Target - Cadence (rpm)");
+            return m_activity == Workout::Activity::Rowing ? tr("Target - Stroke rate (spm)")
+                                                           : tr("Target - Cadence (rpm)");
         }
         else if (section == 4) {
             return tr("Target - Heart Rate (%LTHR)");
@@ -372,7 +383,7 @@ QVariant IntervalTableModel::headerData(int section, Qt::Orientation  orientatio
             return tr("Target - Power");
         }
         else if (section == 3) {
-            return tr("Target - Cadence");
+            return m_activity == Workout::Activity::Rowing ? tr("Target - Stroke rate") : tr("Target - Cadence");
         }
         else if (section == 4) {
             return tr("Target - Heart Rate");

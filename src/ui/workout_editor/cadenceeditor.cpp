@@ -35,6 +35,17 @@ CadenceEditor::CadenceEditor(QWidget *parent) :
 }
 
 
+void CadenceEditor::setActivity(Workout::Activity activity) {
+    const QString unit = Workout::cadenceUnit(activity);
+    ui->label_cadenceRpmTxt->setText(unit);
+    ui->label_accptedRpmTxt->setText(unit);
+    const bool rowing = activity == Workout::Activity::Rowing;
+    const int minimum = rowing ? Workout::kRowingSpmMin : 1;
+    const int maximum = rowing ? Workout::kRowingSpmMax : 200;
+    ui->spinBox_cadenceStart->setRange(minimum, maximum);
+    ui->spinBox_cadenceEnd->setRange(minimum, maximum);
+}
+
 void CadenceEditor::setInterval(const Interval &interval) {
     this->myInterval = interval;
 
@@ -45,6 +56,9 @@ void CadenceEditor::setInterval(const Interval &interval) {
     ui->spinBox_cadenceStart->setValue(myInterval.getCadence_start());
     ui->spinBox_cadenceEnd->setValue(myInterval.getCadence_end());
     ui->spinBox_rangeCadence->setValue(myInterval.getCadence_range());
+    // A value outside the activity's range was clamped without a valueChanged.
+    myInterval.setTargetCadence_start(ui->spinBox_cadenceStart->value());
+    myInterval.setTargetCadence_end(ui->spinBox_cadenceEnd->value());
 
 }
 
