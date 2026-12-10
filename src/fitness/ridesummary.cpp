@@ -1,5 +1,6 @@
 #include "ridesummary.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QDir>
@@ -154,4 +155,39 @@ RideTrend RideTrend::build(const WorkoutHistorySummary &current,
     }
     trend.currentPowerW = current.avgPowerW;
     return trend;
+}
+
+RideEfforts RideEfforts::build(const QVector<ActivityLap> &laps, const QVector<ActivityLap> &previousLaps, int ftpWatts)
+{
+    constexpr double kHardShareOfFtp = 0.88;
+    constexpr int kShortestSec = 20;
+    constexpr double kSameLengthShare = 0.10;
+    RideEfforts result;
+    if (ftpWatts <= 0)
+        return result;
+    bool sameLaps = previousLaps.size() == laps.size();
+    for (qsizetype index = 0; sameLaps && index < laps.size(); ++index) {
+        const int now = laps.at(index).durationSec;
+        const int before = previousLaps.at(index).durationSec;
+        sameLaps = std::abs(now - before) <= kSameLengthShare * std::max(now, 1);
+    }
+    for (qsizetype index = 0; index < laps.size(); ++index) {
+        const ActivityLap &lap = laps.at(index);
+        if (lap.durationSec < kShortestSec || lap.avgPowerW < kHardShareOfFtp * ftpWatts)
+            continue;
+        Effort effort;
+        effort.lap = static_cast<int>(index) + 1;
+        effort.durationSec = lap.durationSec;
+        effort.avgPowerW = lap.avgPowerW;
+        effort.avgHrBpm = std::max(0, lap.avgHrBpm);
+        if (sameLaps) {
+            const ActivityLap &before = previousLaps.at(index);
+            if (before.avgPowerW > 0)
+                effort.powerDeltaW = lap.avgPowerW - before.avgPowerW;
+            if (before.avgHrBpm > 0 && lap.avgHrBpm > 0)
+                effort.hrDeltaBpm = lap.avgHrBpm - before.avgHrBpm;
+        }
+        result.efforts.append(effort);
+    }
+    return result;
 }

@@ -431,8 +431,9 @@ void PostWorkoutPanel::addRideSummary(QBoxLayout *layout)
     if (fitFilePath.isEmpty())
         return;
     const WorkoutHistorySummary current = FitActivityReader::readFile(fitFilePath);
+    const WorkoutHistoryDetail currentDetail = FitActivityDetailReader::readFile(fitFilePath);
     const RideSummary ride = RideSummary::build(current,
-                                                FitActivityDetailReader::readFile(fitFilePath),
+                                                currentDetail,
                                                 account->FTP, PowerZones::boundsPct(account->power_zones_pct));
     if (!ride.valid)
         return;
@@ -466,8 +467,9 @@ void PostWorkoutPanel::addRideSummary(QBoxLayout *layout)
     // heart-rate trend over the last rides (shown in the side column).
     constexpr int kTrendRides = 6;
     QList<WorkoutHistorySummary> previousRides;
-    for (const QString &file : RideComparison::previousRideFiles(Util::getSystemPathHistory(), isPendingSave() ? m_recordingPath : fitFilePath,
-                                                                 current.durationSec, kTrendRides - 1))
+    const QStringList previousFiles = RideComparison::previousRideFiles(
+        Util::getSystemPathHistory(), isPendingSave() ? m_recordingPath : fitFilePath, current.durationSec, kTrendRides - 1);
+    for (const QString &file : previousFiles)
         previousRides.append(FitActivityReader::readFile(file));
     m_trend = RideTrend::build(current, previousRides);
     if (!previousRides.isEmpty()) {
@@ -516,6 +518,56 @@ void PostWorkoutPanel::addRideSummary(QBoxLayout *layout)
             row->setTextFormat(Qt::RichText);
             row->setStyleSheet(QStringLiteral("font-size: 10pt; color: #e8e8ee;"));
             layout->addWidget(row);
+        }
+    }
+
+    // Each hard interval, beside the same one last time: in ERG the watts
+    // match, so a lower heart rate is the gain.
+    const RideEfforts efforts = RideEfforts::build(
+        currentDetail.laps, previousFiles.isEmpty() ? QVector<ActivityLap>() : FitActivityDetailReader::readFile(previousFiles.constFirst()).laps,
+        account->FTP);
+    if (!efforts.efforts.isEmpty()) {
+        auto *effortsHeader = new QLabel(tr("Efforts"), this);
+        effortsHeader->setStyleSheet(QStringLiteral("font-size: 9pt; color: #9a9aa6; margin-top: 6px;"));
+        layout->addWidget(effortsHeader);
+        auto *effortGrid = new QGridLayout;
+        effortGrid->setHorizontalSpacing(14);
+        effortGrid->setVerticalSpacing(2);
+        constexpr int kMostShown = 10;
+        auto cell = [this](const QString &text, const QString &colour = QStringLiteral("#e8e8ee")) {
+            auto *label = new QLabel(QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour, text), this);
+            label->setTextFormat(Qt::RichText);
+            label->setStyleSheet(QStringLiteral("font-size: 10pt;"));
+            return label;
+        };
+        auto delta = [](int value, const QString &unit, int goodSign) {
+            const QString colour = value == 0 ? QStringLiteral("#c8c8d0")
+                                 : (value > 0) == (goodSign > 0) ? QStringLiteral("#3fb27f") : QStringLiteral("#f2a33a");
+            const QString number = value > 0 ? QStringLiteral("+%1").arg(value)
+                                 : value < 0 ? QStringLiteral("\u2212%1").arg(-value) : QStringLiteral("=");
+            return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour, value == 0 ? number : number + QLatin1Char(' ') + unit);
+        };
+        const auto shown = std::min<qsizetype>(efforts.efforts.size(), kMostShown);
+        for (qsizetype row = 0; row < shown; ++row) {
+            const RideEfforts::Effort &effort = efforts.efforts.at(row);
+            const int line = static_cast<int>(row);
+            effortGrid->addWidget(cell(clockText(effort.durationSec), QStringLiteral("#9a9aa6")), line, 0);
+            effortGrid->addWidget(cell(tr("%1 W").arg(effort.avgPowerW)), line, 1);
+            effortGrid->addWidget(cell(effort.avgHrBpm > 0 ? tr("%1 bpm").arg(effort.avgHrBpm) : QString()), line, 2);
+            QStringList change;
+            if (effort.powerDeltaW)
+                change << delta(*effort.powerDeltaW, tr("W"), +1);
+            if (effort.hrDeltaBpm)
+                change << delta(*effort.hrDeltaBpm, tr("bpm"), -1);
+            if (!change.isEmpty())
+                effortGrid->addWidget(cell(change.join(QStringLiteral("&nbsp;&nbsp;"))), line, 3);
+        }
+        effortGrid->setColumnStretch(4, 1);
+        layout->addLayout(effortGrid);
+        if (efforts.efforts.size() > shown) {
+            auto *more = new QLabel(tr("and %1 more").arg(efforts.efforts.size() - shown), this);
+            more->setStyleSheet(QStringLiteral("font-size: 9pt; color: #9a9aa6;"));
+            layout->addWidget(more);
         }
     }
 
