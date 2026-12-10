@@ -104,6 +104,48 @@ test.describe('WASM webapp page', () => {
     const retrySuffix = testInfo.retry > 0 ? `-retry${testInfo.retry}` : '';
     await page.screenshot({ path: `test-results/wasm-screenshots/wasm-log-overlay-present${retrySuffix}.png` });
   });
+
+  test('WASM log overlay can be minimised and shown again', async ({ page }, testInfo) => {
+    const wasmApp = new WasmAppPage(page);
+    await wasmApp.stubBluetooth();
+    await wasmApp.goto();
+    const overlay = wasmApp.logOverlay;
+
+    await expect(overlay.toggleButton).toHaveCount(1, { timeout: 15_000 });
+    await expect(overlay.toggleButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(overlay.content).toBeVisible();
+
+    await overlay.toggleButton.click();
+    await expect(overlay.toggleButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(overlay.content).toBeHidden();
+    await expect(overlay.copyButton).toBeVisible();
+    const minimisedBox = await overlay.root.boundingBox();
+    expect(minimisedBox!.width, 'minimised overlay should shrink to a small pill').toBeLessThan(150);
+
+    // Lines logged while minimised are counted on the badge, errors turn it red.
+    await page.evaluate(() => {
+      (window as any)._wasmLogger.log('minimised line one');
+      (window as any)._wasmLogger.log('ERROR: minimised line two');
+    });
+    await expect(overlay.unreadBadge).toBeVisible();
+    const unreadText = Number(await overlay.unreadBadge.textContent());
+    expect(unreadText).toBeGreaterThanOrEqual(2);
+    await expect(overlay.unreadBadge).toHaveCSS('background-color', 'rgb(211, 47, 47)');
+
+    // The state survives a reload.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(overlay.toggleButton).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 });
+
+    const retrySuffix = testInfo.retry > 0 ? `-retry${testInfo.retry}` : '';
+    await page.screenshot({ path: `test-results/wasm-screenshots/wasm-log-overlay-minimised${retrySuffix}.png` });
+
+    await overlay.toggleButton.click();
+    await expect(overlay.toggleButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(overlay.content).toBeVisible();
+    await expect(overlay.unreadBadge).toBeHidden();
+    await page.evaluate(() => (window as any)._wasmLogger.log('after reload'));
+    expect(await overlay.getLinesContaining('after reload')).toHaveLength(1);
+  });
 });
 
 // ── BLE GATT ready callback ────────────────────────────────────────────────

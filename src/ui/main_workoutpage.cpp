@@ -71,6 +71,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     proxyModel->addFilterColumn(1);
     proxyModel->addFilterColumn(2);
     proxyModel->addFilterColumn(3);
+    proxyModel->setShowRowingWorkouts(account->rowing_mode);
 
     ui->tableView_workout->setModel(proxyModel);
     ui->tableView_workout->verticalHeader()->setDefaultSectionSize(60);
@@ -239,6 +240,7 @@ void Main_WorkoutPage::parseIncludedWorkouts() {
     QList<Workout> shockBlock = xmlUtil->getLstWorkoutVo2ShockBlock();
     QList<Workout> lunchCrunch = xmlUtil->getLstWorkoutLunchCrunch();
     QList<Workout> hrBase = xmlUtil->getLstWorkoutHeartRateBase();
+    QList<Workout> rowBase = xmlUtil->getLstWorkoutRowBase();
 
     lstWorkout.append(lstWorkoutBase);
     lstWorkout.append(baseCamp);
@@ -247,6 +249,7 @@ void Main_WorkoutPage::parseIncludedWorkouts() {
     lstWorkout.append(shockBlock);
     lstWorkout.append(lunchCrunch);
     lstWorkout.append(hrBase);
+    lstWorkout.append(rowBase);
     tableModel->addListWorkout(lstWorkout);
 
 }
@@ -513,6 +516,12 @@ void Main_WorkoutPage::on_tableView_workout_doubleClicked(const QModelIndex &ind
 
 void Main_WorkoutPage::updateTableViewMetrics() {
     tableModel->updateWorkoutsMetrics();
+}
+
+
+void Main_WorkoutPage::setRowingMode(bool rowing) {
+
+    proxyModel->setShowRowingWorkouts(rowing);
 }
 
 

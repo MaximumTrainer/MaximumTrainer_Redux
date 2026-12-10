@@ -10,13 +10,22 @@ export class LogOverlayWidget {
   readonly root: Locator;
   /** `<button id="wasm-log-copy-btn">` — copies all log text to the clipboard */
   readonly copyButton: Locator;
+  /** `<button id="wasm-log-toggle-btn">` — minimises / shows the overlay */
+  readonly toggleButton: Locator;
+  /** Unread-line count shown on the toggle button while minimised */
+  readonly unreadBadge: Locator;
+  /** `<div id="wasm-log-content">` — holds the log lines */
+  readonly content: Locator;
 
   private readonly page: Page;
 
   constructor(page: Page) {
     this.page       = page;
     this.root       = page.locator('#wasm-log-overlay');
-    this.copyButton = page.locator('#wasm-log-copy-btn');
+    this.copyButton   = page.locator('#wasm-log-copy-btn');
+    this.toggleButton = page.locator('#wasm-log-toggle-btn');
+    this.unreadBadge  = page.locator('#wasm-log-unread-badge');
+    this.content      = page.locator('#wasm-log-content');
   }
 
   /**

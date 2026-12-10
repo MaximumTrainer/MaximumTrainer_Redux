@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include "interval.h"
+#include "workout.h"
 
 namespace Ui {
 class CadenceEditor;
@@ -18,6 +19,8 @@ public:
 //    void setRow(int row) { this->row = row; }
 //    int getRow() { return this->row; }
 
+    /// Units and limits: rpm for cycling, spm (10-50) for rowing. Call before setInterval.
+    void setActivity(Workout::Activity activity);
     void setInterval(const Interval &interval);
     Interval getInterval() { return myInterval; }
 

@@ -204,6 +204,23 @@ bool Surroundings::nearMappedTree(const QPointF &mapMetres, double radiusM) cons
     return false;
 }
 
+int Surroundings::mappedTreesNear(const QPointF &mapMetres, double radiusM, int enough) const
+{
+    int found = 0;
+    for (int x = cellOf(mapMetres.x() - radiusM); x <= cellOf(mapMetres.x() + radiusM); ++x)
+        for (int y = cellOf(mapMetres.y() - radiusM); y <= cellOf(mapMetres.y() + radiusM); ++y) {
+            const auto cell = m_treeCells.constFind(cellKey(x, y));
+            if (cell == m_treeCells.cend())
+                continue;
+            for (const int index : *cell) {
+                const QPointF offset = m_mappedTrees.at(index).position - mapMetres;
+                if (offset.x() * offset.x() + offset.y() * offset.y() <= radiusM * radiusM && ++found >= enough)
+                    return found;
+            }
+        }
+    return found;
+}
+
 bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
 {
     // A landmark drawn in full keeps the ground around it clear, as its map

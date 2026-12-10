@@ -34,6 +34,7 @@
  */
 
 #include <QByteArray>
+#include <optional>
 #include <QtGlobal>
 
 #include "../../src/btle/btle_uuids.h"
@@ -230,6 +231,46 @@ inline QByteArray ftmsRowerData(double strokeRateSpm,
         pkt.append(static_cast<char>( powerW        & 0xFF));
         pkt.append(static_cast<char>((powerW >>  8) & 0xFF));
     }
+    return pkt;
+}
+
+/**
+ * FTMS Rower Data (0x2AD1) packet with any field set. A field is in the
+ * packet when its value is given, in the order (and flag) the spec sets.
+ */
+struct FtmsRowerFields {
+    std::optional<double>  strokeRateSpm;   // with strokeCount: bit 0 CLEAR
+    std::optional<quint16> strokeCount;
+    std::optional<double>  averageStrokeRateSpm; // bit 1
+    std::optional<quint32> totalDistanceM;  // bit 2, u24
+    std::optional<quint16> paceSecPer500;   // bit 3
+    std::optional<quint16> averagePaceSec;  // bit 4
+    std::optional<qint16>  powerW;          // bit 5
+};
+
+inline QByteArray ftmsRowerData(const FtmsRowerFields &fields)
+{
+    const bool stroke = fields.strokeRateSpm.has_value();
+    quint16 flags = stroke ? 0 : 0x0001;
+    if (fields.averageStrokeRateSpm) flags |= 0x0002;
+    if (fields.totalDistanceM)       flags |= 0x0004;
+    if (fields.paceSecPer500)        flags |= 0x0008;
+    if (fields.averagePaceSec)       flags |= 0x0010;
+    if (fields.powerW)               flags |= 0x0020;
+
+    QByteArray pkt;
+    auto u8  = [&](quint32 v) { pkt.append(static_cast<char>(v & 0xFF)); };
+    auto u16 = [&](quint32 v) { u8(v); u8(v >> 8); };
+    u16(flags);
+    if (stroke) {
+        u8(static_cast<quint32>(*fields.strokeRateSpm / 0.5));
+        u16(fields.strokeCount.value_or(0));
+    }
+    if (fields.averageStrokeRateSpm) u8(static_cast<quint32>(*fields.averageStrokeRateSpm / 0.5));
+    if (fields.totalDistanceM)       { u16(*fields.totalDistanceM); u8(*fields.totalDistanceM >> 16); }
+    if (fields.paceSecPer500)        u16(*fields.paceSecPer500);
+    if (fields.averagePaceSec)       u16(*fields.averagePaceSec);
+    if (fields.powerW)               u16(static_cast<quint16>(*fields.powerW));
     return pkt;
 }
 
