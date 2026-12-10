@@ -402,13 +402,20 @@ void TopMenuWorkout::setButtonStartReady(bool ready) {
     emit courseStateChanged();
 }
 
+void TopMenuWorkout::setButtonEndRide() {
+    setButtonFinishExit();
+    ui->pushButton_start->setText(tr("End ride"));
+    ui->pushButton_start->setToolTip(tr("Save the ride with everything ridden since the finish, upload it and see the summary (Esc)"));
+    emit courseStateChanged();
+}
+
 void TopMenuWorkout::setButtonFinishExit() {
     m_startButtonExits = true;
     const QSize iconSize(16, 16);
-    ui->pushButton_start->setText(tr("Finish && exit"));
+    ui->pushButton_start->setText(tr("Close"));
     ui->pushButton_start->setIcon(tintedStandardIcon(style(), QStyle::SP_MediaStop, iconSize, QColor(230, 230, 230)));
     ui->pushButton_start->setIconSize(iconSize);
-    ui->pushButton_start->setToolTip(tr("End the ride and close this window (Esc)"));
+    ui->pushButton_start->setToolTip(tr("Close this window (Esc)"));
     ui->pushButton_start->setVisible(true);
     m_startKind = CourseState::Start::FinishExit;
     emit courseStateChanged();

@@ -46,6 +46,7 @@
 #include "courseridesummary.h"
 #include "coursesummarywidget.h"
 #include "fitactivitydetailreader.h"
+#include "fitactivityreader.h"
 #include "raceview.h"
 #include "radio.h"
 #include "sensor.h"
@@ -263,6 +264,51 @@ private slots:
         QCOMPARE(finished.count(), 1);
         QVERIFY(dialog->findChildren<QMessageBox *>().isEmpty()
                 || !dialog->findChild<QMessageBox *>()->isVisible());
+        delete dialog;
+    }
+
+    // Closing the window past the finish, before saving, saves the ride (so
+    // it uploads) and shows its summary; closing again closes.
+    void closingAfterTheFinish_savesTheRide()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        const QByteArray json = R"({"id": "test-street", "name": "Test street", "place": "A -> B", "loop": false,
+            "points": [[0, 45.50000, -73.60000, 50], [40, 45.50036, -73.60000, 51], [80, 45.50072, -73.60000, 52]]})";
+        const auto course = RaceCourse::fromJson(json);
+        QVERIFY(course.has_value());
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings{1, 1.0, 1.0});
+        QSignalSpy fitReady(dialog, SIGNAL(fitFileReady(QString,QString,QString)));
+        QSignalSpy finished(dialog, &QDialog::finished);
+        dialog->show();
+        dialog->start_or_pause_workout();
+        QElapsedTimer clock;
+        clock.start();
+        while (!dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")) && clock.elapsed() < 60000) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        QVERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")));
+        QVERIFY(dialog->findChild<QLabel *>(QStringLiteral("lblUploadPending")) || m_account->strava_access_token.isEmpty());
+
+        dialog->reject();
+        QTRY_COMPARE(fitReady.size(), 1);
+        const QString fitPath = fitReady.first().at(0).toString();
+        auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+        QVERIFY(QFileInfo::exists(fitPath));
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(finished.count(), 0);
+        QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnCloseRide")) != nullptr);
+        QVERIFY(!dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")) ||
+                !dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide"))->isVisible());
+
+        dialog->reject();
+        QCOMPARE(finished.count(), 1);
         delete dialog;
     }
 
@@ -537,8 +583,8 @@ private slots:
     }
 
     // A whole course ride, on a tiny three-lap loop: each lap line is a lap
-    // in the FIT file, and the splits are saved beside it and shown in the
-    // summary.
+    // in the FIT file, riding on past the finish one more, and the splits are
+    // saved beside it and shown in the summary.
     void courseRide_splitsLapsIntoTheFitAndTheSummary()
     {
         m_account->start_trigger = 3;
@@ -557,18 +603,38 @@ private slots:
         dialog->start_or_pause_workout();
         QElapsedTimer clock;
         clock.start();
-        while (fitReady.isEmpty() && clock.elapsed() < 60000) {
+        while (!dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")) && clock.elapsed() < 60000) {
             dialog->PowerDataReceived(1, 900);
             QTest::qWait(100);
         }
-        QVERIFY2(!fitReady.isEmpty(), "the ride never reached the finish");
+        auto *save = dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide"));
+        QVERIFY2(save, "the ride never reached the finish");
+        QVERIFY(fitReady.isEmpty());
+        // The finish summary is there before the ride is saved.
+        QVERIFY(dialog->findChild<CourseSummaryWidget *>() != nullptr);
+        // It reads a snapshot of the ride so far: a complete FIT file.
+        const QDir temp(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
+        const QStringList snapshots = temp.entryList({QStringLiteral("maximumtrainer-finish-*")}, QDir::Files, QDir::Time);
+        QVERIFY(!snapshots.isEmpty());
+        const QString snapshot = temp.filePath(snapshots.first());
+        QCOMPARE(FitActivityDetailReader::readFile(snapshot).laps.size(), 3);
+        QVERIFY(FitActivityReader::readFile(snapshot).durationSec > 0);
+        if (const QByteArray shot = qgetenv("MT_COURSE_FINISH_SHOT"); !shot.isEmpty())
+            dialog->grab().save(QString::fromLocal8Bit(shot));
+        clock.restart();
+        while (clock.elapsed() < 2500) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        save->click();
+        QTRY_VERIFY(!fitReady.isEmpty());
         const QString fitPath = fitReady.first().at(0).toString();
         auto cleanup = qScopeGuard([&] {
             QFile::remove(fitPath);
             QFile::remove(CourseRideSummary::pathFor(fitPath));
         });
 
-        QCOMPARE(FitActivityDetailReader::readFile(fitPath).laps.size(), 3);
+        QCOMPARE(FitActivityDetailReader::readFile(fitPath).laps.size(), 4);
         const auto splits = CourseRideSummary::load(CourseRideSummary::pathFor(fitPath));
         QVERIFY(splits.has_value());
         QCOMPARE(splits->courseId, QStringLiteral("test-block"));
@@ -585,7 +651,8 @@ private slots:
     }
 
     // Past the finish of a point-to-point road, "Keep riding" turns you round:
-    // you roll back the way you came, alone, and nothing more is recorded.
+    // you roll back the way you came, still recording, and End ride saves it
+    // all.
     void courseFinish_everyoneRidesOnAndTurnsRound()
     {
         m_account->start_trigger = 3;
@@ -603,18 +670,12 @@ private slots:
         dialog->start_or_pause_workout();
         QElapsedTimer clock;
         clock.start();
-        while (fitReady.isEmpty() && clock.elapsed() < 60000) {
+        while (!dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")) && clock.elapsed() < 60000) {
             dialog->PowerDataReceived(1, 900);
             QTest::qWait(100);
         }
-        QVERIFY2(!fitReady.isEmpty(), "the ride never reached the finish");
-        const QString fitPath = fitReady.first().at(0).toString();
-        auto cleanup = qScopeGuard([&] {
-            QFile::remove(fitPath);
-            QFile::remove(CourseRideSummary::pathFor(fitPath));
-        });
-        const qint64 fitSize = QFileInfo(fitPath).size();
-        QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")) != nullptr);
+        QVERIFY2(dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")), "the ride never reached the finish");
+        QVERIFY(fitReady.isEmpty());
         // Nobody stops at the line: you ride on at once with the bots, your
         // result kept, behind the summary until "Keep riding" folds it away.
         QVERIFY(!dialog->race()->youFinished());
@@ -637,8 +698,7 @@ private slots:
         // Back down the street, south of the line and downhill.
         QVERIFY(dialog->race()->course().pointAt(rodeOnM).latitude < course->points().constLast().latitude - 0.0002);
         QVERIFY(dialog->race()->course().gradeAt(rodeOnM) < 0.0);
-        QCOMPARE(fitReady.size(), 1);
-        QCOMPARE(QFileInfo(fitPath).size(), fitSize);
+        QVERIFY(fitReady.isEmpty());
 
         // Riding on, the ride time keeps counting and the start button ends the ride.
         auto *elapsed = dialog->findChild<QLabel *>(QStringLiteral("label_timeElapsed"));
@@ -647,7 +707,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(elapsed->text() != elapsedBefore, 3000);
         auto *finishExit = dialog->findChild<QPushButton *>(QStringLiteral("pushButton_start"));
         QVERIFY(finishExit);
-        QCOMPARE(finishExit->text(), QStringLiteral("Finish && exit"));
+        QCOMPARE(finishExit->text(), QStringLiteral("End ride"));
         auto *view = dialog->findChild<RaceView *>();
         QCOMPARE(finishExit->isVisible(), !view->topBarShown());
         if (view->topBarShown()) {
@@ -657,6 +717,20 @@ private slots:
         } else {
             finishExit->click();
         }
+        // Saved with the ride on in it; the window stays on the summary.
+        QTRY_COMPARE(fitReady.size(), 1);
+        const QString fitPath = fitReady.first().at(0).toString();
+        auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+        const auto detail = FitActivityDetailReader::readFile(fitPath);
+        QCOMPARE(detail.laps.size(), 2);
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(finishExit->text(), QStringLiteral("Close"));
+        auto *close = dialog->findChild<QPushButton *>(QStringLiteral("btnCloseRide"));
+        QTRY_VERIFY(close && close->isVisible());
+        close->click();
         QTRY_VERIFY(!dialog->isVisible());
         QCOMPARE(dialog->result(), int(QDialog::Accepted));
         delete dialog;

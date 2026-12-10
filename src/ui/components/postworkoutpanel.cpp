@@ -164,8 +164,10 @@ QWidget *statTile(const QString &caption, const QString &value, QWidget *parent)
 
 PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &earnedAchievements,
                                    const QString &fitFilePath, const QString &fitFileName,
-                                   const QString &fitFileDescription, QWidget *parent)
+                                   const QString &fitFileDescription, QWidget *parent,
+                                   const QString &recordingPath)
     : QWidget(parent)
+    , m_recordingPath(recordingPath)
     , account(account)
     , fitFilePath(fitFilePath)
     , fitFileName(fitFileName)
@@ -243,11 +245,27 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     LOG_INFO("PostWorkoutPanel", QStringLiteral("Uploads: Strava %1, Intervals.icu %2")
              .arg(uploadMode(hasStrava, true), uploadMode(hasIcu, account->intervals_icu_auto_upload)));
 
-    if (hasStrava || hasIcu) {
+    if ((hasStrava || hasIcu) && isPendingSave()) {
         auto *upHeader = new QLabel(tr("Upload activity"), this);
         upHeader->setStyleSheet("font-size: 10pt; font-weight: bold; color: #80c0ff;");
         side->addSpacing(6);
         side->addWidget(upHeader);
+        auto *note = new QLabel(tr("Uploads when you save the ride. Keep riding and it all goes in the activity."), this);
+        note->setObjectName(QStringLiteral("lblUploadPending"));
+        note->setWordWrap(true);
+        note->setStyleSheet("font-size: 10pt; color: #9a9aa6;");
+        side->addWidget(note);
+    } else if (hasStrava || hasIcu) {
+        auto *upHeader = new QLabel(tr("Upload activity"), this);
+        upHeader->setStyleSheet("font-size: 10pt; font-weight: bold; color: #80c0ff;");
+        side->addSpacing(6);
+        side->addWidget(upHeader);
+        // The uploads below start on the next turn of the event loop.
+        m_uploadsQueued = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_uploadsQueued = false;
+            settleLater();
+        });
 
         if (hasStrava) {
             // A word-wrapped status label shows progress and the full error text on failure.
@@ -325,13 +343,32 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     }
     layout->addLayout(body);
 
-    auto *keepRiding = new QPushButton(tr("Keep riding"), this);
-    keepRiding->setObjectName("btnKeepRiding");
-    keepRiding->setToolTip(tr("Fold this summary into a tab at the bottom and keep pedaling. "
-                              "The workout is already saved; extra riding is not recorded."));
-    connect(keepRiding, &QPushButton::clicked, this, &PostWorkoutPanel::keepRidingRequested);
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(12);
+    buttons->addStretch();
+    if (isPendingSave()) {
+        auto *save = new QPushButton(tr("Save ride"), this);
+        save->setObjectName("btnSaveRide");
+        save->setToolTip(tr("End the activity here, save it and upload it"));
+        save->setStyleSheet("QPushButton { background-color: #2f8f5b; } QPushButton:hover { background-color: #37a86b; }");
+        connect(save, &QPushButton::clicked, this, &PostWorkoutPanel::saveRideRequested);
+        buttons->addWidget(save);
+        auto *keepRiding = new QPushButton(tr("Keep riding"), this);
+        keepRiding->setObjectName("btnKeepRiding");
+        keepRiding->setToolTip(tr("Fold this summary away and keep pedaling: the extra riding goes in the same "
+                                  "activity. End ride (or closing the window) saves and uploads it."));
+        connect(keepRiding, &QPushButton::clicked, this, &PostWorkoutPanel::keepRidingRequested);
+        buttons->addWidget(keepRiding);
+    } else {
+        auto *close = new QPushButton(tr("Close"), this);
+        close->setObjectName("btnCloseRide");
+        close->setToolTip(tr("Close this window (Esc); uploads still running finish first"));
+        connect(close, &QPushButton::clicked, this, &PostWorkoutPanel::closeRequested);
+        buttons->addWidget(close);
+    }
+    buttons->addStretch();
     layout->addSpacing(4);
-    layout->addWidget(keepRiding, 0, Qt::AlignHCenter);
+    layout->addLayout(buttons);
 
     if (!wide || !hasSide)
         setMinimumWidth(520);
@@ -429,7 +466,7 @@ void PostWorkoutPanel::addRideSummary(QBoxLayout *layout)
     // heart-rate trend over the last rides (shown in the side column).
     constexpr int kTrendRides = 6;
     QList<WorkoutHistorySummary> previousRides;
-    for (const QString &file : RideComparison::previousRideFiles(Util::getSystemPathHistory(), fitFilePath,
+    for (const QString &file : RideComparison::previousRideFiles(Util::getSystemPathHistory(), isPendingSave() ? m_recordingPath : fitFilePath,
                                                                  current.durationSec, kTrendRides - 1))
         previousRides.append(FitActivityReader::readFile(file));
     m_trend = RideTrend::build(current, previousRides);
@@ -653,6 +690,20 @@ void PostWorkoutPanel::setStravaPostStatus(const QString &text, bool retryable)
     fitToContents();
 }
 
+bool PostWorkoutPanel::uploadsInFlight() const
+{
+    return m_uploadsQueued || m_stravaRefreshing || replyPostStravaUpload || replyPostIntervalsIcuUpload;
+}
+
+// After the slot that ended a request: a retry it started still counts.
+void PostWorkoutPanel::settleLater()
+{
+    QTimer::singleShot(0, this, [this]() {
+        if (!uploadsInFlight())
+            emit uploadsSettled();
+    });
+}
+
 void PostWorkoutPanel::uploadToStrava()
 {
     if (fitFilePath.isEmpty()) return;
@@ -668,7 +719,9 @@ void PostWorkoutPanel::uploadToStrava()
     setStravaPostStatus(tr("Refreshing Strava token…"), false);
     QNetworkReply *refresh = StravaService::refreshToken(account->strava_refresh_token);
     if (!refresh) { doStravaUpload(); return; }
+    m_stravaRefreshing = true;
     connect(refresh, &QNetworkReply::finished, this, [this, refresh]() {
+        m_stravaRefreshing = false;
         refresh->deleteLater();
         if (refresh->error() == QNetworkReply::NoError) {
             Util::parseJsonStravaObject(QString::fromUtf8(refresh->readAll()));
@@ -694,6 +747,7 @@ void PostWorkoutPanel::doStravaUpload()
                                                m_activityKind);
     if (!replyPostStravaUpload) {
         setStravaPostStatus(tr("✗ Strava upload could not start"), true);
+        settleLater();
         return;
     }
     connect(replyPostStravaUpload, &QNetworkReply::finished,
@@ -706,6 +760,7 @@ void PostWorkoutPanel::slotPostStravaUploadDone()
     if (!reply) return;
     reply->deleteLater();
     replyPostStravaUpload = nullptr;
+    settleLater();
 
     const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray body = reply->readAll();
@@ -856,6 +911,7 @@ void PostWorkoutPanel::slotPostIntervalsIcuUploadDone()
     if (!reply) return;
     reply->deleteLater();
     replyPostIntervalsIcuUpload = nullptr;
+    settleLater();
 
     const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply->error() != QNetworkReply::NoError) {
