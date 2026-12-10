@@ -44,6 +44,9 @@ signals:
     void signal_secondaryPower(int userID, int power);
     void signal_balance(int userID, int rightPedalPercentage); // L/R pedal balance, right pedal %
     void signal_oxygen(int userID, double smo2Percent, double thbGdL);
+    /// Rowing only: the monitor's running totals, as BtleHub reports them.
+    void signal_rowerDistance(int userID, int totalMeters);
+    void signal_rowerStrokeCount(int userID, int totalStrokes);
 
 public slots:
     // No-op stubs matching BtleHub/Hub slot signatures
@@ -66,6 +69,8 @@ private:
     double m_powerTarget = -1.0;   ///< last ERG load; < 0 = none, drift in the default band
     double m_smo2    =  65.0;   // SmO2 % – typical mid-exercise value
     double m_thb     =  13.0;   // tHb g/dL – typical value
+    double m_rowerMeters  = 0.0;   ///< the simulated monitor's totals
+    double m_rowerStrokes = 0.0;
     double m_balance =  48.0;   // right pedal % (left slightly stronger, typical)
     bool   m_secondaryPower = false;
     double m_secondaryOffset = 3.0;   // 2nd meter minus main, drifts between -6 and +8 W

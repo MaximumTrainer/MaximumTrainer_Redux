@@ -951,6 +951,8 @@ void MainWindow::connectSimulatorHub(SimulatorHub *hub, WorkoutDialog *dialog)
     connect(hub, &SimulatorHub::signal_power,   dialog, &WorkoutDialog::PowerDataReceived);
     connect(hub, &SimulatorHub::signal_balance, dialog, &WorkoutDialog::PowerBalanceDataReceived);
     connect(hub, &SimulatorHub::signal_oxygen,  dialog, &WorkoutDialog::OxygenValueChanged);
+    connect(hub, &SimulatorHub::signal_rowerDistance,    dialog, &WorkoutDialog::RowerDistanceReceived);
+    connect(hub, &SimulatorHub::signal_rowerStrokeCount, dialog, &WorkoutDialog::RowerStrokeCountReceived);
 }
 
 void MainWindow::startSimulatedWorkout(const Workout &workout)
@@ -1247,6 +1249,8 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
         // mark the Heart Rate slot "provided by trainer" next time it opens.
         connect(hub, &BtleHub::signal_trainerProvidesHr, this,
                 []() { BtleSensorStore::setTrainerProvidesHr(true); });
+        connect(hub, &BtleHub::signal_rowerDistance, w, &WorkoutDialog::RowerDistanceReceived);
+        connect(hub, &BtleHub::signal_rowerStrokeCount, w, &WorkoutDialog::RowerStrokeCountReceived);
         connect(w, &WorkoutDialog::setLoad, hub, &BtleHub::setLoad);
         connect(w, &WorkoutDialog::setSlope, hub, &BtleHub::setSlope);
         connect(w, &WorkoutDialog::setResistance, hub, &BtleHub::setResistanceLevel);

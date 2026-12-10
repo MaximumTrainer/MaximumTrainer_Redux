@@ -43,9 +43,10 @@ void infosWorkout::setStopped(bool b) {
 void infosWorkout::setDistanceInMile(bool b) {
 
     inMile = b;
-    ui->label_distanceText->setToolTip(tr("Miles"));
-    if (!m_rowing)
+    if (!m_rowing) {
+        ui->label_distanceText->setToolTip(b ? tr("Miles") : tr("Km"));
         ui->label_speedText->setToolTip(b ? tr("mph") : tr("km/h"));
+    }
 }
 
 void infosWorkout::setRowingMode(bool rowing) {
@@ -53,6 +54,7 @@ void infosWorkout::setRowingMode(bool rowing) {
     m_rowing = rowing;
     ui->label_speedText->setText(rowing ? tr("Pace") : tr("Speed"));
     ui->label_speedText->setToolTip(rowing ? tr("Time per 500 m") : inMile ? tr("mph") : tr("km/h"));
+    ui->label_distanceText->setToolTip(rowing ? tr("Meters") : inMile ? tr("Miles") : tr("Km"));
 }
 
 void infosWorkout::speedChanged(double kmh) {
@@ -88,6 +90,11 @@ void infosWorkout::IF_Changed(double val) {
 
 void infosWorkout::distanceChanged(double meters) {
 
+    if (m_rowing) {
+        // Rowers count meters, as the monitor shows them.
+        ui->label_distance->setText(tr("%1 m").arg(locale.toString(qRound64(meters))));
+        return;
+    }
     if (inMile) {
         ui->label_distance->setText(locale.toString(meters*0.000621371, 'f', 3));
     }

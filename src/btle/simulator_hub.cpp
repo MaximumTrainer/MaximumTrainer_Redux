@@ -82,6 +82,13 @@ void SimulatorHub::tick()
         emit signal_secondaryPower(m_userID, static_cast<int>(m_power + m_secondaryOffset));
     emit signal_balance(m_userID, static_cast<int>(m_balance));
     emit signal_oxygen(m_userID,  m_smo2, m_thb);
+    if (m_rowing) {
+        // One tick is one second of workout time.
+        m_rowerMeters  += m_speed / 3.6;
+        m_rowerStrokes += m_cadence / 60.0;
+        emit signal_rowerDistance(m_userID, static_cast<int>(m_rowerMeters));
+        emit signal_rowerStrokeCount(m_userID, static_cast<int>(m_rowerStrokes));
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

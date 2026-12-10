@@ -124,6 +124,11 @@ private slots:
     void testFtmsRower_allFields();
     void testFtmsRower_invalidPace();
     void testFtmsRower_strokeOnly();
+    void testFtmsRower_distanceOnly();
+    void testFtmsRower_strokeCountAndDistance();
+    void testFtmsRower_everyField();
+    void testFtmsRower_distanceU24Max();
+    void testFtmsRower_truncatedPacket();
     void testFtms_allThree();
     void testFtms_zeroValues();
     void testFtms_tooShort_ignored();
@@ -648,6 +653,98 @@ void TstBtleHub::testFtmsRower_strokeOnly()
     QCOMPARE(spyCad.count(), 1);
     QCOMPARE(spyCad.at(0).at(1).toInt(), 26);
     QCOMPARE(spySpd.count(), 0);
+    QCOMPARE(spyPwr.count(), 0);
+}
+
+void TstBtleHub::testFtmsRower_distanceOnly()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    QSignalSpy spyStrokes(hub, &BtleHub::signal_rowerStrokeCount);
+    QSignalSpy spyCad(hub, &BtleHub::signal_cadence);
+
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.totalDistanceM = 2350;
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+
+    QCOMPARE(spyDist.count(), 1);
+    QCOMPARE(spyDist.at(0).at(1).toInt(), 2350);
+    QCOMPARE(spyStrokes.count(), 0);
+    QCOMPARE(spyCad.count(), 0);
+}
+
+void TstBtleHub::testFtmsRower_strokeCountAndDistance()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    QSignalSpy spyStrokes(hub, &BtleHub::signal_rowerStrokeCount);
+    QSignalSpy spyCad(hub, &BtleHub::signal_cadence);
+
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.strokeRateSpm = 24.0;
+    fields.strokeCount = 311;
+    fields.totalDistanceM = 1500;
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+
+    QCOMPARE(spyCad.count(), 1);
+    QCOMPARE(spyCad.at(0).at(1).toInt(), 24);
+    QCOMPARE(spyStrokes.count(), 1);
+    QCOMPARE(spyStrokes.at(0).at(1).toInt(), 311);
+    QCOMPARE(spyDist.count(), 1);
+    QCOMPARE(spyDist.at(0).at(1).toInt(), 1500);
+}
+
+void TstBtleHub::testFtmsRower_everyField()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    QSignalSpy spyStrokes(hub, &BtleHub::signal_rowerStrokeCount);
+    QSignalSpy spyCad(hub, &BtleHub::signal_cadence);
+    QSignalSpy spySpd(hub, &BtleHub::signal_speed);
+    QSignalSpy spyPwr(hub, &BtleHub::signal_power);
+
+    // Every optional field before power must be skipped by its exact size,
+    // or the later ones read garbage.
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.strokeRateSpm = 30.0;
+    fields.strokeCount = 1000;
+    fields.averageStrokeRateSpm = 27.5;
+    fields.totalDistanceM = 70000;
+    fields.paceSecPer500 = 110;
+    fields.averagePaceSec = 115;
+    fields.powerW = 240;
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+
+    QCOMPARE(spyCad.at(0).at(1).toInt(), 30);
+    QCOMPARE(spyStrokes.at(0).at(1).toInt(), 1000);
+    QCOMPARE(spyDist.at(0).at(1).toInt(), 70000);
+    QVERIFY(qAbs(spySpd.at(0).at(1).toDouble() - 1800.0 / 110) < 0.01);
+    QCOMPARE(spyPwr.at(0).at(1).toInt(), 240);
+}
+
+void TstBtleHub::testFtmsRower_distanceU24Max()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.totalDistanceM = 0xFFFFFF;
+    fields.powerW = 150;
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+
+    QCOMPARE(spyDist.count(), 1);
+    QCOMPARE(spyDist.at(0).at(1).toInt(), 16777215);
+}
+
+void TstBtleHub::testFtmsRower_truncatedPacket()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    QSignalSpy spyPwr(hub, &BtleHub::signal_power);
+
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.totalDistanceM = 900;
+    fields.powerW = 150;
+    QByteArray packet = BtlePacketBuilder::ftmsRowerData(fields);
+    packet.chop(3);   // power and the top distance byte missing
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, packet);
+
+    QCOMPARE(spyDist.count(), 0);
     QCOMPARE(spyPwr.count(), 0);
 }
 
