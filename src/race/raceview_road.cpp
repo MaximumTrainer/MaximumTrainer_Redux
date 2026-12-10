@@ -1838,6 +1838,33 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 }
                 faceLiftM = 0.0;
             }
+            // On the Riviera a small iron balcony on a stone slab in front of
+            // some of the upper windows, each house its own.
+            if (style == HouseStyle::Riviera && across >= 1 && floors >= 2) {
+                const QColor slab(0xd8, 0xd2, 0xc4);
+                const QColor iron(0x2e, 0x30, 0x34);
+                const double halfU = 0.85 / wallM;
+                constexpr double kDepthM = 0.6;
+                const auto houseKey = static_cast<qint64>(std::floor(from.x() * 7.0 + from.y() * 13.0));
+                for (int floor = 1; floor < std::min(floors, 4); ++floor)
+                    for (int column = 0; column < across; ++column) {
+                        if (scatter(houseKey * 131 + static_cast<qint64>(floor) * 17 + column, 71) > 0.4)
+                            continue;
+                        const double middleU = (column + 0.5) / across;
+                        const double floorM = floor * kFloorM + 0.6;
+                        face(slab, {{middleU - halfU, floorM, 0.0}, {middleU + halfU, floorM, 0.0}, {middleU + halfU, floorM, kDepthM},
+                                    {middleU - halfU, floorM, kDepthM}});
+                        face(slab.darker(115), {{middleU - halfU, floorM - 0.15, kDepthM}, {middleU + halfU, floorM - 0.15, kDepthM},
+                                                {middleU + halfU, floorM, kDepthM}, {middleU - halfU, floorM, kDepthM}});
+                        face(iron, {{middleU - halfU, floorM, kDepthM}, {middleU + halfU, floorM, kDepthM},
+                                    {middleU + halfU, floorM + 0.95, kDepthM}, {middleU - halfU, floorM + 0.95, kDepthM}},
+                             floorM + 0.95);
+                        // Too short for bars: each side only a top rail back to the wall.
+                        for (const double endU : {middleU - halfU, middleU + halfU})
+                            face(iron, {{endU, floorM + 0.9, 0.0}, {endU, floorM + 0.9, kDepthM}, {endU, floorM + 0.95, kDepthM},
+                                        {endU, floorM + 0.95, 0.0}});
+                    }
+            }
             // Balconies: wooden ones on an Alpine house, stacked iron ones on
             // a Montreal plex, with its staircase up from the pavement.
             const bool alpine = style == HouseStyle::Alpine;
