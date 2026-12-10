@@ -26,6 +26,8 @@
 namespace {
 
 constexpr float kNearM = 1.0f;
+// The near plane comes in to this when a rider is closer than kNearM to the lens.
+constexpr float kNearestM = 0.15f;
 constexpr float kFarM = 70000.0f;
 constexpr float kFovDeg = 60.0f;
 constexpr float kElevationScale = 1.5f;
@@ -1529,10 +1531,23 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     timer.start();
     const QSize pixels = renderTarget()->pixelSize();
     const RaceView::GpuFrame frame = m_view->gpuFrame(size());
+    // The riders, signs and banners for this very camera.
+    m_view->buildGpuScene(size());
+    const QVector<RaceView::GpuVertex> riders = m_view->gpuRiders();
 
+    // The near plane in close only while a rider is that near the lens (a bot
+    // alongside, low in the picture), else it cuts their wheels away; out at
+    // a metre otherwise, for the depth's precision far off.
+    float nearM = kNearM;
+    for (const RaceView::GpuVertex &vertex : riders) {
+        const float depthM = -frame.view.map(QVector3D(vertex.x, vertex.y, vertex.z)).z();
+        if (depthM > 0.0f)
+            nearM = std::min(nearM, depthM);
+    }
+    nearM = std::clamp(nearM * 0.8f, kNearestM, kNearM);
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
     projection.perspective(kFovDeg, static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height())),
-                           kNearM, kFarM);
+                           nearM, kFarM);
     QMatrix4x4 screen = m_rhi->clipSpaceCorrMatrix();
     screen.ortho(0.0f, 1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
 
@@ -1731,8 +1746,6 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         updates->updateDynamicBuffer(m_roadVertices.get(), 0, roadCount * sizeof(RaceView::GpuVertex), frame.road.constData());
 
     // The riders, signs and banners for this very camera.
-    m_view->buildGpuScene(size());
-    const QVector<RaceView::GpuVertex> riders = m_view->gpuRiders();
     const auto riderCount = static_cast<quint32>(riders.size());
     const auto shadowCount = static_cast<quint32>(m_view->gpuShadows().size());
     if (riderCount > m_riderCapacity) {
