@@ -120,9 +120,10 @@ public:
     void setActivity(Activity activity) { this->activity = activity; }
     bool hasCadenceTargets() const;
 
-    /// The workout as the player runs it in the app's current mode. In Rowing
-    /// mode a cycling workout's rpm targets mean nothing against stroke rate,
-    /// so they are dropped (power targets stay); \a cadenceTargetsDropped says so.
+    /// The workout as the player runs it in the app's current mode. Cadence
+    /// targets made for the other activity (rpm against stroke rate, or spm
+    /// against pedalling) are dropped, power targets stay;
+    /// \a cadenceTargetsDropped says so.
     Workout forPlayerMode(bool rowingMode, bool *cadenceTargetsDropped = nullptr) const;
 
 

@@ -71,7 +71,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     proxyModel->addFilterColumn(1);
     proxyModel->addFilterColumn(2);
     proxyModel->addFilterColumn(3);
-    proxyModel->setShowIncludedRowing(account->rowing_mode);
+    proxyModel->setShowRowingWorkouts(account->rowing_mode);
 
     ui->tableView_workout->setModel(proxyModel);
     ui->tableView_workout->verticalHeader()->setDefaultSectionSize(60);
@@ -521,7 +521,7 @@ void Main_WorkoutPage::updateTableViewMetrics() {
 
 void Main_WorkoutPage::setRowingMode(bool rowing) {
 
-    proxyModel->setShowIncludedRowing(rowing);
+    proxyModel->setShowRowingWorkouts(rowing);
 }
 
 

@@ -196,7 +196,7 @@ void WorkoutCreator::setActivity(Workout::Activity activity) {
 
 void WorkoutCreator::updateActivityVisibility() {
 
-    comboBoxActivity->setVisible(account->rowing_mode || workout.getActivity() == Workout::Activity::Rowing);
+    comboBoxActivity->setVisible(account->rowing_mode);
 }
 
 void WorkoutCreator::showEvent(QShowEvent *event) {

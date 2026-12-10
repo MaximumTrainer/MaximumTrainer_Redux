@@ -29,6 +29,7 @@ private slots:
     void player_rowingMode_dropsCyclingRpmTargets();
     void player_rowingMode_keepsRowingSpmTargets();
     void player_cyclingMode_keepsTargets();
+    void player_cyclingMode_dropsRowingSpmTargets();
     void player_rowingMode_cyclingWithoutCadence_notFlagged();
 
     void zwo_rowSportType_isRowing();
@@ -167,9 +168,14 @@ void TstWorkoutActivity::player_cyclingMode_keepsTargets()
     const Workout cycling = workout(Workout::Activity::Cycling, Interval::PROGRESSIVE, 90).forPlayerMode(false, &dropped);
     QVERIFY(!dropped);
     QCOMPARE(cycling.getInterval(0).getCadenceStepType(), Interval::PROGRESSIVE);
+}
+
+void TstWorkoutActivity::player_cyclingMode_dropsRowingSpmTargets()
+{
+    bool dropped = false;
     const Workout rowing = workout(Workout::Activity::Rowing, Interval::FLAT, 26).forPlayerMode(false, &dropped);
-    QVERIFY(!dropped);
-    QVERIFY(rowing.hasCadenceTargets());
+    QVERIFY(dropped);
+    QVERIFY(!rowing.hasCadenceTargets());
 }
 
 void TstWorkoutActivity::player_rowingMode_cyclingWithoutCadence_notFlagged()

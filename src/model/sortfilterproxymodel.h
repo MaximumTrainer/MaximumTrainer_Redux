@@ -18,9 +18,8 @@ public:
     /// Only workouts from \a fromMinutes up to (not including) \a belowMinutes; below 0: no upper end.
     void setLengthRange(int fromMinutes, int belowMinutes);
     void setFavouritesOnly(bool only);
-    /// Rowing (Beta): the bundled rowing plan is listed only in Rowing mode.
-    /// A rowing workout of your own is always listed.
-    void setShowIncludedRowing(bool show);
+    /// Rowing (Beta): rowing workouts, bundled or your own, are listed only in Rowing mode.
+    void setShowRowingWorkouts(bool show);
     /// The role the source model answers on column 0 with whether a workout is starred.
     static constexpr int kFavouriteRole = Qt::UserRole + 1;
 
@@ -35,7 +34,7 @@ private:
     int m_fromMinutes = 0;
     int m_belowMinutes = -1;
     bool m_favouritesOnly = false;
-    bool m_showIncludedRowing = false;
+    bool m_showRowingWorkouts = false;
     // not used yet, only using bool for filter (Included workout/All workouts)
     Workout::WORKOUT_NAME workoutType;
 

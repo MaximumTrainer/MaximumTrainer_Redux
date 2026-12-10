@@ -100,7 +100,7 @@ bool Workout::hasCadenceTargets() const
 Workout Workout::forPlayerMode(bool rowingMode, bool *cadenceTargetsDropped) const
 {
     Workout adapted = *this;
-    const bool drop = rowingMode && activity == Activity::Cycling && hasCadenceTargets();
+    const bool drop = (activity == Activity::Rowing) != rowingMode && hasCadenceTargets();
     if (drop) {
         for (Interval &interval : adapted.lstInterval)
             interval.setCadenceStepType(Interval::StepType::NONE);
