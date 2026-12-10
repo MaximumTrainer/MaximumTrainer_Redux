@@ -36,12 +36,16 @@ void TstRowing::simulatorHub_rowing_reportsDistanceAndStrokes()
     QTRY_VERIFY_WITH_TIMEOUT(distance.size() >= 30, 5000);
     hub.stop();
 
-    // ~30 s at 12-17 km/h and 22-34 spm.
+    // One tick is one second at 12-17 km/h and 22-34 spm. QTRY polls slower
+    // than the scaled ticks, so count the ticks that actually ran.
+    const int seconds = static_cast<int>(distance.size());
     const int meters = distance.last().at(1).toInt();
-    QVERIFY2(meters >= 30 * 3 && meters <= 30 * 5, qPrintable(QString::number(meters)));
+    QVERIFY2(meters >= seconds * 3 && meters <= seconds * 5,
+             qPrintable(QStringLiteral("%1 m in %2 s").arg(meters).arg(seconds)));
     QVERIFY(distance.last().at(1).toInt() >= distance.first().at(1).toInt());
     const int strokeCount = strokes.last().at(1).toInt();
-    QVERIFY2(strokeCount >= 10 && strokeCount <= 18, qPrintable(QString::number(strokeCount)));
+    QVERIFY2(strokeCount >= seconds * 22 / 60 - 1 && strokeCount <= seconds * 34 / 60 + 1,
+             qPrintable(QStringLiteral("%1 strokes in %2 s").arg(strokeCount).arg(seconds)));
 }
 
 void TstRowing::simulatorHub_cycling_reportsNoRowerTotals()
