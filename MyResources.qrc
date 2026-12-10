@@ -107,6 +107,16 @@
         <file>resources/included_workout/Base Camp/Camp 4-2 Leg Opener.workout</file>
         <file>resources/included_workout/Base Camp/Camp 4-3 Graduation Spin.workout</file>
     </qresource>
+    <qresource prefix="/included_workout/rowbase">
+        <file>resources/included_workout/Row Base/Row 1-1 Easy Strokes.workout</file>
+        <file>resources/included_workout/Row Base/Row 1-2 Rate Ladder.workout</file>
+        <file>resources/included_workout/Row Base/Row 2-1 Long Steady.workout</file>
+        <file>resources/included_workout/Row Base/Row 2-2 Power Tens.workout</file>
+        <file>resources/included_workout/Row Base/Row 3-1 Steady Builder.workout</file>
+        <file>resources/included_workout/Row Base/Row 3-2 Pyramid.workout</file>
+        <file>resources/included_workout/Row Base/Row 4-1 Recovery Paddle.workout</file>
+        <file>resources/included_workout/Row Base/Row 4-2 Base Check.workout</file>
+    </qresource>
     <qresource prefix="/included_workout/crunch">
         <file>resources/included_workout/Lunch Crunch/Crunch 1-1 Espresso Sweet Spot.workout</file>
         <file>resources/included_workout/Lunch Crunch/Crunch 1-2 Micro 30-30s.workout</file>

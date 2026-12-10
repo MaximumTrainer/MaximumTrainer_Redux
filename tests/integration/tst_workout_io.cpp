@@ -838,11 +838,50 @@ private slots:
             { QStringLiteral("VO2 Shock Block"),  6 },
             { QStringLiteral("Lunch Crunch"),     9 },
             { QStringLiteral("Heart Rate Base"),  9 },
+            { QStringLiteral("Row Base"),         8 },
         };
         QCOMPARE(planCounts, expected);
 
         qDebug().noquote()
             << "[BundledPlans] plan counts and Plan fields all match — PASS";
+    }
+
+    // -----------------------------------------------------------------------
+    // 23. Rowing (Beta): the bundled rowing plan is all rowing workouts with
+    //     stroke-rate targets a rower can hold, and only it is.
+    // -----------------------------------------------------------------------
+    void testBundledRowingPlan_rowingWithSpmTargets()
+    {
+        XmlUtil util;
+        int rowingWorkouts = 0;
+        QDirIterator it(bundledPlansRoot(),
+                        {QStringLiteral("*.workout")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            const Workout workout = util.parseSingleWorkoutXml(path);
+            const bool rowingPlan = workout.getPlan() == QStringLiteral("Row Base");
+            QCOMPARE(workout.getActivity() == Workout::Activity::Rowing, rowingPlan);
+            if (!rowingPlan)
+                continue;
+            ++rowingWorkouts;
+            QVERIFY2(workout.getDescription().size() > 20, qPrintable(it.fileName()));
+            const QTime length = workout.getDurationQTime();
+            const int minutes = length.hour() * 60 + length.minute();
+            QVERIFY2(minutes >= 20 && minutes <= 45, qPrintable(it.fileName()));
+            for (const Interval &interval : workout.getLstInterval()) {
+                QVERIFY2(interval.getPowerStepType() != Interval::StepType::NONE, qPrintable(it.fileName()));
+                QVERIFY2(interval.getCadenceStepType() != Interval::StepType::NONE, qPrintable(it.fileName()));
+                QVERIFY2(interval.getCadence_start() >= Workout::kRowingSpmMin
+                         && interval.getCadence_start() <= Workout::kRowingSpmMax, qPrintable(it.fileName()));
+                QVERIFY2(interval.getCadence_end() >= Workout::kRowingSpmMin
+                         && interval.getCadence_end() <= Workout::kRowingSpmMax, qPrintable(it.fileName()));
+            }
+            QVERIFY2(workout.getInterval(0).getDisplayMessage().startsWith(QStringLiteral("Warm up")), qPrintable(it.fileName()));
+            QVERIFY2(workout.getInterval(workout.getNbInterval() - 1).getDisplayMessage() == QStringLiteral("Cool down"),
+                     qPrintable(it.fileName()));
+        }
+        QCOMPARE(rowingWorkouts, 8);
     }
 
     // =========================================================================

@@ -53,6 +53,12 @@ void SortFilterProxyModel::setFavouritesOnly(bool only)
     invalidate();
 }
 
+void SortFilterProxyModel::setShowRowingWorkouts(bool show)
+{
+    m_showRowingWorkouts = show;
+    invalidate();
+}
+
 void SortFilterProxyModel::addFilterWorkoutType(Workout::WORKOUT_NAME workoutType) {
 
     if (workoutType == Workout::INCLUDED_WORKOUT) {
@@ -79,6 +85,8 @@ bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
     workout = variant.value<Workout>();
 
     if (!showWorkoutIncluded && workout.getWorkoutNameEnum() != Workout::USER_MADE)
+        return false;
+    if (!m_showRowingWorkouts && workout.getActivity() == Workout::Activity::Rowing)
         return false;
     if (m_favouritesOnly && !sourceModel()->index(sourceRow, 0, sourceParent).data(kFavouriteRole).toBool())
         return false;

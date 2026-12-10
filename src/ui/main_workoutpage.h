@@ -61,6 +61,8 @@ public slots:
     void filterChangedWorkoutType(bool includedWorkout);
 
     void setFilterPlanName(const QString& name);
+    /// Rowing (Beta) toggled: list or hide the bundled rowing plan.
+    void setRowingMode(bool rowing);
     void setFilterWorkoutName(const QString& name);
 
     void refreshUserWorkout();

@@ -197,6 +197,21 @@ QList<Workout> XmlUtil::getLstWorkoutBaseCamp() {
 }
 
 
+QList<Workout> XmlUtil::getLstWorkoutRowBase() {
+
+    QStringList lstWorkoutPat;
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 1-1 Easy Strokes.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 1-2 Rate Ladder.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 2-1 Long Steady.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 2-2 Power Tens.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 3-1 Steady Builder.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 3-2 Pyramid.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 4-1 Recovery Paddle.workout");
+    lstWorkoutPat.append(":/included_workout/rowbase/resources/included_workout/Row Base/Row 4-2 Base Check.workout");
+    return parseWorkoutLstPath(lstWorkoutPat, Workout::INCLUDED_WORKOUT);
+}
+
+
 QList<Workout> XmlUtil::getLstWorkoutLunchCrunch() {
 
     QStringList lstWorkoutPat;
