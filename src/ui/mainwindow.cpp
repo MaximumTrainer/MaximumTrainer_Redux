@@ -179,7 +179,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     };
     addTab(m_tabs.workout, 0, workoutTabIcon(account->rowing_mode), tr("Workout"));
     addTab(m_tabs.courses, 5, CoursesPage::tabIcon(), tr("Courses"));
-    addTab(m_tabs.intervals, 1, SidebarIcons::intervals(), tr("Intervals.icu"));
+    addTab(m_tabs.intervals, 1, SidebarIcons::calendar(), tr("Calendar"));
     addTab(m_tabs.history, 2, SidebarIcons::stats(), tr("Stats"));
     addTab(m_tabs.achievements, 4, QIcon(":/image/icon/trophy"), tr("Achievements"));
     addTab(m_tabs.devices, 3, SidebarIcons::devices(), tr("Devices"));

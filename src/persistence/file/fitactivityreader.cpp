@@ -60,6 +60,11 @@ QString FitActivityReader::workoutNameFromFileName(const QString &filePath)
     return dash >= 0 ? rest.mid(dash + 1) : rest;
 }
 
+QDate FitActivityReader::dateFromFileName(const QString &filePath)
+{
+    return QDate::fromString(QFileInfo(filePath).fileName().left(10), QStringLiteral("yyyy-MM-dd"));
+}
+
 void FitActivityReader::OnMesg(fit::SessionMesg &mesg)
 {
     m_summary.valid = true;

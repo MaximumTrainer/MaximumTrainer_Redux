@@ -83,6 +83,10 @@ private:
     void showWeek(const QDate &monday);
     static QDate currentMonday();
     void populateTable(const QList<IntervalsIcuService::CalendarEvent> &events);
+    /// The shown week: your rides from History, then what Intervals.icu plans.
+    void fillWeek();
+    QList<IntervalsIcuService::CalendarEvent> m_events;   ///< Intervals.icu's, for m_eventsWeek
+    QDate m_eventsWeek;
     void setStatus(const QString &msg);
     void setBusy(bool busy);
     /// Shows the calendar controls, or hides them behind \a banner.

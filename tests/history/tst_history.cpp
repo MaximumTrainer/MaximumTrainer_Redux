@@ -178,6 +178,13 @@ private slots:
         QVERIFY(RideEfforts::build(now, before, 0).efforts.isEmpty());
     }
 
+    void calendar_rideDayFromItsFileName()
+    {
+        QCOMPARE(FitActivityReader::dateFromFileName(QStringLiteral("/h/2026-12-10(07-17-26)-MT-me-3x5 Threshold.fit")),
+                 QDate(2026, 12, 10));
+        QVERIFY(!FitActivityReader::dateFromFileName(QStringLiteral("/h/notes.fit")).isValid());
+    }
+
     void rideComparison_findsLastFullRideOfSameWorkout()
     {
         QCOMPARE(FitActivityReader::workoutNameFromFileName(
