@@ -162,6 +162,8 @@ private:
     QVector<float> m_yourTrack;
     // Out of the race: finished, until everyone rides on past the line.
     bool outOfRace(const Rider &rider) const { return rider.finishTimeSec && !m_rollingOn; }
+    // A bot that has finished a loop rides on round it (out of the race) while you are still racing.
+    bool rollsPastLine(const Rider &rider) const { return m_rollingOn || (m_course.isLoop() && !rider.isYou); }
     std::optional<RaceGhost> m_bestRide;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
     std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line
