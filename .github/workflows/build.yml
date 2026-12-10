@@ -93,10 +93,11 @@ jobs:
           fi
         fi
         # GitHub refuses some tag names outright (GH013 "creations being
-        # restricted", seen for v1.0.2 and v1.0.6, neither ever created and
-        # with no tag ruleset on the repository). A refused name is skipped:
-        # the release takes the next patch number instead of failing.
-        for attempt in 1 2 3 4 5 6; do
+        # restricted", with no tag ruleset on the repository): v1.0.2,
+        # v1.0.6 to v1.0.12 and v1.0.15, a scattered set that looks like old
+        # deleted releases. A refused name is skipped: the release takes the
+        # next patch number instead of failing.
+        for attempt in $(seq 1 40); do
           new_tag="v${major}.${minor}.${patch}"
           git tag "$new_tag"
           if output=$(git push origin "refs/tags/$new_tag" 2>&1); then
