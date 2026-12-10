@@ -209,6 +209,11 @@ if(TARGET Qt6::Bluetooth)
         QT Bluetooth
         INCLUDES "${SRC}/btle" "${SRC}/btle/zwift" "${SRC}/app")
 
+    mt_add_test(btle_hub_wasm_tests
+        SOURCES "${SRC}/btle/btle_hub_wasm.cpp" btle_wasm/webbluetooth_bridge_stub.cpp
+            btle_wasm/tst_btle_hub_wasm.cpp
+        INCLUDES "${SRC}/btle")
+
     mt_add_test(btle_api_tests
         SOURCES ${LOGGER} "${SRC}/btle/btle_hub.cpp" "${SRC}/btle/ftms_control.cpp" integration/tst_btle_api.cpp
         QT Bluetooth

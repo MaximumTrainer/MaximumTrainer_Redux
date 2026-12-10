@@ -13,7 +13,7 @@ import { WasmAppPage, APP_URL } from './pages/WasmAppPage';
 //   0x180D → [0x2A37]   Heart Rate Measurement
 //   0x1818 → [0x2A63]   Cycling Power Measurement
 //   0x1816 → [0x2A5B]   CSC Measurement
-//   0x1826 → [0x2AD2]   Indoor Bike Data  (+0x2AD9 FTMS Control Point write)
+//   0x1826 → [0x2AD2, 0x2AD1]  Indoor Bike Data, Rower Data  (+0x2AD9 FTMS Control Point write)
 //   0xAAB0 → [0xAAB2]   Moxy Muscle Oxygen Measurement
 
 /** Screenshot output directory — uploaded as a CI artifact. */
@@ -220,7 +220,7 @@ test.describe('WASM BLE API — Web Bluetooth call verification', () => {
     );
 
     // One startNotifications per characteristic in profileMap
-    for (const charUuid of [0x2A37, 0x2A5B, 0x2A63, 0x2AD2]) {
+    for (const charUuid of [0x2A37, 0x2A5B, 0x2A63, 0x2AD2, 0x2AD1]) {
       expect(recorded.startNotifications,
         `startNotifications was not called for 0x${charUuid.toString(16).toUpperCase()}`)
         .toContain(charUuid);
