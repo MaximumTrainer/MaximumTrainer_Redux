@@ -88,13 +88,10 @@ void SimulatorHub::tick()
         m_rowerStrokes += m_cadence / 60.0;
         emit signal_rowerDistance(m_userID, static_cast<int>(m_rowerMeters));
         emit signal_rowerStrokeCount(m_userID, static_cast<int>(m_rowerStrokes));
-#ifndef GC_WASM_BUILD
-        // The web app reads no PM5 service, so it never shows these.
         emit signal_rowerDragFactor(m_userID, 120);
         // A stroke lasts 60/spm s; the drive takes about a third of it.
         const double strokeSec = 60.0 / m_cadence;
         emit signal_rowerStrokeTiming(m_userID, strokeSec / 3.0, strokeSec * 2.0 / 3.0);
-#endif
     }
 }
 
