@@ -12,6 +12,9 @@
 #include "pmccalculator.h"
 #include "pmcdialog.h"
 #include "util.h"
+#include "account.h"
+#include "concept2_client.h"
+#include "concept2_uploader.h"
 
 #include <QTableView>
 #include <QLabel>
@@ -72,6 +75,8 @@ void HistoryWidget::setupUi()
     QAction *folderAction = m_contextMenu->addAction(tr("Open rides folder"));
     connect(folderAction, &QAction::triggered, this, &HistoryWidget::openFolderRequested);
 #endif
+    m_concept2Action = m_contextMenu->addAction(tr("Upload to Concept2 Logbook"));
+    connect(m_concept2Action, &QAction::triggered, this, &HistoryWidget::uploadSelectedToConcept2);
     m_contextMenu->addSeparator();
     m_deleteAction = m_contextMenu->addAction(QIcon(QStringLiteral(":/image/icon/delete")), tr("Delete"));
     connect(m_deleteAction, &QAction::triggered, this, &HistoryWidget::deleteSelected);
@@ -305,7 +310,36 @@ void HistoryWidget::showHistoryContextMenu(const QPoint &pos)
     } else {
         m_deleteAction->setEnabled(false);     // Refresh still available on empty area
     }
+    // Rowing mode only: rowing activities not yet in the Logbook, when it is linked.
+    const WorkoutHistorySummary *summary = index.isValid() ? summaryForProxyRow(index) : nullptr;
+    const auto *account = qApp->property("Account").value<Account *>();
+    m_concept2Action->setVisible(summary && summary->rowing && account && account->rowing_mode
+                                 && Concept2::uploadAvailable()
+                                 && Concept2Uploader::uploadedResultId(summary->filePath) == 0);
     m_contextMenu->popup(m_tableView->viewport()->mapToGlobal(pos));
+}
+
+void HistoryWidget::uploadSelectedToConcept2()
+{
+    const QModelIndexList selected = m_tableView->selectionModel()->selectedRows();
+    auto *network = qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>();
+    const WorkoutHistorySummary *summary = selected.isEmpty() ? nullptr : summaryForProxyRow(selected.first());
+    if (!summary || !network)
+        return;
+
+    Concept2Client *client = Concept2Client::fromSavedLink(network, this);
+    auto *uploader = new Concept2Uploader(client, this);
+    connect(uploader, &Concept2Uploader::finished, this,
+            [this, client, uploader](Concept2Uploader::Outcome outcome, qint64, const QString &message) {
+                uploader->deleteLater();
+                client->deleteLater();
+                if (outcome == Concept2Uploader::Outcome::Uploaded
+                    || outcome == Concept2Uploader::Outcome::AlreadyUploaded)
+                    AsyncDialogs::information(this, tr("Concept2 Logbook"), message);
+                else
+                    AsyncDialogs::warning(this, tr("Concept2 Logbook"), message);
+            });
+    uploader->upload(summary->filePath, Concept2Uploader::defaultExtras());
 }
 
 void HistoryWidget::deleteSelected()

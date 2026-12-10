@@ -33,6 +33,8 @@
 #include "intervalsicuservice.h"
 #include "logger.h"
 #include "strava_service.h"
+#include "concept2_client.h"
+#include "concept2_uploader.h"
 #include "util.h"
 
 namespace {
@@ -245,7 +247,13 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     LOG_INFO("PostWorkoutPanel", QStringLiteral("Uploads: Strava %1, Intervals.icu %2")
              .arg(uploadMode(hasStrava, true), uploadMode(hasIcu, account->intervals_icu_auto_upload)));
 
-    if ((hasStrava || hasIcu) && isPendingSave()) {
+    // Concept2 Logbook: rowing workouts only (the uploader checks the file too).
+    const bool hasConcept2 = account->rowing_mode && Concept2::uploadAvailable();
+    const bool concept2Auto = AppSettings::read(SettingKeys::Concept2::AutoUpload);
+    if (hasConcept2)
+        LOG_INFO("PostWorkoutPanel", QStringLiteral("Uploads: Concept2 Logbook %1").arg(uploadMode(true, concept2Auto)));
+
+    if ((hasStrava || hasIcu || hasConcept2) && isPendingSave()) {
         auto *upHeader = new QLabel(tr("Upload activity"), this);
         upHeader->setStyleSheet("font-size: 10pt; font-weight: bold; color: #80c0ff;");
         side->addSpacing(6);
@@ -255,7 +263,7 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
         note->setWordWrap(true);
         note->setStyleSheet("font-size: 10pt; color: #9a9aa6;");
         side->addWidget(note);
-    } else if (hasStrava || hasIcu) {
+    } else if (hasStrava || hasIcu || hasConcept2) {
         auto *upHeader = new QLabel(tr("Upload activity"), this);
         upHeader->setStyleSheet("font-size: 10pt; font-weight: bold; color: #80c0ff;");
         side->addSpacing(6);
@@ -324,6 +332,23 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
                         fitToContents();
                     }
                 });
+        }
+        if (hasConcept2) {
+            if (!concept2Auto || m_simulated) {
+                auto *button = new QPushButton(tr("Upload to Concept2 Logbook"), this);
+                button->setObjectName(QStringLiteral("btnConcept2"));
+                connect(button, &QPushButton::clicked, this, &PostWorkoutPanel::uploadToConcept2);
+                side->addWidget(button);
+            }
+            auto *label = new QLabel(this);
+            label->setObjectName(QStringLiteral("lblConcept2"));
+            label->setWordWrap(true);
+            label->setStyleSheet("font-size: 11pt;");
+            label->setOpenExternalLinks(true);
+            label->setVisible(false);
+            side->addWidget(label);
+            if (concept2Auto && !m_simulated)
+                QTimer::singleShot(0, this, &PostWorkoutPanel::uploadToConcept2);
         }
     }
 
@@ -744,7 +769,8 @@ void PostWorkoutPanel::setStravaPostStatus(const QString &text, bool retryable)
 
 bool PostWorkoutPanel::uploadsInFlight() const
 {
-    return m_uploadsQueued || m_stravaRefreshing || replyPostStravaUpload || replyPostIntervalsIcuUpload;
+    return m_uploadsQueued || m_stravaRefreshing || replyPostStravaUpload || replyPostIntervalsIcuUpload
+           || m_concept2Uploading;
 }
 
 // After the slot that ended a request: a retry it started still counts.
@@ -1010,4 +1036,46 @@ void PostWorkoutPanel::setCourseSummary(const CourseRideSummary &summary)
     // Above the stretch that keeps the ride column at the top.
     m_rideColumn->insertWidget(m_rideColumn->count() - 1, new CourseSummaryWidget(summary, this));
     fitToContents();
+}
+
+void PostWorkoutPanel::uploadToConcept2()
+{
+    auto *network = qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>();
+    auto *label = findChild<QLabel *>(QStringLiteral("lblConcept2"));
+    auto *button = findChild<QPushButton *>(QStringLiteral("btnConcept2"));
+    if (fitFilePath.isEmpty() || !network || !label || m_concept2Uploading)
+        return;
+
+    m_concept2Uploading = true;
+    if (button)
+        button->setEnabled(false);
+    label->setText(tr("Uploading to Concept2 Logbook…"));
+    label->setVisible(true);
+    fitToContents();
+
+    Concept2Client *client = Concept2Client::fromSavedLink(network, this);
+    auto *uploader = new Concept2Uploader(client, this);
+    connect(uploader, &Concept2Uploader::finished, this,
+            [this, client, uploader, label, button](Concept2Uploader::Outcome outcome, qint64, const QString &message) {
+                m_concept2Uploading = false;
+                uploader->deleteLater();
+                client->deleteLater();
+                const bool done = outcome == Concept2Uploader::Outcome::Uploaded
+                                  || outcome == Concept2Uploader::Outcome::AlreadyUploaded;
+                QString text = message;
+                if (done)
+                    text += QStringLiteral(" <a href=\"https://%1/log\">%2</a>").arg(Concept2::host(), tr("Open your Logbook"));
+                label->setText(text);
+                if (button) {
+                    const bool retryable = outcome == Concept2Uploader::Outcome::NetworkError
+                                           || outcome == Concept2Uploader::Outcome::Rejected;
+                    button->setVisible(retryable);
+                    button->setEnabled(retryable);
+                    if (retryable)
+                        button->setText(tr("Retry Concept2 Logbook upload"));
+                }
+                fitToContents();
+                settleLater();
+            });
+    uploader->upload(fitFilePath, Concept2Uploader::defaultExtras(fitFileDescription));
 }

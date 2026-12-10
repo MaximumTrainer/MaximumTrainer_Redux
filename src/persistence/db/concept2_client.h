@@ -59,6 +59,8 @@ void saveTokens(const Concept2Tokens &tokens);
 QString loadUserName();
 void saveUserName(const QString &name);
 void clearCredentials();
+/// The Logbook link can be used for uploads on this platform and build.
+bool uploadAvailable();
 
 } // namespace Concept2
 
@@ -72,6 +74,9 @@ public:
     using ResponseHandler = std::function<void(int httpStatus, const QByteArray &body)>;
 
     explicit Concept2Client(QNetworkAccessManager *networkManager, QObject *parent = nullptr);
+
+    /// A client using the saved link, saving the tokens again when they refresh.
+    static Concept2Client *fromSavedLink(QNetworkAccessManager *networkManager, QObject *parent);
 
     void setTokens(const Concept2Tokens &tokens) { m_tokens = tokens; }
     Concept2Tokens tokens() const { return m_tokens; }

@@ -391,7 +391,16 @@ QWidget *SettingsPage::createConcept2Group()
 {
     m_concept2Group = new QGroupBox(tr("Concept2 Logbook"));
     m_concept2Group->setObjectName(QStringLiteral("groupBox_concept2"));
-    auto *layout = new QHBoxLayout(m_concept2Group);
+    auto *column = new QVBoxLayout(m_concept2Group);
+    auto *layout = new QHBoxLayout();
+    column->addLayout(layout);
+    m_concept2AutoUpload = new QCheckBox(tr("Upload rowing workouts automatically"), m_concept2Group);
+    m_concept2AutoUpload->setObjectName(QStringLiteral("checkBox_concept2AutoUpload"));
+    m_concept2AutoUpload->setChecked(AppSettings::read(SettingKeys::Concept2::AutoUpload));
+    connect(m_concept2AutoUpload, &QCheckBox::clicked, this, [](bool checked) {
+        AppSettings::write(SettingKeys::Concept2::AutoUpload, checked);
+    });
+    column->addWidget(m_concept2AutoUpload);
     m_concept2Status = new QLabel(m_concept2Group);
     m_concept2Connect = new QPushButton(tr("Connect Concept2 Logbook"), m_concept2Group);
     m_concept2Connect->setObjectName(QStringLiteral("concept2Connect"));
@@ -425,6 +434,7 @@ void SettingsPage::refreshConcept2Group()
     m_concept2Connect->setVisible(!linked);
     m_concept2Connect->setEnabled(!m_concept2Linking);
     m_concept2Disconnect->setVisible(linked);
+    m_concept2AutoUpload->setVisible(linked);
     if (m_concept2Linking)
         m_concept2Status->setText(tr("Finish signing in in your browser…"));
     else if (linked)

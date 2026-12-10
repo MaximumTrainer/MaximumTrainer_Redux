@@ -155,6 +155,16 @@ mt_add_test(concept2_tests
     INCLUDES "${TST}/concept2" "${SRC}/persistence/db" "${SRC}/app"
     DEFINES CONCEPT2_CLIENT_ID="mt-test-client")
 
+mt_add_test(concept2_upload_tests
+    SOURCES ${LOGGER} "${SRC}/persistence/db/concept2_client.cpp"
+        "${SRC}/persistence/db/concept2_result.cpp" "${SRC}/persistence/db/concept2_uploader.cpp"
+        "${SRC}/persistence/file/fitactivityreader.cpp" "${SRC}/persistence/file/fitactivitydetailreader.cpp"
+        "${SRC}/persistence/file/fitactivitycreator.cpp"
+        concept2/memory_credential_store.cpp concept2/concept2_mock_network.h concept2/tst_concept2_upload.cpp
+    QT Network
+    LIBS mt_fit
+    INCLUDES "${TST}/concept2/stubs" "${TST}/concept2" "${SRC}/persistence/db" "${SRC}/persistence/file" "${SRC}/model" "${SRC}/app")
+
 if(TARGET Qt6::WebSockets)
 mt_add_test(group_tests
     SOURCES "${SRC}/group/groupprotocol.cpp" "${SRC}/group/groupsession.cpp"

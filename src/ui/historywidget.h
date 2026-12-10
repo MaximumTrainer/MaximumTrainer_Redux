@@ -41,6 +41,7 @@ private slots:
     void applyFilters();
     void clearFilters();
     void deleteSelected();
+    void uploadSelectedToConcept2();
     void openDetail(const QModelIndex &proxyIndex);
     void showHistoryContextMenu(const QPoint &pos);
 
@@ -67,6 +68,7 @@ private:
     QDateEdit               *m_toDate        = nullptr;
     QMenu                   *m_contextMenu   = nullptr;
     QAction                 *m_deleteAction  = nullptr;
+    QAction                 *m_concept2Action = nullptr;
 
 
     bool                  m_loaded        = false;
