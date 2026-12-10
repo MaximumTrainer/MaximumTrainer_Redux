@@ -861,6 +861,62 @@ QColor riderSkin(const RiderLook &look)
     return kSkins.at(static_cast<std::size_t>(scatter(look.rider, 41) * static_cast<double>(kSkins.size())) % kSkins.size());
 }
 
+// What a rider wears and rides besides the jersey, the same for good: the
+// frame's paint, shorts, socks and helmet, and on about half the kits a
+// band across the back in a second colour (what tells kits apart from behind).
+struct RiderKit {
+    QColor frame{0x3a, 0x3d, 0x44};
+    QColor shorts = kShorts;
+    QColor socks = Qt::white;
+    QColor helmet{0xf2, 0xf2, 0xee};
+    std::optional<QColor> band;
+};
+
+// The bots ride in a handful of team colours: never your orange, the rival's
+// red, or a leader's yellow; the blue of the map's dots the most common.
+QColor teamJersey(int rider)
+{
+    static const std::array<QColor, 10> kTeams{kJersey, QColor(0x2b, 0x3f, 0x78), QColor(0x2a, 0x9d, 0x8f), kJersey,
+                                               QColor(0x3e, 0x9a, 0x5c), QColor(0xf2, 0xf0, 0xea), QColor(0x2a, 0x2b, 0x30),
+                                               QColor(0x7a, 0x4f, 0xb0), QColor(0x8c, 0xc4, 0xec), QColor(0xe9, 0x6f, 0x9b)};
+    // Stepped through evenly (3 shares no factor with 10), so no colour bunches up.
+    return kTeams.at(static_cast<std::size_t>(std::abs(rider) * 3) % kTeams.size());
+}
+
+RiderKit riderKit(const RiderLook &look)
+{
+    RiderKit kit;
+    if (look.you)
+        return kit;
+    const auto pick = [&](int salt, std::size_t count) {
+        return static_cast<std::size_t>(scatter(look.rider, salt) * static_cast<double>(count)) % count;
+    };
+    static const std::array<QColor, 10> kFrames{QColor(0x3a, 0x3d, 0x44), QColor(0x1e, 0x1f, 0x23), QColor(0x3a, 0x3d, 0x44),
+                                                QColor(0xe8, 0xe8, 0xe4), QColor(0xc0, 0x39, 0x2b), QColor(0x2f, 0x5d, 0x9c),
+                                                QColor(0x2a, 0x8a, 0x86), QColor(0xe0, 0xb8, 0x3a), QColor(0x8a, 0x8e, 0x94),
+                                                QColor(0x6a, 0x2a, 0x5a)};
+    kit.frame = kFrames.at(pick(51, kFrames.size()));
+    // The second colour: white, black or gold, whichever stands off the jersey.
+    const QColor jersey = look.jersey;
+    static const std::array<QColor, 3> kAccents{QColor(0xf4, 0xf2, 0xec), QColor(0x22, 0x23, 0x28), QColor(0xe8, 0xc0, 0x3c)};
+    QColor accent = kAccents.at(pick(52, kAccents.size()));
+    if (std::abs(accent.lightness() - jersey.lightness()) < 60)
+        accent = jersey.lightness() > 128 ? kAccents.at(1) : kAccents.at(0);
+    if (scatter(look.rider, 53) < 0.5)
+        kit.band = accent;
+    const double shorts = scatter(look.rider, 54);
+    kit.shorts = shorts < 0.65 ? kShorts : shorts < 0.8 ? QColor(0x24, 0x2c, 0x48) : jersey.darker(260);
+    const double socks = scatter(look.rider, 55);
+    kit.socks = socks < 0.6 ? QColor(Qt::white) : socks < 0.82 ? QColor(0x22, 0x23, 0x28) : accent;
+    // Most helmets are white or black; some match the kit.
+    static const std::array<QColor, 4> kHelmets{QColor(0xf2, 0xf2, 0xee), QColor(0x24, 0x25, 0x2a), QColor(0xf2, 0xf2, 0xee),
+                                                QColor(0xb8, 0xbc, 0xc4)};
+    const double helmet = scatter(look.rider, 56);
+    kit.helmet = helmet < 0.8 ? kHelmets.at(static_cast<std::size_t>(std::abs(look.rider)) % kHelmets.size())
+                              : helmet < 0.92 ? jersey : accent;
+    return kit;
+}
+
 // A road helmet: one shell over the head, low over the brow and lower at the
 // back where it hugs the skull and ends in a short tail, slotted with vents
 // running back from the crown, a dark rim, and straps under the chin.
@@ -1032,7 +1088,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     if (near)   // the cassette, on the right of the back wheel: what you see of the drivetrain from behind
         mesh.tube(at(-kHubM, 0.025, kWheelR), at(-kHubM, 0.06, kWheelR), 0.07, 0.045, QColor(0x9a, 0x9e, 0xa6), 10);
     // Frame, fork, seat post and saddle, bars.
-    const QColor frame(0x3a, 0x3d, 0x44);
+    const RiderKit kit = riderKit(look);
+    const QColor frame = kit.frame;
     const QColor tape(0x22, 0x23, 0x27);
     const QVector3D bottomBracket = at(-0.05, 0, 0.3);
     const QVector3D seatTop = at(-0.2, 0, 0.85);
@@ -1092,16 +1149,16 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             const QVector3D hem = hip + (knee - hip) * 0.82f;
             const QVector3D calf = knee + (foot - knee) * 0.32f;
             const QVector3D ankle = knee + (foot - knee) * 0.86f;
-            mesh.ovalTube(hip, hem, 0.085, 0.064, across, 0.95, kShorts, sides);
+            mesh.ovalTube(hip, hem, 0.085, 0.064, across, 0.95, kit.shorts, sides);
             mesh.ovalTube(hem, knee, 0.064, 0.05, across, 0.9, skin, sides);
             mesh.ovalTube(knee, calf, 0.05, 0.058, across, 1.1, skin, sides);
             mesh.ovalTube(calf, ankle, 0.058, 0.034, across, 1.05, skin, sides);
-            mesh.tube(ankle, foot, 0.034, 0.032, Qt::white, sides);
+            mesh.tube(ankle, foot, 0.034, 0.032, kit.socks, sides);
             mesh.ovalTube(foot - forward * 0.07f + bikeUp * 0.01f, foot + forward * 0.12f - bikeUp * 0.005f, 0.045,
                           0.035, bikeUp, 0.75, QColor(0x1b, 0x1c, 0x20), sides);
         } else {
-            mesh.tube(hip, knee, 0.08, 0.055, kShorts, sides);
-            mesh.tube(knee, foot, 0.05, 0.035, kShorts.lighter(130), sides);
+            mesh.tube(hip, knee, 0.08, 0.055, kit.shorts, sides);
+            mesh.tube(knee, foot, 0.05, 0.035, kit.shorts.lighter(130), sides);
             mesh.tube(foot - forward * 0.05f, foot + forward * 0.08f, 0.035, 0.03, Qt::white, 4);
         }
         mesh.tube(at(-0.05, side * 0.08, 0.3), at(footAlong, side * 0.1, footUp), 0.012, 0.012, frame, 4);
@@ -1116,9 +1173,17 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         // A back wider than it is deep, narrow at the waist and broad at the
         // shoulders; the shorts' waist under it, the pockets a darker band.
         const QVector3D waist = hipCentre + (shoulderCentre - hipCentre) * 0.3f;
-        mesh.ovalTube(body(hipAlong, 0, hipUp - 0.02), hipCentre, 0.15, 0.155, bodyAcross, 0.8, kShorts, 12);
+        mesh.ovalTube(body(hipAlong, 0, hipUp - 0.02), hipCentre, 0.15, 0.155, bodyAcross, 0.8, kit.shorts, 12);
         mesh.ovalTube(hipCentre, waist, 0.155, 0.15, bodyAcross, 0.78, jersey.darker(118), 12);
-        mesh.ovalTube(waist, shoulderCentre, 0.15, 0.19, bodyAcross, 0.72, jersey, 12);
+        if (kit.band) {
+            const QVector3D bandLow = waist + (shoulderCentre - waist) * 0.38f;
+            const QVector3D bandHigh = waist + (shoulderCentre - waist) * 0.56f;
+            mesh.ovalTube(waist, bandLow, 0.15, 0.1652, bodyAcross, 0.72, jersey, 12);
+            mesh.ovalTube(bandLow, bandHigh, 0.1652, 0.1724, bodyAcross, 0.72, *kit.band, 12);
+            mesh.ovalTube(bandHigh, shoulderCentre, 0.1724, 0.19, bodyAcross, 0.72, jersey, 12);
+        } else {
+            mesh.ovalTube(waist, shoulderCentre, 0.15, 0.19, bodyAcross, 0.72, jersey, 12);
+        }
         // Rounded over the shoulders, not cut off flat.
         mesh.ball(shoulderCentre, 0.15, jersey, (shoulderCentre - hipCentre).normalized(), 0.55, true);
         mesh.ovalTube(shoulderCentre, shoulderCentre + (shoulderCentre - hipCentre).normalized() * 0.085f, 0.075, 0.06,
@@ -1161,10 +1226,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                                  shoulderUp + stance.headUp + bob * 0.4, bodyUp);
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
-    // The helmet, in a colour of its own (most are white or black).
-    static const std::array<QColor, 4> kHelmets{QColor(0xf2, 0xf2, 0xee), QColor(0x24, 0x25, 0x2a), QColor(0xf2, 0xf2, 0xee),
-                                                QColor(0xb8, 0xbc, 0xc4)};
-    const QColor helmet = kHelmets.at(static_cast<std::size_t>(std::abs(look.rider)) % kHelmets.size());
+    const QColor helmet = kit.helmet;
     if (near)
         buildHelmet(mesh, head, forward, bodyUp, helmet, look.jersey);
     else
@@ -3811,7 +3873,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                             static_cast<float>(-along.y())).normalized();
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
         RiderLook look;
-        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : kJersey;
+        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamJersey(index);
         look.number = positionOf.at(index);
         look.rider = index;
         look.you = rider.isYou;
