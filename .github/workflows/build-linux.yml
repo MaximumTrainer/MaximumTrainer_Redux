@@ -402,13 +402,18 @@ jobs:
     - name: Make test binaries executable
       run: |
         chmod +x build/tests/btle_tests \
+                 build/tests/btle_hub_wasm_tests \
                  build/tests/btle_api_tests \
                  build/tests/workout_io_tests \
+                 build/tests/workout_activity_tests \
                  build/tests/workout_creator_tests \
                  build/tests/workout_parsing_tests
 
     - name: BTLE unit tests
       run: ./build/tests/btle_tests -v2
+
+    - name: Web Bluetooth hub tests
+      run: ./build/tests/btle_hub_wasm_tests -v2
 
     - name: BLE API smoke test
       run: ./build/tests/btle_api_tests -v2
@@ -417,6 +422,11 @@ jobs:
       run: |
         export LD_LIBRARY_PATH="$PWD/build/qwtlib:$LD_LIBRARY_PATH"
         QT_QPA_PLATFORM=offscreen ./build/tests/workout_io_tests -v2
+
+    - name: Workout activity (cycling / rowing) tests
+      run: |
+        export LD_LIBRARY_PATH="$PWD/build/qwtlib:$LD_LIBRARY_PATH"
+        QT_QPA_PLATFORM=offscreen ./build/tests/workout_activity_tests -v2
 
     - name: Workout creator tests
       run: ./build/tests/workout_creator_tests -v2
@@ -514,6 +524,7 @@ jobs:
                  build/tests/join_group_dialog_tests \
                  build/tests/race_dialog_tests \
                  build/tests/race_perf_tests \
+                 build/tests/sensors_widget_tests \
                  build/release/MaximumTrainer
 
     - name: Start Xvfb
@@ -534,6 +545,9 @@ jobs:
 
     - name: UI screens test
       run: ./build/tests/ui_screens_tests -v2
+
+    - name: Devices page slot captions (trainer / rower)
+      run: QT_QPA_PLATFORM=offscreen ./build/tests/sensors_widget_tests -v2
 
     - name: Workout dialog ERG pause/resume tests
       run: ./build/tests/workout_dialog_tests -v2

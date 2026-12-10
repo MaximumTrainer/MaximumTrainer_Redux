@@ -209,6 +209,11 @@ if(TARGET Qt6::Bluetooth)
         QT Bluetooth
         INCLUDES "${SRC}/btle" "${SRC}/btle/zwift" "${SRC}/app")
 
+    mt_add_test(btle_hub_wasm_tests
+        SOURCES "${SRC}/btle/btle_hub_wasm.cpp" btle_wasm/webbluetooth_bridge_stub.cpp
+            btle_wasm/tst_btle_hub_wasm.cpp
+        INCLUDES "${SRC}/btle")
+
     mt_add_test(btle_api_tests
         SOURCES ${LOGGER} "${SRC}/btle/btle_hub.cpp" "${SRC}/btle/ftms_control.cpp" integration/tst_btle_api.cpp
         QT Bluetooth
@@ -218,6 +223,15 @@ if(TARGET Qt6::Bluetooth)
         SOURCES "${SRC}/btle/simulator_hub.cpp" integration/tst_btle_integration.cpp
         QT Gui Widgets Bluetooth
         INCLUDES "${SRC}/btle")
+
+    mt_add_test(sensors_widget_tests
+        SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB}
+            "${SRC}/ui/sensorswidget.cpp" "${SRC}/btle/btle_sensor_store.cpp"
+            "${SRC}/btle/btle_scanner_dialog.cpp" "${SRC}/btle/btle_scanner_dialog.ui"
+            sensors_widget/tst_sensors_widget.cpp
+        QT Gui Widgets Bluetooth
+        INCLUDES "${TST}/sensors_widget/stubs" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/db"
+            "${SRC}/btle" "${SRC}/ui")
 
     mt_add_test(runtime_validation_tests
         SOURCES "${SRC}/btle/simulator_hub.cpp" integration/tst_runtime_validation.cpp
@@ -288,6 +302,14 @@ mt_add_test(workout_io_tests QWT
 add_custom_command(TARGET workout_io_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/resources/included_workout" "${MT_TEST_OUTPUT_DIR}/included_workout")
+
+mt_add_test(workout_activity_tests QWT
+    SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB}
+        "${SRC}/persistence/file/importerworkoutzwo.cpp" "${SRC}/model/intervaltablemodel.cpp"
+        "${SRC}/ui/workout_editor/cadenceeditor.cpp" "${SRC}/ui/workout_editor/cadenceeditor.ui"
+        workout_activity/tst_workout_activity.cpp
+    QT Gui Widgets Network
+    INCLUDES ${APP_INCLUDES})
 
 mt_add_test(workout_ui_tests QWT
     SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB} ${REPEAT_WIDGET}

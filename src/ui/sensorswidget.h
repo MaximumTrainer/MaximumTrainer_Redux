@@ -68,8 +68,10 @@ public:
     void refreshRowingMode();
 private:
     void refreshRow(int rowIndex);
-    /// True if the Trainer slot currently holds a valid saved device.
-    bool trainerPaired() const;
+    bool rowingMode() const;
+    /// True if the FTMS slot of the active mode (Rower when rowing, Trainer
+    /// otherwise) holds a valid saved device.
+    bool ftmsMachinePaired() const;
 
     QVector<SlotRow> m_rows;
     QGroupBox *m_trainerGroup = nullptr;

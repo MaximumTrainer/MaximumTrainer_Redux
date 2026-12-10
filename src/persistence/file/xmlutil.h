@@ -36,6 +36,8 @@ public:
     QList<Workout> getLstWorkoutVo2ShockBlock();
     QList<Workout> getLstWorkoutBaseCamp();
     QList<Workout> getLstWorkoutLunchCrunch();
+    /// Rowing (Beta): the bundled rowing plan (activity = rowing, spm targets).
+    QList<Workout> getLstWorkoutRowBase();
     QList<Workout> getLstWorkoutHeartRateBase();
 
 

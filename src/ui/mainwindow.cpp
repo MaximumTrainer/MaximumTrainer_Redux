@@ -17,6 +17,7 @@
 #include <QFileDialog>
 #include <QTimer>
 #include <QToolButton>
+#include <QCheckBox>
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QMenu>
@@ -120,6 +121,54 @@ void mt_open_preferences_impl()
                               Qt::QueuedConnection);
 }
 
+// Tick Preferences > General > Rowing mode (Beta) the way a click would, so
+// the setting is applied and saved through SettingsPage. Exposed as
+// window.mt_setRowingMode(on) for the Playwright rowing test (#396).
+EMSCRIPTEN_KEEPALIVE
+void mt_set_rowing_mode_impl(int enabled)
+{
+    if (!g_mainWindow) return;
+    auto *rowingBox = g_mainWindow->findChild<QCheckBox *>(QStringLiteral("checkBox_rowingMode"));
+    if (rowingBox && rowingBox->isChecked() != (enabled != 0))
+        rowingBox->click();
+}
+
+// The saved Rowing mode setting, read back from storage.
+EMSCRIPTEN_KEEPALIVE
+int mt_rowing_mode_saved_impl()
+{
+    return AppSettings::read(SettingKeys::DisplayPrefs::RowingMode) ? 1 : 0;
+}
+
+// Text and tooltips of the visible labels in the open workout window, one per
+// line, so Playwright can check the dashboard's units (the canvas has no DOM).
+EMSCRIPTEN_KEEPALIVE
+const char *mt_dashboard_text_impl()
+{
+    static QByteArray dashboardText;
+    QList<WorkoutDialog *> dialogs;
+    if (g_mainWindow)
+        dialogs = g_mainWindow->findChildren<WorkoutDialog *>();
+    for (QWidget *topLevel : QApplication::topLevelWidgets()) {
+        if (auto *dialog = qobject_cast<WorkoutDialog *>(topLevel); dialog && !dialogs.contains(dialog))
+            dialogs.append(dialog);
+    }
+    QStringList lines;
+    lines << QStringLiteral("workout windows: %1").arg(dialogs.size());
+    for (const WorkoutDialog *dialog : std::as_const(dialogs)) {
+        for (const QLabel *label : dialog->findChildren<QLabel *>()) {
+            if (label->isHidden())
+                continue;
+            if (!label->text().isEmpty())
+                lines << label->text();
+            if (!label->toolTip().isEmpty())
+                lines << label->toolTip();
+        }
+    }
+    dashboardText = lines.join(QLatin1Char('\n')).toUtf8();
+    return dashboardText.constData();
+}
+
 } // extern "C"
 
 EM_JS(void, js_exposeWasmDemoWorkout, (), {
@@ -131,6 +180,15 @@ EM_JS(void, js_exposeWasmDemoWorkout, (), {
     };
     window.mt_openPreferences = function() {
         Module._mt_open_preferences_impl();
+    };
+    window.mt_setRowingMode = function(on) {
+        Module._mt_set_rowing_mode_impl(on ? 1 : 0);
+    };
+    window.mt_rowingModeSaved = function() {
+        return Module._mt_rowing_mode_saved_impl() === 1;
+    };
+    window.mt_dashboardText = function() {
+        return UTF8ToString(Module._mt_dashboard_text_impl());
     };
 });
 #endif // GC_WASM_BUILD
@@ -307,6 +365,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         ftb->setTabIcon(0, workoutTabIcon(account->rowing_mode));
         if (auto *sw = qobject_cast<SensorsWidget*>(ui->sensorsWidget))
             sw->refreshRowingMode();
+        ui->tab_workout1->setRowingMode(account->rowing_mode);
     });
 
 
@@ -1066,6 +1125,8 @@ void MainWindow::startWorkoutWithConnectedHub(const Workout &workout, BtleHub *b
 #endif
     connect(btleHub, &BtleHub::signal_oxygen, w, &WorkoutDialog::OxygenValueChanged);
     connect(btleHub, &BtleHub::signal_battery, w, &WorkoutDialog::batteryStatusReceived);
+    connect(btleHub, &BtleHub::signal_rowerDistance, w, &WorkoutDialog::RowerDistanceReceived);
+    connect(btleHub, &BtleHub::signal_rowerStrokeCount, w, &WorkoutDialog::RowerStrokeCountReceived);
 
     // Surface BLE disconnections mid-workout so WorkoutDialog can pause and
     // the user sees the DOM reconnect overlay (WASM) or a status message.

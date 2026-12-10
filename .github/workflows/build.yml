@@ -60,9 +60,17 @@ jobs:
       with:
         fetch-depth: 0
 
-    - name: Compute next semantic version
+    - name: Compute next semantic version and push its tag
       id: semver
       run: |
+        # A re-run of this job finds the tag its first attempt pushed on HEAD:
+        # release that again rather than counting on to the next version.
+        existing=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n1)
+        if [ -n "$existing" ]; then
+          echo "HEAD is already tagged $existing"
+          echo "new_tag=$existing" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         # Find the latest tag that looks like vMAJOR.MINOR.PATCH; default to v0.0.0
         latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n1)
         if [ -z "$latest" ]; then
@@ -74,33 +82,40 @@ jobs:
         minor=$(echo "$version" | cut -d. -f2)
         patch=$(echo "$version" | cut -d. -f3)
         patch=$((patch + 1))
-        new_tag="v${major}.${minor}.${patch}"
         # .github/release-version raises the floor for a minor or major release:
         # set it to 1.0.0 (or 1.1.0) and the next master build is that version,
         # later ones counting on from it (1.0.1, 1.0.2, ...).
         if [ -f .github/release-version ]; then
           floor="v$(tr -d '[:space:]' < .github/release-version)"
-          highest=$(printf '%s\n%s\n' "$floor" "$new_tag" | sort -V | tail -n1)
+          highest=$(printf '%s\n%s\n' "$floor" "v${major}.${minor}.${patch}" | sort -V | tail -n1)
           if [ "$highest" = "$floor" ] && ! git rev-parse -q --verify "refs/tags/$floor" >/dev/null; then
-            new_tag="$floor"
+            IFS=. read -r major minor patch <<< "${floor#v}"
           fi
         fi
-        echo "New tag: $new_tag"
-        echo "new_tag=$new_tag" >> "$GITHUB_OUTPUT"
-
-    - name: Create and push tag
-      run: |
-        # Create the git tag so that publish and verify_assets can reference it.
-        # Check the remote directly so re-runs (where the tag was already pushed
-        # in a previous attempt) skip tag creation rather than failing.
-        new_tag="${{ steps.semver.outputs.new_tag }}"
-        if git ls-remote --tags origin "$new_tag" | grep -q "$new_tag"; then
-          echo "Tag $new_tag already exists on origin — skipping creation"
-        else
+        # GitHub refuses some tag names outright (GH013 "creations being
+        # restricted", with no tag ruleset on the repository): v1.0.2,
+        # v1.0.6 to v1.0.12 and v1.0.15, a scattered set that looks like old
+        # deleted releases. A refused name is skipped: the release takes the
+        # next patch number instead of failing.
+        for attempt in $(seq 1 40); do
+          new_tag="v${major}.${minor}.${patch}"
           git tag "$new_tag"
-          git push origin "$new_tag"
-          echo "Created and pushed tag $new_tag"
-        fi
+          if output=$(git push origin "refs/tags/$new_tag" 2>&1); then
+            echo "Created and pushed tag $new_tag"
+            echo "new_tag=$new_tag" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$output"
+          git tag -d "$new_tag" >/dev/null
+          if echo "$output" | grep -q "rule violations"; then
+            echo "::warning::GitHub refused the tag name $new_tag; releasing as the next patch version"
+            patch=$((patch + 1))
+          else
+            sleep 15
+          fi
+        done
+        echo "::error::Could not push a release tag"
+        exit 1
 
   # ──────────────────────────────────────────────────────────────────────────
   # Linux build + BTLE integration test (defined in build-linux.yml)

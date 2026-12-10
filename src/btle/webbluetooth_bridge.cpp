@@ -85,7 +85,7 @@ void bleReconnectRequestC()
 
 // Scan for a BLE device, connect, discover services, and start notifications
 // on the Heart Rate (0x180D), Cycling Power (0x1818), CSC (0x1816), and FTMS
-// (0x1826) characteristics.  On success, calls Module._bleConnectedC() to
+// (0x1826: Indoor Bike Data and Rower Data) characteristics.  On success, calls Module._bleConnectedC() to
 // signal C++ that GATT is fully ready.  On failure, calls
 // Module._bleConnectionErrorC() with a UTF-8 error string.
 EM_JS(void, js_scanAndConnect, (), {
@@ -95,7 +95,7 @@ EM_JS(void, js_scanAndConnect, (), {
             0x180D: [0x2A37],   // HR Measurement
             0x1818: [0x2A63],   // Cycling Power Measurement
             0x1816: [0x2A5B],   // CSC Measurement
-            0x1826: [0x2AD2],   // Indoor Bike Data
+            0x1826: [0x2AD2, 0x2AD1], // Indoor Bike Data, Rower Data
             0xAAB0: [0xAAB2]    // Moxy Muscle Oxygen Measurement
         };
 

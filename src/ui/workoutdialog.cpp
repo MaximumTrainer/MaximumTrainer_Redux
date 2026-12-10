@@ -132,7 +132,11 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     this->soundPlayer =  qApp->property("SoundPlayer").value<SoundPlayer*>();
     this->achievementManager = qApp->property("ManagerAchievement").value<ManagerAchievement*>();
     achievementManager->startLiveRide();
-    this->workout = workout;
+    bool cadenceTargetsDropped = false;
+    this->workout = workout.forPlayerMode(account->rowing_mode, &cadenceTargetsDropped);
+    // Cycling mode never mentions rowing: a rowing workout's spm targets are just left out.
+    if (cadenceTargetsDropped && account->rowing_mode)
+        m_activityNotice = tr("Cadence targets ignored: this is a cycling workout (rpm). Power targets still apply.");
     soundPlayer->setVolume(account->sound_player_vol);
     msgPairingDone = tr("Done!");
 
@@ -455,6 +459,8 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     // Rowing (Beta): cadence box shows stroke rate, the speed shows pace /500m.
     ui->wid_3_infoBoxCadence->setRowingMode(account->rowing_mode);
     ui->wid_5_infoWorkout->setRowingMode(account->rowing_mode);
+    if (!m_activityNotice.isEmpty())
+        ui->widget_workoutPlot->showNotice(m_activityNotice);
     if (!account->distance_in_km) {
         ui->wid_5_infoWorkout->setDistanceInMile(true);
     }
@@ -1501,7 +1507,7 @@ void WorkoutDialog::start_or_pause_workout() {
         ui->widget_workoutPlot->removeMainMessage();
         if (m_raceView)
             m_raceView->setMessage(QString());
-        if (m_simulatedDataNotice)
+        if (m_simulatedDataNotice || !m_activityNotice.isEmpty())
             QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
         isWorkoutStarted = true;
         isWorkoutPaused = false;
@@ -1850,8 +1856,10 @@ void WorkoutDialog::RowerDragFactorReceived(int userID, int dragFactor) {
     // Only a Concept2 PM5 reports a drag factor, and it has no resistance control.
     if (!m_pm5AdvisoryNoticeShown && !m_simulatedDataNotice) {
         m_pm5AdvisoryNoticeShown = true;
-        ui->widget_workoutPlot->showNotice(
-            tr("Concept2 PM5: power targets are a guide - the PM5 can't set resistance, so row to the target yourself."));
+        const QString pm5Advisory =
+            tr("Concept2 PM5: power targets are a guide - the PM5 can't set resistance, so row to the target yourself.");
+        ui->widget_workoutPlot->showNotice(m_activityNotice.isEmpty() ? pm5Advisory
+                                                                      : m_activityNotice + QLatin1Char('\n') + pm5Advisory);
         QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
     }
 }
@@ -2071,8 +2079,9 @@ void WorkoutDialog::trainerConnected()
 void WorkoutDialog::showSimulatedDataNotice()
 {
     m_simulatedDataNotice = true;
-    ui->widget_workoutPlot->showNotice(
-        tr("Using simulated data - turn it on or off in Devices > Simulated Sensors"));
+    const QString simulated = tr("Using simulated data - turn it on or off in Devices > Simulated Sensors");
+    ui->widget_workoutPlot->showNotice(m_activityNotice.isEmpty() ? simulated
+                                                                  : m_activityNotice + QLatin1Char('\n') + simulated);
 }
 
 
