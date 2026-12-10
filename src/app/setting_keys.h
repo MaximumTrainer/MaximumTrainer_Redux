@@ -138,6 +138,11 @@ inline const SettingKey<QString> Name    {"Filter/nameFilter",    QString()};
 inline const SettingKey<QString> Plan    {"Filter/planFilter",    QString()};
 inline const SettingKey<QString> Creator {"Filter/creatorFilter", QString()};
 inline constexpr SettingKey<int> Type    {"Filter/typeFilter",    -1};
+/// The length bucket picked (Main_WorkoutPage::LengthFilter), 0: any.
+inline constexpr SettingKey<int> Length  {"Filter/lengthFilter",  0};
+inline constexpr SettingKey<bool> FavouritesOnly {"Filter/favouritesOnly", false};
+/// Workout names starred in the list.
+inline const SettingKey<QStringList> Favourites {"Filter/favourites", QStringList()};
 } // namespace WorkoutFilter
 
 namespace WorkoutQueue {

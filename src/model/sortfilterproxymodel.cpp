@@ -40,6 +40,19 @@ void SortFilterProxyModel::addFilterFixedString(qint32 column, const QString &pa
 //    typeWorkout = value;
 
 
+void SortFilterProxyModel::setLengthRange(int fromMinutes, int belowMinutes)
+{
+    m_fromMinutes = fromMinutes;
+    m_belowMinutes = belowMinutes;
+    invalidate();
+}
+
+void SortFilterProxyModel::setFavouritesOnly(bool only)
+{
+    m_favouritesOnly = only;
+    invalidate();
+}
+
 void SortFilterProxyModel::addFilterWorkoutType(Workout::WORKOUT_NAME workoutType) {
 
     if (workoutType == Workout::INCLUDED_WORKOUT) {
@@ -67,6 +80,14 @@ bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
 
     if (!showWorkoutIncluded && workout.getWorkoutNameEnum() != Workout::USER_MADE)
         return false;
+    if (m_favouritesOnly && !sourceModel()->index(sourceRow, 0, sourceParent).data(kFavouriteRole).toBool())
+        return false;
+    if (m_fromMinutes > 0 || m_belowMinutes >= 0) {
+        const QTime length = workout.getDurationQTime();
+        const int minutes = length.isValid() ? length.hour() * 60 + length.minute() : 0;
+        if (minutes < m_fromMinutes || (m_belowMinutes >= 0 && minutes >= m_belowMinutes))
+            return false;
+    }
 
 
     bool ret = false;
@@ -76,7 +97,7 @@ bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
         ++iter)
     {
         QModelIndex index = sourceModel()->index(sourceRow, iter.key(), sourceParent);
-        ret = index.data().toString().startsWith(iter.value(), Qt::CaseInsensitive);
+        ret = index.data().toString().contains(iter.value(), Qt::CaseInsensitive);
         //        compare ( const QString & other, Qt::CaseSensitivity cs ) const
         //        contains ( const QString & str, Qt::CaseSensitivity cs = Qt::CaseSensitive ) const
         //        startsWith ( const QString & s, Qt::CaseSensitivity cs = Qt::CaseSensitive ) const
