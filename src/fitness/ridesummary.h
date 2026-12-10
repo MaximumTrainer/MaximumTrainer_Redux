@@ -2,6 +2,7 @@
 #define RIDESUMMARY_H
 
 #include <QStringList>
+#include <optional>
 #include <QVector>
 
 #include "workouthistorydetail.h"
@@ -88,6 +89,24 @@ struct RideTrend
     bool currentIsBest() const { return bestIndex == rides.size() - 1; }
     static RideTrend build(const WorkoutHistorySummary &current,
                            const QList<WorkoutHistorySummary> &previousNewestFirst);
+};
+
+/// The hard intervals of a ride: laps at 88 % of FTP or more, 20 s or
+/// longer. Each beside the same lap of the last ride of the workout, when
+/// that ride had the same laps (each within 10 % of this one's length).
+struct RideEfforts
+{
+    struct Effort {
+        int lap = 0;            // 1-based, in the ride's laps
+        int durationSec = 0;
+        int avgPowerW = 0;
+        int avgHrBpm = 0;       // 0: no heart rate
+        std::optional<int> powerDeltaW;
+        std::optional<int> hrDeltaBpm;
+    };
+    QVector<Effort> efforts;
+
+    static RideEfforts build(const QVector<ActivityLap> &laps, const QVector<ActivityLap> &previousLaps, int ftpWatts);
 };
 
 #endif // RIDESUMMARY_H

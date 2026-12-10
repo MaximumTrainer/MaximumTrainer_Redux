@@ -33,6 +33,10 @@
 #ifndef Q_OS_WASM
 #include <QUrl>
 #include "zwift_click_test.h"
+#include "postworkoutpanel.h"
+#include "fitactivitycreator.h"
+#include "account.h"
+#include <QFileInfo>
 #include "groupsimtest.h"
 #include "racesimulation.h"
 #include "raceview.h"
@@ -308,6 +312,50 @@ int main(int argc, char *argv[]) {
         const QString outPath = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("group-panel.png");
         const int riders = idx + 2 < cliArgs.size() && cliArgs.at(idx + 2).toInt() > 0 ? cliArgs.at(idx + 2).toInt() : 20;
         return GroupSimTest::renderPanelPreview(outPath, riders) ? 0 : 1;
+    }
+
+    // --post-ride-shot ride.fit out.png: the end-of-workout panel for a saved
+    // ride (layout check; MT_POST_FTP sets the FTP, 250 W by default).
+    if (cliArgs.contains(QLatin1String("--post-ride-shot"))) {
+        splash.hide();
+        const int idx = cliArgs.indexOf(QLatin1String("--post-ride-shot"));
+        if (idx + 2 >= cliArgs.size())
+            return 2;
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
+        auto *rider = new Account(qApp);
+        rider->FTP = qEnvironmentVariableIntValue("MT_POST_FTP") > 0 ? qEnvironmentVariableIntValue("MT_POST_FTP") : 250;
+        rider->isOffline = true;
+        qApp->setProperty("Account", QVariant::fromValue<Account *>(rider));
+        QString ridePath = cliArgs.at(idx + 1);
+        // "sample": two rides of one interval workout, a week apart, into the profile's history.
+        if (ridePath == QLatin1String("sample")) {
+            struct Lap { int seconds; int watts; int heartRate; };
+            const QVector<Lap> laps{{600, 150, 118}, {300, 265, 158}, {180, 120, 132}, {300, 265, 163},
+                                    {180, 120, 136}, {300, 268, 167}, {300, 130, 128}};
+            for (const int week : {1, 0}) {
+                FitActivityCreator fit;
+                fit.initialize_FIT_File(QStringLiteral("sample"), QStringLiteral("3x5 Threshold"),
+                                        QDateTime::currentDateTime().addDays(-7LL * week));
+                int clock = 0;
+                for (const Lap &lap : laps) {
+                    const int heartRate = lap.heartRate + 4 * week;
+                    const int from = clock;
+                    for (int second = 0; second < lap.seconds; ++second)
+                        fit.writeRecord(++clock, heartRate, 90, 30.0, lap.watts - 3 * week, -1, -1, -1);
+                    fit.writeLapMesg(from, clock, 0, 30.0, 90, lap.watts - 3 * week, heartRate, 32.0, 95, lap.watts + 20,
+                                     heartRate + 5, lap.seconds * lap.watts / 1000.0);
+                }
+                fit.writeEndFile(clock, 30.0, 90, 190, 140, 35.0, 100, 300, 170, 600, 215, 0.86, 62, laps.size());
+                fit.close_FIT_File();
+                ridePath = fit.getFilename();
+            }
+        }
+        PostWorkoutPanel panel(rider, {}, ridePath, QFileInfo(ridePath).fileName(), QString(), nullptr);
+        panel.setSimulated(true);
+        panel.resize(1100, 760);
+        panel.show();
+        QCoreApplication::processEvents();
+        return panel.grab().save(cliArgs.at(idx + 2)) ? 0 : 1;
     }
 
     // --race-shot out.png [course] [seconds]: ride a bot race at 3 W/kg for the

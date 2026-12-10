@@ -149,6 +149,35 @@ private:
     };
 
 private slots:
+    void rideEfforts_hardLapsBesideLastTime()
+    {
+        auto lap = [](int sec, int watts, int hr) {
+            ActivityLap made;
+            made.durationSec = sec;
+            made.avgPowerW = watts;
+            made.avgHrBpm = hr;
+            return made;
+        };
+        // Warm-up, two 5-minute efforts with a recovery between, a 10 s blip, cool-down; FTP 250.
+        const QVector<ActivityLap> now{lap(600, 150, 120), lap(300, 260, 160), lap(180, 120, 130),
+                                       lap(300, 262, 165), lap(10, 400, 150), lap(300, 130, 125)};
+        const QVector<ActivityLap> before{lap(600, 150, 124), lap(300, 255, 163), lap(180, 120, 133),
+                                          lap(305, 250, 166), lap(10, 400, 150), lap(300, 130, 126)};
+        const RideEfforts efforts = RideEfforts::build(now, before, 250);
+        QCOMPARE(efforts.efforts.size(), 2);
+        QCOMPARE(efforts.efforts.at(0).lap, 2);
+        QCOMPARE(efforts.efforts.at(0).powerDeltaW.value_or(0), 5);
+        QCOMPARE(efforts.efforts.at(0).hrDeltaBpm.value_or(0), -3);
+        QCOMPARE(efforts.efforts.at(1).lap, 4);
+        QCOMPARE(efforts.efforts.at(1).powerDeltaW.value_or(0), 12);
+
+        // Another shape of ride (a lap missing): no comparison, the efforts stand alone.
+        const RideEfforts alone = RideEfforts::build(now, before.mid(1), 250);
+        QCOMPARE(alone.efforts.size(), 2);
+        QVERIFY(!alone.efforts.at(0).powerDeltaW);
+        QVERIFY(RideEfforts::build(now, before, 0).efforts.isEmpty());
+    }
+
     void rideComparison_findsLastFullRideOfSameWorkout()
     {
         QCOMPARE(FitActivityReader::workoutNameFromFileName(
