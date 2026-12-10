@@ -767,6 +767,13 @@ QVector<Vertex> prop(int kind)
         boulder(shapes, {0, 0.28f, 0}, {0.85f, 0.62f, 0.7f}, stone, 3);
         boulder(shapes, {1.15f, 0.1f, 0.45f}, {0.38f, 0.26f, 0.32f}, stone, 7);
         boulder(shapes, {-0.7f, 0.06f, -0.85f}, {0.26f, 0.18f, 0.24f}, stone, 11);
+    } else if (kind == 9 || kind == 10) {
+        // An outcrop: a slab of bedrock breaking through the scree, a smaller
+        // one against it, sunk deep so it holds to a slope.
+        const QColor stone = kind == 9 ? QColor(0xc6, 0xc0, 0xb2) : QColor(0x7e, 0x7b, 0x76);
+        boulder(shapes, {0, 0.3f, 0}, {3.4f, 1.9f, 2.3f}, stone, 13);
+        boulder(shapes, {2.9f, 0.1f, 1.3f}, {1.7f, 1.2f, 1.4f}, stone, 17);
+        boulder(shapes, {-2.6f, -0.1f, -1.1f}, {1.1f, 0.8f, 1.0f}, stone.darker(108), 19);
     } else if (kind == 6) {
         // A small sailing boat at its mooring, its hull half in the water.
         const QColor hull(0xf2, 0xf0, 0xea);
