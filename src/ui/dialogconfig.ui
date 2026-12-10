@@ -916,6 +916,9 @@ QLabel#label_imageCalories {
              </item>
              <item row="0" column="1">
               <widget class="QSlider" name="horizontalSlider_volume">
+<property name="accessibleName">
+ <string>Sound volume</string>
+</property>
                <property name="minimumSize">
                 <size>
                  <width>0</width>
@@ -1095,6 +1098,9 @@ QLabel#label_imageCalories {
            </property>
            <item>
             <widget class="TableViewHover" name="tableView_radio">
+<property name="accessibleName">
+ <string>Radio stations</string>
+</property>
              <property name="frameShape">
               <enum>QFrame::NoFrame</enum>
              </property>
@@ -1244,6 +1250,9 @@ QLabel#label_imageCalories {
              </item>
              <item row="2" column="1" colspan="2">
               <widget class="QSlider" name="slider_volumeRadio">
+<property name="accessibleName">
+ <string>Radio volume</string>
+</property>
                <property name="maximum">
                 <number>100</number>
                </property>
