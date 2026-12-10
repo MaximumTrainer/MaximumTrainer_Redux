@@ -2,6 +2,7 @@
 #include <QDateTime>
 #include "btle_uuids.h"
 #include "ftms_control.h"
+#include "ftms_rower_data.h"
 
 #include "logger.h"
 #include <QLowEnergyDescriptor>
@@ -868,56 +869,20 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
 // and instantaneous power on the power channel.
 void BtleHub::parseFtmsRowerData(const QByteArray &data)
 {
-    if (data.size() < 2)
-        return;
+    const FtmsRowerData rower = FtmsRowerData::parse(data);
 
-    quint16 flags = static_cast<quint8>(data[0])
-                  | (static_cast<quint8>(data[1]) << 8);
-
-    int offset = 2;
-
-    auto readU8 = [&]() -> quint8 {
-        if (offset + 1 > data.size()) return 0;
-        return static_cast<quint8>(data[offset++]);
-    };
-    auto readU16 = [&]() -> quint16 {
-        if (offset + 2 > data.size()) return 0;
-        quint16 v = static_cast<quint8>(data[offset])
-                  | (static_cast<quint8>(data[offset+1]) << 8);
-        offset += 2;
-        return v;
-    };
-
-    // Bit 0: More Data — Stroke Rate (u8, 0.5 spm) + Stroke Count (u16)
-    // present when CLEAR.
-    if (!(flags & 0x0001)) {
-        emit signal_cadence(m_userID, static_cast<int>(readU8() * 0.5));
-        offset += 2; // stroke count
+    if (rower.strokeRateSpm)
+        emit signal_cadence(m_userID, static_cast<int>(*rower.strokeRateSpm));
+    if (rower.strokeCount)
+        emit signal_rowerStrokeCount(m_userID, *rower.strokeCount);
+    if (rower.totalDistanceM)
+        emit signal_rowerDistance(m_userID, static_cast<int>(*rower.totalDistanceM));
+    if (rower.instantaneousPaceSec) {
+        const quint16 paceSec = *rower.instantaneousPaceSec;
+        emit signal_speed(m_userID, paceSec > 0 ? 1800.0 / paceSec : 0.0); // km/h equivalent
     }
-
-    // Bit 1: Average Stroke Rate (u8)
-    if (flags & 0x0002) offset += 1;
-
-    // Bit 2: Total Distance (u24, metres)
-    if (flags & 0x0004) offset += 3;
-
-    // Bit 3: Instantaneous Pace (u16, seconds per 500 m; 0xFFFF = invalid)
-    if (flags & 0x0008) {
-        quint16 paceSec = readU16();
-        if (paceSec > 0 && paceSec != 0xFFFF)
-            emit signal_speed(m_userID, 1800.0 / paceSec); // km/h equivalent
-        else
-            emit signal_speed(m_userID, 0.0);
-    }
-
-    // Bit 4: Average Pace (u16)
-    if (flags & 0x0010) offset += 2;
-
-    // Bit 5: Instantaneous Power (s16, watts)
-    if (flags & 0x0020) {
-        qint16 power = static_cast<qint16>(readU16());
-        emit signal_power(m_userID, static_cast<int>(power));
-    }
+    if (rower.instantaneousPowerW)
+        emit signal_power(m_userID, static_cast<int>(*rower.instantaneousPowerW));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

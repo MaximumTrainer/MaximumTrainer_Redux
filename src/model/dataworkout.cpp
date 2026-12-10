@@ -325,10 +325,23 @@ void DataWorkout::checkUpdateMaxPower(int value) {
 
 void DataWorkout::updateDistance(double metersToAdd) {
 
+    if (m_deviceDistance)
+        return;
     totalMeters += metersToAdd;
 
     emit totalDistanceChanged(totalMeters);
 
+}
+
+void DataWorkout::setDeviceDistance(double metersThisWorkout) {
+    m_deviceDistance = true;
+    totalMeters = metersThisWorkout;
+    fitCreator.setDeviceDistance(metersThisWorkout);
+    emit totalDistanceChanged(totalMeters);
+}
+
+void DataWorkout::setDeviceStrokes(qint64 strokesThisWorkout) {
+    fitCreator.setTotalStrokes(strokesThisWorkout);
 }
 
 

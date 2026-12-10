@@ -303,12 +303,12 @@ jobs:
           logger_tests apptheme_tests intervals_icu_tests importer_workout_zwo_tests \
           intervals_icu_dao_bearer_tests intervals_icu_oauth_exchange_tests strava_tests \
           group_tests race_tests credential_store_tests config_bootstrap_tests settings_tests \
-          webengine_safe_mode_tests history_tests workout_export_tests \
+          webengine_safe_mode_tests history_tests workout_export_tests rowing_tests \
           intervals_icu_integration_tests
 
     - name: Run unit suites
       run: |
-        ctest --test-dir build --output-on-failure -j"$(nproc)" -R '^(logger|apptheme|intervals_icu|importer_workout_zwo|intervals_icu_dao_bearer|intervals_icu_oauth_exchange|strava|group|race|credential_store|config_bootstrap|settings|webengine_safe_mode|history|workout_export)_tests$'
+        ctest --test-dir build --output-on-failure -j"$(nproc)" -R '^(logger|apptheme|intervals_icu|importer_workout_zwo|intervals_icu_dao_bearer|intervals_icu_oauth_exchange|strava|group|race|credential_store|config_bootstrap|settings|webengine_safe_mode|history|workout_export|rowing)_tests$'
 
     - name: Run Intervals.icu live integration tests
       run: |
@@ -402,6 +402,7 @@ jobs:
     - name: Make test binaries executable
       run: |
         chmod +x build/tests/btle_tests \
+                 build/tests/btle_hub_wasm_tests \
                  build/tests/btle_api_tests \
                  build/tests/workout_io_tests \
                  build/tests/workout_creator_tests \
@@ -409,6 +410,9 @@ jobs:
 
     - name: BTLE unit tests
       run: ./build/tests/btle_tests -v2
+
+    - name: Web Bluetooth hub tests
+      run: ./build/tests/btle_hub_wasm_tests -v2
 
     - name: BLE API smoke test
       run: ./build/tests/btle_api_tests -v2

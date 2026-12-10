@@ -95,6 +95,12 @@ mt_add_test(settings_tests
     SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB} settings/tst_settings.cpp
     INCLUDES "${TST}/intervals_icu" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/db")
 
+mt_add_test(rowing_tests
+    SOURCES "${SRC}/persistence/file/fitactivitycreator.cpp" "${SRC}/btle/simulator_hub.cpp"
+        rowing/tst_rowing.cpp
+    LIBS mt_fit
+    INCLUDES "${TST}/rowing/stubs" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/app" "${SRC}/btle")
+
 mt_add_test(workout_export_tests
     SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB}
         "${SRC}/persistence/file/fitworkoutwriter.cpp" "${SRC}/model/sortfilterproxymodel.cpp"
@@ -202,6 +208,11 @@ if(TARGET Qt6::Bluetooth)
             btle/tst_btle_hub.cpp btle/btle_device_simulator.h
         QT Bluetooth
         INCLUDES "${SRC}/btle" "${SRC}/btle/zwift" "${SRC}/app")
+
+    mt_add_test(btle_hub_wasm_tests
+        SOURCES "${SRC}/btle/btle_hub_wasm.cpp" btle_wasm/webbluetooth_bridge_stub.cpp
+            btle_wasm/tst_btle_hub_wasm.cpp
+        INCLUDES "${SRC}/btle")
 
     mt_add_test(btle_api_tests
         SOURCES ${LOGGER} "${SRC}/btle/btle_hub.cpp" "${SRC}/btle/ftms_control.cpp" integration/tst_btle_api.cpp

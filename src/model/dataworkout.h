@@ -30,6 +30,11 @@ public:
     void checkUpdateMaxSpeed(double);
     void checkUpdateMaxPower(int);
     void updateDistance(double kmToAdd);
+    /// Rowing: the rower's own meters and strokes for this workout. Once set,
+    /// they replace the speed-derived distance (updateDistance is ignored).
+    void setDeviceDistance(double metersThisWorkout);
+    void setDeviceStrokes(qint64 strokesThisWorkout);
+    double totalDistanceMeters() const { return totalMeters; }
 
 
     void changeInterval(double timeStarted, double timeNow, int timePaused_msec, bool workoutOver, bool testInterval);
@@ -115,6 +120,7 @@ private :
 
 private:
     bool m_feedsGraphs = true;
+    bool m_deviceDistance = false;
     FitActivityCreator fitCreator;
     Workout workout;
 

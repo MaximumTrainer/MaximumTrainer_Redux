@@ -1823,6 +1823,25 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
 }
 
 
+void WorkoutDialog::RowerDistanceReceived(int userID, int totalMeters) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    m_rowerDistance.update(totalMeters, recordingSamples());
+    if (m_rowerDistance.active())
+        m_dataWorkout->setDeviceDistance(static_cast<double>(m_rowerDistance.total()));
+}
+
+void WorkoutDialog::RowerStrokeCountReceived(int userID, int totalStrokes) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    m_rowerStrokes.update(totalStrokes, recordingSamples());
+    if (m_rowerStrokes.active())
+        m_dataWorkout->setDeviceStrokes(m_rowerStrokes.total());
+}
+
+
 /// value = KMH,
 void WorkoutDialog::speedDataChosen(double value) {
 
