@@ -687,6 +687,31 @@ relevant section and add an entry to the layer diagram.*
 
 <!-- ci: validate concurrency auto-cancel -->
 
+### 7.3 Online course events (hidden, not shipped)
+
+Courses ship as single player with bots only. Riding a course with other
+people is groundwork: **nothing may reach users** (no menu, button or
+setting) until the owner decides it is ready.
+
+What exists: `RaceSimulation::addRemoteRider()` / `setRemoteRider()`. A
+remote rider takes a bot's slot (grid place, physics, draft) but rides at
+the power their own client reports; each report also gives their position,
+and the gap to it is made up over about a second (no jumps). Every client
+simulates everyone, so riders move smoothly between reports. Tests:
+`remoteRider_*` in `tests/race/`.
+
+Plan for the rest:
+- **Relay:** one room per event on the group-workouts relay
+  (`workers/group-relay/`, a Durable Object per room). Each client sends
+  about once a second: rider id, race time, distance, watts, weight.
+- **Start:** the room holds the start time; clients line up and count down
+  to it; a late joiner starts at the back of the grid.
+- **Results:** finish times as each client reports crossing the line; the
+  room keeps the standings. Server-side plausibility checks (W/kg, speed)
+  before results are shown to others.
+- **Bots:** can still fill the field; each client simulates them from the
+  same seed so everyone sees the same bots.
+
 ## Shared agent skills
 
 Shared skills live in [MaximumTrainer/agent-skills](https://github.com/MaximumTrainer/agent-skills). Before writing a new

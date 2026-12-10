@@ -39,6 +39,7 @@ public:
         QString name;
         bool isYou = false;
         bool isRival = false;          // RaceBot::isRival()
+        bool isRemote = false;         // another person, over the network (addRemoteRider())
         double riderKg = 75.0;         // body weight, for W/kg
         double ftpWattsPerKg = 0.0;    // a bot's steady W/kg; yours comes from your profile
         double massKg = 83.0;          // rider plus bike, for the physics
@@ -64,6 +65,15 @@ public:
     /// Bots ride your bike in your position (same bike mass), their CdA set by
     /// their own weight.
     void addBot(const RaceBot &bot);
+    /// Another person in the same event, riding at the power their client
+    /// reports (setRemoteRider()). Simulated here between reports like a
+    /// bot, so they move smoothly and shelter whoever is on their wheel; the
+    /// positions they report pull them back into place. Returns their index
+    /// in riders().
+    int addRemoteRider(const QString &name, double riderKg);
+    /// A report from \a index's client: their power now and where they are.
+    /// A position \a ageSec old is moved on by their speed first.
+    void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0);
     /// Puts you on grid slot \a yourSlot (0 is the front row) and the bots,
     /// in the order they were added, on the others. Call before the start.
     void lineUp(int yourSlot);
@@ -151,6 +161,11 @@ private:
     double roadGapM(const Rider &from, const Rider &to) const;
     QVector<Rider> m_riders;          // index 0 is you
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
+    struct RemoteReport {
+        double watts = 0.0;
+        double offsetM = 0.0;   // reported minus simulated, still to make up
+    };
+    QHash<int, RemoteReport> m_remote;   // by rider index
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;

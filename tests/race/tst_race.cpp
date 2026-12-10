@@ -76,6 +76,9 @@ private slots:
     void rival_staysWithYou();
     void rival_cracksUnderALongAttack();
     void rival_ridesOnWhenYouStop();
+    void remoteRider_ridesAtTheirReportedPower();
+    void remoteRider_isPulledSmoothlyToWhereTheySay();
+    void remoteRider_sheltersYouLikeABot();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
@@ -507,6 +510,68 @@ void TstRace::rival_ridesOnWhenYouStop()
         race.step(0.25);
     const double aheadM = race.riders().at(1).distanceM - race.riders().at(0).distanceM;
     QVERIFY2(aheadM > 200.0, qPrintable(QStringLiteral("rival only %1 m ahead").arg(aheadM)));
+}
+
+void TstRace::remoteRider_ridesAtTheirReportedPower()
+{
+    // Another person at 300 W against your 200 W: they ride away, the bot logic left out.
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 70.0);
+    race.lineUp(0);
+    QVERIFY(race.riders().at(friendIndex).isRemote);
+    race.setYourPower(200.0);
+    for (int tick = 0; tick < 2 * 60 * 4; ++tick) {
+        race.setRemoteRider(friendIndex, 300.0, race.riders().at(friendIndex).distanceM);
+        race.step(0.25);
+    }
+    QCOMPARE(race.riders().at(friendIndex).powerW, 300.0);
+    const double aheadM = race.riders().at(friendIndex).distanceM - race.you().distanceM;
+    QVERIFY2(aheadM > 50.0, qPrintable(QStringLiteral("only %1 m ahead").arg(aheadM)));
+}
+
+void TstRace::remoteRider_isPulledSmoothlyToWhereTheySay()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 70.0);
+    race.lineUp(0);
+    race.setYourPower(200.0);
+    for (int tick = 0; tick < 40; ++tick) {
+        race.setRemoteRider(friendIndex, 200.0, race.riders().at(friendIndex).distanceM);
+        race.step(0.25);
+    }
+    // Their client says they are 30 m further on (half a second ago).
+    const RaceSimulation::Rider before = race.riders().at(friendIndex);
+    const double reportedM = before.distanceM + 30.0;
+    race.setRemoteRider(friendIndex, 200.0, reportedM - before.speedMps * 0.5, 0.5);
+    race.step(0.25);
+    const double firstStepM = race.riders().at(friendIndex).distanceM - before.distanceM;
+    QVERIFY2(firstStepM < 0.25 * before.speedMps + 10.0, qPrintable(QStringLiteral("jumped %1 m").arg(firstStepM)));
+    for (int tick = 0; tick < 12; ++tick)
+        race.step(0.25);
+    // Three seconds on, where they said plus what they rode since.
+    const double expectedM = reportedM + 13 * 0.25 * race.riders().at(friendIndex).speedMps;
+    QVERIFY2(std::abs(race.riders().at(friendIndex).distanceM - expectedM) < 3.0,
+             qPrintable(QStringLiteral("%1 m off").arg(race.riders().at(friendIndex).distanceM - expectedM)));
+}
+
+void TstRace::remoteRider_sheltersYouLikeABot()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 70.0);
+    race.lineUp(1);
+    race.setYourPower(250.0);
+    for (int tick = 0; tick < 60 * 4; ++tick) {
+        race.setRemoteRider(friendIndex, 250.0, race.riders().at(friendIndex).distanceM);
+        race.step(0.25);
+    }
+    // On their wheel, in line.
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    riders[0].distanceM = riders.at(friendIndex).distanceM - 1.5;
+    riders[0].lateralM = riders.at(friendIndex).lateralM;
+    riders[0].speedMps = riders.at(friendIndex).speedMps;
+    race.setRemoteRider(friendIndex, 250.0, riders.at(friendIndex).distanceM);
+    race.step(0.04);
+    QVERIFY2(race.you().draftReduction > 0.1, qPrintable(QStringLiteral("draft %1").arg(race.you().draftReduction)));
 }
 
 void TstRace::bots_atTheSameWattsPerKgRideTogether()
