@@ -146,13 +146,18 @@ EMSCRIPTEN_KEEPALIVE
 const char *mt_dashboard_text_impl()
 {
     static QByteArray dashboardText;
-    QStringList lines;
+    QList<WorkoutDialog *> dialogs;
+    if (g_mainWindow)
+        dialogs = g_mainWindow->findChildren<WorkoutDialog *>();
     for (QWidget *topLevel : QApplication::topLevelWidgets()) {
-        auto *dialog = qobject_cast<WorkoutDialog *>(topLevel);
-        if (!dialog || !dialog->isVisible())
-            continue;
+        if (auto *dialog = qobject_cast<WorkoutDialog *>(topLevel); dialog && !dialogs.contains(dialog))
+            dialogs.append(dialog);
+    }
+    QStringList lines;
+    lines << QStringLiteral("workout windows: %1").arg(dialogs.size());
+    for (const WorkoutDialog *dialog : std::as_const(dialogs)) {
         for (const QLabel *label : dialog->findChildren<QLabel *>()) {
-            if (!label->isVisibleTo(dialog))
+            if (label->isHidden())
                 continue;
             if (!label->text().isEmpty())
                 lines << label->text();
