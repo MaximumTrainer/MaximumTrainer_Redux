@@ -108,6 +108,7 @@ private:
     };
     SunPipeline m_sunRiders, m_sunBuildings, m_sunProps, m_sunTrees, m_sunLandmarks, m_sunTerrain, m_sunGrass, m_sunPanels;
     std::array<float, 4> m_roadside{};
+    QVector<RaceView::GpuProp> m_lamps;   // their light at night: the nearest go to the shaders
     std::unique_ptr<QRhiGraphicsPipeline> m_skyPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_terrainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_roadPipeline;

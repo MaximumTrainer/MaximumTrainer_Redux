@@ -135,6 +135,9 @@ void main()
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }
-    colour = sunShaded(toonColour(colour), mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
+    vec3 ground = toonColour(colour);
+    colour = sunShaded(ground, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
+    if (frame.grade.y > 0.01)
+        colour += ground * lampPools(vec3(vMap.x - frame.originEye.x, vUp, -(vMap.y - frame.originEye.y)), normal);
     fragColour = vec4(aerial(colour, vDistance), 1.0);
 }
