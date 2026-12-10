@@ -76,13 +76,15 @@ double referenceWorkMs() {
 }
 
 // Median CPU time of a frame over a few seconds of riding at a spot, like --race-video.
-double spotPaintMs(const QString &courseId, double metresBeforeLine) {
+double spotPaintMs(const QString &courseId, double metresBeforeLine, int bots = 20) {
     const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
     if (!course)
         return -1.0;
     constexpr double kRiderKg = 72.0;
     RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
-    for (const RaceBot &bot : RaceBot::defaultField(42))
+    RaceBot::FieldSettings field;
+    field.count = bots;
+    for (const RaceBot &bot : RaceBot::field(field, 42))
         race.addBot(bot);
     RaceView view(&race);
     view.setZones(250, PowerZones::boundsPct({}));
@@ -140,23 +142,27 @@ private slots:
         QTest::addColumn<QString>("courseId");
         QTest::addColumn<double>("metresBeforeLine");
         QTest::addColumn<double>("budget");
-        QTest::newRow("milan town") << QStringLiteral("milan-sanremo") << 31000.0 << 0.90;
-        QTest::newRow("milan above sanremo") << QStringLiteral("milan-sanremo") << 3250.0 << 0.85;
-        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.55;
-        QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 0.50;
-        QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 0.45;
-        QTest::newRow("milan finish crowd") << QStringLiteral("milan-sanremo") << 250.0 << 0.95;   // fans have faces
+        QTest::addColumn<int>("bots");
+        QTest::newRow("milan town") << QStringLiteral("milan-sanremo") << 31000.0 << 0.90 << 20;
+        QTest::newRow("milan above sanremo") << QStringLiteral("milan-sanremo") << 3250.0 << 0.85 << 20;
+        QTest::newRow("mont-royal avenue du parc") << QStringLiteral("mont-royal") << 1560.0 << 0.55 << 20;
+        QTest::newRow("ventoux") << QStringLiteral("mont-ventoux") << 17600.0 << 0.50 << 20;
+        QTest::newRow("longchamp") << QStringLiteral("longchamp") << 29620.0 << 0.45 << 20;
+        QTest::newRow("milan finish crowd") << QStringLiteral("milan-sanremo") << 250.0 << 0.95 << 20;   // fans have faces
+        QTest::newRow("longchamp bunch of 20") << QStringLiteral("longchamp") << 30850.0 << 0.75 << 20;
+        QTest::newRow("longchamp bunch of 40") << QStringLiteral("longchamp") << 30850.0 << 1.10 << 40;   // the most the Courses page lets you pick is 50
     }
 
     void paintCost() {
         QFETCH(QString, courseId);
         QFETCH(double, metresBeforeLine);
         QFETCH(double, budget);
+        QFETCH(int, bots);
         // A busy runner can slow one sample: the better of two.
-        double ratio = spotPaintMs(courseId, metresBeforeLine) / m_referenceMs;
+        double ratio = spotPaintMs(courseId, metresBeforeLine, bots) / m_referenceMs;
         QVERIFY2(ratio > 0.0, "course not found");
         if (budget > 0.0 && ratio > budget)
-            ratio = std::min(ratio, spotPaintMs(courseId, metresBeforeLine) / m_referenceMs);
+            ratio = std::min(ratio, spotPaintMs(courseId, metresBeforeLine, bots) / m_referenceMs);
         qInfo("%s: %.2f x reference (%.1f ms), budget %.2f", QTest::currentDataTag(), ratio,
               ratio * m_referenceMs, budget);
         if (const QString summary = qEnvironmentVariable("GITHUB_STEP_SUMMARY"); !summary.isEmpty()) {
