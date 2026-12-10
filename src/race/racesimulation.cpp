@@ -133,6 +133,29 @@ void RaceSimulation::addBot(const RaceBot &bot)
     m_bots.append(bot);
 }
 
+int RaceSimulation::addRemoteRider(const QString &name, double riderKg)
+{
+    // A bot's slot holds their place on the grid; the power is theirs.
+    RaceBot placeholder(name, 0.0, riderKg, 0);
+    addBot(placeholder);
+    Rider &rider = m_riders.last();
+    rider.isRemote = true;
+    rider.powerW = 0.0;
+    const int index = static_cast<int>(m_riders.size()) - 1;
+    m_remote.insert(index, {});
+    return index;
+}
+
+void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, double ageSec)
+{
+    auto report = m_remote.find(index);
+    if (report == m_remote.end())
+        return;
+    report->watts = std::max(0.0, watts);
+    const Rider &rider = m_riders.at(index);
+    report->offsetM = distanceM + rider.speedMps * std::max(0.0, ageSec) - rider.distanceM;
+}
+
 void RaceSimulation::lineUp(int yourSlot)
 {
     const int riders = static_cast<int>(m_riders.size());
@@ -550,13 +573,14 @@ void RaceSimulation::step(double dtSec)
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
         const bool rival = rider.isRival;
         double watts = rider.isYou ? m_yourPowerW
+            : rider.isRemote       ? m_remote.value(index).watts
             : pastLine             ? kEasyShareOfFtp * rider.ftpWattsPerKg * rider.riderKg
             : rival                ? m_bots[index - 1].rivalPower(m_smoothedPowerW.at(0), you().distanceM - rider.distanceM, dtSec,
                                                                   total - rider.distanceM)
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!rider.isYou && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!rider.isYou && !rider.isRemote && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;
@@ -579,7 +603,7 @@ void RaceSimulation::step(double dtSec)
         m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
         if (m_tuckingIn.at(index) && heldBehind < 0)
             nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
-        rider.powerW = rider.isYou
+        rider.powerW = rider.isYou || rider.isRemote
             ? watts
             : std::min(watts, RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade,
                                                         rider.draftReduction, dtSec));
@@ -589,6 +613,14 @@ void RaceSimulation::step(double dtSec)
                                                      grade, rider.draftReduction);
         const double before = rider.distanceM;
         rider.distanceM += rider.speedMps * dtSec;
+        if (rider.isRemote) {
+            // Where they said they are, made up over about a second: no jumps.
+            constexpr double kCatchUpSec = 1.0;
+            RemoteReport &report = m_remote[index];
+            const double moveM = report.offsetM * std::min(1.0, dtSec / kCatchUpSec);
+            rider.distanceM += moveM;
+            report.offsetM -= moveM;
+        }
         double after = rider.distanceM;
         double endSec = m_elapsedSec + dtSec;
         // Your finish counts once: riding on, you cross the line again on the next lap.
