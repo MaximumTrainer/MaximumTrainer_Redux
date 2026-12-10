@@ -1,4 +1,6 @@
 #include "coursegpuview.h"
+
+#include <random>
 #include "gpushapes.h"
 
 #include "courseterrainmesh.h"
@@ -256,6 +258,9 @@ void CourseGpuView::releaseResources()
     m_propCount = 0;
     m_tintPipeline.reset();
     m_rainPipeline.reset();
+    m_rainShape.reset();
+    m_rainDrops.reset();
+    m_rainDropCount = 0;
     m_treeShapes.reset();
     m_trees.clear();
     m_visibleTrees.reset();
@@ -630,6 +635,26 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                static_cast<quint32>(leaves.size() * sizeof(RaceView::GpuGrass))));
         m_leafInstances->create();
         uploads->uploadStaticBuffer(m_leafInstances.get(), leaves.constData());
+    }
+    // The rain: one streak shape, drawn once a drop (raindrop.vert falls and wraps them).
+    if (!m_rainDrops) {
+        constexpr std::array<float, 12> kStreak{-1, 0, 1, 0, 1, 1, -1, 0, 1, 1, -1, 1};
+        m_rainShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kStreak)));
+        m_rainShape->create();
+        uploads->uploadStaticBuffer(m_rainShape.get(), kStreak.data());
+        // Near, middle and far boxes: few drops near by, many far off where each is a pixel.
+        constexpr std::array<int, 3> kDropsPerBox{4000, 9000, 16000};
+        std::mt19937 random(20261210U);
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        QVector<std::array<float, 4>> drops;
+        for (std::size_t box = 0; box < kDropsPerBox.size(); ++box)
+            for (int drop = 0; drop < kDropsPerBox.at(box); ++drop)
+                drops.append({unit(random), unit(random), unit(random), static_cast<float>(box)});
+        m_rainDropCount = static_cast<quint32>(drops.size());
+        m_rainDrops.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                           static_cast<quint32>(drops.size() * sizeof(std::array<float, 4>))));
+        m_rainDrops->create();
+        uploads->uploadStaticBuffer(m_rainDrops.get(), drops.constData());
     }
     // Cows, sheep and goats, one mesh each in one buffer (animal.vert keeps the
     // instance's own): rounded prisms, toon style. A vertex's alpha tags its
@@ -1139,13 +1164,19 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     multiply.dstAlpha = QRhiGraphicsPipeline::One;
     m_tintPipeline->setTargetBlends({multiply});
     m_tintPipeline->create();
+    QRhiVertexInputLayout rainLayout;
+    rainLayout.setBindings({{2 * sizeof(float)}, {4 * sizeof(float), QRhiVertexInputBinding::PerInstance}});
+    rainLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0}, {1, 1, QRhiVertexInputAttribute::Float4, 0}});
     m_rainPipeline.reset(m_rhi->newGraphicsPipeline());
-    m_rainPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("sky.vert"))},
-                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("rain.frag"))}});
-    m_rainPipeline->setVertexInputLayout(skyLayout);
+    m_rainPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("raindrop.vert"))},
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("raindrop.frag"))}});
+    m_rainPipeline->setVertexInputLayout(rainLayout);
     m_rainPipeline->setShaderResourceBindings(ownBindings());
     m_rainPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
     m_rainPipeline->setSampleCount(sampleCount());
+    m_rainPipeline->setDepthTest(true);
+    m_rainPipeline->setDepthWrite(false);
+    m_rainPipeline->setCullMode(QRhiGraphicsPipeline::None);
     QRhiGraphicsPipeline::TargetBlend over;
     over.enable = true;
     over.srcColor = QRhiGraphicsPipeline::One;
@@ -2119,14 +2150,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 2, glowInput);
         commands->draw(6, lamps.instanceCount);
     }
+    // The rain, in the world: hidden behind what stands nearer, darkened at night with the rest.
+    if (frame.weather.y() > 0.0f && m_rainDropCount > 0) {
+        commands->setGraphicsPipeline(m_rainPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput rainInput[] = {{m_rainShape.get(), 0}, {m_rainDrops.get(), 0}};
+        commands->setVertexInput(0, 2, rainInput);
+        commands->draw(6, m_rainDropCount);
+    }
     if (frame.tint != QColor(Qt::white)) {
         commands->setGraphicsPipeline(m_tintPipeline.get());
-        commands->setShaderResources();
-        commands->setVertexInput(0, 1, &sky);
-        commands->draw(6);
-    }
-    if (frame.weather.y() > 0.0f) {
-        commands->setGraphicsPipeline(m_rainPipeline.get());
         commands->setShaderResources();
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
