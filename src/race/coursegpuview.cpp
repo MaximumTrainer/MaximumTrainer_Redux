@@ -76,6 +76,13 @@ struct FrameUniforms {
 };
 
 constexpr float kTreeRangeM = 3000.0f;
+constexpr double kWaterCellM = 100.0;
+constexpr qint64 kWaterCellsAcross = qint64(1) << 20;
+qint64 waterCellKey(double eastM, double northM)
+{
+    return static_cast<qint64>(std::floor(eastM / kWaterCellM)) * kWaterCellsAcross
+           + static_cast<qint64>(std::floor(northM / kWaterCellM));
+}
 // The sun's shadow cascades: each a square of this many pixels in a 2x2
 // atlas, covering the view out to these depths (metres); things at least
 // this far along the sun's rays either side of a cascade's middle cast.
@@ -243,6 +250,8 @@ void CourseGpuView::releaseResources()
     for (auto &uniforms : m_sunUniforms)
         uniforms.reset();
     m_terrainBindings.reset();
+    m_terrainLitBindings.reset();
+    m_waterCells.clear();
     m_coverTexture.reset();
     m_coverNormals.reset();
     m_coverSampler.reset();
@@ -972,6 +981,17 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                 static_cast<int>((normal >> 16) & 0xffU)));
             }
         m_roadside = {static_cast<float>(grid.x0), static_cast<float>(grid.y0), static_cast<float>(grid.step), 1.0f};
+        // Open water as the ground shader tells it: blue well above red and green.
+        m_waterCells.clear();
+        for (int row = 0; row < grid.rows; ++row)
+            for (int col = 0; col < grid.cols; ++col) {
+                const quint32 rgb = colours.at(static_cast<qsizetype>(row) * grid.cols + col);
+                const int red = qRed(rgb);
+                const int green = qGreen(rgb);
+                const int blue = qBlue(rgb);
+                if (blue - std::max(red, green) > 12)
+                    m_waterCells.insert(waterCellKey(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step));
+            }
     }
     m_coverTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, cover.size()));
     m_coverTexture->create();
@@ -1026,6 +1046,16 @@ void CourseGpuView::buildScene(PreparedScene prepared)
          QRhiShaderResourceBinding::sampledTexture(5, QRhiShaderResourceBinding::FragmentStage, m_mirrorDepth.get(),
                                                    m_mirrorDepthSampler.get())});
     m_roadBindings->create();
+    m_terrainLitBindings.reset(m_rhi->newShaderResourceBindings());
+    {
+        QVector<QRhiShaderResourceBinding> lit(m_terrainBindings->cbeginBindings(), m_terrainBindings->cendBindings());
+        lit.append(QRhiShaderResourceBinding::sampledTexture(4, QRhiShaderResourceBinding::FragmentStage, m_mirrorColour.get(),
+                                                             m_mirrorSampler.get()));
+        lit.append(QRhiShaderResourceBinding::sampledTexture(5, QRhiShaderResourceBinding::FragmentStage, m_mirrorDepth.get(),
+                                                             m_mirrorDepthSampler.get()));
+        m_terrainLitBindings->setBindings(lit.cbegin(), lit.cend());
+    }
+    m_terrainLitBindings->create();
 
     auto pipeline = [&](const QString &shader, QRhiVertexInputLayout layout, bool depth,
                         QRhiShaderResourceBindings *bindings = nullptr) {
@@ -1056,7 +1086,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     terrainLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, offsetof(CourseTerrainMesh::Vertex, eastM)},
                                  {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, rgba)},
                                  {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, normal)}});
-    m_terrainPipeline = pipeline(QStringLiteral("terrain"), terrainLayout, true, m_terrainBindings.get());
+    m_terrainPipeline = pipeline(QStringLiteral("terrain"), terrainLayout, true, m_terrainLitBindings.get());
     m_sunTerrain = sunPipeline(QStringLiteral("terrain"), terrainLayout);
     m_roadPipeline.reset(m_rhi->newGraphicsPipeline());
     {
@@ -1462,11 +1492,17 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_apronPipeline->create();
 
     // The same pipelines for the reflections' pass: one sample, its own target.
-    auto mirrored = [&](const QRhiGraphicsPipeline *from) {
+    auto mirrored = [&](const QRhiGraphicsPipeline *from, const QString &fragment = QString(),
+                        QRhiShaderResourceBindings *bindings = nullptr) {
         std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
-        made->setShaderStages(from->cbeginShaderStages(), from->cendShaderStages());
+        QVector<QRhiShaderStage> stages(from->cbeginShaderStages(), from->cendShaderStages());
+        if (!fragment.isEmpty())
+            for (QRhiShaderStage &stage : stages)
+                if (stage.type() == QRhiShaderStage::Fragment)
+                    stage = {QRhiShaderStage::Fragment, loadShader(fragment)};
+        made->setShaderStages(stages.cbegin(), stages.cend());
         made->setVertexInputLayout(from->vertexInputLayout());
-        made->setShaderResourceBindings(from->shaderResourceBindings());
+        made->setShaderResourceBindings(bindings ? bindings : from->shaderResourceBindings());
         made->setTargetBlends(from->cbeginTargetBlends(), from->cendTargetBlends());
         made->setDepthTest(from->hasDepthTest());
         made->setDepthWrite(from->hasDepthWrite());
@@ -1481,7 +1517,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         return made;
     };
     m_mirrorSkyPipeline = mirrored(m_skyPipeline.get());
-    m_mirrorTerrainPipeline = mirrored(m_terrainPipeline.get());
+    m_mirrorTerrainPipeline = mirrored(m_terrainPipeline.get(), QStringLiteral("terrainmirror.frag"), m_terrainBindings.get());
     m_mirrorBuildingPipeline = mirrored(m_buildingPipeline.get());
     m_mirrorPropPipeline = mirrored(m_propPipeline.get());
     m_mirrorTreePipeline = mirrored(m_treePipeline.get());
@@ -1590,6 +1626,29 @@ QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::Gp
     return merged;
 }
 
+// Open water within a kilometre of the eye and not behind it: then the
+// mirror is drawn for it to reflect.
+bool CourseGpuView::waterAhead(const RaceView::GpuFrame &frame) const
+{
+    if (m_waterCells.isEmpty())
+        return false;
+    constexpr int kReachCells = 10;
+    const QPointF eye = frame.eyeMap;
+    const QVector3D forward(-frame.view(2, 0), 0.0f, -frame.view(2, 2));
+    const auto eyeEast = static_cast<qint64>(std::floor(eye.x() / kWaterCellM));
+    const auto eyeNorth = static_cast<qint64>(std::floor(eye.y() / kWaterCellM));
+    for (qint64 east = eyeEast - kReachCells; east <= eyeEast + kReachCells; ++east)
+        for (qint64 north = eyeNorth - kReachCells; north <= eyeNorth + kReachCells; ++north) {
+            if (!m_waterCells.contains(east * kWaterCellsAcross + north))
+                continue;
+            const double towardsEast = (static_cast<double>(east) + 0.5) * kWaterCellM - eye.x();
+            const double towardsNorth = (static_cast<double>(north) + 0.5) * kWaterCellM - eye.y();
+            if (towardsEast * forward.x() - towardsNorth * forward.z() > -kWaterCellM)
+                return true;
+        }
+    return false;
+}
+
 QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::GpuFrame &frame,
                                                                const QMatrix4x4 &viewProjection) const
 {
@@ -1691,7 +1750,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.weather = {frame.weather.x(), frame.weather.y(), frame.weather.z(), frame.weather.w()};
     // A projected y to a texture's v (the backends disagree on which way is up).
     const float mirrorFlip = m_rhi->isYUpInNDC() == m_rhi->isYUpInFramebuffer() ? 1.0f : -1.0f;
-    const bool mirrorOn = frame.weather.x() > 0.0f;
+    const bool mirrorOn = frame.weather.x() > 0.0f || waterAhead(frame);
     uniforms.mirror = {mirrorOn ? 1.0f : 0.0f, nearM, kFarM, mirrorFlip};
     const QVector3D eyeWorld = frame.view.inverted().map(QVector3D());
     uniforms.eyeWorld = {eyeWorld.x(), eyeWorld.y(), eyeWorld.z(), 0.0f};
@@ -2103,7 +2162,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
 
     // The wet road's reflections: what stands above the road, drawn again at
     // half size for road.frag to trace (the road itself is left out).
-    if (mirrorOn && roadCount > 0) {
+    if (mirrorOn) {
         const QSize mirrorSize(std::max(16, pixels.width() / 2), std::max(16, pixels.height() / 2));
         if (mirrorSize != m_mirrorSize) {
             m_mirrorSize = mirrorSize;
@@ -2113,6 +2172,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             }
             m_mirrorTarget->create();
             m_roadBindings->create();
+            m_terrainLitBindings->create();
         }
         commands->beginPass(m_mirrorTarget.get(), kGroundHaze, {1.0f, 0}, updates);
         updates = nullptr;

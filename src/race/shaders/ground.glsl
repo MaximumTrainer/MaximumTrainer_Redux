@@ -151,7 +151,12 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         float water = paintedStep(0.35, wet);
         float seconds = frame.wind.x;
         vec2 drift = vec2(frame.wind.y, -frame.wind.z) * seconds;
-        vec3 sea = colour * vec3(0.86, 0.98, 1.12);
+        // Turquoise in the shallows by the shore, a deep saturated blue out
+        // from it.
+        vec3 deep = colour * vec3(0.7, 0.88, 1.18);
+        deep = mix(vec3(dot(deep, vec3(0.3, 0.55, 0.15))), deep, 1.35);
+        vec3 shallow = colour * vec3(0.78, 1.1, 1.05) + vec3(0.0, 0.07, 0.05);
+        vec3 sea = mix(shallow, deep, smoothstep(0.45, 0.9, wet));
         float near = 1.0 - smoothstep(0.6, 4.0, pixelM);
         float foamA = valueNoise((map + drift * 0.35) / vec2(7.0, 3.0));
         float foamB = valueNoise((map - drift * 0.22) / vec2(4.0, 9.0) + 31.0);
@@ -171,7 +176,7 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         vec2 waveAt = vec2(dot(map, side) / 14.0, dot(map, look) / 3.0) + vec2(seconds * 0.03, -seconds * 0.3);
         float wave = valueNoise(waveAt) * 0.6 + valueNoise(waveAt * vec2(2.1, 2.6) + 7.0) * 0.4;
         float waveShown = 1.0 - smoothstep(0.2, 1.2, pixelM);
-        vec3 surface = mix(sea, mix(sea, frame.skyHorizon.rgb, 0.4), smoothstep(0.55, 0.75, wave) * 0.45 * waveShown);
+        vec3 surface = mix(sea, mix(sea, frame.skyHorizon.rgb, 0.4), smoothstep(0.55, 0.75, wave) * 0.3 * waveShown);
         surface = mix(surface, sea * 0.86, smoothstep(0.6, 0.8, 1.0 - wave) * 0.4 * waveShown);
         // Along the shore the bank is mirrored in it: a dark band of its
         // colour, broken into wobbling strokes.
@@ -179,8 +184,13 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         float wobble = valueNoise(vec2(dot(map, side) / 2.5, dot(map, look) / 0.6 - seconds * 0.5) + 41.0);
         vec3 mirrored = mix(colour, sea, 0.35) * vec3(0.6, 0.68, 0.72);
         surface = mix(surface, mirrored, bank * paintedStep(0.3, wobble * 0.5 + bank * 0.5) * 0.75);
-        vec3 calm = mix(surface, vec3(0.97, 0.99, 1.0), max(max(foam * 0.85, surf), glint));
-        calm = mix(calm, frame.skyHorizon.rgb, 0.5 * smoothstep(60.0, 900.0, away));
+        // Further out, where the foam is too fine to draw, whitecaps: short
+        // strokes across the line of sight, drifting with the wind.
+        float midRange = smoothstep(0.25, 0.7, pixelM) * (1.0 - smoothstep(1.4, 2.6, pixelM));
+        vec2 capAt = vec2(dot(map + drift * 0.4, side) / 12.0, dot(map + drift * 0.4, look) / 5.0);
+        float cap = paintedStep(0.84, valueNoise(capAt + 53.0) * 0.7 + valueNoise(capAt * 3.1 + 11.0) * 0.3) * midRange;
+        vec3 calm = mix(surface, vec3(0.97, 0.99, 1.0), max(max(max(foam * 0.85, surf), glint), cap * 0.8));
+        calm = mix(calm, frame.skyHorizon.rgb, 0.25 * smoothstep(200.0, 3000.0, away));
         painted = mix(painted, calm, max(water, surf * paintedStep(0.12, wet)));
     }
     // Grass the cover blended towards nearby water stays grass, not teal: the shore is the surf line.

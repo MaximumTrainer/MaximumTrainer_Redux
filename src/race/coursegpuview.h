@@ -1,6 +1,7 @@
 #ifndef COURSEGPUVIEW_H
 #define COURSEGPUVIEW_H
 
+#include <QSet>
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QHash>
@@ -92,7 +93,10 @@ private:
     std::unique_ptr<QRhiTexture> m_coverTexture;
     std::unique_ptr<QRhiTexture> m_coverNormals;   // the ground's normal there, for the verge's light
     std::unique_ptr<QRhiSampler> m_coverSampler;
-    std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;
+    std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;        // the ground in the mirror and the shafts' mask
+    std::unique_ptr<QRhiShaderResourceBindings> m_terrainLitBindings;     // and on screen: its water traces the mirror
+    QSet<qint64> m_waterCells;   // 100 m squares with open water along the road (the mirror is drawn near them)
+    bool waterAhead(const RaceView::GpuFrame &frame) const;
     // The sun's shadow atlas, drawn first each frame: the depth the sun sees
     // over each of four slices of the view (cascades), a square of it each.
     static constexpr int kSunCascades = 4;

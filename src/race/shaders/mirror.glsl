@@ -28,12 +28,16 @@ vec3 mirrorSky(vec3 direction)
 
 // The reflection seen at a road point along a ray; smear: how rough the
 // surface (0 a still puddle, 1 a film on the asphalt).
-vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
+// growth: how much longer each step than the last (the road's reflections
+// are near; a lake's far bank may be a kilometre off). minRiseM: what the
+// ray meets standing lower than that over its start is the surface itself
+// (0: anything counts).
+vec3 mirrorTraceSteps(vec3 from, vec3 direction, float smear, float firstM, float growth, float minRiseM)
 {
     vec3 eye = frame.eyeWorld.xyz;
     vec3 forward = frame.cameraForward.xyz;
     float lastM = 0.0;
-    float travelM = 0.12;
+    float travelM = firstM;
     vec2 lastUv = vec2(-1.0);
     bool hit = false;
     for (int step = 0; step < 36; ++step) {
@@ -44,8 +48,12 @@ vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
         vec2 uv = mirrorUv(at);
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
             break;
-        float behindM = depthM - mirrorSceneDepthM(uv);
-        if (behindM > 0.0 && behindM < 0.5 + 0.03 * depthM + (travelM - lastM)) {
+        float sceneM = mirrorSceneDepthM(uv);
+        float behindM = depthM - sceneM;
+        // What the picture holds there lies on the eye's line through the
+        // ray's point: its height, to tell the surface itself from what stands on it.
+        float sceneUp = eye.y + (at.y - eye.y) * sceneM / depthM - from.y;
+        if (behindM > 0.0 && behindM < 0.5 + 0.03 * depthM + (travelM - lastM) && (minRiseM <= 0.0 || sceneUp >= minRiseM)) {
             // Narrowed down between the last step in front and this one.
             float frontM = lastM;
             float backM = travelM;
@@ -63,7 +71,7 @@ vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
         }
         lastUv = uv;
         lastM = travelM;
-        travelM = travelM * 1.2 + 0.08;
+        travelM = travelM * growth + 0.08;
     }
     vec3 sky = mirrorSky(direction);
     if (lastUv.x < 0.0)
@@ -81,4 +89,9 @@ vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
     if (!hit && sceneSky < 0.5)
         return sky;
     return mix(sky, seen, inside);
+}
+
+vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
+{
+    return mirrorTraceSteps(from, direction, smear, 0.12, 1.2, 0.0);
 }
