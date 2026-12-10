@@ -1677,7 +1677,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // A projected y to a texture's v (the backends disagree on which way is up).
     const float mirrorFlip = m_rhi->isYUpInNDC() == m_rhi->isYUpInFramebuffer() ? 1.0f : -1.0f;
     const bool mirrorOn = frame.weather.x() > 0.0f;
-    uniforms.mirror = {mirrorOn ? 1.0f : 0.0f, kNearM, kFarM, mirrorFlip};
+    uniforms.mirror = {mirrorOn ? 1.0f : 0.0f, nearM, kFarM, mirrorFlip};
     const QVector3D eyeWorld = frame.view.inverted().map(QVector3D());
     uniforms.eyeWorld = {eyeWorld.x(), eyeWorld.y(), eyeWorld.z(), 0.0f};
     uniforms.skyTop = rgb(frame.skyTop);
