@@ -93,9 +93,11 @@ vec3 lampGlints(vec3 world, vec3 bounce, float sharpness)
 vec3 aerial(vec3 colour, float distanceM)
 {
     float far = max(0.0, distanceM - 60.0);
-    // Far ranges never quite vanish: they stand as pale silhouettes, paler
-    // the further back they are.
-    float haze = min(1.0 - exp(-far / frame.params.w), mix(0.8, 0.95, smoothstep(4000.0, 50000.0, far)));
+    // Far ranges never quite vanish: they stand as silhouettes, paler the
+    // further back they are, so ridge stands behind ridge, not all one wash.
+    // In cloud, rain or fog (a shorter haze) the near ranges go back into the murk.
+    float clearAir = clamp((frame.params.w - 500.0) / 800.0, 0.0, 1.0);
+    float haze = min(1.0 - exp(-far / frame.params.w), mix(mix(0.85, 0.42, clearAir), 0.95, smoothstep(1500.0, 40000.0, far)));
     float grey = dot(colour, vec3(0.3, 0.55, 0.15));
     vec3 cooled = mix(colour, vec3(grey) * vec3(0.92, 0.98, 1.1), min(1.0, haze * 1.6) * 0.55);
     return mix(cooled, frame.hazeColour.rgb, haze);
