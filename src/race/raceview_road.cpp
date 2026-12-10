@@ -2154,6 +2154,30 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>((endM - startM) / kFenceRailM)});
             }
         }
+    // Boulders on bare rock and scree beside the road, fallen from the
+    // slopes above: white limestone in Provence, grey rock elsewhere.
+    constexpr double kBoulderSlotM = 25.0;
+    const bool limestoneCountry = houseStyleNamed(land->houseStyle()) == HouseStyle::Provence;
+    const auto firstBoulder = static_cast<qint64>(std::ceil(fromDistance / kBoulderSlotM));
+    const auto lastBoulder = static_cast<qint64>(toDistance / kBoulderSlotM);
+    for (qint64 slot = firstBoulder; slot <= lastBoulder; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double distance = static_cast<double>(slot) * kBoulderSlotM + scatter(key, 81) * kBoulderSlotM;
+            const double lateral = side * (kRoadHalfWidthM + 5.0 + 40.0 * std::pow(scatter(key, 82), 1.5));
+            const QPointF stoneMap = mapPoint(distance, lateral);
+            const Cover under = land->coverAt(stoneMap);
+            if ((under != Cover::Rock && under != Cover::Limestone) || scatter(key, 83) > 0.55)
+                continue;
+            if (!clearOfRoad(onFirstLap(distance, stoneMap), kRoadHalfWidthM + 3.0) || land->nearBuilding(stoneMap, 4.0))
+                continue;
+            const float kind = limestoneCountry || under == Cover::Limestone ? 7.0f : 8.0f;
+            const bool onVerge = std::abs(lateral) < kRealVergeWidthM;
+            const double groundM = onVerge ? standOnVerge(roadElevation(distance), std::abs(lateral) - kRoadHalfWidthM,
+                                                          [&](double outM) { return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM))); })
+                                           : land->heightAt(stoneMap);
+            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
+        }
     // Round bales of hay left in farm fields, by twos and threes, below the
     // high pastures and away from houses (a city park's meadow is mown, not baled).
     constexpr double kBaleSlotM = 70.0;
