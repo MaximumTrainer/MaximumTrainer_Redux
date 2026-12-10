@@ -241,6 +241,16 @@ void main()
             float doorMean = 0.55 * 1.12 / cellM;
             vec3 far = mix(colour, wood, min(doorMean, 1.0));
             colour = mix(colour, mix(far, door, detail), doorway);
+            // After dark most doors have a lamp over them, lighting the wall round it.
+            float hasLamp = step(fract(doorCell * 0.618 + wallM * 0.0917), 0.6);
+            float night = frame.grade.y * hasLamp;
+            if (night > 0.0) {
+                vec2 fromLamp = vec2(fromMiddle, upM - 3.32);
+                float pool = exp(-dot(fromLamp, fromLamp) / 0.55);
+                colour = mix(colour, colour + vec3(1.1, 0.75, 0.35) * 0.55, pool * night);
+                float lantern = band(fromMiddle, -1.0, 0.09, alongPx) * band(upM, 3.2, 3.46, upPx);
+                colour = mix(colour, vec3(2.0, 1.5, 0.75), lantern * night * detail);
+            }
         }
         // A brownstone's or a plex's cornice along the top.
         if (vLook.z > 0.5 && upM > vLook.w - 0.7)
