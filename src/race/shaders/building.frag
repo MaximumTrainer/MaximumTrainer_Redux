@@ -219,7 +219,29 @@ void main()
             blocks = mix(mix(colour, shutterColour, shutterBlock), glass, glassBlock);
         }
         float blockDetail = smoothstep(0.7, 1.4, min(1.2 / alongPx, 1.4 / upPx));
-        colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors);
+        // Each wall's front door, under one of its windows, which it takes
+        // the place of on the ground floor: a doorway to 2.5 m with a glazed
+        // fanlight over it, a painted frame, two panels and a stone step.
+        // The door matches the shutters, or is plain wood.
+        float doorCell = floor(fract(wallM * 0.1137 + vLook.w * 0.0731) * max(windows, 1.0));
+        float doorColumn = windows > 0.0 && cell == doorCell ? 1.0 : 0.0;
+        float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(upM, -1.0, 3.12, upPx);
+        float windowGone = doorColumn * band(fromMiddle, -1.0, 1.2, alongPx) * band(upM, -1.0, 3.6, upPx);
+        colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
+        if (doorColumn > 0.0) {
+            vec3 wood = shutters ? vShutter.rgb * 0.78 : vec3(0.36, 0.25, 0.17);
+            float leaf = band(fromMiddle, -1.0, 0.56, alongPx) * band(upM, 0.12, 2.5, upPx);
+            float fanlight = band(fromMiddle, -1.0, 0.56, alongPx) * band(upM, 2.6, 3.0, upPx);
+            float panel = band(abs(fromMiddle - 0.27), -1.0, 0.17, alongPx)
+                * (band(upM, 0.4, 1.15, upPx) + band(upM, 1.35, 2.25, upPx));
+            vec3 door = mix(frameColour, wood * (1.0 - 0.18 * panel), leaf);
+            door = mix(door, glass, fanlight);
+            float doorStep = band(fromMiddle, -1.0, 0.8, alongPx) * band(upM, -1.0, 0.12, upPx);
+            door = mix(door, vec3(0.78, 0.76, 0.72) * (0.92 + 0.14 * sun), doorStep);
+            float doorMean = 0.55 * 1.12 / cellM;
+            vec3 far = mix(colour, wood, min(doorMean, 1.0));
+            colour = mix(colour, mix(far, door, detail), doorway);
+        }
         // A brownstone's or a plex's cornice along the top.
         if (vLook.z > 0.5 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;
