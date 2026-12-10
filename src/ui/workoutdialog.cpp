@@ -31,6 +31,8 @@
 #include <QLabel>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDir>
+#include <QStandardPaths>
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1379,8 +1381,7 @@ void WorkoutDialog::workoutOver() {
         achievementManager->recordEvent(AchievementCatalog::Events::GroupRide);
 
 
-    //Close FIT FILE
-    closeFitFiles(timeElapsed_sec);
+    keepRecordingPastTheFinish();
 
 
     // Show Test Result?
@@ -1639,7 +1640,7 @@ void WorkoutDialog::SecondaryPowerDataReceived(int userID, int watts)
     if (!m_secondaryWorkout || watts < 0)
         return;
     showSecondaryPower(watts);
-    if (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)
+    if (!recordingSamples())
         return;
     m_secondaryPowerSum += watts;
     ++m_secondaryPowerSamples;
@@ -1708,7 +1709,7 @@ void WorkoutDialog::HrDataReceived(int userID, int value) {
     markSensorPaired(hrPairingDone, labelPairHr);
 
 
-    if (!isWorkoutPaused && !isWorkoutOver) {
+    if (recordingSamples()) {
 
         m_dataWorkout->checkUpdateMaxHr(value);
         if (m_secondaryWorkout)
@@ -1718,7 +1719,8 @@ void WorkoutDialog::HrDataReceived(int userID, int value) {
 
 
         //Update Graph (zoomer)
-        ui->wid_1_workoutPlot_HeartrateZoom->updateCurve(timeElapsed_sec, value);
+        if (!isWorkoutOver)
+            ui->wid_1_workoutPlot_HeartrateZoom->updateCurve(timeElapsed_sec, value);
     }
 
     // Show data to the display
@@ -1755,7 +1757,7 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
     markSensorPaired(scPairingDone, labelSpeedCadence);
 
 
-    if (!isWorkoutPaused && !isWorkoutOver) {
+    if (recordingSamples()) {
 
         m_dataWorkout->checkUpdateMaxCad(value);
         if (m_secondaryWorkout)
@@ -1763,7 +1765,7 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
 
 
         ///Check to play sound, 10sec cooldown between sound and not first/last 3 second of an interval
-        if (currentTargetCadence != -1 && soundsActive && account->enable_sound) {
+        if (!isWorkoutOver && currentTargetCadence != -1 && soundsActive && account->enable_sound) {
             const auto breach = m_cadenceAlert.check(value, currentTargetCadence, currentTargetCadenceRange,
                                                      account->sound_alert_cadence_under_target,
                                                      account->sound_alert_cadence_above_target,
@@ -1780,7 +1782,8 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
 
 
         //Update Graph (zoomer)
-        ui->wid_3_workoutPlot_CadenceZoom->updateCurve(timeElapsed_sec, value);
+        if (!isWorkoutOver)
+            ui->wid_3_workoutPlot_CadenceZoom->updateCurve(timeElapsed_sec, value);
 
     }
     applyStartTrigger(0, value, account->value_cadence_start);
@@ -1813,7 +1816,7 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
     speedDataChosen(valueKMH);
 
     //Update Distance Counter
-    if (!isWorkoutPaused && !isWorkoutOver) {
+    if (recordingSamples()) {
         m_dataWorkout->updateDistance(valueMS*timeAtThisSpeedSec);
         if (m_secondaryWorkout)
             m_secondaryWorkout->updateDistance(valueMS*timeAtThisSpeedSec);
@@ -1825,7 +1828,7 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
 /// value = KMH,
 void WorkoutDialog::speedDataChosen(double value) {
 
-    if (!isWorkoutPaused && !isWorkoutOver) {
+    if (recordingSamples()) {
 
         m_dataWorkout->checkUpdateMaxSpeed(value);
         if (m_secondaryWorkout)
@@ -1881,13 +1884,13 @@ void WorkoutDialog::PowerDataReceived(int userID, int value) {
 
     const int powerValue = value;
 
-    if (!isWorkoutPaused && !isWorkoutOver) {
+    if (recordingSamples()) {
 
         m_dataWorkout->checkUpdateMaxPower(powerValue);
 
 
         ///Check to play sound, 10sec cooldown between sound and not first/last 3 second of an interval
-        if (currentTargetPower != -1 && soundsActive && account->enable_sound) {
+        if (!isWorkoutOver && currentTargetPower != -1 && soundsActive && account->enable_sound) {
             const auto breach = m_powerAlert.check(powerValue, currentTargetPower, currentTargetPowerRange,
                                                    account->sound_alert_power_under_target,
                                                    account->sound_alert_power_above_target,
@@ -1903,7 +1906,8 @@ void WorkoutDialog::PowerDataReceived(int userID, int value) {
         m_secondSamples.addSample(0, SensorSecondAccumulator::Metric::Power, value);
 
         //Update Graph (zoomer)
-        ui->wid_2_workoutPlot_PowerZoom->updateCurve(timeElapsed_sec, powerValue);
+        if (!isWorkoutOver)
+            ui->wid_2_workoutPlot_PowerZoom->updateCurve(timeElapsed_sec, powerValue);
 
 
     }
@@ -2885,6 +2889,23 @@ void WorkoutDialog::sureYouWantToQuit() {
 
     saveInterface();
 
+    // End ride: save it and show what it uploads; closing again closes.
+    if (m_finishUnsaved) {
+        saveFinishedRide();
+        return;
+    }
+    // Closing while an upload runs: the window goes, the upload finishes.
+    if (isWorkoutOver && widgetPostWorkout && widgetPostWorkout->uploadsInFlight()) {
+        if (m_closeWhenUploaded)
+            return;
+        m_closeWhenUploaded = true;
+        hide();
+        connect(widgetPostWorkout, &PostWorkoutPanel::uploadsSettled, this, [this]() { QDialog::accept(); });
+        constexpr int kLongestUploadWaitMs = 90000;
+        QTimer::singleShot(kLongestUploadWaitMs, this, [this]() { QDialog::accept(); });
+        return;
+    }
+
     if (!isWorkoutPaused) {
         start_or_pause_workout();
     }
@@ -2993,19 +3014,91 @@ QString WorkoutDialog::describeWorkoutOnCourse(const QString &description, const
     return description.isEmpty() ? where : description + QStringLiteral("\n\n") + where;
 }
 
+void WorkoutDialog::fillFitFileFields(const QString &fitFilename) {
+    fitFilePath        = fitFilename;
+    fitFileName        = workout.getName();
+    fitFileDescription = isCourseRide() ? m_race->course().place() : workout.getDescription();
+    // Workouts imported before the ERG/MRC header fix kept this placeholder.
+    if (fitFileDescription == QLatin1String("Imported description"))
+        fitFileDescription.clear();
+    if (m_race && m_workoutOnCourse)
+        fitFileDescription = describeWorkoutOnCourse(fitFileDescription, m_race->course().name(), m_race->course().place());
+}
+
+// The finish ends the race or the workout, not the activity: it keeps
+// recording, and its summary comes from a snapshot until the ride is saved.
+void WorkoutDialog::keepRecordingPastTheFinish() {
+    const QString recording = m_dataWorkout->recordingFilename();
+    if (recording.isEmpty()) {
+        closeFitFiles(timeElapsed_sec);
+        return;
+    }
+    emit pauseClock();   // past the finish, the seconds come from recordRideOnSecond()
+    m_finishUnsaved = true;
+    m_finishElapsedSec = timeElapsed_sec;
+    m_dataWorkout->startNewLap();
+    if (m_secondaryWorkout)
+        m_secondaryWorkout->startNewLap();
+    m_rideOnRecordTimer = new QTimer(this);
+    connect(m_rideOnRecordTimer, &QTimer::timeout, this, &WorkoutDialog::recordRideOnSecond);
+    m_rideOnRecordTimer->start(1000);
+
+    fillFitFileFields(recording);
+    m_finishSnapshotPath = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                               .filePath(QStringLiteral("maximumtrainer-finish-") + QFileInfo(recording).fileName());
+    if (m_dataWorkout->writeSnapshot(m_finishSnapshotPath, timeElapsed_sec))
+        showPostWorkoutPanel(recording);
+    else
+        qWarning() << "Could not write the finish snapshot" << m_finishSnapshotPath;
+}
+
+void WorkoutDialog::recordRideOnSecond() {
+    if (!m_finishUnsaved)
+        return;
+    const int seconds = static_cast<int>(m_finishElapsedSec + static_cast<double>(m_sinceFinish.elapsed()) / 1000.0);
+    if (m_race) {
+        const RaceSimulation::Rider &you = m_race->you();
+        const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
+        const RaceCourse::Point point = m_race->course().pointAt(distanceM);
+        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, you.speedMps});
+    }
+    recordRiderSecond(0, seconds);
+    m_secondSamples.reset();
+}
+
+// Save ride, End ride or closing the window: the ride on is its last lap,
+// the file is closed, and the saved ride's summary uploads it.
+void WorkoutDialog::saveFinishedRide() {
+    if (!m_finishUnsaved)
+        return;
+    m_finishUnsaved = false;
+    delete m_rideOnRecordTimer;
+    m_rideOnRecordTimer = nullptr;
+    const double endSec = std::floor(m_finishElapsedSec + static_cast<double>(m_sinceFinish.elapsed()) / 1000.0);
+    if (endSec - m_finishElapsedSec >= 1.0) {
+        m_dataWorkout->changeInterval(m_finishElapsedSec, endSec, 0, true, false);
+        if (m_secondaryWorkout)
+            m_secondaryWorkout->changeInterval(m_finishElapsedSec, endSec, 0, true, false);
+    }
+    QFile::remove(m_finishSnapshotPath);
+    if (widgetPostWorkout) {
+        widgetPostWorkout->hide();
+        widgetPostWorkout->deleteLater();
+        widgetPostWorkout = nullptr;
+    }
+    if (m_summaryTab)
+        m_summaryTab->hide();
+    qInfo() << "Ride saved" << endSec - m_finishElapsedSec << "s after the finish";
+    closeFitFiles(endSec);
+    ui->widget_topMenu->setButtonFinishExit();
+}
+
 void WorkoutDialog::checkFitFileCreated() {
 
     QString fitFilename = m_dataWorkout->getFitFilename();
     qInfo() << "FIT file:" << fitFilename;
     if (fitFilename != "") {
-        fitFilePath        = fitFilename;
-        fitFileName        = workout.getName();
-        fitFileDescription = isCourseRide() ? m_race->course().place() : workout.getDescription();
-        // Workouts imported before the ERG/MRC header fix kept this placeholder.
-        if (fitFileDescription == QLatin1String("Imported description"))
-            fitFileDescription.clear();
-        if (m_race && m_workoutOnCourse)
-            fitFileDescription = describeWorkoutOnCourse(fitFileDescription, m_race->course().name(), m_race->course().place());
+        fillFitFileFields(fitFilename);
         if (isCourseRide() && !m_courseSummary.isEmpty()
             && !m_courseSummary.save(CourseRideSummary::pathFor(fitFilename)))
             qWarning() << "Could not save the course splits for" << fitFilename;
@@ -3026,13 +3119,15 @@ void WorkoutDialog::checkFitFileCreated() {
     }
 }
 
-void WorkoutDialog::showPostWorkoutPanel()
+void WorkoutDialog::showPostWorkoutPanel(const QString &recordingPath)
 {
     if (widgetPostWorkout) return;  // already shown
 
-    // Parent to the whole dialog, not the bottom widget pane.
+    // Parent to the whole dialog, not the bottom widget pane. Before the ride
+    // is saved it reads the finish snapshot.
     widgetPostWorkout = new PostWorkoutPanel(account, earnedAchievements,
-                                             fitFilePath, fitFileName, fitFileDescription, this);
+                                             recordingPath.isEmpty() ? fitFilePath : m_finishSnapshotPath,
+                                             fitFileName, fitFileDescription, this, recordingPath);
     if (isCourseRide()) {
         widgetPostWorkout->setActivityKind(QStringLiteral("Course"));
         if (!m_courseSummary.isEmpty())
@@ -3050,6 +3145,8 @@ void WorkoutDialog::showPostWorkoutPanel()
                 true, virtualShiftingActive() ? tr("Free ride - shift gears with ▲ / ▼")
                                               : tr("Free ride - flat road"), 6000);
     });
+    connect(widgetPostWorkout, &PostWorkoutPanel::saveRideRequested, this, &WorkoutDialog::saveFinishedRide);
+    connect(widgetPostWorkout, &PostWorkoutPanel::closeRequested, this, &WorkoutDialog::reject);
     widgetPostWorkout->setProfileNote(m_profileNote);
     placePostWorkoutOverlays();
     widgetPostWorkout->show();
@@ -3060,7 +3157,10 @@ void WorkoutDialog::showPostWorkoutPanel()
 // FIT file is already closed), and the start button becomes the way out.
 void WorkoutDialog::startRideOnClock()
 {
-    ui->widget_topMenu->setButtonFinishExit();
+    if (m_finishUnsaved)
+        ui->widget_topMenu->setButtonEndRide();
+    else
+        ui->widget_topMenu->setButtonFinishExit();
     if (m_rideOnClockTimer || !m_sinceFinish.isValid())
         return;
     ui->widget_topMenu->setCourseMode();

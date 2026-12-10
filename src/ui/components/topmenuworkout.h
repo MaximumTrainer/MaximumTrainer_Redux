@@ -24,6 +24,8 @@ public:
     void setButtonStartReady(bool ready);
     /// After the workout, riding on: the start button closes the ride instead.
     void setButtonFinishExit();
+    /// Past the finish, before the ride is saved: saving it is the way out.
+    void setButtonEndRide();
     void setWorkoutNameLabel(QString label);
 
     /// What the course view draws in place of this bar (hidden on a course).

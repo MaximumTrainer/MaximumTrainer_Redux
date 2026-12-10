@@ -1,5 +1,10 @@
 #include "fitactivitycreator.h"
 
+#include <sstream>
+
+#include <QFile>
+#include "fit_crc.hpp"
+
 #include <cmath>
 
 #include <QTimeZone>
@@ -146,10 +151,77 @@ void FitActivityCreator::writeEndFile(double timeNow,
                                       double maxSpeedKph, double maxCadence, double maxPower, double maxHr,
                                       double calories, double normalizedPower, double intensityFactor, double trainingStressScore,
                                       double nbLaps ) {
-
-
     if (!fileIsOpen)
         return;
+    writeEndMesgs(encode, timeNow, avgSpeedKph, avgCadence, avgPower, avgHr, maxSpeedKph, maxCadence, maxPower, maxHr,
+                  calories, normalizedPower, intensityFactor, trainingStressScore, nbLaps);
+}
+
+namespace {
+void putUint16(std::string &bytes, std::size_t at, FIT_UINT16 value) {
+    bytes[at] = static_cast<char>(value & 0xFFU);
+    bytes[at + 1] = static_cast<char>(value >> 8U);
+}
+FIT_UINT16 crcOf(const std::string &bytes, std::size_t count) {
+    FIT_UINT16 crc = 0;
+    for (std::size_t index = 0; index < count; ++index)
+        crc = fit::CRC::Get16(crc, static_cast<FIT_UINT8>(bytes[index]));
+    return crc;
+}
+}
+
+bool FitActivityCreator::writeSnapshot(const QString &path, double timeNow,
+                                       double avgSpeedKph, double avgCadence, double avgPower, double avgHr,
+                                       double maxSpeedKph, double maxCadence, double maxPower, double maxHr,
+                                       double calories, double normalizedPower, double intensityFactor,
+                                       double trainingStressScore, double nbLaps) {
+    if (!fileIsOpen)
+        return false;
+    // The records so far, as written (the header's size and the CRC are only
+    // filled in on close).
+    file.flush();
+    const std::streampos end = file.tellp();
+    std::string bytes(static_cast<std::size_t>(end), '\0');
+    file.seekg(0);
+    file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    file.clear();
+    file.seekp(end);
+    if (bytes.size() < 14)
+        return false;
+
+    // The end messages from an encoder of their own: its definitions simply
+    // redefine the local message types, which FIT allows anywhere.
+    std::stringstream tailStream(std::ios::in | std::ios::out | std::ios::binary);
+    fit::Encode tail{fit::ProtocolVersion::V10};
+    tail.Open(tailStream);
+    writeEndMesgs(tail, timeNow, avgSpeedKph, avgCadence, avgPower, avgHr, maxSpeedKph, maxCadence, maxPower, maxHr,
+                  calories, normalizedPower, intensityFactor, trainingStressScore, nbLaps);
+    if (!tail.Close())
+        return false;
+    const std::string tailBytes = tailStream.str();
+    const auto tailHeader = static_cast<std::size_t>(static_cast<unsigned char>(tailBytes.at(0)));
+    bytes += tailBytes.substr(tailHeader, tailBytes.size() - tailHeader - 2);
+
+    const auto header = static_cast<std::size_t>(static_cast<unsigned char>(bytes.at(0)));
+    const auto dataSize = static_cast<FIT_UINT32>(bytes.size() - header);
+    for (int shift = 0; shift < 4; ++shift)
+        bytes[4 + static_cast<std::size_t>(shift)] = static_cast<char>((dataSize >> (8U * static_cast<unsigned>(shift))) & 0xFFU);
+    if (header >= 14)
+        putUint16(bytes, 12, crcOf(bytes, 12));
+    bytes.append(2, '\0');
+    putUint16(bytes, bytes.size() - 2, crcOf(bytes, bytes.size() - 2));
+
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    return out.write(bytes.data(), static_cast<qint64>(bytes.size())) == static_cast<qint64>(bytes.size());
+}
+
+void FitActivityCreator::writeEndMesgs(fit::Encode &encoder, double timeNow,
+                                      double avgSpeedKph, double avgCadence, double avgPower, double avgHr,
+                                      double maxSpeedKph, double maxCadence, double maxPower, double maxHr,
+                                      double calories, double normalizedPower, double intensityFactor, double trainingStressScore,
+                                      double nbLaps ) {
 
 
     // --------------- SessionMesg ------------------
@@ -197,7 +269,7 @@ void FitActivityCreator::writeEndFile(double timeNow,
     }
 
 
-    encode.Write(sessionMesg);
+    encoder.Write(sessionMesg);
 
 
     // --------------- ActivityMesg ------------------
@@ -208,7 +280,7 @@ void FitActivityCreator::writeEndFile(double timeNow,
     activityMesg.SetType(0);
     activityMesg.SetEvent(FIT_EVENT_ACTIVITY);
     activityMesg.SetEventType(FIT_EVENT_TYPE_STOP);
-    encode.Write(activityMesg);
+    encoder.Write(activityMesg);
 
 
 }
