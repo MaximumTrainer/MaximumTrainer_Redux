@@ -132,7 +132,11 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     this->soundPlayer =  qApp->property("SoundPlayer").value<SoundPlayer*>();
     this->achievementManager = qApp->property("ManagerAchievement").value<ManagerAchievement*>();
     achievementManager->startLiveRide();
-    this->workout = workout;
+    bool cadenceTargetsDropped = false;
+    this->workout = workout.forPlayerMode(account->rowing_mode, &cadenceTargetsDropped);
+    // Cycling mode never mentions rowing: a rowing workout's spm targets are just left out.
+    if (cadenceTargetsDropped && account->rowing_mode)
+        m_activityNotice = tr("Cadence targets ignored: this is a cycling workout (rpm). Power targets still apply.");
     soundPlayer->setVolume(account->sound_player_vol);
     msgPairingDone = tr("Done!");
 
@@ -469,6 +473,9 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     ui->wid_3_infoBoxCadence->setUserData(account->FTP, account->LTHR);
     // Set Workout Data to widgets
     ui->widget_workoutPlot->setWorkoutData(workout, true);
+    // The plot builds its notice label in setWorkoutData.
+    if (!m_activityNotice.isEmpty())
+        ui->widget_workoutPlot->showNotice(m_activityNotice);
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, true);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, true);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, true);
@@ -1501,7 +1508,7 @@ void WorkoutDialog::start_or_pause_workout() {
         ui->widget_workoutPlot->removeMainMessage();
         if (m_raceView)
             m_raceView->setMessage(QString());
-        if (m_simulatedDataNotice)
+        if (m_simulatedDataNotice || !m_activityNotice.isEmpty())
             QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
         isWorkoutStarted = true;
         isWorkoutPaused = false;
@@ -1823,6 +1830,25 @@ void WorkoutDialog::VirtualSpeedDataReceived(int userID, double valueMS, double 
 }
 
 
+void WorkoutDialog::RowerDistanceReceived(int userID, int totalMeters) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    m_rowerDistance.update(totalMeters, recordingSamples());
+    if (m_rowerDistance.active())
+        m_dataWorkout->setDeviceDistance(static_cast<double>(m_rowerDistance.total()));
+}
+
+void WorkoutDialog::RowerStrokeCountReceived(int userID, int totalStrokes) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    m_rowerStrokes.update(totalStrokes, recordingSamples());
+    if (m_rowerStrokes.active())
+        m_dataWorkout->setDeviceStrokes(m_rowerStrokes.total());
+}
+
+
 /// value = KMH,
 void WorkoutDialog::speedDataChosen(double value) {
 
@@ -2023,8 +2049,9 @@ void WorkoutDialog::trainerConnected()
 void WorkoutDialog::showSimulatedDataNotice()
 {
     m_simulatedDataNotice = true;
-    ui->widget_workoutPlot->showNotice(
-        tr("Using simulated data - turn it on or off in Devices > Simulated Sensors"));
+    const QString simulated = tr("Using simulated data - turn it on or off in Devices > Simulated Sensors");
+    ui->widget_workoutPlot->showNotice(m_activityNotice.isEmpty() ? simulated
+                                                                  : m_activityNotice + QLatin1Char('\n') + simulated);
 }
 
 

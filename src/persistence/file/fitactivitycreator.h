@@ -69,6 +69,11 @@ public:
         double speedMps = 0.0;
     };
     void setRoutePoint(const RoutePoint &point) { m_routePoint = point; }
+    /// A rower's own meters and strokes for this workout so far: from here
+    /// records, laps and the session carry them in place of the distance
+    /// derived from speed.
+    void setDeviceDistance(double meters) { m_deviceDistanceM = meters; }
+    void setTotalStrokes(qint64 strokes) { m_totalStrokes = strokes; }
 
 
 private :
@@ -82,6 +87,10 @@ private :
     std::optional<RoutePoint> m_routePoint;
     double m_routeDistanceM = 0.0;            // the last distance written on the road
     double m_routeDistanceAtLapStartM = 0.0;
+    std::optional<double> m_deviceDistanceM;
+    double m_deviceDistanceAtLapStartM = 0.0;
+    std::optional<qint64> m_totalStrokes;
+    qint64 m_strokesAtLapStart = 0;
     QString generateFileName(QString username, QString name, QDateTime startTimeWorkout,
                              const QString &deviceTag, const QString &subfolder);
 

@@ -92,11 +92,14 @@ void SensorsWidget::buildUi()
         slot.roleLabel = roleLabel;
 
         slot.deviceLabel = new QLabel(group);
+        slot.deviceLabel->setObjectName(QStringLiteral("deviceLabel_%1").arg(int(role)));
         slot.deviceLabel->setStyleSheet(QStringLiteral("color: #777;"));
 
         slot.scanButton  = new QPushButton(tr("Scan…"), group);
+        slot.scanButton->setObjectName(QStringLiteral("scanButton_%1").arg(int(role)));
         slot.scanButton->setFixedWidth(90);
         slot.clearButton = new QPushButton(tr("Clear"), group);
+        slot.clearButton->setObjectName(QStringLiteral("clearButton_%1").arg(int(role)));
         slot.clearButton->setFixedWidth(70);
 
         const int rowIndex = m_rows.size();
@@ -282,10 +285,18 @@ void SensorsWidget::onErgRampChanged(int seconds)
     m_account->saveErgSmoothingDuration(seconds);
 }
 
-bool SensorsWidget::trainerPaired() const
+bool SensorsWidget::rowingMode() const
 {
+    return m_account && m_account->rowing_mode;
+}
+
+bool SensorsWidget::ftmsMachinePaired() const
+{
+    // Only the FTMS slot of the active mode counts: a saved Rower is ignored
+    // while cycling, and a saved Trainer while rowing.
+    const BtleSensorRole activeRole = rowingMode() ? BtleSensorRole::Rower : BtleSensorRole::Trainer;
     for (const SlotRow &row : m_rows)
-        if (row.role == BtleSensorRole::Trainer && row.current.isValid())
+        if (row.role == activeRole && row.current.isValid())
             return true;
     return false;
 }
@@ -307,15 +318,20 @@ void SensorsWidget::refreshRow(int rowIndex)
     const bool trainerCoversHr   = slot.role == BtleSensorRole::HeartRate
                                    && !slot.current.isValid()
                                    && BtleSensorStore::trainerProvidesHr();
-    if (trainerPaired() && (trainerCoversRole || trainerCoversHr)) {
+    if (ftmsMachinePaired() && (trainerCoversRole || trainerCoversHr)) {
         // Power/Cadence are always carried by FTMS, so their dedicated slots are
         // redundant — disable scanning. HR can stop (strap removed from the
         // trainer), so leave its slot scannable and just annotate it.
         slot.scanButton->setEnabled(trainerCoversHr);
         slot.clearButton->setEnabled(slot.current.isValid());
-        slot.deviceLabel->setText(slot.current.isValid()
-                                  ? tr("%1 (provided by trainer)").arg(slot.current.name)
-                                  : tr("Provided by trainer"));
+        if (rowingMode())
+            slot.deviceLabel->setText(slot.current.isValid()
+                                      ? tr("%1 (provided by rower)").arg(slot.current.name)
+                                      : tr("Provided by rower"));
+        else
+            slot.deviceLabel->setText(slot.current.isValid()
+                                      ? tr("%1 (provided by trainer)").arg(slot.current.name)
+                                      : tr("Provided by trainer"));
         slot.deviceLabel->setStyleSheet(QStringLiteral("color: #777;"));
         return;
     }
@@ -390,4 +406,7 @@ void SensorsWidget::refreshRowingMode()
         if (slot.scanButton)  slot.scanButton->setVisible(visible);
         if (slot.clearButton) slot.clearButton->setVisible(visible);
     }
+    // The covering FTMS machine changes with the mode, so the captions do too.
+    for (int i = 0; i < m_rows.size(); ++i)
+        refreshRow(i);
 }

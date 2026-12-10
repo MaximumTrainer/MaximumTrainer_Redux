@@ -8,6 +8,7 @@
 #include <QModelIndexList>
 
 #include "interval.h"
+#include "workout.h"
 #include "account.h"
 
 class IntervalTableModel : public QAbstractTableModel
@@ -44,6 +45,9 @@ public:
     void setListInterval(QList<Interval> lstInterval);
     QList<Interval> getLstInterval();
     void resetLstInterval();
+    /// Cadence targets read as rpm (cycling) or spm (rowing).
+    void setActivity(Workout::Activity activity);
+    Workout::Activity activity() const { return m_activity; }
 
 signals :
     void dataChanged();
@@ -52,6 +56,7 @@ private:
     Account *account;
 
     QList<Interval> lstInterval;
+    Workout::Activity m_activity = Workout::Activity::Cycling;
 
 };
 

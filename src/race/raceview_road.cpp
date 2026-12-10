@@ -7,6 +7,7 @@
 #include "racescenery.h"
 #include "racesimulation.h"
 
+#include <QVarLengthArray>
 #include <QDateTime>
 #include <QHash>
 #include <QImage>
@@ -469,7 +470,8 @@ TreeKind treesFor(Cover cover, double elevationM)
     switch (cover) {
     case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
     case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
-    case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
+    // A park drive runs between rows of big trees, its lawns further off.
+    case Cover::Park: return TreeKind{3, 0.6, 26.0, 8.0, 9.0, 0.0};
     case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
     case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
     case Cover::Farmland:
@@ -624,13 +626,10 @@ QVector3D toonLight(const QVector3D &normal, double golden)
     return shade + (sun - shade) * static_cast<float>(sunny);
 }
 
-// A colour lit by toonLight(); by default in this frame's light.
-QColor toonLit(const QColor &colour, const QVector3D &normal, double golden = g_goldenHour.load())
+quint32 packRgba(int red, int green, int blue, int alpha)
 {
-    const QVector3D light = toonLight(normal, golden);
-    auto channel = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
-    return QColor(channel(colour.red(), light.x()), channel(colour.green(), light.y()), channel(colour.blue(), light.z()),
-                  colour.alpha());
+    return static_cast<quint32>(red) | (static_cast<quint32>(green) << 8) | (static_cast<quint32>(blue) << 16)
+        | (static_cast<quint32>(alpha) << 24);
 }
 
 quint32 packColour(const QColor &colour)
@@ -697,12 +696,16 @@ public:
         normal.normalize();
         if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
             normal = -normal;
-        add(a, b, c, toonLit(colour, normal), 1.0);
+        const int red = colour.red(), green = colour.green(), blue = colour.blue();
+        const QVector3D light = toonLight(normal, g_goldenHour.load());
+        auto lit = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
+        // As alphaF() of a QColor made from 8-bit channels.
+        const float litAlpha = static_cast<float>(colour.alpha() * 0x101) / 65535.0f;
+        add(a, b, c, lit(red, light.x()), lit(green, light.y()), lit(blue, light.z()), litAlpha);
+        const int darkRed = red * 56 / 255, darkGreen = green * 56 / 255, darkBlue = blue * 64 / 255;
         if (m_inkFaces) {
-            if (m_inkM > 0.0f) {
-                const QColor dark(colour.red() * 56 / 255, colour.green() * 56 / 255, colour.blue() * 64 / 255);
-                m_inkFaces->append({a, b, c, inside, normal, packColour(dark), m_inkM});
-            }
+            if (m_inkM > 0.0f)
+                m_inkFaces->append({a, b, c, inside, normal, packRgba(darkRed, darkGreen, darkBlue, 255), m_inkM});
             return;
         }
         // Only faces turned just away from the eye: those further round lie behind the shape.
@@ -714,14 +717,18 @@ public:
                 const QVector3D away = corner - inside;
                 return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : normal) * m_inkM;
             };
-            const QColor dark(colour.red() * 56 / 255, colour.green() * 56 / 255, colour.blue() * 64 / 255);
-            add(out(a), out(b), out(c), dark, 1.0);
+            add(out(a), out(b), out(c), darkRed, darkGreen, darkBlue, 1.0f);
         }
     }
     /// A flat shape on the ground, unlit.
-    void flat(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour) { add(a, b, c, colour, 1.0); }
-    /// A tube from \a from to \a to, \a sides round, \a radius at each end.
-    void tube(const QVector3D &from, const QVector3D &to, double fromRadius, double toRadius, const QColor &colour, int sides = 6)
+    void flat(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour)
+    {
+        add(a, b, c, colour.red(), colour.green(), colour.blue(), colour.alphaF());
+    }
+    /// A tube from \a from to \a to, \a sides round, \a radius at each end;
+    /// without \a ends where it joins the next piece of a ring.
+    void tube(const QVector3D &from, const QVector3D &to, double fromRadius, double toRadius, const QColor &colour, int sides = 6,
+              bool ends = true)
     {
         const QVector3D axis = to - from;
         if (axis.lengthSquared() < 1e-8f)
@@ -730,17 +737,21 @@ public:
         const QVector3D helper = std::abs(along.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
         const QVector3D first = QVector3D::crossProduct(along, helper).normalized();
         const QVector3D second = QVector3D::crossProduct(along, first);
-        auto rim = [&](const QVector3D &centre, double radius, int step) {
+        QVarLengthArray<QVector3D, 16> fromRim, toRim;
+        for (int step = 0; step <= sides; ++step) {
             const double angle = 2.0 * M_PI * step / sides;
-            return centre + (first * static_cast<float>(std::cos(angle)) + second * static_cast<float>(std::sin(angle)))
-                * static_cast<float>(radius);
-        };
+            const QVector3D out = first * static_cast<float>(std::cos(angle)) + second * static_cast<float>(std::sin(angle));
+            fromRim.append(from + out * static_cast<float>(fromRadius));
+            toRim.append(to + out * static_cast<float>(toRadius));
+        }
         const QVector3D middle = (from + to) / 2.0f;
         for (int step = 0; step < sides; ++step) {
-            const QVector3D a = rim(from, fromRadius, step), b = rim(from, fromRadius, step + 1);
-            const QVector3D c = rim(to, toRadius, step + 1), d = rim(to, toRadius, step);
+            const QVector3D &a = fromRim[step], &b = fromRim[step + 1];
+            const QVector3D &c = toRim[step + 1], &d = toRim[step];
             triangle(a, b, c, middle, colour);
             triangle(a, c, d, middle, colour);
+            if (!ends)
+                continue;
             triangle(from, b, a, middle, colour);
             triangle(to, d, c, middle, colour);
         }
@@ -756,15 +767,17 @@ public:
         const QVector3D along = axis.normalized();
         const QVector3D width = (across - along * QVector3D::dotProduct(across, along)).normalized();
         const QVector3D depth = QVector3D::crossProduct(along, width);
-        auto rim = [&](const QVector3D &centre, double radius, int step) {
+        QVarLengthArray<QVector3D, 16> fromRim, toRim;
+        for (int step = 0; step <= sides; ++step) {
             const double angle = 2.0 * M_PI * step / sides;
-            return centre + (width * static_cast<float>(std::cos(angle))
-                             + depth * static_cast<float>(std::sin(angle) * depthShare)) * static_cast<float>(radius);
-        };
+            const QVector3D out = width * static_cast<float>(std::cos(angle)) + depth * static_cast<float>(std::sin(angle) * depthShare);
+            fromRim.append(from + out * static_cast<float>(fromRadius));
+            toRim.append(to + out * static_cast<float>(toRadius));
+        }
         const QVector3D middle = (from + to) / 2.0f;
         for (int step = 0; step < sides; ++step) {
-            const QVector3D a = rim(from, fromRadius, step), b = rim(from, fromRadius, step + 1);
-            const QVector3D c = rim(to, toRadius, step + 1), d = rim(to, toRadius, step);
+            const QVector3D &a = fromRim[step], &b = fromRim[step + 1];
+            const QVector3D &c = toRim[step + 1], &d = toRim[step];
             triangle(a, b, c, middle, colour);
             triangle(a, c, d, middle, colour);
             triangle(from, b, a, middle, colour);
@@ -780,14 +793,17 @@ public:
         const QVector3D helper = std::abs(up.y()) < 0.9f ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
         const QVector3D first = QVector3D::crossProduct(up, helper).normalized();
         const QVector3D second = QVector3D::crossProduct(up, first);
-        auto at = [&](int ring, int segment) {
-            const double polar = M_PI * ring / kRings;
-            const double around = 2.0 * M_PI * segment / kSegments;
-            return centre + (up * static_cast<float>(std::cos(polar) * squash)
-                             + (first * static_cast<float>(std::cos(around)) + second * static_cast<float>(std::sin(around)))
-                                 * static_cast<float>(std::sin(polar)))
-                * static_cast<float>(radius);
-        };
+        QVarLengthArray<QVector3D, 80> grid;
+        for (int ring = 0; ring <= kRings; ++ring)
+            for (int segment = 0; segment <= kSegments; ++segment) {
+                const double polar = M_PI * ring / kRings;
+                const double around = 2.0 * M_PI * segment / kSegments;
+                grid.append(centre + (up * static_cast<float>(std::cos(polar) * squash)
+                                      + (first * static_cast<float>(std::cos(around)) + second * static_cast<float>(std::sin(around)))
+                                          * static_cast<float>(std::sin(polar)))
+                                * static_cast<float>(radius));
+            }
+        auto at = [&](int ring, int segment) -> const QVector3D & { return grid[ring * (kSegments + 1) + segment]; };
         for (int ring = 0; ring < kRings; ++ring)
             for (int segment = 0; segment < kSegments; ++segment) {
                 triangle(at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1), centre, colour);
@@ -796,16 +812,20 @@ public:
     }
 
 private:
-    void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour, double light)
+    void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, int red, int green, int blue, float alphaF)
     {
-        const QColor &shade = m_glow ? *m_glow : colour;
-        const double alpha = shade.alphaF() * m_opacity;
+        if (m_glow) {
+            red = m_glow->red();
+            green = m_glow->green();
+            blue = m_glow->blue();
+            alphaF = m_glow->alphaF();
+        }
+        const double alpha = alphaF * m_opacity;
         // Premultiplied, as the pipeline blends; a glow covers little and adds its light.
-        auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * light * alpha)), 0, 255); };
+        auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * alpha)), 0, 255); };
         const double cover = m_glow ? 0.3 * alpha : alpha;
-        const QColor lit(channel(shade.red()), channel(shade.green()), channel(shade.blue()),
-                         std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
-        const quint32 rgba = packColour(lit);
+        const quint32 rgba = packRgba(channel(red), channel(green), channel(blue),
+                                      std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
         for (const QVector3D *corner : {&a, &b, &c})
             m_out.append({corner->x(), corner->y(), corner->z(), rgba});
     }
@@ -994,7 +1014,7 @@ void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, co
 RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &groundUnderRoad, const QVector3D &forward,
                       const QVector3D &right, const QVector3D &up, const RiderLook &look, double opacity, bool near,
                       QVector<RaceView::GpuVertex> *shadows = nullptr, double sunShare = 0.0,
-                      const QVector3D &eye = {}, float inkM = 0.0f)
+                      const QVector3D &eye = {}, float inkM = 0.0f, bool far = false)
 {
     // The tyres roll on the road's surface, which lies a few centimetres over the ground.
     constexpr float kRoadSurfaceM = 0.05f;
@@ -1029,7 +1049,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QVector3D level(0, 1, 0);
     auto at = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bikeUp); };
     auto body = [&](double alongM, double acrossM, double upM) { return point(alongM, acrossM, upM, bodyUp); };
-    const int sides = near ? 8 : 4;
+    // A far rider is a few pixels across: three-sided tubes still read round.
+    const int sides = near ? 8 : far ? 3 : 4;
 
     // The shadow and, under you while drafting, the draft ring: flat on the road.
     auto ring = [&](double alongR, double acrossR, double lift, int step) {
@@ -1072,7 +1093,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
     constexpr double kWheelR = 0.34;
     constexpr double kHubM = 0.5;
-    const int wheelSteps = near ? 16 : 10;
+    const int wheelSteps = near ? 16 : far ? 8 : 10;
     const QColor rim(0x6a, 0x6e, 0x76);
     for (const double hub : {-kHubM, kHubM}) {
         auto onWheel = [&](double radius, int step) {
@@ -1080,9 +1101,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             return at(hub + radius * std::cos(angle), 0.0, kWheelR + radius * std::sin(angle));
         };
         for (int step = 0; step < wheelSteps; ++step) {
-            mesh.tube(onWheel(kWheelR - 0.014, step), onWheel(kWheelR - 0.014, step + 1), 0.021, 0.021, kTyre, near ? 6 : 4);
+            mesh.tube(onWheel(kWheelR - 0.014, step), onWheel(kWheelR - 0.014, step + 1), 0.021, 0.021, kTyre, near ? 6 : far ? 3 : 4,
+                      false);
             if (near)
-                mesh.tube(onWheel(kWheelR - 0.05, step), onWheel(kWheelR - 0.05, step + 1), 0.012, 0.012, rim, 4);
+                mesh.tube(onWheel(kWheelR - 0.05, step), onWheel(kWheelR - 0.05, step + 1), 0.012, 0.012, rim, 4, false);
         }
         if (near)
             for (int spoke = 0; spoke < 4; ++spoke)
@@ -2121,8 +2143,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double treeRiseNorth = land->heightAt(treeMap + QPointF(0.0, kTreeProbeM)) - land->heightAt(treeMap - QPointF(0.0, kTreeProbeM));
                 if (std::hypot(treeRiseEast, treeRiseNorth) / (2.0 * kTreeProbeM) > kSteepestTree)
                     continue;
-                constexpr double kMappedTreeReachM = 25.0;
-                if (land->nearMappedTree(treeMap, kMappedTreeReachM))
+                // Where the map has every tree (Paris's street-tree survey) the
+                // ones grown here step aside for it; where it has a few (some
+                // 600 of Central Park's 18,000) they only keep off their crowns.
+                constexpr int kSurveyedTrees = 4;
+                const bool surveyed = land->mappedTreesNear(treeMap, 40.0, kSurveyedTrees) >= kSurveyedTrees;
+                if (land->nearMappedTree(treeMap, surveyed ? 25.0 : 6.0))
                     continue;
                 const bool conifer = scatter(key, 6) < kind.coniferShare;
                 const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
@@ -4009,7 +4035,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QString name = rider.name;
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
                                             right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,
-                                            pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
+                                            pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f, pxPerM < 10.0);
         if (raining && pxPerM > 4.0)
             wetRiders.append({ground, forward, right, rider.speedMps, opacity, index});
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {

@@ -1,6 +1,7 @@
 #include "btle_hub_wasm.h"
 #include "webbluetooth_bridge.h"
 #include "btle_uuids.h"
+#include "ftms_rower_data.h"
 
 #include <QDebug>
 #include <cstring>
@@ -125,6 +126,7 @@ void BtleHubWasm::onBleNotification(quint16 uuid16, const QByteArray &data)
     case 0x2A63: m_seenPower = true; parsePowerMeasurement(data);    break; // Cycling Power Measurement
     case 0x2A5B: m_seenCsc   = true; parseCscMeasurement(data);      break; // CSC Measurement
     case 0x2AD2: m_seenFtms  = true; parseFtmsIndoorBikeData(data);  break; // Indoor Bike Data
+    case 0x2AD1: m_seenFtms  = true; parseFtmsRowerData(data);       break; // Rower Data
     case 0xAAB2: m_seenMoxy  = true; parseMoxyMeasurement(data);     break; // Moxy Muscle Oxygen
     case 0x2A19: parseBatteryLevel(data);         break; // Battery Level
     default:
@@ -254,6 +256,25 @@ void BtleHubWasm::parseFtmsIndoorBikeData(const QByteArray &data)
         if (!m_seenPower)
             emit signal_power(SOLO_USER_ID, static_cast<int>(powerRaw));
     }
+}
+
+// FTMS Rower Data (0x2AD1), decoded exactly as the desktop BtleHub does.
+void BtleHubWasm::parseFtmsRowerData(const QByteArray &data)
+{
+    const FtmsRowerData rower = FtmsRowerData::parse(data);
+
+    if (rower.strokeRateSpm)
+        emit signal_cadence(SOLO_USER_ID, static_cast<int>(*rower.strokeRateSpm));
+    if (rower.strokeCount)
+        emit signal_rowerStrokeCount(SOLO_USER_ID, *rower.strokeCount);
+    if (rower.totalDistanceM)
+        emit signal_rowerDistance(SOLO_USER_ID, static_cast<int>(*rower.totalDistanceM));
+    if (rower.instantaneousPaceSec) {
+        const quint16 paceSec = *rower.instantaneousPaceSec;
+        emit signal_speed(SOLO_USER_ID, paceSec > 0 ? 1800.0 / paceSec : 0.0); // km/h equivalent
+    }
+    if (rower.instantaneousPowerW && !m_seenPower)
+        emit signal_power(SOLO_USER_ID, static_cast<int>(*rower.instantaneousPowerW));
 }
 
 // Moxy Muscle Oxygen Measurement (0xAAB2)

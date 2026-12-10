@@ -55,6 +55,7 @@ Workout ImporterWorkoutZwo::importFromByteArray(const QByteArray &data,
     QString name;
     QString author;
     QString description;
+    QString sportType;
     QList<Interval> intervals;
     int totalSeconds = 0;
     bool truncated = false;
@@ -87,7 +88,8 @@ Workout ImporterWorkoutZwo::importFromByteArray(const QByteArray &data,
                 // Metadata elements
                 if (tag == QStringLiteral("name")
                     || tag == QStringLiteral("author")
-                    || tag == QStringLiteral("description"))
+                    || tag == QStringLiteral("description")
+                    || tag == QStringLiteral("sportType"))
                 {
                     currentTextTag = tag.toString();
                 } else if (tag == QStringLiteral("workout")) {
@@ -173,12 +175,15 @@ Workout ImporterWorkoutZwo::importFromByteArray(const QByteArray &data,
                 author += text;
             else if (currentTextTag == QStringLiteral("description"))
                 description += text;
+            else if (currentTextTag == QStringLiteral("sportType"))
+                sportType += text;
 
         } else if (token == QXmlStreamReader::EndElement) {
             const auto endTag = xml.name();
             if (endTag == QStringLiteral("name")
                 || endTag == QStringLiteral("author")
-                || endTag == QStringLiteral("description"))
+                || endTag == QStringLiteral("description")
+                || endTag == QStringLiteral("sportType"))
             {
                 currentTextTag.clear();
             } else if (endTag == QStringLiteral("workout")) {
@@ -228,5 +233,9 @@ Workout ImporterWorkoutZwo::importFromByteArray(const QByteArray &data,
     Workout workout(QString(), Workout::USER_MADE, intervals,
                     name, author, description,
                     QStringLiteral("-"), Workout::T_ENDURANCE);
+    // Zwift files say "bike" or "run"; take a rower's file as rowing, all else as cycling.
+    const QString sport = sportType.trimmed().toLower();
+    if (sport == QStringLiteral("row") || sport == QStringLiteral("rowing"))
+        workout.setActivity(Workout::Activity::Rowing);
     return workout;
 }

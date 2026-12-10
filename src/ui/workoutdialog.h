@@ -35,6 +35,7 @@
 #include "maptesttracker.h"
 #include "targetalert.h"
 #include "sensorsecondaccumulator.h"
+#include "device_counter.h"
 #include "keepawake.h"
 
 #ifdef Q_OS_MAC
@@ -223,6 +224,10 @@ public slots:
     void SecondaryPowerDataReceived(int userID, int watts);
     void PowerBalanceDataReceived(int userID, int rightPedalPercentage);
     void VirtualSpeedDataReceived(int userID, double value, double timeAtThisSpeedSec);
+    /// Rowing: the rower's own running totals (FTMS Rower Data). They become
+    /// the workout's distance and stroke count, counting only while it records.
+    void RowerDistanceReceived(int userID, int totalMeters);
+    void RowerStrokeCountReceived(int userID, int totalStrokes);
     void OxygenValueChanged(int userID, double, double);
 
     void start_or_pause_workout();
@@ -263,6 +268,9 @@ private slots:
 
 private:
     bool m_simulatedDataNotice = false;
+    /// Cycling workout in Rowing mode (rpm targets dropped), or a rowing
+    /// workout ridden in cycling mode: said on the graph until the start.
+    QString m_activityNotice;
     class SensorStatusStrip *m_sensorStrip = nullptr;
     double m_lastPowerTargetPct = 0.0;
     int m_lastPowerTargetRange = 0;
@@ -532,6 +540,8 @@ private:
     double m_finishElapsedSec = 0.0;
     QString m_finishSnapshotPath;
     QTimer *m_rideOnRecordTimer = nullptr;
+    DeviceCounter m_rowerDistance;
+    DeviceCounter m_rowerStrokes;
     bool recordingSamples() const { return (!isWorkoutPaused && !isWorkoutOver) || m_finishUnsaved; }
     void keepRecordingPastTheFinish();
     void recordRideOnSecond();

@@ -241,6 +241,9 @@ void FitActivityCreator::writeEndMesgs(fit::Encode &encoder, double timeNow,
     if (m_virtualRoute && timeNow > 0) {
         sessionMesg.SetTotalDistance(m_routeDistanceM);
         sessionMesg.SetAvgSpeed(m_routeDistanceM / timeNow);
+    } else if (m_deviceDistanceM && timeNow > 0) {
+        sessionMesg.SetTotalDistance(*m_deviceDistanceM);
+        sessionMesg.SetAvgSpeed(*m_deviceDistanceM / timeNow);
     } else if (avgSpeedKph > 0) {
         double timeHrs = timeNow/3600.0;
         double distanceM = avgSpeedKph * timeHrs *1000;
@@ -248,6 +251,10 @@ void FitActivityCreator::writeEndMesgs(fit::Encode &encoder, double timeNow,
 
         sessionMesg.SetAvgSpeed(avgSpeedKph*convertKphToMs);
         sessionMesg.SetMaxSpeed(maxSpeedKph);
+    }
+    if (m_totalStrokes) {
+        sessionMesg.SetTotalCycles(static_cast<FIT_UINT32>(*m_totalStrokes));
+        sessionMesg.SetTotalStrokes(static_cast<FIT_UINT32>(*m_totalStrokes));
     }
     if (avgCadence > 0) {
         sessionMesg.SetAvgCadence(avgCadence);
@@ -316,6 +323,11 @@ void FitActivityCreator::writeLapMesg(double timeStarted, double timeNow, int ti
         lapMesg.SetTotalDistance(lapDistanceM);
         lapMesg.SetAvgSpeed(lapDistanceM / durationInterval);
         m_routeDistanceAtLapStartM = m_routeDistanceM;
+    } else if (m_deviceDistanceM && durationInterval > 0) {
+        const double lapDistanceM = *m_deviceDistanceM - m_deviceDistanceAtLapStartM;
+        lapMesg.SetTotalDistance(lapDistanceM);
+        lapMesg.SetAvgSpeed(lapDistanceM / durationInterval);
+        m_deviceDistanceAtLapStartM = *m_deviceDistanceM;
     } else if (avgSpeedKph > 0) {
         double timeHrs = durationInterval/3600.0;
         double distanceM = avgSpeedKph * timeHrs *1000;
@@ -323,6 +335,12 @@ void FitActivityCreator::writeLapMesg(double timeStarted, double timeNow, int ti
 
         lapMesg.SetAvgSpeed(avgSpeedKph*convertKphToMs);
         lapMesg.SetMaxSpeed(maxSpeedKph);
+    }
+    if (m_totalStrokes) {
+        const auto lapStrokes = static_cast<FIT_UINT32>(*m_totalStrokes - m_strokesAtLapStart);
+        lapMesg.SetTotalCycles(lapStrokes);
+        lapMesg.SetTotalStrokes(lapStrokes);
+        m_strokesAtLapStart = *m_totalStrokes;
     }
     if (avgCadence > 0) {
         lapMesg.SetAvgCadence(avgCadence);
@@ -399,6 +417,9 @@ void FitActivityCreator::writeRecord(int timeNow,
         timeSecLastWriteRecord = timeNow;
     }
 
+
+    if (m_deviceDistanceM)
+        recordMesg.SetDistance(static_cast<FIT_FLOAT32>(*m_deviceDistanceM));
 
     if (m_routePoint) {
         constexpr double kSemicirclesPerDegree = 2147483648.0 / 180.0;
