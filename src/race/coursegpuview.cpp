@@ -91,6 +91,9 @@ constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 500.0f, 4000.0f};
 constexpr float kCascadeDepthM = 400.0f;
 // Grass casts only into the nearest cascades.
 constexpr int kGrassCascades = 2;
+// A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
+constexpr float kLampHeadM = 4.55f;
+constexpr float kLampShadowHalfDeg = 70.0f;
 // Sun lower than this casts shadows as long as from this high (RaceView draws the same).
 constexpr float kLowestShadowSunDeg = 12.0f;
 constexpr float kPropRangeM = 600.0f;
@@ -1903,11 +1906,57 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             fromSun.props[0] = std::min(kPropRangeM, 1.2f * kCascadeFarM.at(cascade) + 40.0f);
         }
     }
+    // With no sun to cast them, the nearest lamps' shadows: each looking
+    // straight down from its glass into one square of the sun's atlas
+    // (lampPools() darkens its light past what stands in the way).
+    int lampShadows = 0;
+    if (!sunShadows && frame.night > 0.2)
+        while (lampShadows < kSunCascades && uniforms.lamps.at(static_cast<std::size_t>(lampShadows))[3] > 0.0f)
+            ++lampShadows;
+    if (lampShadows > 0) {
+        const bool zeroToOne = m_rhi->isClipDepthZeroToOne();
+        const QMatrix4x4 toPicture(0.5f, 0.0f, 0.0f, 0.5f,
+                                   0.0f, m_rhi->isYUpInNDC() && !m_rhi->isYUpInFramebuffer() ? -0.5f : 0.5f, 0.0f, 0.5f,
+                                   0.0f, 0.0f, zeroToOne ? 1.0f : 0.5f, zeroToOne ? 0.0f : 0.5f,
+                                   0.0f, 0.0f, 0.0f, 1.0f);
+        for (int slot = 0; slot < lampShadows; ++slot) {
+            const auto at = static_cast<std::size_t>(slot);
+            const std::array<float, 4> &lamp = uniforms.lamps.at(at);
+            const float east = lamp[0] - static_cast<float>(frame.eyeMap.x());
+            const float north = lamp[1] - static_cast<float>(frame.eyeMap.y());
+            const float up = (lamp[2] - static_cast<float>(frame.originElevationM)) * kElevationScale
+                             - (east * east + north * north) / (2.0f * kEarthRadiusM) + kLampHeadM;
+            const QVector3D glass(lamp[0] - static_cast<float>(frame.originMap.x()), up,
+                                  -(lamp[1] - static_cast<float>(frame.originMap.y())));
+            QMatrix4x4 lampView;
+            lampView.lookAt(glass, glass - level, QVector3D(0.0f, 0.0f, -1.0f));
+            QMatrix4x4 lampProjection = m_rhi->clipSpaceCorrMatrix();
+            lampProjection.perspective(2.0f * kLampShadowHalfDeg, 1.0f, 0.3f, 40.0f);
+            sunViewProjections.at(at) = lampProjection * lampView;
+            const auto column = static_cast<float>(slot % 2);
+            const auto row = static_cast<float>(slot >= 2 ? 1 : 0);
+            const QMatrix4x4 toSquare(0.5f, 0.0f, 0.0f, 0.5f * column,
+                                      0.0f, 0.5f, 0.0f, m_rhi->isYUpInFramebuffer() ? 0.5f * row : 0.5f * (1.0f - row),
+                                      0.0f, 0.0f, 1.0f, 0.0f,
+                                      0.0f, 0.0f, 0.0f, 1.0f);
+            uniforms.sunShadow.at(at) = columns(toSquare * toPicture * sunViewProjections.at(at));
+        }
+        uniforms.shadow = {0.0f, 0.5f / static_cast<float>(kCascadePx), 0.0f, static_cast<float>(lampShadows)};
+        for (std::size_t slot = 0; slot < static_cast<std::size_t>(lampShadows); ++slot) {
+            FrameUniforms &fromLamp = sunUniforms.at(slot);
+            fromLamp = uniforms;
+            fromLamp.viewProjection = columns(sunViewProjections.at(slot));
+            fromLamp.shadow[2] = 1.0f;
+            fromLamp.shadow[3] = m_rhi->isClipDepthZeroToOne() ? 0.0f : -1.0f;
+            fromLamp.props[0] = 80.0f;
+        }
+    }
+    const int shadowMaps = sunShadows ? kSunCascades : lampShadows;
 
     QRhiResourceUpdateBatch *updates = m_pendingUploads ? m_pendingUploads : m_rhi->nextResourceUpdateBatch();
     m_pendingUploads = nullptr;
     QVector<RaceView::GpuTree> pickedTrees;
-    pickTrees(frame, projection * frame.view, sunViewProjections, sunShadows ? kSunCascades : 0, pickedTrees);
+    pickTrees(frame, projection * frame.view, sunViewProjections, shadowMaps, pickedTrees);
     // Each kind's run of picked trees, with its near shape or its far one
     // (the sun's pass takes both: tree.vert shows the right one).
     auto drawTrees = [&](QRhiCommandBuffer *on, const std::array<TreeRun, GpuShapes::kTreeKinds> &runs, bool nearShape, bool both = false) {
@@ -1937,9 +1986,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                                      pickedTrees.constData());
     }
     updates->updateDynamicBuffer(m_frameUniforms.get(), 0, sizeof(uniforms), &uniforms);
-    if (sunShadows)
-        for (std::size_t cascade = 0; cascade < kSunCascades; ++cascade)
-            updates->updateDynamicBuffer(m_sunUniforms.at(cascade).get(), 0, sizeof(FrameUniforms), &sunUniforms.at(cascade));
+    for (std::size_t cascade = 0; cascade < static_cast<std::size_t>(shadowMaps); ++cascade)
+        updates->updateDynamicBuffer(m_sunUniforms.at(cascade).get(), 0, sizeof(FrameUniforms), &sunUniforms.at(cascade));
     const auto roadCount = static_cast<quint32>(frame.road.size());
     if (roadCount > m_roadCapacity) {
         m_roadCapacity = roadCount + roadCount / 2;
@@ -2030,11 +2078,11 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         }
     };
 
-    if (sunShadows) {
+    if (shadowMaps > 0) {
         commands->beginPass(m_sunTarget.get(), Qt::white, {1.0f, 0}, updates);
         updates = nullptr;
         const auto casterCount = static_cast<quint32>(m_view->gpuCasterVertices());
-        for (int cascade = 0; cascade < kSunCascades; ++cascade) {
+        for (int cascade = 0; cascade < shadowMaps; ++cascade) {
             const auto at = static_cast<std::size_t>(cascade);
             const QMatrix4x4 &fromSun = sunViewProjections.at(at);
             auto use = [&](const SunPipeline &sun) {
@@ -2043,7 +2091,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             };
             commands->setViewport({static_cast<float>((cascade % 2) * kCascadePx), static_cast<float>(cascade >= 2 ? kCascadePx : 0),
                                    static_cast<float>(kCascadePx), static_cast<float>(kCascadePx)});
-            if (m_terrainIndexCount > 0) {
+            // The ground casts for the sun only: under a lamp's glass a bank
+            // beside the road would shade itself in long wedges.
+            if (sunShadows && m_terrainIndexCount > 0) {
                 use(m_sunTerrain);
                 const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
                 commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
@@ -2079,7 +2129,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 use(m_sunTrees);
                 drawTrees(commands, m_sunTreeRuns.at(at), false, true);
             }
-            if (cascade < kGrassCascades && !grassRuns.isEmpty()) {
+            if (sunShadows && cascade < kGrassCascades && !grassRuns.isEmpty()) {
                 use(m_sunGrass);
                 drawGrass();
             }

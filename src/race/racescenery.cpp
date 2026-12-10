@@ -143,10 +143,18 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
             lastBarrier = sample;
         }
     }
+    // Mapped street lamps stand as little as 13 m apart (a seafront's on
+    // both sides): drawn with their heads, so many read as a fence of
+    // posts. One every 28 m or so, as a street's lighting looks.
+    constexpr double kLampsApartM = 28.0;
     for (const auto &value : road.value(QStringLiteral("lamps")).toArray()) {
         const QJsonArray pair = value.toArray();
         const QPointF position(pair.at(0).toDouble(), pair.at(1).toDouble());
-        result.m_lamps.append({position, result.heightAt(position)});
+        const bool crowded = std::any_of(result.m_lamps.cbegin(), result.m_lamps.cend(), [&position](const Lamp &kept) {
+            return QLineF(kept.position, position).length() < kLampsApartM;
+        });
+        if (!crowded)
+            result.m_lamps.append({position, result.heightAt(position)});
     }
     for (const auto &value : scenery.value(QStringLiteral("shops")).toArray()) {
         // [x, y, kind]

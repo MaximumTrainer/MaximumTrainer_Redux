@@ -26,6 +26,32 @@ float cascadeLit(int cascade, vec3 world, float ownM)
     return lit / 4.0;
 }
 
+// How much of lamp \a index's light reaches a world point (toLamp: to its
+// glass) past what its map in the atlas saw: offset towards the lamp
+// against acne, blended taps, and fading out where its view ends.
+float lampLit(int index, vec3 world, vec3 normal, vec3 toLamp)
+{
+    float reach = length(toLamp.xz) / max(toLamp.y, 0.01) / 2.75;   // tan 70 degrees: the map's edge
+    if (toLamp.y <= 0.05 || reach >= 0.97)
+        return 1.0;
+    float distanceM = length(toLamp);
+    vec3 from = world + normal * (0.04 + 0.004 * distanceM) + toLamp / distanceM * (0.06 + 0.006 * distanceM);
+    vec4 clip = frame.sunShadow[index] * vec4(from, 1.0);
+    vec3 at = clip.xyz / clip.w;
+    if (at.z >= 1.0)
+        return 1.0;
+    vec2 square = floor(clamp(at.xy, 0.0, 0.9999) * 2.0) * 0.5;
+    vec2 lowest = square + 1.5 * frame.shadow.y;
+    vec2 highest = square + 0.5 - 1.5 * frame.shadow.y;
+    float lit = 0.0;
+    for (int across = 0; across < 2; ++across)
+        for (int up = 0; up < 2; ++up) {
+            vec2 tap = clamp(at.xy + (vec2(float(across), float(up)) - 0.5) * 1.5 * frame.shadow.y, lowest, highest);
+            lit += texture(sunDepth, vec3(tap, at.z));
+        }
+    return mix(lit / 4.0, 1.0, smoothstep(0.8, 0.97, reach));
+}
+
 // How much of the sun reaches a receiver (sunMapPoint()): 1 all of it, 0
 // none. The cascade by the fragment's depth in the view, blending into the
 // next over the last tenth of its slice; the last fades out at its end.
