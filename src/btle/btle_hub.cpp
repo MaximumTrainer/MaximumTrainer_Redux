@@ -3,6 +3,7 @@
 #include "btle_uuids.h"
 #include "ftms_control.h"
 #include "ftms_rower_data.h"
+#include "pm5_data.h"
 
 #include "logger.h"
 #include <QLowEnergyDescriptor>
@@ -100,6 +101,10 @@ void BtleHub::attemptConnection()
     delete m_ftmsService;     m_ftmsService     = nullptr;
     delete m_moxyService;     m_moxyService     = nullptr;
     delete m_batteryService;  m_batteryService  = nullptr;
+    delete m_pm5RowingService; m_pm5RowingService = nullptr;
+    delete m_pm5InfoService;   m_pm5InfoService   = nullptr;
+    m_pm5DataSeen = false;
+    m_pm5AdvisoryLogged = false;
 
     m_wheelBaselineSet      = false;
     m_crankBaselineSet      = false;
@@ -154,6 +159,8 @@ bool BtleHub::isConnected() const
 void BtleHub::setLoad(int deviceId, double watts)
 {
     Q_UNUSED(deviceId)
+    if (pm5Advisory())
+        return;
 
     // FTMS: Set Target Power (opcode 0x05), value = int16 watts
     qint16 w = static_cast<qint16>(qBound(-32768.0, watts, 32767.0));
@@ -167,6 +174,8 @@ void BtleHub::setLoad(int deviceId, double watts)
 void BtleHub::setSlope(int deviceId, double grade)
 {
     Q_UNUSED(deviceId)
+    if (pm5Advisory())
+        return;
 
     // FTMS: Set Indoor Bike Simulation (opcode 0x11)
     // Parameters: wind speed (int16, 0.001 m/s), grade (int16, 0.01 %), crr, cw
@@ -186,6 +195,8 @@ void BtleHub::setSlope(int deviceId, double grade)
 void BtleHub::setResistanceLevel(int deviceId, int levelTenths)
 {
     Q_UNUSED(deviceId)
+    if (pm5Advisory())
+        return;
 
     // FTMS: Set Target Resistance Level (opcode 0x04), value = int16 in 0.1 units
     // (same representation as the Supported Resistance Level Range, 0x2AD6).
@@ -209,9 +220,22 @@ void BtleHub::writeFtmsControlPoint(const QByteArray &payload)
     service->writeCharacteristic(controlPoint, payload, QLowEnergyService::WriteWithResponse);
 }
 
+bool BtleHub::pm5Advisory()
+{
+    // The PM5 has no resistance control: its targets are advisory, so no
+    // FTMS Control Point write is ever attempted on it.
+    if (!m_pm5RowingService)
+        return false;
+    if (!m_pm5AdvisoryLogged) {
+        m_pm5AdvisoryLogged = true;
+        LOG_INFO("BtleHub", QStringLiteral("Concept2 PM5: power targets are advisory (no resistance control)"));
+    }
+    return true;
+}
+
 void BtleHub::reassertControl()
 {
-    if (!m_ftmsService)
+    if (!m_ftmsService || m_pm5RowingService)
         return;
     m_ftmsControl->reassert();
     // Control never came up on this connection: do not wait out the full
@@ -227,7 +251,7 @@ bool BtleHub::ftmsControlGranted() const
 
 void BtleHub::onFtmsSetupWatchdog()
 {
-    if (!m_ftmsService || m_ftmsControl->controlGranted() || m_userDisconnect)
+    if (!m_ftmsService || m_ftmsControl->controlGranted() || m_userDisconnect || m_pm5RowingService)
         return;
     // A data-only FTMS device has no Control Point: nothing to set up.
     if (m_ftmsService->state() == QLowEnergyService::RemoteServiceDiscovered
@@ -371,6 +395,20 @@ void BtleHub::onServiceDiscovered(const QBluetoothUuid &serviceUuid)
         m_moxyService = m_controller->createServiceObject(serviceUuid, this);
         if (m_moxyService)
             setupService(m_moxyService);
+    }
+    else if (serviceUuid == Pm5::uuid(Pm5::kRowingService)) {
+        LOG_INFO("BtleHub", QStringLiteral("Concept2 PM5 rowing service found"));
+        m_pm5RowingService = m_controller->createServiceObject(serviceUuid, this);
+        if (m_pm5RowingService)
+            setupService(m_pm5RowingService);
+    }
+    else if (serviceUuid == Pm5::uuid(Pm5::kInformationService)) {
+        m_pm5InfoService = m_controller->createServiceObject(serviceUuid, this);
+        if (m_pm5InfoService) {
+            connect(m_pm5InfoService, &QLowEnergyService::characteristicRead,
+                    this, &BtleHub::onCharacteristicChanged);
+            setupService(m_pm5InfoService);
+        }
     }
     else if (serviceUuid == BtleUuid::BatteryService) {
         m_batteryService = m_controller->createServiceObject(serviceUuid, this);
@@ -534,6 +572,18 @@ void BtleHub::onServiceStateChanged(QLowEnergyService::ServiceState state)
         enableNotification(service,
             service->characteristic(BtleUuid::MoxyMeasurement));
     }
+    else if (service == m_pm5RowingService) {
+        for (quint16 shortId : {Pm5::kGeneralStatus, Pm5::kAdditionalStatus1, Pm5::kAdditionalStatus2,
+                                Pm5::kStrokeData, Pm5::kAdditionalStroke, Pm5::kSplitData})
+            enableNotification(service, service->characteristic(Pm5::uuid(shortId)));
+    }
+    else if (service == m_pm5InfoService) {
+        for (quint16 shortId : {Pm5::kSerialNumber, Pm5::kHardwareVersion, Pm5::kFirmwareVersion}) {
+            const QLowEnergyCharacteristic info = service->characteristic(Pm5::uuid(shortId));
+            if (info.isValid())
+                service->readCharacteristic(info);
+        }
+    }
     else if (service == m_batteryService) {
         QLowEnergyCharacteristic battChar =
             service->characteristic(BtleUuid::BatteryLevel);
@@ -574,6 +624,12 @@ void BtleHub::onCharacteristicChanged(const QLowEnergyCharacteristic &characteri
         parseMoxyMeasurement(value);
     else if (uuid == BtleUuid::BatteryLevel)
         parseBatteryLevel(value);
+    else if (m_pm5RowingService || m_pm5InfoService) {
+        // PM5 UUIDs are CE06xxxx-43E5-...: data1 carries the short id.
+        const quint16 shortId = static_cast<quint16>(uuid.data1 & 0xFFFF);
+        if (uuid == Pm5::uuid(shortId))
+            parsePm5(shortId, value);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -869,6 +925,11 @@ void BtleHub::parseFtmsIndoorBikeData(const QByteArray &data)
 // and instantaneous power on the power channel.
 void BtleHub::parseFtmsRowerData(const QByteArray &data)
 {
+    // A PM5 sends the same metrics on its own service, more often and with
+    // more detail: once that data flows it is the only source, so nothing is
+    // counted twice.
+    if (m_pm5DataSeen)
+        return;
     const FtmsRowerData rower = FtmsRowerData::parse(data);
 
     if (rower.strokeRateSpm)
@@ -883,6 +944,79 @@ void BtleHub::parseFtmsRowerData(const QByteArray &data)
     }
     if (rower.instantaneousPowerW)
         emit signal_power(m_userID, static_cast<int>(*rower.instantaneousPowerW));
+}
+
+// Concept2 PM5 rowing service. One source per metric while it sends:
+//   distance + drag factor   0x0031 General Status
+//   stroke rate + pace       0x0032 Additional Status 1
+//   stroke count + timing    0x0035 Stroke Data
+//   power (per stroke)       0x0036 Additional Stroke Data
+//   splits                   0x0037 Split/Interval Data
+// Heart rate: a strap paired to the PM5 arrives in 0x0032; a strap of its
+// own (the Heart Rate slot) takes precedence, as with a trainer.
+void BtleHub::parsePm5(quint16 shortId, const QByteArray &data)
+{
+    switch (shortId) {
+    case Pm5::kGeneralStatus:
+        if (const auto status = Pm5::GeneralStatus::parse(data)) {
+            m_pm5DataSeen = true;
+            emit signal_rowerDistance(m_userID, static_cast<int>(status->distanceM));
+            if (status->dragFactor > 0)
+                emit signal_rowerDragFactor(m_userID, status->dragFactor);
+        }
+        break;
+    case Pm5::kAdditionalStatus1:
+        if (const auto status = Pm5::AdditionalStatus1::parse(data)) {
+            m_pm5DataSeen = true;
+            emit signal_cadence(m_userID, status->strokeRateSpm);
+            emit signal_speed(m_userID, status->currentPaceSec > 0 ? 1800.0 / status->currentPaceSec : 0.0);
+            // A strap paired to the PM5 itself comes through here.
+            if (status->heartRateBpm > 0) {
+                emit signal_hr(m_userID, status->heartRateBpm);
+                if (!m_hrSeen) {
+                    m_hrSeen = true;
+                    emit signal_trainerProvidesHr(m_userID);
+                }
+            }
+        }
+        break;
+    case Pm5::kStrokeData:
+        if (const auto stroke = Pm5::StrokeData::parse(data)) {
+            m_pm5DataSeen = true;
+            emit signal_rowerStrokeCount(m_userID, stroke->strokeCount);
+            emit signal_rowerStrokeTiming(m_userID, stroke->driveTimeSec, stroke->recoveryTimeSec);
+        }
+        break;
+    case Pm5::kAdditionalStroke:
+        if (const auto stroke = Pm5::AdditionalStrokeData::parse(data)) {
+            m_pm5DataSeen = true;
+            emit signal_power(m_userID, stroke->strokePowerW);
+        }
+        break;
+    case Pm5::kSplitData:
+        if (const auto split = Pm5::SplitData::parse(data))
+            emit signal_rowerSplit(m_userID, split->splitNumber, split->splitTimeSec, split->splitDistanceM);
+        break;
+    case Pm5::kSerialNumber:
+    case Pm5::kHardwareVersion:
+    case Pm5::kFirmwareVersion: {
+        const QString text = QString::fromLatin1(data).trimmed().remove(QChar(0));
+        if (shortId == Pm5::kSerialNumber)        m_pm5Serial = text;
+        else if (shortId == Pm5::kHardwareVersion) m_pm5Hardware = text;
+        else                                       m_pm5Firmware = text;
+        LOG_INFO("BtleHub", QStringLiteral("Concept2 PM5 serial %1, hardware %2, firmware %3")
+                                .arg(m_pm5Serial, m_pm5Hardware, m_pm5Firmware));
+        emit signal_rowerDeviceInfo(m_pm5Serial, m_pm5Hardware, m_pm5Firmware);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void BtleHub::simulatePm5Notification(quint16 shortId, const QByteArray &data)
+{
+    parsePm5(shortId, data);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

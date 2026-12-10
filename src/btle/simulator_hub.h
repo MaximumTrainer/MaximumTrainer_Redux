@@ -47,6 +47,9 @@ signals:
     /// Rowing only: the monitor's running totals, as BtleHub reports them.
     void signal_rowerDistance(int userID, int totalMeters);
     void signal_rowerStrokeCount(int userID, int totalStrokes);
+    /// Rowing only: what a Concept2 PM5 adds (drag factor, stroke timing).
+    void signal_rowerDragFactor(int userID, int dragFactor);
+    void signal_rowerStrokeTiming(int userID, double driveSec, double recoverySec);
 
 public slots:
     // No-op stubs matching BtleHub/Hub slot signatures
