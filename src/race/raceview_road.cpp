@@ -2271,7 +2271,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                            static_cast<float>(lamp.baseM), 1.0f});
 
     // Tufts of grass along the road, thicker close to it, on open ground:
-    // none in town, on water, rock or snow. On the verge they stand at the
+    // none on a city's paving, on water, rock or snow. On the verge they stand at the
     // road's height, beyond it on the real ground.
     m_grassFromM = fromDistance;
     // Herds only out in the country (not in a city's park); by the
@@ -2279,9 +2279,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     const HouseStyle herdStyle = houseStyleNamed(land->houseStyle());
     const bool herdsHere = herdStyle != HouseStyle::Paris && herdStyle != HouseStyle::NewYork && herdStyle != HouseStyle::Montreal;
     const bool mediterranean = herdStyle == HouseStyle::Riviera || herdStyle == HouseStyle::Provence;
+    // A village's town ground is its gardens and verges (bakeColours()): grass there too, shorter.
+    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
     for (qint64 metre = 0; metre < grassMetres; ++metre) {
+        std::array<double, 2> pavementHereM{-1.0, -1.0};   // per side, found once a metre
         if (metre % static_cast<qint64>(kGrassBucketM) == 0)
             m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
         const double along = fromDistance + static_cast<double>(metre);
@@ -2378,7 +2381,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 case Cover::Park: tallM = 0.25; break;
                 case Cover::Forest: case Cover::Conifer: tallM = 0.35; thin = 0.4; break;
                 case Cover::Limestone: tallM = 0.3; thin = 0.3; break;
-                case Cover::Rock: case Cover::Water: case Cover::Town: case Cover::Snow: break;
+                case Cover::Town:
+                    if (villageGardens) {
+                        double &pavementM = pavementHereM.at(side > 0 ? 1 : 0);
+                        if (pavementM < 0.0)
+                            pavementM = pavementWidthBeside(distance, side);
+                        if (out <= pavementM + 0.3)
+                            break;
+                        tallM = 0.3;
+                        thin = 0.45;
+                    }
+                    break;
+                case Cover::Rock: case Cover::Water: case Cover::Snow: break;
                 }
                 if (tallM <= 0.0 || scatter(key, 63) > thin)
                     continue;
