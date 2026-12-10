@@ -204,7 +204,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_glowQuad;
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
-    std::array<TreeKindDraw, 9> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two)
+    std::array<TreeKindDraw, 11> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;

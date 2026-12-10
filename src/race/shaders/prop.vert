@@ -20,7 +20,7 @@ void main()
 {
     // The whole number is the kind: 0 a post, 1 a lamp, 2 a fence, 3 a hay
     // bale, 4 and 5 café tables, 6 a boat (seen from further: out on open water),
-    // 7 and 8 boulders (white limestone, grey rock). Its fraction, if any, the way it faces.
+    // 7 and 8 boulders (white limestone, grey rock), 9 and 10 outcrops (the same). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;

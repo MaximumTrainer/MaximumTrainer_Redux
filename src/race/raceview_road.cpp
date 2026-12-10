@@ -2240,6 +2240,28 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                            : land->heightAt(stoneMap);
             m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
         }
+    // Outcrops further up and down the bare slopes, so the scree breaks up
+    // when seen from across a valley; each on the lowest ground under it.
+    constexpr double kOutcropSlotM = 40.0;
+    const auto firstOutcrop = static_cast<qint64>(std::ceil(fromDistance / kOutcropSlotM));
+    const auto lastOutcrop = static_cast<qint64>(toDistance / kOutcropSlotM);
+    for (qint64 slot = firstOutcrop; slot <= lastOutcrop; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double distance = static_cast<double>(slot) * kOutcropSlotM + scatter(key, 91) * kOutcropSlotM;
+            const double lateral = side * (kRoadHalfWidthM + 25.0 + 125.0 * scatter(key, 92));
+            const QPointF rockMap = mapPoint(distance, lateral);
+            const Cover under = land->coverAt(rockMap);
+            if ((under != Cover::Rock && under != Cover::Limestone) || scatter(key, 93) > 0.8)
+                continue;
+            if (!clearOfRoad(onFirstLap(distance, rockMap), kRoadHalfWidthM + 8.0) || land->nearBuilding(rockMap, 10.0))
+                continue;
+            double lowestM = land->heightAt(rockMap);
+            for (const QPointF &offset : {QPointF(3.0, 0.0), QPointF(-3.0, 0.0), QPointF(0.0, 3.0), QPointF(0.0, -3.0)})
+                lowestM = std::min(lowestM, land->heightAt(rockMap + offset));
+            const float kind = limestoneCountry || under == Cover::Limestone ? 9.0f : 10.0f;
+            m_gpuProps.append({static_cast<float>(rockMap.x()), static_cast<float>(rockMap.y()), static_cast<float>(lowestM), kind});
+        }
     // Round bales of hay left in farm fields, by twos and threes, below the
     // high pastures and away from houses (a city park's meadow is mown, not baled).
     constexpr double kBaleSlotM = 70.0;
