@@ -862,14 +862,15 @@ QColor riderSkin(const RiderLook &look)
 }
 
 // What a rider wears and rides besides the jersey, the same for good: the
-// frame's paint, shorts, socks and helmet, and on about half the kits a
-// band across the back in a second colour (what tells kits apart from behind).
+// frame's paint, shorts, socks and helmet, and on most kits a second colour:
+// a band across the back, or the sleeves (what tells kits apart from behind).
 struct RiderKit {
     QColor frame{0x3a, 0x3d, 0x44};
     QColor shorts = kShorts;
     QColor socks = Qt::white;
     QColor helmet{0xf2, 0xf2, 0xee};
     std::optional<QColor> band;
+    std::optional<QColor> sleeves;   // sleeves and shoulder caps in the second colour
 };
 
 // The bots ride in a handful of team colours: never your orange, the rival's
@@ -902,8 +903,11 @@ RiderKit riderKit(const RiderLook &look)
     QColor accent = kAccents.at(pick(52, kAccents.size()));
     if (std::abs(accent.lightness() - jersey.lightness()) < 60)
         accent = jersey.lightness() > 128 ? kAccents.at(1) : kAccents.at(0);
-    if (scatter(look.rider, 53) < 0.5)
+    const double design = scatter(look.rider, 53);
+    if (design < 0.45)
         kit.band = accent;
+    else if (design < 0.75)
+        kit.sleeves = accent;
     const double shorts = scatter(look.rider, 54);
     kit.shorts = shorts < 0.65 ? kShorts : shorts < 0.8 ? QColor(0x24, 0x2c, 0x48) : jersey.darker(260);
     const double socks = scatter(look.rider, 55);
@@ -1108,6 +1112,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                                   at(0.54, side * 0.2, kBarM - 0.12), at(0.47, side * 0.2, kBarM - 0.11)};
         for (int piece = 0; piece + 1 < 5; ++piece)
             mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
+        if (near)   // the brake hood the hand rests on
+            mesh.tube(at(0.525, side * 0.2, kBarM + 0.012), at(0.585, side * 0.2, kBarM + 0.045), 0.02, 0.016, tape, 6);
+    }
+    if (near) {
+        // The chainring on the right of the cranks, and a bottle in its cage on the down tube.
+        mesh.tube(at(-0.05, 0.062, 0.3), at(-0.05, 0.078, 0.3), 0.1, 0.1, QColor(0x2a, 0x2c, 0x31), 14);
+        mesh.tube(at(0.057, 0, 0.489), at(0.207, 0, 0.659), 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 8);
+        mesh.tube(at(0.207, 0, 0.659), at(0.222, 0, 0.676), 0.018, 0.012, tape, 6);
     }
 
     struct Stance {
@@ -1197,12 +1209,12 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     };
     mesh.tube(shoulderOn(-1), shoulderOn(1), 0.08, 0.08, jersey, sides);
     for (const int side : {-1, 1})   // round shoulders, not the ends of a bar
-        mesh.ball(shoulderOn(side), near ? 0.088 : 0.082, jersey, bodyUp, 0.92, near);
+        mesh.ball(shoulderOn(side), near ? 0.088 : 0.082, kit.sleeves.value_or(jersey), bodyUp, 0.92, near);
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
         // On the hoods, in the drops for a sprint.
         const QVector3D hand = at(blend(0.55, 0.555, 0.53), side * 0.2, blend(kBarM + 0.02, kBarM + 0.03, kBarM - 0.1));
-        const QColor sleeve = jersey.darker(115);
+        const QColor sleeve = kit.sleeves.value_or(jersey).darker(115);
         const double pull = side * roll;
         // Standing, the arm on the pushing leg's side hauls the bar up, elbow flaring out.
         const QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.06f + (shoulder - shoulderCentre).normalized() * 0.03f;
@@ -1213,7 +1225,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         if (near) {
             // A short sleeve, a bare forearm, a glove on the bar.
             const QVector3D cuff = shoulder + (elbow - shoulder) * 0.55f;
-            mesh.tube(shoulder, cuff, 0.055, 0.048, jersey, sides);
+            mesh.tube(shoulder, cuff, 0.055, 0.048, kit.sleeves.value_or(jersey), sides);
             mesh.tube(cuff, elbow, 0.042, 0.038, skin, sides);
             mesh.tube(elbow, hand, 0.036, 0.03, skin, sides);
             mesh.ball(hand, 0.034, QColor(0x22, 0x23, 0x27), bodyUp, 0.8, false);
