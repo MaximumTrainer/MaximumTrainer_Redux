@@ -59,6 +59,8 @@ private slots:
     void climbs_aLongSteadyClimbIsMarkedFootToTop();
     void ghost_replaysARideAndGivesTheGap();
     void records_keepOnlyTheBestAndSurviveAReload();
+    void records_keepABestForEachNumberOfLaps();
+    void loopCourse_withLapsSetsItsLength();
     void race_recordsYourTrackAndClimbTimes();
     void climb_gradeAndNextClimbMatchTheProfile();
     void malformedCourse_isRejected();
@@ -1756,7 +1758,7 @@ void TstRace::records_keepOnlyTheBestAndSurviveAReload()
     QTemporaryDir directory;
     CourseRecords::setDirectoryForTesting(directory.path());
     CourseRecords records = CourseRecords::load(QStringLiteral("mont-royal"));
-    QVERIFY(!records.best());
+    QVERIFY(!records.hasRides());
     const QDateTime when(QDate(2026, 12, 3), QTime(18, 0));
     QVERIFY(records.offerRide({3600.0, when, 13600.0, {0.0f, 5.0f, 11.0f}}));
     QVERIFY(!records.offerRide({3700.0, when, 13600.0, {0.0f}}));
@@ -1766,10 +1768,10 @@ void TstRace::records_keepOnlyTheBestAndSurviveAReload()
     QVERIFY(records.save());
 
     const CourseRecords reloaded = CourseRecords::load(QStringLiteral("mont-royal"));
-    QVERIFY(reloaded.best());
-    QCOMPARE(reloaded.best()->seconds, 3600.0);
-    QCOMPARE(reloaded.best()->track, (QVector<float>{0.0f, 5.0f, 11.0f}));
-    QCOMPARE(reloaded.best()->date, when);
+    QVERIFY(reloaded.bestOn(13600.0));
+    QCOMPARE(reloaded.bestOn(13600.0)->seconds, 3600.0);
+    QCOMPARE(reloaded.bestOn(13600.0)->track, (QVector<float>{0.0f, 5.0f, 11.0f}));
+    QCOMPARE(reloaded.bestOn(13600.0)->date, when);
     QCOMPARE(reloaded.climb(QStringLiteral("Camillien-Houde"))->seconds, 290.0);
     QCOMPARE(reloaded.climb(QStringLiteral("Camillien-Houde"))->track, (QVector<float>{0.0f, 5.0f, 9.5f}));
     QVERIFY(reloaded.climbOn(QStringLiteral("Camillien-Houde"), 1680.0));
@@ -1778,6 +1780,43 @@ void TstRace::records_keepOnlyTheBestAndSurviveAReload()
     QVERIFY(reloaded.bestOn(13600.0));
     QVERIFY(!reloaded.bestOn(13700.0));
     CourseRecords::setDirectoryForTesting(QString());
+}
+
+void TstRace::records_keepABestForEachNumberOfLaps()
+{
+    QTemporaryDir directory;
+    CourseRecords::setDirectoryForTesting(directory.path());
+    const QDateTime when(QDate(2026, 12, 10), QTime(18, 0));
+    // An older file: one best, no laps, its track ending after two 5 km laps.
+    {
+        QFile file(directory.filePath(QStringLiteral("loop.json")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version":1,"best":{"seconds":1800,"date":"2026-12-01T10:00:00","lapDistanceM":5000,"track":[0,5000,10000]}})");
+    }
+    CourseRecords records = CourseRecords::load(QStringLiteral("loop"));
+    QVERIFY(records.bestOn(5000.0, 2));
+    QVERIFY(!records.bestOn(5000.0, 3));
+    // Three laps is its own best, slower or not; two laps keeps its own.
+    QVERIFY(records.offerRide({2700.0, when, 5000.0, {0.0f}, 3}));
+    QVERIFY(!records.offerRide({1900.0, when, 5000.0, {0.0f}, 2}));
+    QVERIFY(records.save());
+    const CourseRecords reloaded = CourseRecords::load(QStringLiteral("loop"));
+    QCOMPARE(reloaded.bestOn(5000.0, 2)->seconds, 1800.0);
+    QCOMPARE(reloaded.bestOn(5000.0, 3)->seconds, 2700.0);
+    CourseRecords::setDirectoryForTesting(QString());
+}
+
+void TstRace::loopCourse_withLapsSetsItsLength()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("central-park"));
+    QVERIFY(course.isLoop());
+    const RaceCourse five = course.withLaps(5);
+    QCOMPARE(five.laps(), 5);
+    QCOMPARE(five.totalDistanceM(), 5 * course.lapDistanceM());
+    QCOMPARE(five.id(), course.id());
+    QCOMPARE(course.withLaps(0).laps(), 1);
+    const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));
+    QCOMPARE(alpe.withLaps(4).laps(), 1);
 }
 
 void TstRace::race_recordsYourTrackAndClimbTimes()

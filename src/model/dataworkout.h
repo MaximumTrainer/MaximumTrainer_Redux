@@ -34,6 +34,12 @@ public:
 
     void changeInterval(double timeStarted, double timeNow, int timePaused_msec, bool workoutOver, bool testInterval);
     void writeEndFile(double timeNow);
+    /// The ride so far as a complete FIT file at `path`; recording goes on.
+    bool writeSnapshot(const QString &path, double timeNow);
+    /// The file being recorded (getFitFilename() is empty until it is closed).
+    QString recordingFilename() { return fitCreator.getFilename(); }
+    /// From here the lap stats start over (the ride on after a finish).
+    void startNewLap();
     /// \a deviceTag (e.g. the power meter's name) is appended to the file name in
     /// brackets; \a subfolder is created under the History folder.
     void initFitFile(QString username, QString nameWorkout, QDateTime timeStarted, bool rowing = false,

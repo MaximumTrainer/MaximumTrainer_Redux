@@ -271,7 +271,7 @@ private:
     void showEvent(QShowEvent *event) override;
 
     void checkFitFileCreated();
-    void showPostWorkoutPanel();
+    void showPostWorkoutPanel(const QString &recordingPath = QString());
     void closeFitFiles(double timeElapsed_sec);
     void closeAndDeleteFitFile();
     void changeIntervalsDataWorkout(double, double, int, bool, bool);
@@ -525,6 +525,18 @@ private:
     QTime m_elapsedAtFinish;
     QElapsedTimer m_sinceFinish;          ///< riding on after the finish: the elapsed time keeps going
     QTimer *m_rideOnClockTimer = nullptr;
+    // Past the finish the activity stays open until the ride is saved (Save
+    // ride, End ride or closing the window): riding on is part of it.
+    bool m_finishUnsaved = false;
+    bool m_closeWhenUploaded = false;
+    double m_finishElapsedSec = 0.0;
+    QString m_finishSnapshotPath;
+    QTimer *m_rideOnRecordTimer = nullptr;
+    bool recordingSamples() const { return (!isWorkoutPaused && !isWorkoutOver) || m_finishUnsaved; }
+    void keepRecordingPastTheFinish();
+    void recordRideOnSecond();
+    void saveFinishedRide();
+    void fillFitFileFields(const QString &fitFilename);
     QTime timeInterval;
 
 

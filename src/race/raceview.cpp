@@ -1386,14 +1386,21 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     const double span = std::max(60.0, high - low);
     // The top strip is kept for the grade label, so it never covers the hill.
     const QRectF plot = area.adjusted(12, 30, -12, -10);
-    // The whole course; on an endless road, the lap (or the way) you are on.
+    // The whole road; on a loop (many laps would squeeze each into a
+    // sliver) or an endless road, the lap (or the way) you are on, the
+    // others shown where they are on theirs.
     double from = 0.0;
     double to = course.totalDistanceM();
-    if (m_workoutMode) {
-        const double legM = legDistanceM(course);
-        from = std::floor(std::max(0.0, you.distanceM) / legM) * legM;
+    const bool oneLeg = m_workoutMode || course.isLoop();
+    const double legM = m_workoutMode ? legDistanceM(course) : course.lapDistanceM();
+    if (oneLeg) {
+        double leg = std::floor(std::max(0.0, you.distanceM) / legM);
+        if (!m_workoutMode)
+            leg = std::min(leg, static_cast<double>(course.laps() - 1));
+        from = leg * legM;
         to = from + legM;
     }
+    auto onShownLeg = [&](double distance) { return oneLeg ? from + std::fmod(std::max(0.0, distance), legM) : distance; };
     const double total = to - from;
     auto toX = [&](double distance) { return plot.left() + plot.width() * std::clamp((distance - from) / total, 0.0, 1.0); };
     auto toY = [&](double elevation) { return plot.bottom() - plot.height() * (elevation - low) / span; };
@@ -1415,30 +1422,17 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     }
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    // Where each new lap starts: a dotted line and its number.
-    if (course.isLoop() && course.laps() > 1 && !m_workoutMode) {
-        QFont lapFont = font();
-        lapFont.setPointSizeF(font().pointSizeF() * 0.8);
-        painter.setFont(lapFont);
-        for (int lap = 1; lap < course.laps(); ++lap) {
-            const double x = toX(lap * course.lapDistanceM());
-            painter.setPen(QPen(QColor(0xe8, 0xec, 0xf1), 1, Qt::DotLine));
-            painter.drawLine(QPointF(x, plot.top() - 4), QPointF(x, plot.bottom()));
-            painter.setPen(QColor(0x9a, 0xa4, 0xb1));
-            painter.drawText(QRectF(x + 4, plot.top() - 4, 60, 14), Qt::AlignLeft | Qt::AlignTop, tr("Lap %1").arg(lap + 1));
-        }
-    }
-
     for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 1; --index) {
         const RaceSimulation::Rider &rider = m_race->riders().at(index);
-        const double distance = std::max(0.0, rider.distanceM);
+        const double distance = onShownLeg(rider.distanceM);
         if (distance < from || distance > to)
             continue;
         painter.setBrush(kRider);
         painter.setPen(QPen(cardColour, 1));
         painter.drawEllipse(QPointF(toX(distance), toY(course.elevationAt(distance)) - 2), 3.0, 3.0);
     }
-    const double yourDistance = std::max(0.0, you.distanceM);
+    // At the finish line itself, the end of the lap (not the start of the next).
+    const double yourDistance = oneLeg && you.distanceM >= to ? to : onShownLeg(you.distanceM);
     painter.setPen(QPen(kYou, 2));
     painter.drawLine(QPointF(toX(yourDistance), plot.top()), QPointF(toX(yourDistance), plot.bottom()));
     painter.setBrush(kYou);

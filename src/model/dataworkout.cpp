@@ -129,6 +129,26 @@ void DataWorkout::writeEndFile(double timeNow) {
                             nbLap);
 
 }
+bool DataWorkout::writeSnapshot(const QString &path, double timeNow) {
+    return fitCreator.writeSnapshot(path, timeNow, avgWorkoutSpeed, avgWorkoutCad, avgWorkoutPower, avgWorkoutHr,
+                                    maxWorkoutSpeed, maxWorkoutCad, maxWorkoutPower, maxWorkoutHr,
+                                    calories, normalizedPower, intensityFactor, trainingStressScore, nbLap);
+}
+void DataWorkout::startNewLap() {
+    avgIntervalHr = 0;
+    maxIntervalHr = 0;
+    nbPointsIntervalHr = 0;
+    avgIntervalCad = 0;
+    maxIntervalCad = 0;
+    nbPointsIntervalCad = 0;
+    avgIntervalSpeed = 0;
+    maxIntervalSpeed = 0;
+    nbPointsIntervalSpeed = 0;
+    avgIntervalPower = 0;
+    maxIntervalPower = 0;
+    nbPointsIntervalPower = 0;
+    lapCalories = 0;
+}
 QString DataWorkout::getFitFilename() {
 
     if (fitCreator.getFileIsComplete())
