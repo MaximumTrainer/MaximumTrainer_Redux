@@ -402,6 +402,7 @@ jobs:
     - name: Make test binaries executable
       run: |
         chmod +x build/tests/btle_tests \
+                 build/tests/btle_hub_wasm_tests \
                  build/tests/btle_api_tests \
                  build/tests/workout_io_tests \
                  build/tests/workout_activity_tests \
@@ -410,6 +411,9 @@ jobs:
 
     - name: BTLE unit tests
       run: ./build/tests/btle_tests -v2
+
+    - name: Web Bluetooth hub tests
+      run: ./build/tests/btle_hub_wasm_tests -v2
 
     - name: BLE API smoke test
       run: ./build/tests/btle_api_tests -v2

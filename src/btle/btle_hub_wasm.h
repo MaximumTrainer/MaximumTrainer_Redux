@@ -21,7 +21,7 @@ class BtleHubWasm : public QObject
 
 public:
     explicit BtleHubWasm(QObject *parent = nullptr);
-    ~BtleHubWasm();
+    ~BtleHubWasm() override;
 
     // Request BLE device selection (must be called from a user-initiated slot).
     void scanForDevice();
@@ -42,6 +42,9 @@ signals:
     void signal_speed(int userID, double speed);   // km/h
     void signal_power(int userID, int power);      // watts
     void signal_oxygen(int userID, double smo2Percent, double thbGdL);
+    /// FTMS Rower Data totals as the rower reports them (meters / strokes).
+    void signal_rowerDistance(int userID, int totalMeters);
+    void signal_rowerStrokeCount(int userID, int totalStrokes);
     /// Emitted when the connected device's Battery Service reports a level.
     /// \param sensorType  Human-readable sensor name ("Heart Rate", "Power", …)
     /// \param percentage  Battery level 0–100 (%)
@@ -82,6 +85,7 @@ private:
     void parseCscMeasurement(const QByteArray &data);
     void parsePowerMeasurement(const QByteArray &data);
     void parseFtmsIndoorBikeData(const QByteArray &data);
+    void parseFtmsRowerData(const QByteArray &data);
     void parseMoxyMeasurement(const QByteArray &data);
     void parseBatteryLevel(const QByteArray &data);
 
