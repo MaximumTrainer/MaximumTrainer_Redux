@@ -15,6 +15,7 @@ class QLabel;
 class QSpinBox;
 class QLineEdit;
 class QTreeWidget;
+class QTreeWidgetItem;
 
 /// The Courses tab: pick a real road and ride it against a field of bots.
 /// Your weight is shown for a check before starting, since it sets your
@@ -55,6 +56,10 @@ signals:
 
 private:
     void showBests();
+    /// A course's row: its laps, length and climbing, your best and time.
+    void showCourseRow(QTreeWidgetItem *item);
+    void showEstimate(QTreeWidgetItem *item);
+    void setLaps(QTreeWidgetItem *item, int laps);
 
     void showWorkoutChoice();
 
@@ -71,6 +76,7 @@ private:
     int m_ftpWatts = 0;
     double m_bikeKg = 0.0;
     double m_cda = 0.0;
+    double m_weightKg = 0.0;
     QSpinBox *m_botCount = nullptr;
     QDoubleSpinBox *m_minWattsPerKg = nullptr;
     QDoubleSpinBox *m_maxWattsPerKg = nullptr;
