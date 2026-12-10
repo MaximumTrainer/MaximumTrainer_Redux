@@ -22,6 +22,7 @@ class DialogConfig;
 class QtMediaPlayer;
 class QListWidgetItem;
 class QVBoxLayout;
+class QGroupBox;
 
 /// The Settings tab: every option of the app in one place, applied as soon as
 /// it changes. The ride pages are the in-ride panel's own pages (DialogConfig).
@@ -88,6 +89,11 @@ private:
                     const QList<QWidget *> &widgets, bool lastFillsPage = false);
     void addGroupTitle(const QString &title);
     QWidget *createAccountPage();
+    /// Concept2 Logbook link (rowing mode, desktop, only when the build has a client id).
+    QWidget *createConcept2Group();
+    void refreshConcept2Group();
+    void connectConcept2();
+    void disconnectConcept2();
     QWidget *createSensorAlertsGroup();
     QWidget *createHelpPage();
     QWidget *createFoldersGroup();
@@ -106,6 +112,11 @@ private:
     DialogConfig *m_rideConfig = nullptr;   // owns the ride pages' controls
     QtMediaPlayer *m_radioPlayer = nullptr;
     QPushButton *m_logoutButton = nullptr;
+    QGroupBox *m_concept2Group = nullptr;
+    QLabel *m_concept2Status = nullptr;
+    QPushButton *m_concept2Connect = nullptr;
+    QPushButton *m_concept2Disconnect = nullptr;
+    bool m_concept2Linking = false;
     QCheckBox *m_dropoutEnabled = nullptr;
     QSpinBox *m_dropoutTimeout = nullptr;
     QSpinBox *m_batteryThreshold = nullptr;

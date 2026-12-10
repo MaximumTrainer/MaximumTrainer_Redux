@@ -1,0 +1,14 @@
+name            = "mt-concept2-token"
+main            = "worker.js"
+compatibility_date = "2026-11-17"
+
+[vars]
+# log-dev.concept2.com while the Concept2 application awaits approval.
+CONCEPT2_HOST = "log.concept2.com"
+
+# CONCEPT2_CLIENT_ID and CONCEPT2_CLIENT_SECRET are set as worker secrets by
+# .github/workflows/deploy-concept2-proxy.yml — never put them here.
+#
+# Token endpoint once deployed:
+#   https://mt-concept2-token.<account-subdomain>.workers.dev/concept2/oauth/token
+# (the app's default in src/persistence/db/concept2_client.cpp).

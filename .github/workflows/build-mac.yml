@@ -144,6 +144,7 @@ jobs:
           -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
       env:
         INTERVALS_OAUTH_CLIENT_ID: ${{ secrets.INTERVALS_OAUTH_CLIENT_ID }}
+        CONCEPT2_CLIENT_ID: ${{ vars.CONCEPT2_CLIENT_ID }}
 
     - name: Build app and test suites
       run: |

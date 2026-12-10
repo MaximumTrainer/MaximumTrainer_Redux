@@ -25,6 +25,8 @@
 #include "extrequest.h"
 #include "strava_oauth_flow.h"
 #include "strava_service.h"
+#include "concept2_client.h"
+#include "concept2_oauth_flow.h"
 #include "xmlutil.h"
 #include "logger.h"
 #include "apptheme.h"
@@ -142,7 +144,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     addGroupTitle(tr("YOU"));
     addSection(Section::Profile, QStringLiteral(":/image/icon/user"), tr("Profile"), {profilePage});
     addSection(Section::Accounts, QStringLiteral(":/image/icon/intervals"), tr("Accounts"),
-               {intervalsPage, stravaPage, createAccountPage()});
+               {intervalsPage, stravaPage, createConcept2Group(), createAccountPage()});
     addGroupTitle(tr("RIDE"));
     addSection(Section::Ride, QStringLiteral(":/image/icon/workoutMan"), tr("Start && alerts"),
                {ride.at(DialogConfig::GeneralPage), createSensorAlertsGroup()});
@@ -385,6 +387,87 @@ QWidget *SettingsPage::createAccountPage()
     return page;
 }
 
+QWidget *SettingsPage::createConcept2Group()
+{
+    m_concept2Group = new QGroupBox(tr("Concept2 Logbook"));
+    m_concept2Group->setObjectName(QStringLiteral("groupBox_concept2"));
+    auto *layout = new QHBoxLayout(m_concept2Group);
+    m_concept2Status = new QLabel(m_concept2Group);
+    m_concept2Connect = new QPushButton(tr("Connect Concept2 Logbook"), m_concept2Group);
+    m_concept2Connect->setObjectName(QStringLiteral("concept2Connect"));
+    m_concept2Disconnect = new QPushButton(tr("Disconnect"), m_concept2Group);
+    m_concept2Disconnect->setObjectName(QStringLiteral("concept2Disconnect"));
+    layout->addWidget(m_concept2Connect);
+    layout->addWidget(m_concept2Status);
+    layout->addWidget(m_concept2Disconnect);
+    layout->addStretch(1);
+    connect(m_concept2Connect, &QPushButton::clicked, this, &SettingsPage::connectConcept2);
+    connect(m_concept2Disconnect, &QPushButton::clicked, this, &SettingsPage::disconnectConcept2);
+    refreshConcept2Group();
+    return m_concept2Group;
+}
+
+void SettingsPage::refreshConcept2Group()
+{
+    if (!m_concept2Group)
+        return;
+#ifdef GC_WASM_BUILD
+    const bool available = false;
+#else
+    const bool available = Concept2::configured() && account && account->rowing_mode;
+#endif
+    m_concept2Group->setVisible(available);
+    if (!available)
+        return;
+
+    const bool linked = Concept2::loadTokens().isLinked();
+    const QString userName = Concept2::loadUserName();
+    m_concept2Connect->setVisible(!linked);
+    m_concept2Connect->setEnabled(!m_concept2Linking);
+    m_concept2Disconnect->setVisible(linked);
+    if (m_concept2Linking)
+        m_concept2Status->setText(tr("Finish signing in in your browser…"));
+    else if (linked)
+        m_concept2Status->setText(userName.isEmpty() ? tr("Connected.") : tr("Connected as %1.").arg(userName));
+    else
+        m_concept2Status->setText(tr("Upload finished rows to your Logbook."));
+}
+
+void SettingsPage::connectConcept2()
+{
+    auto *network = qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>();
+    if (!network || m_concept2Linking)
+        return;
+    auto *client = new Concept2Client(network, this);
+    auto *flow = new Concept2OAuthFlow(client, this);
+    connect(flow, &Concept2OAuthFlow::finished, this, [this, flow, client](bool linked, const QString &detail) {
+        m_concept2Linking = false;
+        flow->deleteLater();
+        client->deleteLater();
+        if (!linked) {
+            Concept2::clearCredentials();
+            AsyncDialogs::warning(this, tr("Concept2 Logbook"), detail);
+        }
+        refreshConcept2Group();
+    });
+    if (!flow->start()) {
+        flow->deleteLater();
+        client->deleteLater();
+        AsyncDialogs::warning(this, tr("Concept2 Logbook"),
+                              tr("Could not start the Concept2 sign-in: port %1 on this computer is in use. "
+                                 "Close the program using it and try again.").arg(Concept2::kRedirectPort));
+        return;
+    }
+    m_concept2Linking = true;
+    refreshConcept2Group();
+}
+
+void SettingsPage::disconnectConcept2()
+{
+    Concept2::clearCredentials();
+    refreshConcept2Group();
+}
+
 QWidget *SettingsPage::createSensorAlertsGroup()
 {
     auto *page = new QWidget();
@@ -521,8 +604,10 @@ void SettingsPage::apply() {
     account->force_workout_window_on_top = ui->checkBox_forceOnTop->isChecked();
     const bool rowingWas = account->rowing_mode;
     account->rowing_mode = ui->checkBox_rowingMode->isChecked();
-    if (rowingWas != account->rowing_mode)
+    if (rowingWas != account->rowing_mode) {
+        refreshConcept2Group();
         emit rowingModeChanged();
+    }
 
     // Athlete profile (FTP / LTHR / weight) — persist locally and notify the
     // main window so dependent metrics (zones, workout targets) recompute.
