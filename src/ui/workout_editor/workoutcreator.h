@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <QItemSelection>
 #include <QMenu>
+
+class QComboBox;
 #include "intervaltablemodel.h"
 #include "repeatwidget.h"
 #include "interval.h"
@@ -27,6 +29,7 @@ public:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 
 
@@ -68,6 +71,7 @@ private slots:
 
     void deletedRepeatWidget(int id);
     void updatedRepeatWidget(int id);
+    void onActivityChanged(int index);
 
 
 
@@ -78,6 +82,10 @@ private :
     void restoreRepeatWidgetInterface();
     void ajustRepeatWidgetPosition();
     void distributeColumnWidths();
+    void setActivity(Workout::Activity activity);
+    /// The Cycling / Rowing choice is part of Rowing mode (Beta): shown when
+    /// the mode is on, or when the workout being edited is a rowing one.
+    void updateActivityVisibility();
 
 
 
@@ -95,6 +103,7 @@ private:
     int totalWidthColumms;
     int widthLast2Column;
     QMenu *contextMenu;
+    QComboBox *comboBoxActivity = nullptr;
     QAction *actionDelete;
     QAction *actionCopy;
     QAction *actionRepeat;

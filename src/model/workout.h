@@ -26,6 +26,21 @@ public:
 
     QString getTypeToString() const;
 
+    /// What the workout is for. Saved in .workout files as <Activity>; files
+    /// without it are cycling. Interval cadence targets are rpm for cycling
+    /// and stroke rate (spm) for rowing.
+    enum class Activity
+    {
+        Cycling,
+        Rowing,
+    };
+    static constexpr int kRowingSpmMin = 10;
+    static constexpr int kRowingSpmMax = 50;
+    static QString activityToXml(Activity activity);
+    static Activity activityFromXml(const QString &text);
+    /// "rpm" or "spm".
+    static QString cadenceUnit(Activity activity);
+
 
     enum WORKOUT_NAME
     {
@@ -101,6 +116,14 @@ public:
     void setType(Type type) {
         this->type = type;
     }
+    Activity getActivity() const { return activity; }
+    void setActivity(Activity activity) { this->activity = activity; }
+    bool hasCadenceTargets() const;
+
+    /// The workout as the player runs it in the app's current mode. In Rowing
+    /// mode a cycling workout's rpm targets mean nothing against stroke rate,
+    /// so they are dropped (power targets stay); \a cadenceTargetsDropped says so.
+    Workout forPlayerMode(bool rowingMode, bool *cadenceTargetsDropped = nullptr) const;
 
 
 private :
@@ -116,6 +139,7 @@ private :
     QString createdBy;
     QString description;
     Type type;
+    Activity activity = Activity::Cycling;
     QString plan;
     double maxPowerPourcent;
     QTime durationQTime;

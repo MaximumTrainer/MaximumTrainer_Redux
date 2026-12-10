@@ -263,6 +263,9 @@ private slots:
 
 private:
     bool m_simulatedDataNotice = false;
+    /// Cycling workout in Rowing mode (rpm targets dropped), or a rowing
+    /// workout ridden in cycling mode: said on the graph until the start.
+    QString m_activityNotice;
     class SensorStatusStrip *m_sensorStrip = nullptr;
     double m_lastPowerTargetPct = 0.0;
     int m_lastPowerTargetRange = 0;

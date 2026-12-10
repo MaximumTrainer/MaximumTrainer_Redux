@@ -297,6 +297,7 @@ Workout XmlUtil::parseSingleWorkoutXml(QString filePath) {
     QString creator;
     QString plan = "-";
     Workout::Type type = Workout::Type::T_INTERVAL;
+    Workout::Activity activity = Workout::Activity::Cycling;
     QString name = parseFileNameFromPath(filePath);
 
 
@@ -333,6 +334,9 @@ Workout XmlUtil::parseSingleWorkoutXml(QString filePath) {
             else if(xml.name() == QLatin1String("Type")) {
                 type = static_cast<Workout::Type>(xml.readElementText().toInt());
             }
+            else if(xml.name() == QLatin1String("Activity")) {
+                activity = Workout::activityFromXml(xml.readElementText());
+            }
             /// --------------------------------- Parse Interval -------------------------------------------------
             else if(xml.name() == QLatin1String("Interval")) {
                 Interval interval = parseInterval(xml);
@@ -350,6 +354,7 @@ Workout XmlUtil::parseSingleWorkoutXml(QString filePath) {
 
     workout =  Workout(filePath, Workout::WORKOUT_NAME::USER_MADE, lstIntervalSource, lstRepeat,
                        name, creator, description, plan, type );
+    workout.setActivity(activity);
     return workout;
 }
 
@@ -551,6 +556,7 @@ bool XmlUtil::createWorkoutXml(Workout workout, QString destinationPath) {
         stream.writeTextElement("Author", workout.getCreatedBy());
         stream.writeTextElement("Description", workout.getDescription());
         stream.writeTextElement("Type", QString::number(workout.getType()) );   // 0=Tempo, 1=Endurance, 2=Test, 3=Other
+        stream.writeTextElement("Activity", Workout::activityToXml(workout.getActivity()));
 
 
         ///---------------------- INTERVALS -----------------------------
