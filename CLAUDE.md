@@ -81,6 +81,9 @@ gh pr create --repo MaximumTrainer/MaximumTrainer_Redux \
 - Pushing to an upstream branch triggers the full cross-platform `build.yml`
   immediately (`on: push: branches: ["**"]`); superseded runs auto-cancel.
 - **Prune merged branches** off the shared repo: `git push origin --delete <branch>`.
+- **Versions:** every green master push is released with the patch bumped (`build.yml` `compute_version`).
+  For a minor or major release set `.github/release-version` (e.g. `1.1.0`): the next master build takes
+  that version and later ones count on from it.
 
 **Gotchas learned the hard way:**
 - **`gh pr edit` / `gh pr create` may print a GraphQL error** about "Projects

@@ -75,6 +75,16 @@ jobs:
         patch=$(echo "$version" | cut -d. -f3)
         patch=$((patch + 1))
         new_tag="v${major}.${minor}.${patch}"
+        # .github/release-version raises the floor for a minor or major release:
+        # set it to 1.0.0 (or 1.1.0) and the next master build is that version,
+        # later ones counting on from it (1.0.1, 1.0.2, ...).
+        if [ -f .github/release-version ]; then
+          floor="v$(tr -d '[:space:]' < .github/release-version)"
+          highest=$(printf '%s\n%s\n' "$floor" "$new_tag" | sort -V | tail -n1)
+          if [ "$highest" = "$floor" ] && ! git rev-parse -q --verify "refs/tags/$floor" >/dev/null; then
+            new_tag="$floor"
+          fi
+        fi
         echo "New tag: $new_tag"
         echo "new_tag=$new_tag" >> "$GITHUB_OUTPUT"
 
