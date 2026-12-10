@@ -148,6 +148,13 @@ mt_add_test(strava_tests
     QT Network
     INCLUDES "${TST}/strava" "${SRC}/persistence/db" "${SRC}/app")
 
+mt_add_test(concept2_tests
+    SOURCES ${LOGGER} "${SRC}/persistence/db/concept2_client.cpp"
+        concept2/memory_credential_store.cpp concept2/concept2_mock_network.h concept2/tst_concept2_auth.cpp
+    QT Network
+    INCLUDES "${TST}/concept2" "${SRC}/persistence/db" "${SRC}/app"
+    DEFINES CONCEPT2_CLIENT_ID="mt-test-client")
+
 if(TARGET Qt6::WebSockets)
 mt_add_test(group_tests
     SOURCES "${SRC}/group/groupprotocol.cpp" "${SRC}/group/groupsession.cpp"

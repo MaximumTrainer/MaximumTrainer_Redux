@@ -194,6 +194,11 @@ namespace Group {
 inline const SettingKey<QString> RelayUrl {"group_relay_url", QString()};
 } // namespace Group
 
+namespace Concept2 {
+inline constexpr SettingKey<qlonglong> TokenExpiresAt {"concept2/token_expires_at", 0};
+inline const SettingKey<QString>       UserName       {"concept2/user_name",        QString()};
+} // namespace Concept2
+
 namespace Courses {
 /// The bot field last chosen on the Courses page.
 inline constexpr SettingKey<int>    Bots          {"courses/bots",            20};

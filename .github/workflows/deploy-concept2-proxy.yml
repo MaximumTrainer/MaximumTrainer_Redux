@@ -1,0 +1,88 @@
+name: Deploy concept2-token-proxy Worker
+
+on:
+  push:
+    paths:
+      - 'workers/concept2-token-proxy/**'
+      - '.github/workflows/deploy-concept2-proxy.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Worker unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node --test workers/concept2-token-proxy/test/worker.test.mjs
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: test
+    # Branch pushes only run the tests; master (or a manual/heal run) deploys.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Deploy worker
+        id: deploy
+        working-directory: workers/concept2-token-proxy
+        run: |
+          DEPLOY_OUTPUT=$(npx wrangler deploy --config wrangler.toml 2>&1)
+          echo "$DEPLOY_OUTPUT"
+          WORKER_URL=$(echo "$DEPLOY_OUTPUT" | grep -oE 'https://[^[:space:]]+\.workers\.dev' | head -n1)
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Install Concept2 client credentials on the worker
+        id: secrets
+        working-directory: workers/concept2-token-proxy
+        run: |
+          if [ -z "$CONCEPT2_CLIENT_ID" ] || [ -z "$CONCEPT2_CLIENT_SECRET" ]; then
+            echo "CONCEPT2_CLIENT_ID / CONCEPT2_CLIENT_SECRET not configured — the worker"
+            echo "answers worker_misconfigured until the Concept2 application is registered."
+            echo "installed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$CONCEPT2_CLIENT_ID" | npx wrangler secret put CONCEPT2_CLIENT_ID --config wrangler.toml
+          printf '%s' "$CONCEPT2_CLIENT_SECRET" | npx wrangler secret put CONCEPT2_CLIENT_SECRET --config wrangler.toml
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONCEPT2_CLIENT_ID: ${{ secrets.CONCEPT2_CLIENT_ID }}
+          CONCEPT2_CLIENT_SECRET: ${{ secrets.CONCEPT2_CLIENT_SECRET }}
+
+      # Without credentials the worker must answer worker_misconfigured (JSON);
+      # with them, a bogus code must come back from Concept2 as a 4xx JSON error.
+      # An empty 404 / HTML page means the worker is not deployed.
+      - name: Verify deployed worker
+        run: |
+          WORKER_URL="${{ steps.deploy.outputs.worker_url }}"
+          if [ -z "$WORKER_URL" ]; then
+            echo "Could not determine worker URL from wrangler output"; exit 1
+          fi
+          STATUS=$(curl -s --compressed -o /tmp/body -w '%{http_code}' -X POST "$WORKER_URL/concept2/oauth/token" \
+            -H 'X-MT-Client: desktop' \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'grant_type=authorization_code&code=ci-verify&redirect_uri=http://localhost:47219/concept2/callback')
+          echo "HTTP $STATUS — $(cat /tmp/body)"
+          case "$(cat /tmp/body)" in \{*) ;; *) echo "FAIL — expected a JSON body"; exit 1 ;; esac
+          if [ "${{ steps.secrets.outputs.installed }}" = "true" ]; then
+            case "$STATUS" in 4??) ;; *) echo "FAIL — expected Concept2 to reject the bogus code"; exit 1 ;; esac
+            if [ "$STATUS" = "401" ]; then echo "FAIL — Concept2 refused the client credentials"; exit 1; fi
+          fi

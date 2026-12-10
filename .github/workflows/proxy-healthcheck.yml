@@ -70,6 +70,34 @@ jobs:
     uses: ./.github/workflows/deploy-strava-proxy.yml
     secrets: inherit
 
+  check_concept2:
+    name: Probe Concept2 token worker
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outputs.healthy }}
+    steps:
+      - id: probe
+        run: |
+          URL="https://mt-concept2-token.intervals-login.workers.dev"
+          # A healthy worker answers JSON: Concept2's error for a bogus refresh
+          # token, or worker_misconfigured before the app is registered.
+          BODY=$(curl -s --compressed -m 25 -X POST "$URL/concept2/oauth/token" \
+            -H 'X-MT-Client: desktop' \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'grant_type=refresh_token&refresh_token=healthcheck')
+          echo "Response: $BODY"
+          case "$BODY" in
+            \{*) echo "healthy=true"  >> "$GITHUB_OUTPUT"; echo "Concept2 worker healthy" ;;
+            *)   echo "healthy=false" >> "$GITHUB_OUTPUT"; echo "Concept2 worker DOWN/clobbered — will redeploy" ;;
+          esac
+
+  heal_concept2:
+    name: Redeploy Concept2 worker (clobbered)
+    needs: check_concept2
+    if: needs.check_concept2.outputs.healthy == 'false'
+    uses: ./.github/workflows/deploy-concept2-proxy.yml
+    secrets: inherit
+
   check_group_relay:
     name: Probe group-workout relay
     runs-on: ubuntu-latest

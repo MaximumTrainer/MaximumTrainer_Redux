@@ -43,6 +43,7 @@ target_sources(mt_core PRIVATE
     persistence/db/intervalsicudao.cpp persistence/db/intervalsicuftpsync.cpp persistence/db/intervalsicuservice.cpp
     persistence/db/intervals_icu_api.cpp persistence/db/intervals_icu_oauth_flow.cpp
     persistence/db/strava_service.cpp persistence/db/strava_oauth_flow.cpp
+    persistence/db/concept2_client.cpp persistence/db/concept2_oauth_flow.cpp
     persistence/file/xmlutil.cpp persistence/file/fitactivitycreator.cpp persistence/file/fitworkoutwriter.cpp
     persistence/file/fitactivityreader.cpp persistence/file/fitactivitydetailreader.cpp
     persistence/file/importerworkout.cpp persistence/file/importerworkoutzwo.cpp
@@ -153,8 +154,11 @@ endif()
 
 target_include_directories(mt_core PUBLIC ${MT_INCLUDE_DIRS} "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(mt_core PROPERTIES AUTORCC ON AUTOUIC_SEARCH_PATHS "${MT_INCLUDE_DIRS}")
+# Concept2 Logbook application id; empty leaves the Logbook option hidden.
+set(CONCEPT2_CLIENT_ID "$ENV{CONCEPT2_CLIENT_ID}" CACHE STRING "Concept2 Logbook OAuth client id")
 target_compile_definitions(mt_core PUBLIC
-    INTERVALS_OAUTH_CLIENT_ID="${INTERVALS_OAUTH_CLIENT_ID}")
+    INTERVALS_OAUTH_CLIENT_ID="${INTERVALS_OAUTH_CLIENT_ID}"
+    CONCEPT2_CLIENT_ID="${CONCEPT2_CLIENT_ID}")
 mt_set_warnings(mt_core)
 
 target_link_libraries(mt_core PUBLIC
