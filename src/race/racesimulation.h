@@ -38,6 +38,7 @@ public:
     struct Rider {
         QString name;
         bool isYou = false;
+        bool isRival = false;          // RaceBot::isRival()
         double riderKg = 75.0;         // body weight, for W/kg
         double ftpWattsPerKg = 0.0;    // a bot's steady W/kg; yours comes from your profile
         double massKg = 83.0;          // rider plus bike, for the physics

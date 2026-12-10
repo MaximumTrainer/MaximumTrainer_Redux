@@ -39,6 +39,7 @@ using RaceColours::kRoad;
 using RaceColours::kSprint;
 using RaceColours::kYou;
 const QColor kJersey(0x5f, 0x86, 0xcc);   // darker than the top view's dots, to read on the road
+const QColor kRivalJersey(0xc4, 0x3c, 0x3c);
 const QColor kSkyTop(0x4a, 0x7f, 0xbf);
 const QColor kSkyHorizon(0xb8, 0xd4, 0xec);
 const QColor kGrassNear(0x4f, 0x8a, 0x3c);
@@ -3770,7 +3771,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                             static_cast<float>(-along.y())).normalized();
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
         RiderLook look;
-        look.jersey = rider.isYou ? kYou : kJersey;
+        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : kJersey;
         look.number = positionOf.at(index);
         look.rider = index;
         look.you = rider.isYou;

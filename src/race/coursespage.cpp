@@ -370,11 +370,32 @@ CoursesPage::CoursesPage(QWidget *parent)
     };
     m_minWattsPerKg = wattsPerKgBox(QStringLiteral("coursesMinWkg"), AppSettings::read(settings, Keys::MinWattsPerKg));
     m_maxWattsPerKg = wattsPerKgBox(QStringLiteral("coursesMaxWkg"), AppSettings::read(settings, Keys::MaxWattsPerKg));
+    m_customRange = new QWidget(this);
+    auto *customRow = new QHBoxLayout(m_customRange);
+    customRow->setContentsMargins(0, 0, 0, 0);
+    customRow->addWidget(m_minWattsPerKg);
+    customRow->addWidget(new QLabel(tr("to"), this));
+    customRow->addWidget(m_maxWattsPerKg);
+    m_field = new QComboBox(this);
+    m_field->setObjectName(QStringLiteral("coursesField"));
+    m_field->addItem(tr("Around my level"), QStringLiteral("level"));
+    m_field->addItem(tr("Stronger than me"), QStringLiteral("stronger"));
+    m_field->addItem(tr("Easier than me"), QStringLiteral("easier"));
+    m_field->addItem(tr("Custom"), QStringLiteral("custom"));
+    m_field->setToolTip(tr("How strong the bots are, from your FTP and weight. A group always rides at your level for you to follow."));
+    m_field->setCurrentIndex(std::max(0, m_field->findData(AppSettings::read(settings, Keys::Field))));
+    m_fieldRange = new QLabel(this);
+    m_fieldRange->setObjectName(QStringLiteral("coursesFieldRange"));
     auto *rangeRow = new QHBoxLayout();
-    rangeRow->addWidget(m_minWattsPerKg);
-    rangeRow->addWidget(new QLabel(tr("to"), this));
-    rangeRow->addWidget(m_maxWattsPerKg);
+    rangeRow->addWidget(m_field);
+    rangeRow->addWidget(m_fieldRange);
+    rangeRow->addWidget(m_customRange);
     rangeRow->addStretch(1);
+    m_rival = new QCheckBox(tr("Add a rival"), this);
+    m_rival->setObjectName(QStringLiteral("coursesRival"));
+    m_rival->setToolTip(tr("A bot with your FTP and your weight who rides to stay with you: "
+                           "it answers your attacks until it runs out of punch, and sprints for the line."));
+    m_rival->setChecked(AppSettings::read(settings, Keys::Rival));
     m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
     m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
     m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
@@ -389,6 +410,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     auto *countRow = new QHBoxLayout();
     countRow->addWidget(m_botCount);
     countRow->addSpacing(16);
+    countRow->addWidget(m_rival);
+    countRow->addSpacing(16);
     countRow->addWidget(m_botsFollowWorkout);
     countRow->addStretch(1);
     auto *botsBox = new QGroupBox(tr("Bots"), this);
@@ -396,6 +419,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     auto *botsForm = new QFormLayout(botsBox);
     botsForm->addRow(tr("How many"), countRow);
     botsForm->addRow(tr("Strength"), rangeRow);
+    connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
+    showField();
     auto *botsBoxRow = new QHBoxLayout();
     botsBoxRow->addWidget(botsBox);
     botsBoxRow->addStretch(1);
@@ -461,15 +486,40 @@ CoursesPage::CoursesPage(QWidget *parent)
         const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
         if (row < 0 || row >= m_courses.size())
             return;
-        const RaceBot::FieldSettings bots{m_botCount->value(), m_minWattsPerKg->value(), m_maxWattsPerKg->value(),
-                                          m_botsFollowWorkout->isChecked()};
+        const RaceBot::FieldSettings bots = fieldSettings();
         QSettings settings;
         AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
-        AppSettings::write(settings, SettingKeys::Courses::Bots, bots.count);
-        AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, bots.minWattsPerKg);
-        AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, bots.maxWattsPerKg);
+        AppSettings::write(settings, SettingKeys::Courses::Bots, m_botCount->value());
+        AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
+        AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
+        AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
+        AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
         emit rideRequested(m_courses.at(row), bots);
     });
+}
+
+double CoursesPage::yourWattsPerKg() const
+{
+    return m_ftpWatts > 0 && m_weightKg > 0.0 ? m_ftpWatts / m_weightKg : 0.0;
+}
+
+RaceBot::FieldSettings CoursesPage::fieldSettings() const
+{
+    RaceBot::FieldSettings field = RaceBot::fieldFor(m_field->currentData().toString(), yourWattsPerKg(), m_minWattsPerKg->value(),
+                                            m_maxWattsPerKg->value());
+    field.count = m_botCount->value();
+    field.followWorkout = m_botsFollowWorkout->isChecked();
+    field.rival = m_rival->isChecked();
+    return field;
+}
+
+void CoursesPage::showField()
+{
+    const bool custom = m_field->currentData().toString() == QLatin1String("custom");
+    m_customRange->setVisible(custom);
+    m_fieldRange->setVisible(!custom);
+    const RaceBot::FieldSettings field = fieldSettings();
+    m_fieldRange->setText(tr("%1 to %2 W/kg").arg(field.minWattsPerKg, 0, 'f', 1).arg(field.maxWattsPerKg, 0, 'f', 1));
 }
 
 double CoursesPage::estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda)
@@ -489,6 +539,8 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
     m_weightKg = weightKg;
     m_bikeKg = bikeKg;
     m_cda = cda;
+    if (m_field)
+        showField();
     m_weightEdit->setVisible(!fromIntervals);
     if (!fromIntervals) {
         const QSignalBlocker quiet(m_weightEdit);

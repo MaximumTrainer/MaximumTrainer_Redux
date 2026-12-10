@@ -41,6 +41,8 @@ public:
     void setProfile(int ftpWatts, double weightKg, double bikeKg, double cda, bool fromIntervals);
     /// Your time riding \a course alone at \a watts.
     static double estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda);
+    /// The bots as the page has them set.
+    RaceBot::FieldSettings fieldSettings() const;
 
     /// The workouts offered under "Workout" (by name, in this order).
     void setWorkoutNames(const QStringList &names);
@@ -81,6 +83,12 @@ private:
     QDoubleSpinBox *m_minWattsPerKg = nullptr;
     QDoubleSpinBox *m_maxWattsPerKg = nullptr;
     QCheckBox *m_botsFollowWorkout = nullptr;
+    QComboBox *m_field = nullptr;
+    QLabel *m_fieldRange = nullptr;
+    QWidget *m_customRange = nullptr;
+    QCheckBox *m_rival = nullptr;
+    double yourWattsPerKg() const;
+    void showField();
 };
 
 #endif // COURSESPAGE_H
