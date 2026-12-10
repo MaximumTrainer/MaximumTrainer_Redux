@@ -469,7 +469,8 @@ TreeKind treesFor(Cover cover, double elevationM)
     switch (cover) {
     case Cover::Forest: return TreeKind{3, 0.8, 36.0, 7.0, 7.0, 0.5 * mountain};
     case Cover::Conifer: return TreeKind{3, 0.85, 36.0, 8.0, 9.0, 1.0};
-    case Cover::Park: return TreeKind{2, 0.45, 30.0, 6.0, 8.0, 0.0};
+    // A park drive runs between rows of big trees, its lawns further off.
+    case Cover::Park: return TreeKind{3, 0.6, 26.0, 8.0, 9.0, 0.0};
     case Cover::Scrub: return TreeKind{2, 0.5, 30.0, 1.2, 2.0, 0.3};
     case Cover::Meadow: return TreeKind{1, 0.12, 30.0, 5.0, 6.0, mountain};
     case Cover::Farmland:
@@ -2121,8 +2122,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double treeRiseNorth = land->heightAt(treeMap + QPointF(0.0, kTreeProbeM)) - land->heightAt(treeMap - QPointF(0.0, kTreeProbeM));
                 if (std::hypot(treeRiseEast, treeRiseNorth) / (2.0 * kTreeProbeM) > kSteepestTree)
                     continue;
-                constexpr double kMappedTreeReachM = 25.0;
-                if (land->nearMappedTree(treeMap, kMappedTreeReachM))
+                // Where the map has every tree (Paris's street-tree survey) the
+                // ones grown here step aside for it; where it has a few (some
+                // 600 of Central Park's 18,000) they only keep off their crowns.
+                constexpr int kSurveyedTrees = 4;
+                const bool surveyed = land->mappedTreesNear(treeMap, 40.0, kSurveyedTrees) >= kSurveyedTrees;
+                if (land->nearMappedTree(treeMap, surveyed ? 25.0 : 6.0))
                     continue;
                 const bool conifer = scatter(key, 6) < kind.coniferShare;
                 const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
