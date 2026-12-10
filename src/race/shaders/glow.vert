@@ -9,7 +9,6 @@ layout(location = 1) out float vStrength;
 #include "frame.glsl"
 
 const float kGlowRangeM = 450.0;
-const float kLampHeadM = 4.55;   // the lamp's glass (GpuShapes::prop)
 
 // The glow round a street lamp after dark: a square facing you, a couple
 // of metres across near by and never smaller than a few pixels far off.
@@ -23,8 +22,7 @@ void main()
         vStrength = 0.0;
         return;
     }
-    float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z) + kLampHeadM;
-    vec3 head = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
+    vec3 head = lampHead(vec4(prop.xyz, 1.0));
     float radius = max(1.4, distance * frame.props.y * 7.0);
     vec3 world = head + frame.cameraRight.xyz * position.x * radius + frame.cameraUp.xyz * position.y * radius;
     gl_Position = frame.viewProjection * vec4(world, 1.0);
