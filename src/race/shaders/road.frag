@@ -2,6 +2,7 @@
 layout(location = 0) in vec4 vColour;
 layout(location = 1) in vec2 vMap;
 layout(location = 2) in vec4 vSunMap;
+layout(location = 3) in vec3 vWorld;
 layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D cover;
 layout(binding = 3) uniform sampler2D coverNormals;
@@ -10,6 +11,7 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "noise.glsl"
 #include "ground.glsl"
 #include "toon.glsl"
+#include "mirror.glsl"
 
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
 // 253 paving, below that the verge, which takes the ground's own cover and
@@ -61,25 +63,41 @@ void main()
         float wearShown = 1.0 - smoothstep(0.05, 0.3, pixelM);
         colour = mix(colour, colour * vec3(0.6, 0.6, 0.62), wear * wearShown * 0.6);
     }
-    float awayM = length(vMap - frame.originEye.zw);
-    // A wet road: darker, with the sky in it, most in the puddles and where
-    // it is seen at a slant; the verge only darker.
+    // A wet road: darker, the world mirrored in it (sharp in the puddles,
+    // smeared on the film over the asphalt), most where it is seen at a
+    // slant; the rain landing in rings; the verge only darker.
     float wet = frame.weather.x;
+    vec3 mirrored = vec3(0.0);
+    float reflectance = 0.0;
     if (wet > 0.0) {
         if (kind > 252.5) {
-            float away = length(vMap - frame.originEye.zw);
             float puddle = paintedStep(0.74, valueNoise(vMap / vec2(1.4, 2.6) + 77.0)) * (1.0 - smoothstep(0.3, 2.0, pixelM));
-            float sheen = mix(0.08 + 0.2 * smoothstep(8.0, 150.0, away), 0.45, puddle);
-            colour = mix(colour * 0.68, frame.skyHorizon.rgb * 0.72, sheen * wet);
+            colour *= mix(1.0, mix(0.68, 0.5, puddle), wet);
             shadowed *= 1.0 - 0.5 * puddle * wet;
-            // The rain landing: rings spreading in the puddles, small
-            // splashes on the rest of the road.
             float hits = max(rainHits(vMap, 0.55, pixelM, frame.wind.x) * puddle,
                              0.6 * rainHits(vMap + 0.3, 0.3, pixelM, frame.wind.x * 1.4));
-            colour = mix(colour, frame.skyHorizon.rgb * 1.05 + 0.05, 0.55 * hits * frame.weather.y);
+            // The surface's slope: ripples where the drops land, the film's own unevenness.
+            float seconds = frame.wind.x;
+            vec2 ripple = vec2(valueNoise(vMap / 0.35 + vec2(seconds * 0.7, 0.0)), valueNoise(vMap / 0.35 + vec2(0.0, seconds * 0.6) + 9.0)) - 0.5;
+            vec2 uneven = vec2(valueNoise(vMap / 0.8 + 3.0), valueNoise(vMap / 0.8 + 41.0)) - 0.5;
+            vec2 tilt = ripple * 0.05 * frame.weather.y * (0.4 + hits) + uneven * mix(0.06, 0.008, puddle);
+            vec3 normal = normalize(vec3(tilt.x, 1.0, -tilt.y));
+            vec3 view = normalize(vWorld - frame.eyeWorld.xyz);
+            vec3 bounce = reflect(view, normal);
+            bounce.y = abs(bounce.y);
+            // Water's Fresnel (Schlick, n = 1.33): little straight down, most at a slant.
+            float facing = clamp(dot(-view, normal), 0.0, 1.0);
+            float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+            reflectance = wet * mix(0.55, 1.0, puddle) * fresnel;
+            float smear = 1.0 - puddle;
+            mirrored = frame.mirror.x > 0.5 ? mirrorTrace(vWorld + vec3(0.0, 0.02, 0.0), bounce, smear) : mirrorSky(bounce);
+            mirrored = mix(mirrored, frame.skyHorizon.rgb * 1.05 + 0.05, 0.55 * hits * frame.weather.y);
+            reflectance = max(reflectance, 0.55 * hits * frame.weather.y);
         } else {
             colour *= 1.0 - 0.12 * wet;
         }
     }
-    fragColour = vec4(aerial(sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed)), length(vMap - frame.originEye.zw)), 1.0);
+    vec3 lit = sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed));
+    lit = mix(lit, mirrored, clamp(reflectance, 0.0, 1.0));
+    fragColour = vec4(aerial(lit, length(vMap - frame.originEye.zw)), 1.0);
 }
