@@ -47,7 +47,10 @@ double RaceBot::rivalPower(double yourWatts, double gapM, double dtSec, double m
     constexpr double kPerGapM = 0.01;
     constexpr double kMostCorrection = 0.3;
     constexpr double kMostOfFtp = 1.5;
-    const double wanted = std::max(0.0, yourWatts) * (1.0 + std::clamp(gapM * kPerGapM, -kMostCorrection, kMostCorrection));
+    // Never below a steady tempo: when you stop pedalling the rival rides on.
+    constexpr double kLeastOfFtp = 0.5;
+    const double wanted = std::max(kLeastOfFtp * ftpWatts,
+                                   std::max(0.0, yourWatts) * (1.0 + std::clamp(gapM * kPerGapM, -kMostCorrection, kMostCorrection)));
     const double most = m_reserveJ > 0.0 ? kMostOfFtp * ftpWatts : ftpWatts;
     const double watts = std::min(wanted, most);
     m_reserveJ = std::clamp(m_reserveJ - (watts - ftpWatts) * dtSec, 0.0, kRivalReserveJPerKg * m_massKg);

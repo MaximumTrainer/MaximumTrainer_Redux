@@ -75,6 +75,7 @@ private slots:
     void bots_fieldAroundYourLevel();
     void rival_staysWithYou();
     void rival_cracksUnderALongAttack();
+    void rival_ridesOnWhenYouStop();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
@@ -492,6 +493,20 @@ void TstRace::rival_cracksUnderALongAttack()
         race.step(0.25);
     const double gapM = race.riders().at(0).distanceM - race.riders().at(1).distanceM;
     QVERIFY2(gapM > 100.0, qPrintable(QStringLiteral("rival only %1 m back").arg(gapM)));
+}
+
+void TstRace::rival_ridesOnWhenYouStop()
+{
+    // You stop pedalling for two minutes: the rival does not wait beside you.
+    RaceSimulation race = rivalRace(250.0);
+    race.setYourPower(250.0);
+    for (int tick = 0; tick < 60 * 4; ++tick)
+        race.step(0.25);
+    race.setYourPower(0.0);
+    for (int tick = 0; tick < 2 * 60 * 4; ++tick)
+        race.step(0.25);
+    const double aheadM = race.riders().at(1).distanceM - race.riders().at(0).distanceM;
+    QVERIFY2(aheadM > 200.0, qPrintable(QStringLiteral("rival only %1 m ahead").arg(aheadM)));
 }
 
 void TstRace::bots_atTheSameWattsPerKgRideTogether()
