@@ -326,6 +326,31 @@ private slots:
     }
 #endif
 
+    // Rowing mode with a cycling workout that has rpm targets: the dialog says
+    // the targets are ignored. The notice used to be shown before the plot had
+    // built its label, which crashed the web app.
+    void rowingMode_cyclingCadenceTargets_showsNoticeOnThePlot()
+    {
+        Interval steady = ergInterval(600);
+        steady.setCadenceStepType(Interval::FLAT);
+        steady.setTargetCadence_start(90);
+        steady.setTargetCadence_end(90);
+        steady.setTargetCadence_range(5);
+        const Workout cycling("rpm_test.workout", Workout::USER_MADE, {steady}, "Rpm test", "MaximumTrainer",
+                              "Cadence targets", "Base", Workout::T_ENDURANCE);
+
+        m_account->rowing_mode = true;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        m_dialog = new WorkoutDialog(cycling, QList<Radio>(), nullptr);
+        m_account->rowing_mode = false;
+
+        auto *notice = m_dialog->findChild<QLabel *>(QStringLiteral("labelNotice"));
+        QVERIFY(notice);
+        QVERIFY2(notice->text().contains(QStringLiteral("Cadence targets ignored")), qPrintable(notice->text()));
+        QVERIFY(!notice->isHidden());
+    }
+
     void sensorStrip_staysVisibleWithoutAutoHide()
     {
         SensorStatusStrip strip;

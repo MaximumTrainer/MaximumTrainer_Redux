@@ -459,8 +459,6 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     // Rowing (Beta): cadence box shows stroke rate, the speed shows pace /500m.
     ui->wid_3_infoBoxCadence->setRowingMode(account->rowing_mode);
     ui->wid_5_infoWorkout->setRowingMode(account->rowing_mode);
-    if (!m_activityNotice.isEmpty())
-        ui->widget_workoutPlot->showNotice(m_activityNotice);
     if (!account->distance_in_km) {
         ui->wid_5_infoWorkout->setDistanceInMile(true);
     }
@@ -475,6 +473,9 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     ui->wid_3_infoBoxCadence->setUserData(account->FTP, account->LTHR);
     // Set Workout Data to widgets
     ui->widget_workoutPlot->setWorkoutData(workout, true);
+    // The plot builds its notice label in setWorkoutData.
+    if (!m_activityNotice.isEmpty())
+        ui->widget_workoutPlot->showNotice(m_activityNotice);
     ui->wid_1_workoutPlot_HeartrateZoom->setWorkoutData(workout, WorkoutPlotZoomer::HEART_RATE, true);
     ui->wid_2_workoutPlot_PowerZoom->setWorkoutData(workout, WorkoutPlotZoomer::POWER, true);
     ui->wid_3_workoutPlot_CadenceZoom->setWorkoutData(workout, WorkoutPlotZoomer::CADENCE, true);
