@@ -15,6 +15,11 @@ public:
     void addFilterFixedString(qint32 column, const QString &pattern);
 
     void addFilterWorkoutType(Workout::WORKOUT_NAME workoutType);
+    /// Only workouts from \a fromMinutes up to (not including) \a belowMinutes; below 0: no upper end.
+    void setLengthRange(int fromMinutes, int belowMinutes);
+    void setFavouritesOnly(bool only);
+    /// The role the source model answers on column 0 with whether a workout is starred.
+    static constexpr int kFavouriteRole = Qt::UserRole + 1;
 
 protected:
     bool filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const override;
@@ -24,6 +29,9 @@ private:
 
 
     bool showWorkoutIncluded;
+    int m_fromMinutes = 0;
+    int m_belowMinutes = -1;
+    bool m_favouritesOnly = false;
     // not used yet, only using bool for filter (Included workout/All workouts)
     Workout::WORKOUT_NAME workoutType;
 

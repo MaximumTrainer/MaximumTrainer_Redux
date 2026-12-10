@@ -8,7 +8,10 @@
 #include "fit_workout_step_mesg_listener.hpp"
 #include "account.h"
 #include "fitworkoutwriter.h"
+#include "sortfilterproxymodel.h"
 #include "workout.h"
+
+#include <QStandardItemModel>
 
 namespace {
 Interval power(int minutes, const char *name, Interval::StepType type, double start, double end,
@@ -54,6 +57,48 @@ private slots:
         account->LTHR = 170;
         account->isOffline = true;
         qApp->setProperty("Account", QVariant::fromValue<Account *>(account));
+    }
+
+    void listFilter_lengthFavouritesAndAnywhereInTheName()
+    {
+        // The workout list's columns: 0 name (starred: kFavouriteRole), 1 plan, 2 creator (the workout as UserRole), 3 type.
+        QStandardItemModel source(0, 4);
+        auto add = [&source](const char *name, int minutes, bool starred) {
+            const Workout workout(QString(), Workout::USER_MADE, {power(minutes, "Steady", Interval::FLAT, 0.6, 0.6, 10)},
+                                  QString::fromLatin1(name), QStringLiteral("CI"), QString(), QStringLiteral("Plan"),
+                                  Workout::T_ENDURANCE);
+            QList<QStandardItem *> row;
+            row << new QStandardItem(QString::fromLatin1(name)) << new QStandardItem(QStringLiteral("Plan"))
+                << new QStandardItem(QStringLiteral("CI")) << new QStandardItem(workout.getTypeToString());
+            row.at(0)->setData(starred, SortFilterProxyModel::kFavouriteRole);
+            row.at(2)->setData(QVariant::fromValue(workout), Qt::UserRole);
+            source.appendRow(row);
+        };
+        add("Short Spin", 30, false);
+        add("Hour of Power", 55, true);
+        add("Long Endurance", 50, false);
+        add("Big Day", 59, false);
+        SortFilterProxyModel proxy;
+        proxy.setSourceModel(&source);
+        for (int column = 0; column < 4; ++column)
+            proxy.addFilterColumn(column);
+        QCOMPARE(proxy.rowCount(), 4);
+
+        proxy.setLengthRange(45, 75);
+        QCOMPARE(proxy.rowCount(), 3);
+        proxy.setFavouritesOnly(true);
+        QCOMPARE(proxy.rowCount(), 1);
+        QCOMPARE(proxy.index(0, 0).data().toString(), QStringLiteral("Hour of Power"));
+        proxy.setFavouritesOnly(false);
+        proxy.setLengthRange(0, 45);
+        QCOMPARE(proxy.rowCount(), 1);
+        proxy.setLengthRange(0, -1);
+
+        // A name matches anywhere in it, not only from its start.
+        proxy.addFilterFixedString(0, QStringLiteral("endurance"));
+        proxy.invalidate();
+        QCOMPARE(proxy.rowCount(), 1);
+        QCOMPARE(proxy.index(0, 0).data().toString(), QStringLiteral("Long Endurance"));
     }
 
     void steps_flatRampAndIntensity()

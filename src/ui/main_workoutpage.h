@@ -90,6 +90,8 @@ private slots:
     void editWorkout();
     void deleteWorkout();
     void setAsDone();
+    void toggleFavourite();
+    void applyLengthFilter(int bucket);
     void openFolderWorkout();
 
 
@@ -122,6 +124,9 @@ private:
     QAction *actionEdit;
     QAction *actionDelete;
     QAction *actionSetAsDone;
+    QAction *actionFavourite = nullptr;
+    class QComboBox *m_lengthFilter = nullptr;
+    class QCheckBox *m_favouritesOnly = nullptr;
     QAction *actionOpenFolder;
     QAction *actionExportFit = nullptr;
     QAction *actionRefresh;

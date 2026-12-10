@@ -97,8 +97,9 @@ mt_add_test(settings_tests
 
 mt_add_test(workout_export_tests
     SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB}
-        "${SRC}/persistence/file/fitworkoutwriter.cpp"
+        "${SRC}/persistence/file/fitworkoutwriter.cpp" "${SRC}/model/sortfilterproxymodel.cpp"
         workout_export/tst_workout_export.cpp
+    QT Gui
     LIBS mt_fit
     INCLUDES "${TST}/intervals_icu" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/file"
         "${SRC}/persistence/db")

@@ -1,4 +1,12 @@
 #include "workouttablemodel.h"
+#include "sortfilterproxymodel.h"
+
+#include <QIcon>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+
+#include <cmath>
 
 #include <QFont>
 #include <QBrush>
@@ -59,6 +67,37 @@ int WorkoutTableModel::rowCount(const QModelIndex &parent) const {
     return lstWorkout.size();
 }
 
+
+namespace {
+QIcon favouriteStar()
+{
+    static const QIcon star = [] {
+        constexpr int kSidePx = 32;
+        QPixmap picture(kSidePx, kSidePx);
+        picture.fill(Qt::transparent);
+        QPainter painter(&picture);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath path;
+        for (int point = 0; point < 10; ++point) {
+            const double radius = (point % 2 == 0 ? 0.48 : 0.2) * kSidePx;
+            const double angle = -M_PI / 2.0 + point * M_PI / 5.0;
+            const QPointF at(kSidePx / 2.0 + radius * std::cos(angle), kSidePx / 2.0 + 1.5 + radius * std::sin(angle));
+            point == 0 ? path.moveTo(at) : path.lineTo(at);
+        }
+        path.closeSubpath();
+        painter.fillPath(path, QColor(0xf2, 0xb5, 0x2c));
+        return QIcon(picture);
+    }();
+    return star;
+}
+}
+
+void WorkoutTableModel::setFavourites(const QSet<QString> &names)
+{
+    m_favourites = names;
+    if (!lstWorkout.isEmpty())
+        emit QAbstractTableModel::dataChanged(index(0, 0), index(static_cast<int>(lstWorkout.size()) - 1, 0));
+}
 
 int WorkoutTableModel::columnCount(const QModelIndex &parent) const {
 
@@ -124,6 +163,11 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
         return QVariant::fromValue(dark ? QColor(0xFF, 0xB4, 0x54)   // #FFB454
                                         : QColor(0xB2, 0x6A, 0x00)); // #B26A00
     }
+
+    if (index.column() == 0 && role == SortFilterProxyModel::kFavouriteRole)
+        return m_favourites.contains(work.getName());
+    if (index.column() == 0 && role == Qt::DecorationRole && m_favourites.contains(work.getName()))
+        return favouriteStar();
 
     /// Done check: centred + green (legible on both themes), oversized so it
     /// reads at a glance

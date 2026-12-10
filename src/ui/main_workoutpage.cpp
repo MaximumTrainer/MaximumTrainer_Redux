@@ -1,6 +1,11 @@
 #include "main_workoutpage.h"
 
+#include <QCheckBox>
+#include <algorithm>
+#include <array>
+#include <QComboBox>
 #include <QDate>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QTimer>
 
@@ -89,6 +94,47 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
             QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &Main_WorkoutPage::onFilterTypeIndexChanged);
 
+    // Length and favourites share the row with Show Included Workouts.
+    {
+        namespace Keys = SettingKeys::WorkoutFilter;
+        const QSettings settings;
+        m_lengthFilter = new QComboBox(this);
+        m_lengthFilter->setObjectName(QStringLiteral("comboBox_filter_length"));
+        m_lengthFilter->addItem(tr("Any length"));
+        m_lengthFilter->addItem(tr("Under 45 min"));
+        m_lengthFilter->addItem(tr("45 min to 1h15"));
+        m_lengthFilter->addItem(tr("Over 1h15"));
+        m_favouritesOnly = new QCheckBox(tr("Favourites only"), this);
+        m_favouritesOnly->setObjectName(QStringLiteral("checkBox_filter_favourites"));
+        m_favouritesOnly->setToolTip(tr("Star a workout from its right-click menu"));
+        auto *grid = ui->gridLayout_workout_filter;
+        grid->removeWidget(ui->checkBox);
+        auto *row = new QHBoxLayout();
+        row->addWidget(ui->checkBox);
+        row->addSpacing(16);
+        row->addWidget(m_favouritesOnly);
+        row->addSpacing(16);
+        row->addWidget(m_lengthFilter);
+        row->addStretch(1);
+        grid->addLayout(row, 2, 0, 1, 4);
+        const QStringList starred = AppSettings::read(settings, Keys::Favourites);
+        tableModel->setFavourites(QSet<QString>(starred.cbegin(), starred.cend()));
+        m_lengthFilter->setCurrentIndex(std::clamp(AppSettings::read(settings, Keys::Length), 0, m_lengthFilter->count() - 1));
+        m_favouritesOnly->setChecked(AppSettings::read(settings, Keys::FavouritesOnly));
+        applyLengthFilter(m_lengthFilter->currentIndex());
+        proxyModel->setFavouritesOnly(m_favouritesOnly->isChecked());
+        connect(m_lengthFilter, &QComboBox::currentIndexChanged, this, [this](int bucket) {
+            applyLengthFilter(bucket);
+            QSettings settings;
+            AppSettings::write(settings, SettingKeys::WorkoutFilter::Length, bucket);
+        });
+        connect(m_favouritesOnly, &QCheckBox::toggled, this, [this](bool only) {
+            proxyModel->setFavouritesOnly(only);
+            QSettings settings;
+            AppSettings::write(settings, SettingKeys::WorkoutFilter::FavouritesOnly, only);
+        });
+    }
+
     /// Apply the persisted filter state loaded from QSettings to the inputs;
     /// the textChanged/currentIndexChanged hooks above will then push those
     /// values into the proxy model.
@@ -145,6 +191,9 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     actionEdit = contextMenu->addAction(QIcon(":/image/icon/edit"), tr("Edit"));
     actionDelete = contextMenu->addAction(QIcon(":/image/icon/delete"), tr("Delete"));
     actionSetAsDone = contextMenu->addAction(QIcon(":/image/icon/check"), tr("Set As Done"));
+    actionFavourite = contextMenu->addAction(tr("Add to Favourites"));
+    actionFavourite->setEnabled(false);
+    connect(actionFavourite, &QAction::triggered, this, &Main_WorkoutPage::toggleFavourite);
     contextMenu->addSeparator();
     actionOpenFolder = contextMenu->addAction(QIcon(":/image/icon/folder"), tr("Open in folder"));
     contextMenu->addSeparator();
@@ -251,6 +300,39 @@ void Main_WorkoutPage::on_pushButton_filter_clear_clicked() {
     ui->lineEdit_filter_plan->clear();
     ui->lineEdit_filter_creator->clear();
     ui->comboBox_filter_type->setCurrentIndex(0);
+    m_lengthFilter->setCurrentIndex(0);
+    m_favouritesOnly->setChecked(false);
+}
+
+void Main_WorkoutPage::applyLengthFilter(int bucket)
+{
+    // Any, under 45 min, 45 min to 1h15, over 1h15.
+    constexpr std::array<std::pair<int, int>, 4> kBuckets{{{0, -1}, {0, 45}, {45, 75}, {75, -1}}};
+    const auto &[fromMinutes, belowMinutes] = kBuckets.at(static_cast<std::size_t>(std::clamp(bucket, 0, 3)));
+    proxyModel->setLengthRange(fromMinutes, belowMinutes);
+}
+
+void Main_WorkoutPage::toggleFavourite()
+{
+    QSet<QString> starred = tableModel->favourites();
+    const QModelIndexList rows = ui->tableView_workout->selectionModel()->selectedRows();
+    if (rows.isEmpty())
+        return;
+    // As the first picked: all starred, or all unstarred.
+    const bool star = !starred.contains(tableModel->getWorkoutAtRow(proxyModel->mapToSource(rows.constFirst())).getName());
+    for (const QModelIndex &row : rows) {
+        const QString name = tableModel->getWorkoutAtRow(proxyModel->mapToSource(row)).getName();
+        if (star)
+            starred.insert(name);
+        else
+            starred.remove(name);
+    }
+    tableModel->setFavourites(starred);
+    QStringList names(starred.cbegin(), starred.cend());
+    names.sort();
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::WorkoutFilter::Favourites, names);
+    proxyModel->invalidate();
 }
 
 
@@ -262,6 +344,7 @@ void Main_WorkoutPage::tableViewSelectionChanged(QItemSelection, QItemSelection)
     actionDelete->setEnabled(false);
     actionSetAsDone->setEnabled(false);
     actionOpenFolder->setEnabled(false);
+    actionFavourite->setEnabled(false);
 
 
     QModelIndexList lstIndex = ui->tableView_workout->selectionModel()->selectedRows();
@@ -275,6 +358,9 @@ void Main_WorkoutPage::tableViewSelectionChanged(QItemSelection, QItemSelection)
     Workout workout = tableModel->getWorkoutAtRow(indexSourceSelected);
 
 
+    actionFavourite->setText(tableModel->favourites().contains(workout.getName()) ? tr("Remove from Favourites")
+                                                                                   : tr("Add to Favourites"));
+    actionFavourite->setEnabled(true);
     if (account->hashWorkoutDone.contains(workout.getName())) {
         actionSetAsDone->setText(tr("Unset Done"));
     }

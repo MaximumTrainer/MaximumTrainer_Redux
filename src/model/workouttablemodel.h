@@ -3,6 +3,7 @@
 
 #include <QAbstractTableModel>
 #include <QPersistentModelIndex>
+#include <QSet>
 
 #include "workout.h"
 #include "account.h"
@@ -31,6 +32,9 @@ public:
 
     bool removeRows(int row, int count, const QModelIndex & parent) override;
 
+    void setFavourites(const QSet<QString> &names);
+    const QSet<QString> &favourites() const { return m_favourites; }
+
 signals :
     void dataChanged();
 
@@ -42,6 +46,7 @@ public slots :
 private:
     QList<Workout> lstWorkout;
     int rowHovered;
+    QSet<QString> m_favourites;
 
     Account *account; //to keep reference of QSet workout done
 
