@@ -27,6 +27,11 @@ public:
     /// Persist a single role slot.
     static void saveSensor(const BtleSavedSensor &sensor);
 
+    /// Remember what a connected device reported about itself (serial number,
+    /// versions) with its saved pairing. Empty values leave the stored ones.
+    static void saveDeviceDetails(BtleSensorRole role, const QString &serialNumber,
+                                  const QString &hardwareVersion, const QString &firmwareVersion);
+
     /// Remove the saved device for a role.
     static void clearSensor(BtleSensorRole role);
 

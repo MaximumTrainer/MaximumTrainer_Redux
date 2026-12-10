@@ -153,6 +153,12 @@ BtleHub *SensorConnector::hubForDevice(const QString &key, const QBluetoothDevic
     connect(hub, &BtleHub::connectionError, this, [this, hub](const QString &) {
         setStatusForHub(hub, Status::Lost);
     });
+    connect(hub, &BtleHub::signal_rowerDeviceInfo, this,
+            [this, key](const QString &serial, const QString &hardware, const QString &firmware) {
+                for (const Slot &slot : std::as_const(m_slots))
+                    if (deviceKey(slot.saved) == key)
+                        BtleSensorStore::saveDeviceDetails(slot.role, serial, hardware, firmware);
+            });
     m_hubByDevice.insert(key, hub);
     m_infoByDevice.insert(key, info);
     hub->connectToDevice(info);

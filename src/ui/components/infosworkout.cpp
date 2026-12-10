@@ -3,6 +3,8 @@
 
 #include "myconstants.h"
 
+#include <QLabel>
+
 infosWorkout::infosWorkout(QWidget *parent) :
     QWidget(parent),
     ui(new Ui::infosWorkout)
@@ -20,6 +22,13 @@ infosWorkout::infosWorkout(QWidget *parent) :
 
     inMile = false; //km by default
     isStopped = true;
+
+    m_rowerDetails = new QLabel(this);
+    m_rowerDetails->setObjectName(QStringLiteral("label_rowerDetails"));
+    m_rowerDetails->setStyleSheet(QStringLiteral("font: 600 8pt 'Inter'; color: #8d8d8d;"));
+    m_rowerDetails->setToolTip(tr("Concept2 PM5: drag factor, and the last stroke's drive and recovery time"));
+    m_rowerDetails->hide();
+    ui->gridLayout->addWidget(m_rowerDetails, 5, 0, 1, 3);
 
 }
 
@@ -115,4 +124,32 @@ void infosWorkout::TSS_Changed(double val) {
 void infosWorkout::calories_Changed(double val) {
 
     ui->label_kcal->setText(QString::number((int)val)); //do not show decimals
+}
+
+
+void infosWorkout::rowerDragFactorChanged(int dragFactor) {
+
+    m_dragFactor = dragFactor;
+    updateRowerDetails();
+}
+
+void infosWorkout::rowerStrokeTimingChanged(double driveSec, double recoverySec) {
+
+    m_driveSec = driveSec;
+    m_recoverySec = recoverySec;
+    updateRowerDetails();
+}
+
+void infosWorkout::updateRowerDetails() {
+
+    if (!m_rowing)
+        return;
+    QStringList parts;
+    if (m_dragFactor > 0)
+        parts << tr("Drag %1").arg(m_dragFactor);
+    if (m_driveSec > 0 || m_recoverySec > 0)
+        parts << tr("Drive %1 s").arg(locale.toString(m_driveSec, 'f', 2))
+              << tr("Recovery %1 s").arg(locale.toString(m_recoverySec, 'f', 2));
+    m_rowerDetails->setText(parts.join(QStringLiteral(" · ")));
+    m_rowerDetails->setVisible(!parts.isEmpty());
 }

@@ -58,6 +58,12 @@ signals:
     /// at 0 with the workout). Total distance wraps at 2^24 m, stroke count at 2^16.
     void signal_rowerDistance(int userID, int totalMeters);
     void signal_rowerStrokeCount(int userID, int totalStrokes);
+    /// Concept2 PM5 only (its own rowing service).
+    void signal_rowerDragFactor(int userID, int dragFactor);
+    void signal_rowerStrokeTiming(int userID, double driveSec, double recoverySec);
+    void signal_rowerSplit(int userID, int splitNumber, double splitTimeSec, int splitDistanceM);
+    void signal_rowerDeviceInfo(const QString &serialNumber, const QString &hardwareVersion,
+                                const QString &firmwareVersion);
     /// Emitted when the connected device's Battery Service reports a level.
     /// \param sensorType  Human-readable sensor name ("Heart Rate", "Power", …)
     /// \param percentage  Battery level 0–100 (%)
@@ -103,6 +109,10 @@ public slots:
     // Signals (signal_hr / signal_cadence / signal_speed / signal_power) are
     // emitted exactly as they would be on real hardware.
     void simulateNotification(quint16 characteristicUuid, const QByteArray &data);
+    /// Test hook: a Concept2 PM5 notification (shortId = 0x0031 … 0x0037, or an
+    /// information characteristic), as if received from the PM5 rowing service.
+    void simulatePm5Notification(quint16 shortId, const QByteArray &data);
+    bool pm5DataActive() const { return m_pm5DataSeen; }
 
 private slots:
     void onControllerConnected();
@@ -138,6 +148,9 @@ private:
     void parsePowerMeasurement(const QByteArray &data);
     void parseFtmsIndoorBikeData(const QByteArray &data);
     void parseFtmsRowerData(const QByteArray &data);
+    void parsePm5(quint16 shortId, const QByteArray &data);
+    /// True (and logged once) when the device is a PM5, whose targets are advisory.
+    bool pm5Advisory();
     void parseFtmsFeature(const QByteArray &data);
     void parseMoxyMeasurement(const QByteArray &data);
     void parseBatteryLevel(const QByteArray &data);
@@ -151,6 +164,13 @@ private:
     QLowEnergyService *m_ftmsService     = nullptr;
     QLowEnergyService *m_moxyService     = nullptr;
     QLowEnergyService *m_batteryService  = nullptr;
+    QLowEnergyService *m_pm5RowingService = nullptr;
+    QLowEnergyService *m_pm5InfoService   = nullptr;
+    bool m_pm5DataSeen = false;
+    bool m_pm5AdvisoryLogged = false;
+    QString m_pm5Serial;
+    QString m_pm5Hardware;
+    QString m_pm5Firmware;
 
     bool m_resistanceLevelSupported = false;   // FTMS 0x04 (from 0x2ACC feature)
 

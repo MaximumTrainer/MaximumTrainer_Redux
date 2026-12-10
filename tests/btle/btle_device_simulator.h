@@ -274,6 +274,110 @@ inline QByteArray ftmsRowerData(const FtmsRowerFields &fields)
     return pkt;
 }
 
+// ── Concept2 PM5 rowing service packets (little-endian, fixed layouts) ──────
+namespace Pm5Packet {
+inline void put(QByteArray &pkt, quint32 value, int bytes)
+{
+    for (int i = 0; i < bytes; ++i)
+        pkt.append(static_cast<char>((value >> (8 * i)) & 0xFF));
+}
+
+/// 0x0031 General Status (19 bytes)
+inline QByteArray generalStatus(double elapsedSec, double distanceM, int dragFactor, int rowingState = 1)
+{
+    QByteArray pkt;
+    put(pkt, quint32(qRound(elapsedSec * 100)), 3);
+    put(pkt, quint32(qRound(distanceM * 10)), 3);
+    put(pkt, 1, 1);             // workout type: just row
+    put(pkt, 0, 1);             // interval type
+    put(pkt, 1, 1);             // workout state
+    put(pkt, quint32(rowingState), 1);
+    put(pkt, 2, 1);             // stroke state
+    put(pkt, quint32(distanceM), 3);   // total work distance
+    put(pkt, 0, 3);             // workout duration
+    put(pkt, 0, 1);             // duration type
+    put(pkt, quint32(dragFactor), 1);
+    return pkt;
+}
+
+/// 0x0032 Additional Status 1 (17 bytes)
+inline QByteArray additionalStatus1(double speedMps, int strokeRate, int heartRate, double paceSec, double avgPaceSec)
+{
+    QByteArray pkt;
+    put(pkt, 6000, 3);
+    put(pkt, quint32(qRound(speedMps * 1000)), 2);
+    put(pkt, quint32(strokeRate), 1);
+    put(pkt, quint32(heartRate), 1);
+    put(pkt, quint32(qRound(paceSec * 100)), 2);
+    put(pkt, quint32(qRound(avgPaceSec * 100)), 2);
+    put(pkt, 0, 2);             // rest distance
+    put(pkt, 0, 3);             // rest time
+    put(pkt, 0, 1);             // erg machine type: static D
+    return pkt;
+}
+
+/// 0x0033 Additional Status 2 (20 bytes)
+inline QByteArray additionalStatus2(int intervalCount, int avgPowerW, int calories, double lastSplitSec, int lastSplitM)
+{
+    QByteArray pkt;
+    put(pkt, 6000, 3);
+    put(pkt, quint32(intervalCount), 1);
+    put(pkt, quint32(avgPowerW), 2);
+    put(pkt, quint32(calories), 2);
+    put(pkt, 12000, 2);         // split avg pace 2:00
+    put(pkt, quint32(avgPowerW), 2);
+    put(pkt, 900, 2);           // split avg calories /h
+    put(pkt, quint32(qRound(lastSplitSec * 10)), 3);
+    put(pkt, quint32(lastSplitM), 3);
+    return pkt;
+}
+
+/// 0x0035 Stroke Data (20 bytes)
+inline QByteArray strokeData(double distanceM, double driveSec, double recoverySec, int strokeCount)
+{
+    QByteArray pkt;
+    put(pkt, 6000, 3);
+    put(pkt, quint32(qRound(distanceM * 10)), 3);
+    put(pkt, 140, 1);           // drive length 1.40 m
+    put(pkt, quint32(qRound(driveSec * 100)), 1);
+    put(pkt, quint32(qRound(recoverySec * 100)), 2);
+    put(pkt, 1050, 2);          // stroke distance 10.50 m
+    put(pkt, 2500, 2);          // peak force 250.0 lbs
+    put(pkt, 1500, 2);          // average force
+    put(pkt, 6000, 2);          // work per stroke 600.0 J
+    put(pkt, quint32(strokeCount), 2);
+    return pkt;
+}
+
+/// 0x0036 Additional Stroke Data (15 bytes)
+inline QByteArray additionalStrokeData(int strokePowerW, int strokeCount)
+{
+    QByteArray pkt;
+    put(pkt, 6000, 3);
+    put(pkt, quint32(strokePowerW), 2);
+    put(pkt, 1100, 2);          // calories /h
+    put(pkt, quint32(strokeCount), 2);
+    put(pkt, 0, 3);             // projected work time
+    put(pkt, 0, 3);             // projected work distance
+    return pkt;
+}
+
+/// 0x0037 Split/Interval Data (18 bytes)
+inline QByteArray splitData(double splitTimeSec, int splitDistanceM, int splitNumber)
+{
+    QByteArray pkt;
+    put(pkt, 12000, 3);
+    put(pkt, quint32(splitDistanceM * splitNumber * 10), 3);
+    put(pkt, quint32(qRound(splitTimeSec * 10)), 3);
+    put(pkt, quint32(splitDistanceM), 3);
+    put(pkt, 0, 2);
+    put(pkt, 0, 2);
+    put(pkt, 0, 1);
+    put(pkt, quint32(splitNumber), 1);
+    return pkt;
+}
+} // namespace Pm5Packet
+
 } // namespace BtlePacketBuilder
 
 // ─────────────────────────────────────────────────────────────────────────────
