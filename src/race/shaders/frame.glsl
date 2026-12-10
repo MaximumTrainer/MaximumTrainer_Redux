@@ -30,6 +30,8 @@ layout(std140, binding = 0) uniform Frame {
     vec4 toonSun;          // towards the toon light (xyz): the sun, kept between 12 and 65 degrees up; moonlight at night
     vec4 birdGround[3];    // the highest ground in each of gull.vert's nine squares round you, metres
     vec4 weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
+    vec4 mirror;           // the wet road's reflections drawn (x), near and far planes (y, z), a projected y to a texture's v (w)
+    vec4 eyeWorld;         // the eye (xyz), world metres from you
 } frame;
 
 // Distance as a painter shows it: crisp up close, then colours cool and

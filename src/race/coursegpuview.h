@@ -229,6 +229,25 @@ private:
     std::unique_ptr<QRhiRenderPassDescriptor> m_shaftMaskPass;
     std::unique_ptr<QRhiRenderPassDescriptor> m_shaftRaysPass;
     std::unique_ptr<QRhiSampler> m_shaftSampler;
+    // The wet road's reflections: the scene drawn again at half size (colour
+    // and depth), which road.frag traces its mirrored rays across.
+    std::unique_ptr<QRhiTexture> m_mirrorColour;
+    std::unique_ptr<QRhiTexture> m_mirrorDepth;
+    std::unique_ptr<QRhiTextureRenderTarget> m_mirrorTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_mirrorPass;
+    std::unique_ptr<QRhiSampler> m_mirrorSampler;
+    std::unique_ptr<QRhiSampler> m_mirrorDepthSampler;
+    std::unique_ptr<QRhiShaderResourceBindings> m_roadBindings;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorSkyPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorTerrainPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorBuildingPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorPropPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorTreePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorLandmarkPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorPanelPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorRiderPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_mirrorGlowPipeline;
+    QSize m_mirrorSize;
     std::unique_ptr<QRhiShaderResourceBindings> m_shaftRaysBindings;
     std::unique_ptr<QRhiShaderResourceBindings> m_shaftAddBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_shaftSkyPipeline;

@@ -3714,11 +3714,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     std::optional<QPointF> yourFeet;
     double yourPxPerM = 0.0;
-    // In the rain each wheel throws up spray, and the wet road mirrors the rider.
+    // In the rain each wheel throws up spray (the wet road's reflections are the GPU view's).
     struct WetRider {
         QVector3D ground, forward, right;
         double speedMps, opacity;
-        QColor jersey;
         int index;
     };
     QVector<WetRider> wetRiders;
@@ -3818,7 +3817,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                             right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,
                                             pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
         if (raining && pxPerM > 4.0)
-            wetRiders.append({ground, forward, right, rider.speedMps, opacity, look.jersey, index});
+            wetRiders.append({ground, forward, right, rider.speedMps, opacity, index});
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
             constexpr float kHalfHeightM = 0.08f;
@@ -3861,35 +3860,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         };
         for (const WetRider &rider : wetRiders) {
             const auto fade = static_cast<float>(rider.opacity);
-            // The wet road mirrors the rider: their colour smeared towards the eye, fading out.
-            QVector3D toEye = eye - rider.ground;
-            toEye.setY(0.0f);
-            toEye.normalize();
-            // Over the road's surface (5 cm over the ground) and its paint.
-            const QVector3D lift = upward * 0.085f;
-            const QColor mirrored = rider.jersey.darker(115);
-            // Many short bands, each fainter and narrower, with a fainter strip
-            // down each side, so the smear has no edge to it.
-            constexpr int kBands = 10;
-            constexpr float kBandM = 0.13f;
-            const QVector3D sideways = QVector3D::crossProduct(toEye, upward).normalized();
-            for (int band = 0; band < kBands; ++band) {
-                const float share = 1.0f - static_cast<float>(band) / kBands;
-                const float alpha = 0.3f * fade * share * share;
-                const float halfWidth = 0.05f + 0.07f * share;
-                const QVector3D near = rider.ground + lift + toEye * (kBandM * static_cast<float>(band));
-                const QVector3D far = near + toEye * kBandM;
-                for (const auto &[inner, outer, strength] : {std::tuple{0.0f, 0.6f, 1.0f}, std::tuple{0.6f, 1.0f, 0.45f}}) {
-                    QColor colour = mirrored;
-                    colour.setAlphaF(alpha * strength);
-                    for (const float sign : {-1.0f, 1.0f}) {
-                        const QVector3D in = sideways * (sign * halfWidth * inner);
-                        const QVector3D out = sideways * (sign * halfWidth * outer);
-                        wet.flat(near + in, near + out, far + out, colour);
-                        wet.flat(near + in, far + out, far + in, colour);
-                    }
-                }
-            }
             // Spray off the wheels, more the faster they turn: drops thrown back
             // and up off the back wheel (a few off the front), a mist behind.
             const double hard = std::clamp((rider.speedMps - 2.0) / 9.0, 0.0, 1.0);
