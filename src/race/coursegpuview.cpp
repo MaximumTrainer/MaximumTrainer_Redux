@@ -1,6 +1,6 @@
 #include "coursegpuview.h"
 
-#include <random>
+#include <cstdint>
 #include "gpushapes.h"
 
 #include "courseterrainmesh.h"
@@ -658,12 +658,22 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         uploads->uploadStaticBuffer(m_rainShape.get(), kStreak.data());
         // Near, middle and far boxes: few drops near by, many far off where each is a pixel.
         constexpr std::array<int, 3> kDropsPerBox{4000, 9000, 16000};
-        std::mt19937 random(20261210U);
-        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        // The same drops every run: a hash, not a seeded generator.
+        std::uint32_t state = 0x9e3779b9U;
+        auto unit = [&state] {
+            state ^= state << 13U;
+            state ^= state >> 17U;
+            state ^= state << 5U;
+            return static_cast<float>(state >> 8U) / static_cast<float>(1U << 24U);
+        };
         QVector<std::array<float, 4>> drops;
         for (std::size_t box = 0; box < kDropsPerBox.size(); ++box)
-            for (int drop = 0; drop < kDropsPerBox.at(box); ++drop)
-                drops.append({unit(random), unit(random), unit(random), static_cast<float>(box)});
+            for (int drop = 0; drop < kDropsPerBox.at(box); ++drop) {
+                const float x = unit();
+                const float y = unit();
+                const float z = unit();
+                drops.append({x, y, z, static_cast<float>(box)});
+            }
         m_rainDropCount = static_cast<quint32>(drops.size());
         m_rainDrops.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                            static_cast<quint32>(drops.size() * sizeof(std::array<float, 4>))));

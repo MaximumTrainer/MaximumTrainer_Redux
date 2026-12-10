@@ -2009,6 +2009,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kCrownClearM = 3.5;
                 if (land->nearBuilding(treeMap, kCrownClearM))
                     continue;
+                // None on a face too steep to hold soil, or on the lip of one (its trunk would stand out of the hill).
+                constexpr double kSteepestTree = 0.6;
+                constexpr double kTreeProbeM = 2.5;
+                const double treeRiseEast = land->heightAt(treeMap + QPointF(kTreeProbeM, 0.0)) - land->heightAt(treeMap - QPointF(kTreeProbeM, 0.0));
+                const double treeRiseNorth = land->heightAt(treeMap + QPointF(0.0, kTreeProbeM)) - land->heightAt(treeMap - QPointF(0.0, kTreeProbeM));
+                if (std::hypot(treeRiseEast, treeRiseNorth) / (2.0 * kTreeProbeM) > kSteepestTree)
+                    continue;
                 constexpr double kMappedTreeReachM = 25.0;
                 if (land->nearMappedTree(treeMap, kMappedTreeReachM))
                     continue;
@@ -2393,7 +2400,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const double riseNorth = land->heightAt(tuftMap + QPointF(0.0, probeM)) - land->heightAt(tuftMap - QPointF(0.0, probeM));
                     return std::hypot(riseEast, riseNorth) / (2.0 * probeM) > kSteepestTuft;
                 };
-                if (tooSteep(RaceScenery::Surroundings::kBenchStepM) || tooSteep(1.0))
+                // Nor on the lip of a wall: the drop just beyond it counts too.
+                if (tooSteep(RaceScenery::Surroundings::kBenchStepM) || tooSteep(1.0) || tooSteep(3.0))
                     continue;
                 // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
