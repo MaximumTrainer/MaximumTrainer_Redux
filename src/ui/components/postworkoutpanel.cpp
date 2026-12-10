@@ -167,11 +167,11 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
                                    const QString &fitFileDescription, QWidget *parent,
                                    const QString &recordingPath)
     : QWidget(parent)
-    , m_recordingPath(recordingPath)
     , account(account)
     , fitFilePath(fitFilePath)
     , fitFileName(fitFileName)
     , fitFileDescription(fitFileDescription)
+    , m_recordingPath(recordingPath)
 {
     setObjectName("widgetPostWorkout");
     // A plain QWidget only paints its style-sheet background with this set.
