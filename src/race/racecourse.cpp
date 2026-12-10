@@ -429,35 +429,47 @@ void RaceCourse::roundSharpCorners(const QVector<QPointF> &walls)
         std::array<QPointF, kSamples + 1> curve{};
         const int mostLeave = static_cast<int>(std::min(inM, kLongestLeadM));
         const int mostJoin = static_cast<int>(std::min(outM, kLongestLeadM));
-        for (int leave = 1; leave <= mostLeave; ++leave)
-            for (int join = 1; join <= mostJoin; ++join) {
-                const auto leaveM = static_cast<double>(leave);
-                const auto joinM = static_cast<double>(join);
-                const QPointF start = map.at(index) - inWay * leaveM;
-                const QPointF end = map.at(last) + outWay * joinM;
-                const double chordM = length(end - start);
-                for (const double reach : {0.3, 0.45, 0.6, 0.75, 0.9, 1.1, 1.3}) {
-                    const QPointF startHandle = start + inWay * (reach * std::max(chordM, leaveM));
-                    const QPointF endHandle = end - outWay * (reach * std::max(chordM, joinM));
-                    bool near = true;
-                    for (int sample = 0; sample <= kSamples && near; ++sample) {
-                        const double t = static_cast<double>(sample) / kSamples;
-                        const double u = 1.0 - t;
-                        const QPointF at = start * (u * u * u) + startHandle * (3.0 * u * u * t) + endHandle * (3.0 * u * t * t) + end * (t * t * t);
-                        curve.at(static_cast<std::size_t>(sample)) = at;
-                        near = awayFrom(at, mapped) <= kMostShiftM && clearOfWalls(at) && toOtherLegsM(at) >= mappedApartM - 0.25;
-                    }
-                    if (!near)
-                        continue;
-                    const double radiusM = tightestM(curve);
-                    if (radiusM > widestM) {
-                        widestM = radiusM;
-                        best = curve;
-                        bestLeaveM = leaveM;
-                        bestJoinM = joinM;
-                    }
+        auto tryBend = [&](int leave, int join) {
+            const auto leaveM = static_cast<double>(leave);
+            const auto joinM = static_cast<double>(join);
+            const QPointF start = map.at(index) - inWay * leaveM;
+            const QPointF end = map.at(last) + outWay * joinM;
+            const double chordM = length(end - start);
+            for (const double reach : {0.3, 0.45, 0.6, 0.75, 0.9, 1.1, 1.3}) {
+                const QPointF startHandle = start + inWay * (reach * std::max(chordM, leaveM));
+                const QPointF endHandle = end - outWay * (reach * std::max(chordM, joinM));
+                bool near = true;
+                for (int sample = 0; sample <= kSamples && near; ++sample) {
+                    const double t = static_cast<double>(sample) / kSamples;
+                    const double u = 1.0 - t;
+                    const QPointF at = start * (u * u * u) + startHandle * (3.0 * u * u * t) + endHandle * (3.0 * u * t * t) + end * (t * t * t);
+                    curve.at(static_cast<std::size_t>(sample)) = at;
+                    near = awayFrom(at, mapped) <= kMostShiftM && clearOfWalls(at) && toOtherLegsM(at) >= mappedApartM - 0.25;
+                }
+                if (!near)
+                    continue;
+                const double radiusM = tightestM(curve);
+                if (radiusM > widestM) {
+                    widestM = radiusM;
+                    best = curve;
+                    bestLeaveM = leaveM;
+                    bestJoinM = joinM;
                 }
             }
+        };
+        // Every third metre, then each metre round the widest found.
+        constexpr int kCoarseM = 3;
+        for (int leave = 1; leave <= mostLeave; leave += kCoarseM)
+            for (int join = 1; join <= mostJoin; join += kCoarseM)
+                tryBend(leave, join);
+        if (widestM > 0.0) {
+            const int coarseLeave = static_cast<int>(bestLeaveM);
+            const int coarseJoin = static_cast<int>(bestJoinM);
+            for (int leave = std::max(1, coarseLeave - kCoarseM + 1); leave <= std::min(mostLeave, coarseLeave + kCoarseM - 1); ++leave)
+                for (int join = std::max(1, coarseJoin - kCoarseM + 1); join <= std::min(mostJoin, coarseJoin + kCoarseM - 1); ++join)
+                    if (leave != coarseLeave || join != coarseJoin)
+                        tryBend(leave, join);
+        }
         if (widestM <= 0.0) {
             if (m_points.at(index).distanceM > from.distanceM)
                 rounded.append(m_points.at(index));

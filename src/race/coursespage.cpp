@@ -1,5 +1,9 @@
 #include "coursespage.h"
 
+#ifndef GC_WASM_BUILD
+#include <QtConcurrent/QtConcurrentMap>
+#endif
+
 #include "coursepreview.h"
 #include "courserecords.h"
 #include "racesimulation.h"
@@ -196,8 +200,19 @@ QVector<RaceCourse> CoursesPage::bundledCourses()
 {
     QVector<RaceCourse> courses;
     const QDir dir(QStringLiteral(":/courses"));
+    QStringList paths;
     for (const QString &file : dir.entryList({QStringLiteral("*.json")}, QDir::Files))
-        if (auto course = RaceCourse::fromFile(dir.filePath(file)))
+        paths << dir.filePath(file);
+#ifndef GC_WASM_BUILD
+    // Each course is read on its own core: together they held the window up a second.
+    const QList<std::optional<RaceCourse>> read = QtConcurrent::blockingMapped(paths, &RaceCourse::fromFile);
+#else
+    QList<std::optional<RaceCourse>> read;
+    for (const QString &path : std::as_const(paths))
+        read << RaceCourse::fromFile(path);
+#endif
+    for (const std::optional<RaceCourse> &course : read)
+        if (course)
             courses.append(*course);
     std::sort(courses.begin(), courses.end(), [](const RaceCourse &a, const RaceCourse &b) {
         return climbM(a) / a.totalDistanceM() < climbM(b) / b.totalDistanceM();
