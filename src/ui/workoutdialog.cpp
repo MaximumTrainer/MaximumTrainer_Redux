@@ -3052,11 +3052,6 @@ void WorkoutDialog::showPostWorkoutPanel()
     });
     widgetPostWorkout->setProfileNote(m_profileNote);
     placePostWorkoutOverlays();
-    // Past a course's finish everyone rides on: the summary waits in its tab.
-    if (m_courseRidingOn || (isCourseRide() && m_race->youFinished())) {
-        minimizePostWorkoutPanel();
-        return;
-    }
     widgetPostWorkout->show();
     widgetPostWorkout->raise();
 }
@@ -3692,8 +3687,8 @@ void WorkoutDialog::stepRace() {
         const int place = m_race->yourPosition();
         const auto field = static_cast<int>(m_race->riders().size());
         workoutOver();   // save and upload, as for a workout
-        // Nobody stops at the line: you and the bots ride on, the summary
-        // waiting in its tab at the bottom.
+        // Nobody stops at the line: you and the bots ride on behind the
+        // summary, which "Keep riding" folds away.
         rideOnAfterCourse();
         startRideOnClock();
         m_raceView->setMessage(field > 1 ? tr("Finished %1 of %2 - riding on").arg(place).arg(field) : tr("Finished - riding on"));

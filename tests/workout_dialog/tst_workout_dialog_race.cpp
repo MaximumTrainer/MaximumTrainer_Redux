@@ -616,11 +616,14 @@ private slots:
         const qint64 fitSize = QFileInfo(fitPath).size();
         QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding")) != nullptr);
         // Nobody stops at the line: you ride on at once with the bots, your
-        // result kept, the summary folded into its tab while the ride saves.
+        // result kept, behind the summary until "Keep riding" folds it away.
         QVERIFY(!dialog->race()->youFinished());
         QCOMPARE(dialog->race()->riders().size(), 4);
         QVERIFY(dialog->race()->resultSec(0).has_value());
-        QVERIFY(!dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding"))->isVisible());
+        auto *keepRiding = dialog->findChild<QPushButton *>(QStringLiteral("btnKeepRiding"));
+        QVERIFY(keepRiding->isVisible());
+        keepRiding->click();
+        QVERIFY(!keepRiding->isVisible());
         auto *summaryTab = dialog->findChild<QPushButton *>(QStringLiteral("btnSummaryTab"));
         QVERIFY(summaryTab && summaryTab->isVisible());
         const double finishM = dialog->race()->finishLineM();

@@ -3343,7 +3343,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const QColor kCountdown(0x2f, 0x6f, 0xd6);
     banners.append({0.0, tr("START"), QColor(0x2e, 0x7d, 0x4f)});
     for (int lap = 1; course.isLoop() && lap < course.laps(); ++lap)
-        banners.append({lap * lapLength, tr("LAP %1/%2").arg(lap + 1).arg(course.laps()), QColor(0x33, 0x36, 0x3d)});
+        banners.append({lap * lapLength,
+                        // On the endless road (riding on, a workout) the number of laps means nothing.
+                        m_workoutMode ? tr("LAP %1").arg(lap + 1) : tr("LAP %1/%2").arg(lap + 1).arg(course.laps()),
+                        QColor(0x33, 0x36, 0x3d)});
     banners.append({finishLine, tr("FINISH"), QColor(0x22, 0x22, 0x22)});
     banners.append({finishLine - 1000.0, tr("1 KM"), kCountdown});
     banners.append({finishLine - 500.0, tr("500 M"), kCountdown});
