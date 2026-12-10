@@ -1112,6 +1112,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                                   at(0.54, side * 0.2, kBarM - 0.12), at(0.47, side * 0.2, kBarM - 0.11)};
         for (int piece = 0; piece + 1 < 5; ++piece)
             mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
+        if (near)   // the brake hood the hand rests on
+            mesh.tube(at(0.525, side * 0.2, kBarM + 0.012), at(0.585, side * 0.2, kBarM + 0.045), 0.02, 0.016, tape, 6);
+    }
+    if (near) {
+        // The chainring on the right of the cranks, and a bottle in its cage on the down tube.
+        mesh.tube(at(-0.05, 0.062, 0.3), at(-0.05, 0.078, 0.3), 0.1, 0.1, QColor(0x2a, 0x2c, 0x31), 14);
+        mesh.tube(at(0.057, 0, 0.489), at(0.207, 0, 0.659), 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 8);
+        mesh.tube(at(0.207, 0, 0.659), at(0.222, 0, 0.676), 0.018, 0.012, tape, 6);
     }
 
     struct Stance {
