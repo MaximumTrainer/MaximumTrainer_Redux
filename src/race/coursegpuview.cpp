@@ -72,6 +72,7 @@ struct FrameUniforms {
     std::array<float, 4> weather;
     std::array<float, 4> mirror;
     std::array<float, 4> eyeWorld;
+    std::array<std::array<float, 4>, 12> lamps;
 };
 
 constexpr float kTreeRangeM = 3000.0f;
@@ -859,6 +860,10 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     std::stable_sort(props.begin(), props.end(),
                      [](const RaceView::GpuProp &a, const RaceView::GpuProp &b) { return a.kind < b.kind; });
     m_propCount = static_cast<quint32>(props.size());
+    m_lamps.clear();
+    for (const RaceView::GpuProp &prop : std::as_const(props))
+        if (static_cast<int>(prop.kind) == 1)
+            m_lamps.append(prop);
     QVector<GpuShapes::Vertex> propShapes;
     for (int kind = 0; kind < static_cast<int>(m_propKinds.size()); ++kind) {
         TreeKindDraw &draw = m_propKinds.at(static_cast<std::size_t>(kind));
@@ -1771,6 +1776,23 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.toonSun = {frame.toonSun.x(), frame.toonSun.y(), frame.toonSun.z(), 0.0f};
     uniforms.sunColour = rgb(frame.sunColour);
     uniforms.grade = {static_cast<float>(frame.golden), static_cast<float>(frame.night), 0.0f, 0.0f};
+    // After dark, the lamps nearest the eye light the ground and glint in the wet.
+    uniforms.lamps = {};
+    if (frame.night > 0.01 && !m_lamps.isEmpty()) {
+        QVector<std::pair<float, int>> nearest;
+        nearest.reserve(m_lamps.size());
+        for (int index = 0; index < m_lamps.size(); ++index) {
+            const float east = m_lamps.at(index).eastM - static_cast<float>(frame.eyeMap.x());
+            const float north = m_lamps.at(index).northM - static_cast<float>(frame.eyeMap.y());
+            nearest.append({east * east + north * north, index});
+        }
+        const auto shown = std::min<qsizetype>(nearest.size(), static_cast<qsizetype>(uniforms.lamps.size()));
+        std::partial_sort(nearest.begin(), nearest.begin() + shown, nearest.end());
+        for (qsizetype slot = 0; slot < shown; ++slot) {
+            const RaceView::GpuProp &lamp = m_lamps.at(nearest.at(slot).second);
+            uniforms.lamps.at(static_cast<std::size_t>(slot)) = {lamp.eastM, lamp.northM, lamp.elevationM, static_cast<float>(frame.night)};
+        }
+    }
     uniforms.cloudTop = rgb(frame.cloudTop);
     uniforms.cloudUnder = rgb(frame.cloudUnder);
     uniforms.roadside = m_roadside;

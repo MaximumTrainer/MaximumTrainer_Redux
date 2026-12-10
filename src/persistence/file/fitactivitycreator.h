@@ -48,6 +48,13 @@ public:
 
 
     void closeAndDeleteFile();
+    /// A complete copy of the file so far, ended as writeEndFile() would end
+    /// it, written to `path`; this file stays open and keeps recording.
+    bool writeSnapshot(const QString &path, double timeNow,
+                       double avgSpeedKph, double avgCadence, double avgPower, double avgHr,
+                       double maxSpeedKph, double maxCadence, double maxPower, double maxHr,
+                       double calories, double normalizedPower, double intensityFactor, double trainingStressScore,
+                       double nbLaps);
 
     /// A ride on a real road (a course): records carry its position, and the
     /// session is a virtual ride whose distance is the road ridden.
@@ -65,6 +72,11 @@ public:
 
 
 private :
+    void writeEndMesgs(fit::Encode &encoder, double timeNow,
+                       double avgSpeedKph, double avgCadence, double avgPower, double avgHr,
+                       double maxSpeedKph, double maxCadence, double maxPower, double maxHr,
+                       double calories, double normalizedPower, double intensityFactor, double trainingStressScore,
+                       double nbLaps);
     bool m_rowing = false; ///< Rowing (Beta): FIT sport for session/lap
     bool m_virtualRoute = false;
     std::optional<RoutePoint> m_routePoint;

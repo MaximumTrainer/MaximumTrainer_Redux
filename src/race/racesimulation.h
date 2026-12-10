@@ -97,6 +97,9 @@ public:
     int yourPosition() const;
     /// Time gap from you to \a riderIndex in seconds: negative = ahead of you.
     double gapToYouSec(int riderIndex) const;
+    /// Whole laps between you and a rider on a loop: positive when they are
+    /// behind you (you lapped them), negative when they lapped you.
+    int lapsToYou(int riderIndex) const;
 
     /// Your ride so far: race distance at each whole second.
     const QVector<float> &yourTrack() const { return m_yourTrack; }
@@ -144,6 +147,7 @@ private:
     const RaceGhost *activeClimbGhost(double *footM, double *startedAtSec) const;
 
     RaceCourse m_course;
+    double roadGapM(const Rider &from, const Rider &to) const;
     QVector<Rider> m_riders;          // index 0 is you
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
     double m_referenceCda = 0.30;

@@ -32,7 +32,54 @@ layout(std140, binding = 0) uniform Frame {
     vec4 weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
     vec4 mirror;           // the wet road's reflections drawn (x), near and far planes (y, z), a projected y to a texture's v (w)
     vec4 eyeWorld;         // the eye (xyz), world metres from you
+    vec4 lamps[12];        // after dark, the lamps nearest the eye: map metres east, north, ground elevation, how lit (w, 0 unused)
 } frame;
+
+const float kLampHeadM = 4.55;   // the lamp's glass above its foot (GpuShapes::prop)
+const vec3 kLampLight = vec3(1.0, 0.76, 0.46);
+
+// A lamp's glass in the world (as glow.vert places it).
+vec3 lampHead(vec4 lamp)
+{
+    vec2 fromEye = lamp.xy - frame.originEye.zw;
+    float up = (lamp.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z) + kLampHeadM;
+    return vec3(lamp.x - frame.originEye.x, up, -(lamp.y - frame.originEye.y));
+}
+
+// The light the nearest lamps throw on a surface: a warm pool round each
+// foot, falling off with the square of the distance and gone by 24 m.
+vec3 lampPools(vec3 world, vec3 normal)
+{
+    float light = 0.0;
+    for (int index = 0; index < 12; ++index) {
+        vec4 lamp = frame.lamps[index];
+        if (lamp.w <= 0.0)
+            continue;
+        vec3 toLamp = lampHead(lamp) - world;
+        float distanceSq = dot(toLamp, toLamp);
+        float facing = max(dot(normal, toLamp * inversesqrt(max(distanceSq, 1e-4))), 0.0);
+        light += lamp.w * facing * 45.0 / (distanceSq + 6.0) * (1.0 - smoothstep(16.0 * 16.0, 24.0 * 24.0, distanceSq));
+    }
+    return kLampLight * light;
+}
+
+// A wet surface mirrors each lamp's glass: a highlight round where the
+// reflected ray meets it, sharp on standing water, a long smear on the
+// rippled film (the lobe stretches towards you at a slant).
+vec3 lampGlints(vec3 world, vec3 bounce, float sharpness)
+{
+    vec3 glints = vec3(0.0);
+    for (int index = 0; index < 12; ++index) {
+        vec4 lamp = frame.lamps[index];
+        if (lamp.w <= 0.0)
+            continue;
+        vec3 toLamp = lampHead(lamp) - world;
+        float distanceM = length(toLamp);
+        float aligned = max(dot(bounce, toLamp / max(distanceM, 1e-3)), 0.0);
+        glints += kLampLight * lamp.w * pow(aligned, sharpness) * (1.0 - smoothstep(90.0, 140.0, distanceM));
+    }
+    return glints;
+}
 
 // Distance as a painter shows it: crisp up close, then colours cool and
 // lose their saturation before fading into the haze (params.w: the

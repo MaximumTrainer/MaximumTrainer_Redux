@@ -33,7 +33,15 @@ public:
     void setCourseSummary(const struct CourseRideSummary &summary);
     PostWorkoutPanel(Account *account, const QList<Achievement> &earnedAchievements,
                      const QString &fitFilePath, const QString &fitFileName,
-                     const QString &fitFileDescription, QWidget *parent);
+                     const QString &fitFileDescription, QWidget *parent,
+                     const QString &recordingPath = QString());
+    /// With a recordingPath, the ride is finished but not saved yet:
+    /// fitFilePath is a snapshot of it, nothing uploads, and the buttons are
+    /// Save ride and Keep riding. Without, the saved ride uploads and the
+    /// button closes the window.
+    bool isPendingSave() const { return !m_recordingPath.isEmpty(); }
+    /// An upload is starting or running (closing now would cut it off).
+    bool uploadsInFlight() const;
 
     /// A line under the title about the profile update (e.g. a test result
     /// saved to Intervals.icu). Can be called again when the save finishes.
@@ -44,6 +52,10 @@ signals:
     void ftpUpdated(int ftpWatts);
     /// The rider dismissed the summary to keep pedaling after the workout.
     void keepRidingRequested();
+    void saveRideRequested();
+    void closeRequested();
+    /// Every upload in flight has finished (or failed).
+    void uploadsSettled();
 
 private slots:
     void uploadToStrava();
@@ -74,6 +86,10 @@ private:
     class QVBoxLayout *m_rideColumn = nullptr;
 
     QNetworkReply *replyPostStravaUpload       = nullptr;
+    QString m_recordingPath;
+    bool m_uploadsQueued = false;
+    bool m_stravaRefreshing = false;
+    void settleLater();
     QNetworkReply *replyPostStravaStatus       = nullptr;
     QTimer        *timerPostStravaStatus       = nullptr;
     qint64         stravaUploadID_post         = 0;

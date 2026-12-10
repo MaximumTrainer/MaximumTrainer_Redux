@@ -3474,7 +3474,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
-                    if (along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
+                    // Behind the camera, or level with it at the road's edge, where only a
+                    // slice of a giant face would show in the corner of the view.
+                    constexpr float kNearestFanAheadM = 4.5f;
+                    if ((along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
+                        || QVector3D::dotProduct(feet - eye, looking) < kNearestFanAheadM)
                         continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
                         RiderMesh shade(m_gpuShadows, 1.0);
@@ -3730,11 +3734,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     QVector<WetRider> wetRiders;
     const bool raining = weatherOn(course.id(), m_weatherChoice) == Weather::Rain;
+    // On a loop a rider laps apart is on this same road: drawn where they are on it.
+    const double lapM = course.lapDistanceM();
+    auto onThisRoad = [&](double distanceM) {
+        if (!course.isLoop())
+            return distanceM;
+        const double apartM = distanceM - yourDistance;
+        return yourDistance + apartM - lapM * std::round(apartM / lapM);
+    };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
-        if (std::abs(rider.distanceM - yourDistance) > kViewDistanceM)
+        const double onRoadM = onThisRoad(rider.distanceM);
+        if (std::abs(onRoadM - yourDistance) > kViewDistanceM)
             continue;
-        const double distance = std::clamp(rider.distanceM, firstDistance, lastDistance);
+        const double distance = std::clamp(onRoadM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
         const QVector3D ground = toWorld(ground2d, height(distance));

@@ -78,6 +78,7 @@ private slots:
     void race_finishersAreRankedByTime();
     void race_everyoneRidesOnPastTheLine();
     void loopRace_botsWhoFinishFirstRideOnRound();
+    void loopRace_aLappedRiderIsOnYourRoad();
     void bots_sprintForTheLine();
     void bots_rideYourBikeAtAboutYourWeight();
     void youAtTheirPace_holdTheWheelsOnCentralPark();
@@ -558,6 +559,33 @@ void TstRace::loopRace_botsWhoFinishFirstRideOnRound()
     QVERIFY(!race.youFinished());
     QVERIFY2(race.riders().at(1).distanceM > finishM + 200.0, qPrintable(QString::number(race.riders().at(1).distanceM - finishM)));
     QCOMPARE(*race.resultSec(1), resultSec);
+}
+
+void TstRace::loopRace_aLappedRiderIsOnYourRoad()
+{
+    // 400 m a lap: you, far stronger, catch the bot a lap down. On the road
+    // it is a wheel like any other (its draft is yours), and the standings
+    // say you lapped it.
+    const QByteArray json = R"({"id": "test-square", "name": "Test square", "place": "Montreal", "loop": true,
+        "laps": 10, "points": [[0, 45.50000, -73.60000, 50], [100, 45.50090, -73.60000, 50],
+        [200, 45.50090, -73.59873, 50], [300, 45.50000, -73.59873, 50], [400, 45.50000, -73.60000, 50]]})";
+    const auto course = RaceCourse::fromJson(json);
+    QVERIFY(course.has_value());
+    RaceSimulation race(*course, QStringLiteral("You"), 70, 0, 0.30);
+    race.addBot(RaceBot(QStringLiteral("Slow"), 1.0, 70, 1));
+    race.setYourPower(6.0 * 70);
+    bool shelteredByTheLappedBot = false;
+    while (!race.youFinished() && race.elapsedSec() < 3600) {
+        race.step(0.25);
+        const double apartM = race.you().distanceM - race.riders().at(1).distanceM;
+        if (apartM > 0.5 * course->lapDistanceM() && race.you().draftingBehind == 1)
+            shelteredByTheLappedBot = true;
+        if (race.lapsToYou(1) >= 1 && shelteredByTheLappedBot)
+            break;
+    }
+    QVERIFY(shelteredByTheLappedBot);
+    QCOMPARE(race.lapsToYou(1), 1);
+    QVERIFY(race.you().distanceM - race.riders().at(1).distanceM >= course->lapDistanceM());
 }
 
 void TstRace::race_everyoneRidesOnPastTheLine()

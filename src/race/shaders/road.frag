@@ -92,12 +92,16 @@ void main()
             float smear = 1.0 - puddle;
             mirrored = frame.mirror.x > 0.5 ? mirrorTrace(vWorld + vec3(0.0, 0.02, 0.0), bounce, smear) : mirrorSky(bounce);
             mirrored = mix(mirrored, frame.skyHorizon.rgb * 1.05 + 0.05, 0.55 * hits * frame.weather.y);
+            if (frame.grade.y > 0.01)
+                mirrored += 1.2 * lampGlints(vWorld, bounce, mix(450.0, 4000.0, puddle));
             reflectance = max(reflectance, 0.55 * hits * frame.weather.y);
         } else {
             colour *= 1.0 - 0.12 * wet;
         }
     }
     vec3 lit = sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed));
+    if (frame.grade.y > 0.01)
+        lit += colour * lampPools(vWorld, vec3(0.0, 1.0, 0.0));
     lit = mix(lit, mirrored, clamp(reflectance, 0.0, 1.0));
     fragColour = vec4(aerial(lit, length(vMap - frame.originEye.zw)), 1.0);
 }
