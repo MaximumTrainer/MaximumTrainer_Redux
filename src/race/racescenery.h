@@ -190,6 +190,8 @@ public:
     /// Whether a point is inside a building or within \a marginM of its walls.
     bool nearBuilding(const QPointF &mapMetres, double marginM) const;
     bool nearMappedTree(const QPointF &mapMetres, double radiusM) const;
+    /// How many mapped trees stand within \a radiusM, counting up to \a enough.
+    int mappedTreesNear(const QPointF &mapMetres, double radiusM, int enough) const;
 
 private:
     struct Grid {
