@@ -178,6 +178,38 @@ private slots:
     // Not a cost, but drawn from the same lists: what stands on the ground
     // stands on it. Nothing is buried under the ground as drawn, and away
     // from the road (where no verge bank is drawn over it) nothing floats.
+    void loadCost_data() {
+        QTest::addColumn<QString>("courseId");
+        QTest::addColumn<double>("budget");
+        QTest::newRow("alpe-dhuez") << QStringLiteral("alpe-dhuez") << 20.0;
+        QTest::newRow("central-park") << QStringLiteral("central-park") << 12.0;
+        QTest::newRow("longchamp") << QStringLiteral("longchamp") << 7.0;
+        QTest::newRow("milan-sanremo") << QStringLiteral("milan-sanremo") << 80.0;   // the slowest bounds the start
+        QTest::newRow("mont-royal") << QStringLiteral("mont-royal") << 26.0;
+        QTest::newRow("mont-ventoux") << QStringLiteral("mont-ventoux") << 25.0;
+    }
+
+    // Reading a course (its scenery fitted to the road) holds the main window
+    // up at start: the Courses page reads them all, one per core.
+    void loadCost() {
+        QFETCH(QString, courseId);
+        QFETCH(double, budget);
+        auto loadMs = [&] {
+            QElapsedTimer timer;
+            timer.start();
+            const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+            return course ? static_cast<double>(timer.nsecsElapsed()) / 1.0e6 : -1.0;
+        };
+        double ratio = loadMs() / m_referenceMs;
+        QVERIFY2(ratio > 0.0, "course not found");
+        if (budget > 0.0 && ratio > budget)
+            ratio = std::min(ratio, loadMs() / m_referenceMs);
+        qInfo("load %s: %.2f x reference (%.1f ms), budget %.2f", QTest::currentDataTag(), ratio, ratio * m_referenceMs, budget);
+        if (budget > 0.0)
+            QVERIFY2(ratio <= budget, qPrintable(QStringLiteral("reading %1 costs %2 x the reference work, budget %3")
+                                                     .arg(courseId).arg(ratio, 0, 'f', 2).arg(budget, 0, 'f', 2)));
+    }
+
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
         for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
