@@ -1,5 +1,7 @@
 #include "racebot.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <iterator>
 #include <cmath>
@@ -36,6 +38,44 @@ double RaceBot::nextPower(double grade, double dtSec, double metresToFinish)
     return m_wattsPerKg * m_massKg * terrain * (1.0 + m_wander);
 }
 
+double RaceBot::rivalPower(double yourWatts, double gapM, double dtSec, double metresToFinish)
+{
+    const double ftpWatts = m_wattsPerKg * m_massKg;
+    if (metresToFinish <= m_sprintFromM && metresToFinish > 0.0)
+        return std::min(m_sprintFactor * m_wattsPerKg, kMaxSprintWattsPerKg) * m_massKg;
+    // A metre of gap is worth 1 % more (or less) power, up to 30 %.
+    constexpr double kPerGapM = 0.01;
+    constexpr double kMostCorrection = 0.3;
+    constexpr double kMostOfFtp = 1.5;
+    const double wanted = std::max(0.0, yourWatts) * (1.0 + std::clamp(gapM * kPerGapM, -kMostCorrection, kMostCorrection));
+    const double most = m_reserveJ > 0.0 ? kMostOfFtp * ftpWatts : ftpWatts;
+    const double watts = std::min(wanted, most);
+    m_reserveJ = std::clamp(m_reserveJ - (watts - ftpWatts) * dtSec, 0.0, kRivalReserveJPerKg * m_massKg);
+    return watts;
+}
+
+RaceBot::FieldSettings RaceBot::fieldFor(const QString &kind, double yourWattsPerKg, double customMin, double customMax)
+{
+    const double level = yourWattsPerKg > 0.0 ? yourWattsPerKg : kPaceWattsPerKg;
+    auto tenth = [](double wattsPerKg) { return std::round(wattsPerKg * 10.0) / 10.0; };
+    FieldSettings field;
+    field.paceWattsPerKg = tenth(level);
+    if (kind == QLatin1String("custom")) {
+        field.minWattsPerKg = customMin;
+        field.maxWattsPerKg = customMax;
+    } else if (kind == QLatin1String("stronger")) {
+        field.minWattsPerKg = tenth(0.95 * level);
+        field.maxWattsPerKg = tenth(1.35 * level);
+    } else if (kind == QLatin1String("easier")) {
+        field.minWattsPerKg = tenth(0.55 * level);
+        field.maxWattsPerKg = tenth(level);
+    } else {
+        field.minWattsPerKg = tenth(0.75 * level);
+        field.maxWattsPerKg = tenth(1.15 * level);
+    }
+    return field;
+}
+
 QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, double riderKg)
 {
     QRandomGenerator random(seed);
@@ -59,7 +99,7 @@ QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, dou
 
     QVector<RaceBot> bots;
     const int pace = count >= 3 ? static_cast<int>(std::lround(count * 0.3)) : 0;
-    const double paceWattsPerKg = std::clamp(kPaceWattsPerKg, low, high);
+    const double paceWattsPerKg = std::clamp(settings.paceWattsPerKg, low, high);
     const int others = count - pace;
     for (int index = 0; index < count; ++index) {
         const double wattsPerKg = index < pace ? paceWattsPerKg
@@ -70,6 +110,12 @@ QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, dou
         // the heavier ones would ride away on the flat.
         const double mass = index < pace ? riderKg - 1.0 + random.generateDouble() * 2.0 : massKg();
         bots.append(RaceBot(names.at(index % names.size()), wattsPerKg, mass, random.generate()));
+    }
+    if (settings.rival) {
+        RaceBot rival(QCoreApplication::translate("RaceBot", "Rival"), settings.paceWattsPerKg, riderKg, random.generate());
+        rival.m_rival = true;
+        rival.m_reserveJ = kRivalReserveJPerKg * riderKg;
+        bots.append(rival);
     }
     return bots;
 }

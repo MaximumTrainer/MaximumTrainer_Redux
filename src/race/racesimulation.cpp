@@ -117,6 +117,7 @@ void RaceSimulation::addBot(const RaceBot &bot)
 {
     Rider rider;
     rider.name = bot.name();
+    rider.isRival = bot.isRival();
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
     rider.massKg = bot.massKg() + you().massKg - you().riderKg;
@@ -547,12 +548,15 @@ void RaceSimulation::step(double dtSec)
             continue;
         const bool pastLine = rider.finishTimeSec.has_value();
         const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
+        const bool rival = rider.isRival;
         double watts = rider.isYou ? m_yourPowerW
             : pastLine             ? kEasyShareOfFtp * rider.ftpWattsPerKg * rider.riderKg
+            : rival                ? m_bots[index - 1].rivalPower(m_smoothedPowerW.at(0), you().distanceM - rider.distanceM, dtSec,
+                                                                  total - rider.distanceM)
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!rider.isYou && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!rider.isYou && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;

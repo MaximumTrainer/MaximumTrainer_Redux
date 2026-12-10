@@ -411,6 +411,7 @@ int main(int argc, char *argv[]) {
         RaceBot::FieldSettings field;
         if (qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS") > 0)
             field.count = std::min(RaceBot::kMaxBots, qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS"));
+        field.rival = qEnvironmentVariableIsSet("MT_RACE_VIDEO_RIVAL");
         for (const RaceBot &bot : RaceBot::field(field, 42)) race.addBot(bot);
         if (qEnvironmentVariableIsSet("MT_PREVIEW_GHOST")) {
             RaceSimulation best(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);

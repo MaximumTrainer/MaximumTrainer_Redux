@@ -23,6 +23,16 @@ public:
     double nextPower(double grade, double dtSec, double metresToFinish = 1e9);
     static constexpr double kMaxSprintWattsPerKg = 15.0;
 
+    /// Your rival: your FTP and your weight, riding to stay with you.
+    bool isRival() const { return m_rival; }
+    /// The rival's power for the next \a dtSec: what you push (\a yourWatts,
+    /// smoothed), more to close a gap (\a gapM, + when you are ahead), less
+    /// to let you come back. Above its FTP it spends a reserve of about
+    /// 250 J/kg that riding below refills; with that gone, FTP is all it has.
+    /// Sprints for the line as the other bots do. Call once per step.
+    double rivalPower(double yourWatts, double gapM, double dtSec, double metresToFinish);
+    static constexpr double kRivalReserveJPerKg = 250.0;
+
     struct FieldSettings {
         int count = 20;
         double minWattsPerKg = 1.0;
@@ -30,16 +40,24 @@ public:
         /// In a workout on a course: each bot rides the workout's targets as
         /// a share of its own W/kg, as if it were doing the session too.
         bool followWorkout = false;
+        /// What the group you can follow rides at (held inside the range): your FTP's W/kg.
+        double paceWattsPerKg = kPaceWattsPerKg;
+        /// Add your rival (isRival()), on top of \a count.
+        bool rival = false;
     };
     static constexpr double kPaceWattsPerKg = 3.0;
     static constexpr int kMaxBots = 50;
 
     /// A field of bots with real first names: about 30 % ride together at
-    /// 3.0 W/kg (held inside the range) for you to follow, the rest are
-    /// spread evenly from the minimum to the maximum W/kg.
+    /// the pace W/kg (held inside the range) for you to follow, the rest are
+    /// spread evenly from the minimum to the maximum W/kg; then your rival.
     /// Bots weigh about what you do (\a riderKg): at equal W/kg a heavier rider
     /// is faster on the flat, so a "3.0 W/kg" bot would not be one you can follow.
     static QVector<RaceBot> field(const FieldSettings &settings, quint32 seed, double riderKg = 72.0);
+    /// The bots for field \a kind (level, stronger, easier or custom) round
+    /// \a yourWattsPerKg (your FTP over your weight; 0: not known, 3.0 is
+    /// taken), custom from \a customMin to \a customMax W/kg.
+    static FieldSettings fieldFor(const QString &kind, double yourWattsPerKg, double customMin, double customMax);
     /// The standard field: 20 bots, 1.0 to 3.0 W/kg, six of them at 3.0.
     static QVector<RaceBot> defaultField(quint32 seed) { return field(FieldSettings(), seed); }
 
@@ -51,6 +69,8 @@ private:
     double m_sprintFromM = 250.0;
     double m_sprintFactor = 2.3;   // slow random offset, as a fraction of target power
     QRandomGenerator m_random;
+    bool m_rival = false;
+    double m_reserveJ = 0.0;   // the rival's, above its FTP
 };
 
 #endif // RACEBOT_H
