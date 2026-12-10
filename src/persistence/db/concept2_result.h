@@ -11,7 +11,7 @@
 /// What the Logbook wants that a FIT file doesn't hold.
 struct Concept2ResultExtras
 {
-    QTimeZone timeZone = QTimeZone::systemTimeZone();
+    QTimeZone timeZone; ///< invalid = this computer's local time, without a zone name
     QString comments;
     QString weightClass = QStringLiteral("H"); ///< "H" or "L"
     int dragFactor = 0;                         ///< 0 when unknown

@@ -26,6 +26,9 @@ Concept2ResultExtras Concept2Uploader::defaultExtras(const QString &comments)
 {
     Concept2ResultExtras extras;
     extras.comments = comments;
+#if QT_CONFIG(timezone)
+    extras.timeZone = QTimeZone::systemTimeZone();
+#endif
     extras.clientVersion = QCoreApplication::applicationVersion();
     return extras;
 }

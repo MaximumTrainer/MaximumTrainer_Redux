@@ -84,7 +84,9 @@ namespace Concept2Result {
 
 QString logbookDate(const QDateTime &start, int durationSec, const QTimeZone &timeZone)
 {
-    return start.addSecs(durationSec).toTimeZone(timeZone).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    const QDateTime end = start.addSecs(durationSec);
+    return (timeZone.isValid() ? end.toTimeZone(timeZone) : end.toLocalTime())
+        .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
 }
 
 QJsonObject build(const WorkoutHistorySummary &summary, const WorkoutHistoryDetail &detail,
@@ -93,7 +95,8 @@ QJsonObject build(const WorkoutHistorySummary &summary, const WorkoutHistoryDeta
     QJsonObject result;
     result.insert(QStringLiteral("type"), QStringLiteral("rower"));
     result.insert(QStringLiteral("date"), logbookDate(summary.startTime, summary.durationSec, extras.timeZone));
-    result.insert(QStringLiteral("timezone"), QString::fromUtf8(extras.timeZone.id()));
+    if (extras.timeZone.isValid())
+        result.insert(QStringLiteral("timezone"), QString::fromUtf8(extras.timeZone.id()));
     result.insert(QStringLiteral("distance"), static_cast<int>(std::lround(summary.totalDistanceKm * 1000.0)));
     result.insert(QStringLiteral("time"), summary.durationSec * 10);
     result.insert(QStringLiteral("weight_class"), extras.weightClass);
