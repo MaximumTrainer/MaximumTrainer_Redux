@@ -427,6 +427,10 @@ void MainWindow::screenshotNextStep()
         QCoreApplication::processEvents();
         grab().save(m_ssOutputDir + QLatin1String("/screenshot_courses.png"), "PNG");
         qInfo() << "Screenshot: courses";
+        ftb->setCurrentIndex(m_tabs.intervals);
+        QCoreApplication::processEvents();
+        grab().save(m_ssOutputDir + QLatin1String("/screenshot_calendar.png"), "PNG");
+        qInfo() << "Screenshot: calendar";
         // The Devices page hosts sensor pairing plus the trainer/sensor settings.
         ftb->setCurrentIndex(m_tabs.devices);
         QCoreApplication::processEvents();

@@ -24,6 +24,7 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include <QTimer>
 
 #include "account.h"
+#include "fitactivityreader.h"
 #include "util.h"
 #include "importerworkoutzwo.h"
 #include "logger.h"
@@ -126,6 +127,7 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
     ui->pushButton_refresh->setText(QString());
     ui->pushButton_refresh->setFlat(true);
     ui->pushButton_refresh->setToolTip(tr("Reload this week from Intervals.icu"));
+    ui->tableWidget_calendar->verticalHeader()->hide();
     m_updatedLabel = new QLabel(this);
     m_updatedLabel->setStyleSheet(QStringLiteral("color: #8d8d8d;"));
     ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_refresh), m_updatedLabel);
@@ -192,22 +194,21 @@ void TabIntervalsIcu::refreshCredentials()
          !account->intervals_icu_access_token.isEmpty());
 
     if (!m_networkOnline) {
-        setCalendarAvailable(false, tr("Intervals.icu sync is not available while offline. "
-                                        "Please check your internet connection."));
+        setCalendarAvailable(false, tr("Offline: your planned workouts from Intervals.icu show again once you are back online."));
         return;
     }
 
     if (!hasCredentials) {
         // Clear any stale calendar data so the old content isn't visible.
-        ui->tableWidget_calendar->setRowCount(0);
-        m_rowEventIds.clear();
-        ui->pushButton_loadWorkout->setEnabled(false);
+        m_events.clear();
+        m_eventsWeek = QDate();
+        fillWeek();
         if (m_downloadReply)
             ui->tableWidget_calendar->setSelectionMode(QAbstractItemView::SingleSelection);
         abortCalendarRequests();
         setBusy(false);
-        setCalendarAvailable(false, tr("Sign in with Intervals.icu to see your training calendar here. "
-                                       "Choose MaximumTrainer → Log Out to return to the sign-in screen."));
+        setCalendarAvailable(false, tr("Sign in with Intervals.icu to see your planned workouts here too "
+                                       "(MaximumTrainer → Log Out returns to the sign-in screen)."));
         return;
     }
 
@@ -219,6 +220,7 @@ void TabIntervalsIcu::refreshCredentials()
 void TabIntervalsIcu::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    fillWeek();   // a ride saved since
     autoRefresh(kShowRefreshSeconds);
 }
 
@@ -279,11 +281,11 @@ void TabIntervalsIcu::setCalendarAvailable(bool available, const QString &banner
     m_calendarAvailable = available;
     ui->label_offline->setText(banner);
     ui->label_offline->setVisible(!available);
+    // The week and your rides stay; what needs Intervals.icu goes.
     for (QWidget *control : std::initializer_list<QWidget *>{
-             ui->pushButton_refresh, ui->pushButton_prevWeek, ui->pushButton_nextWeek,
-             ui->pushButton_loadWorkout, ui->pushButton_syncAll, ui->label_week,
-             ui->tableWidget_calendar, ui->label_status})
-        control->setVisible(available);
+             ui->pushButton_refresh, ui->pushButton_loadWorkout, ui->pushButton_syncAll, ui->label_status, m_updatedLabel})
+        if (control)
+            control->setVisible(available);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -509,10 +511,10 @@ void TabIntervalsIcu::showWeek(const QDate &monday)
 {
     m_weekStart = monday;
     updateWeekLabel();
-    ui->tableWidget_calendar->setRowCount(0);
-    m_rowEventIds.clear();
+    m_events.clear();
+    m_eventsWeek = QDate();
     m_loadedWeek = QDate();
-    ui->pushButton_loadWorkout->setEnabled(false);
+    fillWeek();
     autoRefresh(0);
 }
 
@@ -520,37 +522,74 @@ void TabIntervalsIcu::showWeek(const QDate &monday)
 void TabIntervalsIcu::populateTable(
     const QList<IntervalsIcuService::CalendarEvent> &events)
 {
+    m_events = events;
+    m_eventsWeek = m_fetchingWeek;
+    fillWeek();
+}
+
+void TabIntervalsIcu::fillWeek()
+{
     ui->tableWidget_calendar->setRowCount(0);
     m_rowEventIds.clear();
     ui->pushButton_loadWorkout->setEnabled(false);
 
-    for (const IntervalsIcuService::CalendarEvent &ev : events) {
+    auto durationText = [](int seconds) {
+        if (seconds <= 0)
+            return QString();
+        const int h = seconds / 3600;
+        const int m = (seconds % 3600) / 60;
+        return h > 0 ? QString("%1h %2m").arg(h).arg(m, 2, 10, QChar('0')) : QString("%1 min").arg(m);
+    };
+    struct Row {
+        QDate date;
+        QDateTime at;
+        bool ridden = false;
+        QString name;
+        QString type;
+        int durationSec = 0;
+        QString eventId;
+        bool noSteps = false;
+    };
+    QVector<Row> rows;
+    const QDate sunday = m_weekStart.addDays(6);
+    const QDir history(Util::getSystemPathHistory());
+    for (const QString &file : history.entryList({QStringLiteral("*.fit")}, QDir::Files)) {
+        const QDate day = FitActivityReader::dateFromFileName(file);
+        if (!day.isValid() || day < m_weekStart || day > sunday)
+            continue;
+        const WorkoutHistorySummary ride = FitActivityReader::readFile(history.filePath(file));
+        if (!ride.valid)
+            continue;
+        rows.append({day, ride.startTime, true, ride.workoutName, tr("Ridden"), ride.durationSec, QString(), false});
+    }
+    if (m_eventsWeek == m_weekStart)
+        for (const IntervalsIcuService::CalendarEvent &ev : std::as_const(m_events))
+            rows.append({ev.date, QDateTime(), false, ev.name, ev.type, ev.duration_sec,
+                         ev.isDownloadableWorkout() ? ev.id : QString(), ev.isDownloadableWorkout() && ev.duration_sec <= 0});
+    // Day by day; on each, what you rode (in order) before what is planned.
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+        if (a.date != b.date)
+            return a.date < b.date;
+        if (a.ridden != b.ridden)
+            return a.ridden;
+        return a.at < b.at;
+    });
+
+    const QColor riddenColour(0x2f, 0xaf, 0x5a);
+    for (const Row &entry : std::as_const(rows)) {
         const int row = ui->tableWidget_calendar->rowCount();
         ui->tableWidget_calendar->insertRow(row);
-
-        ui->tableWidget_calendar->setItem(
-            row, 0, new QTableWidgetItem(ev.date.toString("ddd d MMM")));
-        ui->tableWidget_calendar->setItem(
-            row, 1, new QTableWidgetItem(ev.name));
-        ui->tableWidget_calendar->setItem(
-            row, 2, new QTableWidgetItem(ev.type));
-
-        // Format duration as h:mm or m:ss
-        QString durStr;
-        if (ev.duration_sec > 0) {
-            const int h = ev.duration_sec / 3600;
-            const int m = (ev.duration_sec % 3600) / 60;
-            durStr = h > 0
-                ? QString("%1h %2m").arg(h).arg(m, 2, 10, QChar('0'))
-                : QString("%1 min").arg(m);
-        }
-        ui->tableWidget_calendar->setItem(
-            row, 3, new QTableWidgetItem(durStr));
-
-        m_rowEventIds.append(ev.isDownloadableWorkout() ? ev.id : QString());
+        ui->tableWidget_calendar->setItem(row, 0, new QTableWidgetItem(entry.date.toString("ddd d MMM")));
+        ui->tableWidget_calendar->setItem(row, 1, new QTableWidgetItem(entry.name));
+        auto *type = new QTableWidgetItem(entry.ridden ? QStringLiteral("\u2714 ") + entry.type : entry.type);
+        if (entry.ridden)
+            type->setForeground(riddenColour);
+        ui->tableWidget_calendar->setItem(row, 2, type);
+        ui->tableWidget_calendar->setItem(row, 3, new QTableWidgetItem(durationText(entry.durationSec)));
+        m_rowEventIds.append(entry.eventId);
 
         // Intervals.icu gives a workout it could not read (no steps) no duration.
-        if (ev.isDownloadableWorkout() && ev.duration_sec <= 0) {
+        if (entry.noSteps) {
             const QString why = tr("No steps in Intervals.icu (its graph there is empty). "
                                    "Write each step as a duration and a target, for example 10m 80%.");
             for (int column = 0; column < ui->tableWidget_calendar->columnCount(); ++column) {

@@ -85,6 +85,38 @@ QIcon SidebarIcons::devices()
     });
 }
 
+QIcon SidebarIcons::calendar()
+{
+    return drawn([](QPainter &painter) {
+        // A page with a red header and rings, a grid of days, two of them ridden.
+        const QRectF page(10, 16, 108, 104);
+        painter.setPen(QPen(kOutline, 5));
+        painter.setBrush(QColor(0xf4, 0xf4, 0xf6));
+        painter.drawRoundedRect(page, 14, 14);
+        QPainterPath header;
+        header.addRoundedRect(page, 14, 14);
+        QPainterPath top;
+        top.addRect(QRectF(page.left(), page.top(), page.width(), 28));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(zoneColor(5));
+        painter.drawPath(header.intersected(top));
+        painter.setPen(QPen(kOutline, 5));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(page, 14, 14);
+        painter.setPen(QPen(kOutline, 8, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(QPointF(38, 6), QPointF(38, 26));
+        painter.drawLine(QPointF(90, 6), QPointF(90, 26));
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 4; ++column) {
+                const QRectF day(22 + column * 22, 54 + row * 20, 14, 12);
+                const bool ridden = (row == 0 && column == 1) || (row == 1 && column == 3);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(ridden ? zoneColor(2) : QColor(0xb8, 0xb8, 0xc2));
+                painter.drawRoundedRect(day.adjusted(ridden ? -3 : 0, ridden ? -3 : 0, ridden ? 3 : 0, ridden ? 3 : 0), 3, 3);
+            }
+    });
+}
+
 QIcon SidebarIcons::intervals()
 {
     return drawn([](QPainter &painter) {

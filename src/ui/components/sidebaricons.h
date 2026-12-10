@@ -11,6 +11,7 @@ QIcon workout();    // an interval workout
 QIcon stats();      // a rising trend
 QIcon devices();    // Bluetooth
 QIcon intervals();  // the Intervals.icu logo, without its wide margins
+QIcon calendar();   // a week page, two days ridden
 QIcon settings();   // a gear
 
 } // namespace SidebarIcons

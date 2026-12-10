@@ -1,6 +1,7 @@
 #ifndef FITACTIVITYREADER_H
 #define FITACTIVITYREADER_H
 
+#include <QDate>
 #include <QString>
 #include "workouthistorysummary.h"
 #include "fit_session_mesg_listener.hpp"
@@ -11,6 +12,8 @@ public:
     static WorkoutHistorySummary readFile(const QString &filePath);
     /// Workout name from a history file name: yyyy-MM-dd(hh-mm-ss)-MT-username-WorkoutName.fit
     static QString workoutNameFromFileName(const QString &filePath);
+    /// The day a ride was saved, from its file name ("2026-12-10(07-17-26)-MT-..."); invalid otherwise.
+    static QDate dateFromFileName(const QString &filePath);
 
 private:
     void OnMesg(fit::SessionMesg &mesg) override;
