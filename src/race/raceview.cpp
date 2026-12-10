@@ -1360,6 +1360,9 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
             right = rider.finishTimeSec ? raceClock(*rider.finishTimeSec) : QString();
         else if (rider.finishTimeSec && !you.finishTimeSec)
             right = raceClock(*rider.finishTimeSec);
+        else if (const int laps = m_race->lapsToYou(index); laps != 0)
+            right = (laps > 0 ? QStringLiteral("+") : QStringLiteral("−"))
+                    + (std::abs(laps) == 1 ? tr("1 lap") : tr("%1 laps").arg(std::abs(laps)));
         else
             right = gapText(m_race->gapToYouSec(index));
         painter.drawText(gapCell, Qt::AlignVCenter | Qt::AlignRight, right);
