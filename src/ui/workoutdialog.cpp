@@ -3451,7 +3451,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_courseSummary.courseId = course.id();
     m_courseSummary.courseName = course.name();
     m_courseSummary.laps = course.laps();
-    if (const auto best = m_courseRecords->bestOn(course.lapDistanceM())) {
+    if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps())) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());
         if (ride.isValid())
             m_race->setBestRide(ride);
@@ -3604,9 +3604,9 @@ void WorkoutDialog::noteCourseRecords() {
         m_courseRecordsFinished = true;
         const RaceCourse &course = m_race->course();
         std::optional<double> previous;
-        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM()))
+        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps()))
             previous = best->seconds;
-        changed |= m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack()});
+        changed |= m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()});
         m_raceView->setFinishBest(previous);
         m_courseSummary.finishSec = finish;
         m_courseSummary.previousBestFinishSec = previous;

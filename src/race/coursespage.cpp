@@ -35,7 +35,8 @@ namespace {
 
 constexpr QSize kProfileThumb(200, 48);
 
-enum Column { ProfileColumn, NameColumn, PlaceColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn };
+enum Column { ProfileColumn, NameColumn, LapsColumn, PlaceColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn };
+constexpr int kMostLaps = 20;
 constexpr double kEstimateShareOfFtp = 0.70;
 constexpr int kCourseIndexRole = Qt::UserRole;
 constexpr int kSortValueRole = Qt::UserRole + 1;
@@ -48,7 +49,7 @@ public:
     bool operator<(const QTreeWidgetItem &other) const override
     {
         const int column = treeWidget() ? treeWidget()->sortColumn() : NameColumn;
-        if (column == LengthColumn || column == ClimbColumn || column == TimeColumn)
+        if (column == LapsColumn || column == LengthColumn || column == ClimbColumn || column == TimeColumn || column == BestColumn)
             return data(column, kSortValueRole).toDouble() < other.data(column, kSortValueRole).toDouble();
         return QTreeWidgetItem::operator<(other);
     }
@@ -260,22 +261,43 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_courseList->setRootIsDecorated(false);
     m_courseList->setUniformRowHeights(true);
     m_courseList->setIconSize(kProfileThumb);
-    m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Where"), tr("Length (km)"), tr("Climbing (m)"),
+    m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Laps"), tr("Where"), tr("Length (km)"), tr("Climbing (m)"),
                                    tr("Est. time"), tr("Your best")});
+    // The laps last picked for each loop.
+    QHash<QString, int> pickedLaps;
+    for (const QString &entry : AppSettings::read(QSettings(), SettingKeys::Courses::Laps).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = entry.split(QLatin1Char(':'));
+        if (parts.size() == 2 && parts.at(1).toInt() >= 1)
+            pickedLaps.insert(parts.at(0), std::min(kMostLaps, parts.at(1).toInt()));
+    }
     for (int index = 0; index < m_courses.size(); ++index) {
+        if (m_courses.at(index).isLoop() && pickedLaps.contains(m_courses.at(index).id()))
+            m_courses[index] = m_courses.at(index).withLaps(pickedLaps.value(m_courses.at(index).id()));
         const RaceCourse &course = m_courses.at(index);
         auto *item = new CourseItem(m_courseList);
         item->setIcon(ProfileColumn, QIcon(profileThumbnail(course, devicePixelRatioF())));
         item->setData(ProfileColumn, kCourseIndexRole, index);
-        QString name = course.name();
-        if (course.isLoop())
-            name += tr(" (%1 laps)").arg(course.laps());
-        item->setText(NameColumn, name);
+        item->setText(NameColumn, course.name());
         item->setText(PlaceColumn, course.place());
-        item->setText(LengthColumn, QString::number(course.totalDistanceM() / 1000.0, 'f', 1));
-        item->setData(LengthColumn, kSortValueRole, course.totalDistanceM());
-        item->setText(ClimbColumn, QString::number(qRound(climbM(course))));
-        item->setData(ClimbColumn, kSortValueRole, climbM(course));
+        if (course.isLoop()) {
+            // At its own height, in the middle of the tall row.
+            auto *lapsCell = new QWidget(m_courseList);
+            auto *lapsLayout = new QVBoxLayout(lapsCell);
+            lapsLayout->setContentsMargins(4, 0, 4, 0);
+            auto *laps = new QComboBox(lapsCell);
+            lapsLayout->addWidget(laps, 0, Qt::AlignVCenter);
+            laps->setObjectName(QStringLiteral("coursesLaps_") + course.id());
+            for (int count = 1; count <= kMostLaps; ++count)
+                laps->addItem(QString::number(count), count);
+            laps->setCurrentIndex(std::clamp(course.laps(), 1, kMostLaps) - 1);
+            laps->setToolTip(tr("Laps of %1 km").arg(course.lapDistanceM() / 1000.0, 0, 'f', 1));
+            m_courseList->setItemWidget(item, LapsColumn, lapsCell);
+            connect(laps, &QComboBox::currentIndexChanged, this, [this, item, laps](int) { setLaps(item, laps->currentData().toInt()); });
+        } else {
+            item->setText(LapsColumn, QStringLiteral("-"));
+            item->setTextAlignment(LapsColumn, Qt::AlignCenter);
+        }
+        showCourseRow(item);
         item->setTextAlignment(LengthColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(ClimbColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(TimeColumn, Qt::AlignRight | Qt::AlignVCenter);
@@ -291,6 +313,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_courseList->resizeColumnToContents(NameColumn);
     header->setSectionResizeMode(NameColumn, QHeaderView::Interactive);
     header->resizeSection(NameColumn, header->sectionSize(NameColumn) + 24);
+    header->setSectionResizeMode(LapsColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(PlaceColumn, QHeaderView::Stretch);
     header->setSectionResizeMode(LengthColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(ClimbColumn, QHeaderView::ResizeToContents);
@@ -461,6 +484,7 @@ double CoursesPage::estimatedSeconds(const RaceCourse &course, double watts, dou
 void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, double cda, bool fromIntervals)
 {
     m_ftpWatts = ftpWatts;
+    m_weightKg = weightKg;
     m_bikeKg = bikeKg;
     m_cda = cda;
     m_weightEdit->setVisible(!fromIntervals);
@@ -480,17 +504,51 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
     showBests();
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
-        const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-        if (ftpWatts <= 0 || weightKg <= 0.0) {
-            item->setText(TimeColumn, QStringLiteral("-"));
-            continue;
-        }
-        const int minutes = qRound(estimatedSeconds(course, watts, weightKg, bikeKg, cda) / 60.0);
-        item->setText(TimeColumn, minutes >= 60 ? tr("%1h%2min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
-                                                : tr("%1 min").arg(minutes));
-        item->setData(TimeColumn, kSortValueRole, minutes);
+        showEstimate(item);
         item->setToolTip(TimeColumn, how);
     }
+}
+
+void CoursesPage::showEstimate(QTreeWidgetItem *item)
+{
+    const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
+    if (m_ftpWatts <= 0 || m_weightKg <= 0.0) {
+        item->setText(TimeColumn, QStringLiteral("-"));
+        return;
+    }
+    const int minutes = qRound(estimatedSeconds(course, kEstimateShareOfFtp * m_ftpWatts, m_weightKg, m_bikeKg, m_cda) / 60.0);
+    item->setText(TimeColumn, minutes >= 60 ? tr("%1h%2min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
+                                            : tr("%1 min").arg(minutes));
+    item->setData(TimeColumn, kSortValueRole, minutes);
+}
+
+void CoursesPage::showCourseRow(QTreeWidgetItem *item)
+{
+    const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
+    item->setData(LapsColumn, kSortValueRole, course.isLoop() ? course.laps() : 0);
+    item->setText(LengthColumn, QString::number(course.totalDistanceM() / 1000.0, 'f', 1));
+    item->setData(LengthColumn, kSortValueRole, course.totalDistanceM());
+    item->setText(ClimbColumn, QString::number(qRound(climbM(course))));
+    item->setData(ClimbColumn, kSortValueRole, climbM(course));
+}
+
+void CoursesPage::setLaps(QTreeWidgetItem *item, int laps)
+{
+    const int index = item->data(ProfileColumn, kCourseIndexRole).toInt();
+    if (index < 0 || index >= m_courses.size() || !m_courses.at(index).isLoop())
+        return;
+    m_courses[index] = m_courses.at(index).withLaps(laps);
+    QStringList picked;
+    for (const RaceCourse &course : std::as_const(m_courses))
+        if (course.isLoop())
+            picked.append(QStringLiteral("%1:%2").arg(course.id()).arg(course.laps()));
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::Courses::Laps, picked.join(QLatin1Char(',')));
+    showCourseRow(item);
+    showEstimate(item);
+    showBests();
+    if (m_courseList->currentItem() == item)
+        showPreview();
 }
 
 void CoursesPage::showBests()
@@ -498,7 +556,7 @@ void CoursesPage::showBests()
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
         const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-        const auto best = CourseRecords::load(course.id()).bestOn(course.lapDistanceM());
+        const auto best = CourseRecords::load(course.id()).bestOn(course.lapDistanceM(), course.laps());
         item->setText(BestColumn, best ? RaceView::clockText(best->seconds) : QStringLiteral("-"));
         item->setData(BestColumn, kSortValueRole, best ? best->seconds : 1e9);
     }

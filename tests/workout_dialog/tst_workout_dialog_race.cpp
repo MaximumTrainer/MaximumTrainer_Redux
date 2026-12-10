@@ -703,6 +703,35 @@ private slots:
             page.grab().save(QString::fromLocal8Bit(shot));
     }
 
+    // A loop's laps picked in its row: its length follows, the choice is
+    // kept, and the ride starts with that many laps.
+    void coursesPage_lapsPickedInTheRow()
+    {
+        CoursesPage page;
+        page.resize(1100, 760);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto *list = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"));
+        auto *laps = page.findChild<QComboBox *>(QStringLiteral("coursesLaps_central-park"));
+        QVERIFY(list && laps);
+        QVERIFY(!page.findChild<QComboBox *>(QStringLiteral("coursesLaps_alpe-dhuez")));
+        QTreeWidgetItem *park = nullptr;
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            if (list->itemWidget(list->topLevelItem(row), 2) == laps->parentWidget())
+                park = list->topLevelItem(row);
+        QVERIFY(park);
+        const double oneLapKm = park->text(4).toDouble() / laps->currentData().toInt();
+        laps->setCurrentIndex(4);
+        QVERIFY(std::abs(park->text(4).toDouble() - 5 * oneLapKm) < 0.3);
+        std::optional<RaceCourse> asked;
+        connect(&page, &CoursesPage::rideRequested, &page, [&asked](const RaceCourse &course, const RaceBot::FieldSettings &) { asked = course; });
+        emit list->itemActivated(park, 1);
+        QVERIFY(asked.has_value());
+        QCOMPARE(asked->laps(), 5);
+        CoursesPage again;
+        QCOMPARE(again.findChild<QComboBox *>(QStringLiteral("coursesLaps_central-park"))->currentData().toInt(), 5);
+    }
+
     // A sprint: 50 bots, you at 900 W, the view redrawn every 40 ms tick.
     // Each frame (one race step plus one full redraw) must stay well inside
     // the 40 ms budget, or the race would stutter right when it matters.
@@ -937,7 +966,7 @@ private slots:
         CourseRecords records = CourseRecords::load(course->id());
         const RaceCourse::NamedClimb &houde = course->climbs().constFirst();
         QCOMPARE(houde.name, QStringLiteral("Camillien-Houde"));
-        QVERIFY(records.offerRide({4000.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 9.0f, 17.0f}}));
+        QVERIFY(records.offerRide({4000.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 9.0f, 17.0f}, course->laps()}));
         QVERIFY(records.offerClimb(houde.key, {500.0, when, houde.lengthM, {0.0f, 3.0f, 7.0f}}));
         QVERIFY(records.save());
 

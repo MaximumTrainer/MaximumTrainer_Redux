@@ -82,6 +82,8 @@ public:
     /// loop (to the end and back down), so the road never runs out and the
     /// GPS track stays continuous.
     RaceCourse endless(double minDistanceM) const;
+    /// A loop ridden \a laps times (at least one); any other road as it is.
+    RaceCourse withLaps(int laps) const;
 
 private:
     double lapPosition(double raceDistanceM) const;
