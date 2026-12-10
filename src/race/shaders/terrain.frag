@@ -178,8 +178,12 @@ void main()
             * waterHere * (1.0 - foam);
         vec3 tinted = mirrored * mix(vec3(1.0), colour / max(max(colour.r, colour.g), max(colour.b, 0.05)), 0.45);
         colour = mix(colour, tinted, reflectance);
-        float sunPath = pow(max(dot(bounce, frame.sun.xyz), 0.0), 700.0) * frame.sun.w * (1.0 - frame.weather.w);
-        colour += frame.sunColour.rgb * paintedStep(0.35, sunPath) * 0.9 * waterHere * (1.0 - foam);
+        // The sun's path: a broad lobe of twinkling points, not a smooth band.
+        float sunPath = pow(max(dot(bounce, frame.sun.xyz), 0.0), 120.0) * frame.sun.w * (1.0 - frame.weather.w);
+        vec2 sparkCell = floor(vMap / 0.6);
+        float twinkle = step(0.86, hash12(sparkCell + floor(seconds * 3.0 + hash12(sparkCell) * 3.0) * 0.37));
+        float sparkleShown = 1.0 - smoothstep(0.15, 0.6, pixelM);
+        colour += frame.sunColour.rgb * paintedStep(0.3, sunPath) * twinkle * sparkleShown * 0.9 * waterHere * (1.0 - foam);
     }
 #endif
     // Open water keeps its blue further into the haze than the land does.

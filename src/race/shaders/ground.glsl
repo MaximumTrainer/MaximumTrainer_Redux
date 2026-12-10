@@ -176,7 +176,7 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         vec2 waveAt = vec2(dot(map, side) / 14.0, dot(map, look) / 3.0) + vec2(seconds * 0.03, -seconds * 0.3);
         float wave = valueNoise(waveAt) * 0.6 + valueNoise(waveAt * vec2(2.1, 2.6) + 7.0) * 0.4;
         float waveShown = 1.0 - smoothstep(0.2, 1.2, pixelM);
-        vec3 surface = mix(sea, mix(sea, frame.skyHorizon.rgb, 0.4), smoothstep(0.55, 0.75, wave) * 0.45 * waveShown);
+        vec3 surface = mix(sea, mix(sea, frame.skyHorizon.rgb, 0.4), smoothstep(0.55, 0.75, wave) * 0.3 * waveShown);
         surface = mix(surface, sea * 0.86, smoothstep(0.6, 0.8, 1.0 - wave) * 0.4 * waveShown);
         // Along the shore the bank is mirrored in it: a dark band of its
         // colour, broken into wobbling strokes.
