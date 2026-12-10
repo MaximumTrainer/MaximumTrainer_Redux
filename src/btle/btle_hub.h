@@ -54,6 +54,10 @@ signals:
     void signal_power(int userID, int power);          // watts
     void signal_balance(int userID, int rightPedalPercentage); // L/R pedal balance, right pedal %
     void signal_oxygen(int userID, double smo2Percent, double thbGdL);
+    /// FTMS rower's own counters, as the monitor shows them (they don't start
+    /// at 0 with the workout). Total distance wraps at 2^24 m, stroke count at 2^16.
+    void signal_rowerDistance(int userID, int totalMeters);
+    void signal_rowerStrokeCount(int userID, int totalStrokes);
     /// Emitted when the connected device's Battery Service reports a level.
     /// \param sensorType  Human-readable sensor name ("Heart Rate", "Power", …)
     /// \param percentage  Battery level 0–100 (%)
