@@ -1388,8 +1388,6 @@ void WorkoutDialog::workoutOver() {
     showTestResult();
 
 
-    // Set workout to done
-    account->hashWorkoutDone.insert(workout.getName());
 }
 
 

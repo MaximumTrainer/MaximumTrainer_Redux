@@ -2,6 +2,7 @@
 #include "sortfilterproxymodel.h"
 
 #include <QCoreApplication>
+#include <QLocale>
 #include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
@@ -100,10 +101,19 @@ void WorkoutTableModel::setFavourites(const QSet<QString> &names)
         emit QAbstractTableModel::dataChanged(index(0, 0), index(static_cast<int>(lstWorkout.size()) - 1, 0));
 }
 
+void WorkoutTableModel::setLastRidden(const QHash<QString, QDate> &days)
+{
+    if (days == m_lastRidden)
+        return;
+    m_lastRidden = days;
+    if (!lstWorkout.isEmpty())
+        emit QAbstractTableModel::dataChanged(index(0, 11), index(static_cast<int>(lstWorkout.size()) - 1, 11));
+}
+
 int WorkoutTableModel::columnCount(const QModelIndex &parent) const {
 
     Q_UNUSED(parent);
-    return 12;   // 0-9 metrics, 10 Graph, 11 Done (check)
+    return 12;   // 0-9 metrics, 10 Graph, 11 last ridden
 }
 
 
@@ -138,10 +148,6 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
     }
 
 
-    // "Done" workouts used to tint the whole row (a white->grey gradient that
-    // looked bad in dark mode). They're now shown with a check in the Done column
-    // instead — see the DisplayRole for the last column below.
-
     ///Highlight colour for user-created workout names
     if (role == Qt::ForegroundRole && index.column() == 0 && work.getWorkoutNameEnum() == Workout::USER_MADE) {
         // Pick a blue that stays legible on both themes: plain Qt::blue is too
@@ -170,19 +176,15 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
     if (index.column() == 0 && role == Qt::DecorationRole && m_favourites.contains(work.getName()))
         return favouriteStar();
 
-    /// Done check: centred + green (legible on both themes), oversized so it
-    /// reads at a glance
+    // When you last rode it: green while recent.
     if (index.column() == 11) {
+        const QDate lastDay = m_lastRidden.value(work.getName());
         if (role == Qt::TextAlignmentRole)
             return QVariant(Qt::AlignCenter);
-        if (role == Qt::ForegroundRole)
+        if (role == Qt::ForegroundRole && lastDay.isValid() && lastDay.daysTo(QDate::currentDate()) < 14)
             return QVariant::fromValue(QColor(0x2F, 0xAF, 0x5A)); // #2FAF5A
-        if (role == Qt::FontRole) {
-            QFont checkFont;
-            checkFont.setPointSize(14);
-            checkFont.setBold(true);
-            return checkFont;
-        }
+        if (role == Qt::ToolTipRole && lastDay.isValid())
+            return tr("Last ridden %1").arg(QLocale().toString(lastDay, QLocale::LongFormat));
     }
 
 
@@ -231,8 +233,8 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
                 return ("-");
             return qRound(work.getTrainingStressScore());
         }
-        else if(index.column() == 11) {  // Done — a check when the workout is marked done
-            return account->hashWorkoutDone.contains(work.getName()) ? QStringLiteral("✔") : QString();
+        else if(index.column() == 11) {
+            return sinceText(m_lastRidden.value(work.getName()), QDate::currentDate());
         }
 
         else if(index.column() == 20) {
@@ -362,7 +364,7 @@ QVariant WorkoutTableModel::headerData(int section, Qt::Orientation  orientation
             return tr("Graph");
         }
         else if (section == 11) {
-            return tr("Completed");
+            return tr("When you last rode it");
         }
         else {
             return tr("colum not defined");
@@ -410,7 +412,7 @@ QVariant WorkoutTableModel::headerData(int section, Qt::Orientation  orientation
             return tr("Graph");
         }
         else if (section == 11) {
-            return QString();   // no visible header for the small Done column
+            return tr("Ridden");
         }
         else {
             return tr("colum not defined");

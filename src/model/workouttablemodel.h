@@ -3,6 +3,10 @@
 
 #include <QAbstractTableModel>
 #include <QPersistentModelIndex>
+#include <QCoreApplication>
+#include <QDate>
+#include <algorithm>
+#include <QHash>
 #include <QSet>
 
 #include "workout.h"
@@ -34,6 +38,27 @@ public:
 
     void setFavourites(const QSet<QString> &names);
     const QSet<QString> &favourites() const { return m_favourites; }
+    /// The day each workout was last ridden, by name (from History).
+    void setLastRidden(const QHash<QString, QDate> &days);
+    /// "today", "3 d", "2 wk", "5 mo", "1 yr"; empty for never.
+    static QString sinceText(const QDate &day, const QDate &today)
+    {
+        if (!day.isValid())
+            return {};
+        const qint64 days = std::max<qint64>(0, day.daysTo(today));
+        auto text = [](const char *format, qint64 count) {
+            return QCoreApplication::translate("WorkoutTableModel", format).arg(count);
+        };
+        if (days == 0)
+            return QCoreApplication::translate("WorkoutTableModel", "today");
+        if (days < 14)
+            return text("%1 d", days);
+        if (days < 60)
+            return text("%1 wk", days / 7);
+        if (days < 365)
+            return text("%1 mo", days / 30);
+        return text("%1 yr", days / 365);
+    }
 
 signals :
     void dataChanged();
@@ -47,6 +72,7 @@ private:
     QList<Workout> lstWorkout;
     int rowHovered;
     QSet<QString> m_favourites;
+    QHash<QString, QDate> m_lastRidden;
 
     Account *account; //to keep reference of QSet workout done
 

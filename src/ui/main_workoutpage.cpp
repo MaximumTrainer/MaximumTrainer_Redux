@@ -28,6 +28,9 @@
 
 #include "workoutdialog.h"
 #include "util.h"
+#include "fitactivityreader.h"
+#include <QFileSystemWatcher>
+#include <QDir>
 #include "environnement.h"
 #include "workoututil.h"
 #include "workout.h"
@@ -123,6 +126,12 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         m_favouritesOnly->setChecked(AppSettings::read(settings, Keys::FavouritesOnly));
         applyLengthFilter(m_lengthFilter->currentIndex());
         proxyModel->setFavouritesOnly(m_favouritesOnly->isChecked());
+        // A ride saved shows on its workout at once.
+        const QString historyPath = Util::getSystemPathHistory();
+        QDir().mkpath(historyPath);
+        auto *historyWatcher = new QFileSystemWatcher({historyPath}, this);
+        connect(historyWatcher, &QFileSystemWatcher::directoryChanged, this, &Main_WorkoutPage::refreshLastRidden);
+        refreshLastRidden();
         connect(m_lengthFilter, &QComboBox::currentIndexChanged, this, [this](int bucket) {
             applyLengthFilter(bucket);
             QSettings settings;
@@ -157,7 +166,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     ui->tableView_workout->setColumnWidth(7, 40);
     ui->tableView_workout->setColumnWidth(8, 40);
     ui->tableView_workout->setColumnWidth(9, 40);
-    ui->tableView_workout->setColumnWidth(11, 40);   // Done (check) — small, no header
+    ui->tableView_workout->setColumnWidth(11, 64);
     // Never narrower than the column title in the current font (the fixed
     // widths clipped "Duration" and "Max FTP"); Creator may stay truncated.
     QHeaderView *workoutHeader = ui->tableView_workout->horizontalHeader();
@@ -190,7 +199,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     contextMenu = new QMenu(this);
     actionEdit = contextMenu->addAction(QIcon(":/image/icon/edit"), tr("Edit"));
     actionDelete = contextMenu->addAction(QIcon(":/image/icon/delete"), tr("Delete"));
-    actionSetAsDone = contextMenu->addAction(QIcon(":/image/icon/check"), tr("Set As Done"));
     actionFavourite = contextMenu->addAction(tr("Add to Favourites"));
     actionFavourite->setEnabled(false);
     connect(actionFavourite, &QAction::triggered, this, &Main_WorkoutPage::toggleFavourite);
@@ -210,7 +218,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
 
     connect(actionEdit, &QAction::triggered, this, qOverload<>(&Main_WorkoutPage::editWorkout));
     connect(actionDelete, &QAction::triggered, this, &Main_WorkoutPage::deleteWorkout);
-    connect(actionSetAsDone, &QAction::triggered, this, &Main_WorkoutPage::setAsDone);
     connect(actionOpenFolder, &QAction::triggered, this, &Main_WorkoutPage::openFolderWorkout);
     connect(actionRefresh, &QAction::triggered, this, &Main_WorkoutPage::refreshUserWorkout);
     actionEdit->setEnabled(false);
@@ -312,6 +319,21 @@ void Main_WorkoutPage::applyLengthFilter(int bucket)
     proxyModel->setLengthRange(fromMinutes, belowMinutes);
 }
 
+void Main_WorkoutPage::refreshLastRidden()
+{
+    QHash<QString, QDate> lastDays;
+    const QDir history(Util::getSystemPathHistory());
+    for (const QString &file : history.entryList({QStringLiteral("*.fit")}, QDir::Files)) {
+        const QDate day = FitActivityReader::dateFromFileName(file);
+        if (!day.isValid())
+            continue;
+        QDate &last = lastDays[FitActivityReader::workoutNameFromFileName(file)];
+        if (!last.isValid() || day > last)
+            last = day;
+    }
+    tableModel->setLastRidden(lastDays);
+}
+
 void Main_WorkoutPage::toggleFavourite()
 {
     QSet<QString> starred = tableModel->favourites();
@@ -342,7 +364,6 @@ void Main_WorkoutPage::tableViewSelectionChanged(QItemSelection, QItemSelection)
     /// default behavior = disabled
     actionEdit->setEnabled(false);
     actionDelete->setEnabled(false);
-    actionSetAsDone->setEnabled(false);
     actionOpenFolder->setEnabled(false);
     actionFavourite->setEnabled(false);
 
@@ -361,13 +382,6 @@ void Main_WorkoutPage::tableViewSelectionChanged(QItemSelection, QItemSelection)
     actionFavourite->setText(tableModel->favourites().contains(workout.getName()) ? tr("Remove from Favourites")
                                                                                    : tr("Add to Favourites"));
     actionFavourite->setEnabled(true);
-    if (account->hashWorkoutDone.contains(workout.getName())) {
-        actionSetAsDone->setText(tr("Unset Done"));
-    }
-    else {
-        actionSetAsDone->setText(tr("Set As Done"));
-    }
-    actionSetAsDone->setEnabled(true);
 
     if (workout.getWorkoutNameEnum() != Workout::USER_MADE) {
         // Included workouts live in the bundle, not the user folder, and can't be
@@ -479,30 +493,11 @@ void Main_WorkoutPage::deleteWorkout() {
         /// Delete local file xml
         Util::deleteLocalFile(workout.getFilePath());
 
-        //  remove from lst done
-        account->hashWorkoutDone.remove(workout.getName());
-
         tableViewSelectionChanged(QItemSelection(), QItemSelection());
     });
 
 
 }
-
-void Main_WorkoutPage::setAsDone() {
-
-
-    Workout workout = tableModel->getWorkoutAtRow(indexSourceSelected);
-
-
-    if (account->hashWorkoutDone.contains(workout.getName())) {
-        account->hashWorkoutDone.remove(workout.getName());
-    }
-    else {
-        account->hashWorkoutDone.insert(workout.getName());
-    }
-    ui->tableView_workout->selectionModel()->clearSelection();
-}
-
 
 void Main_WorkoutPage::on_tableView_workout_doubleClicked(const QModelIndex &index) {
 

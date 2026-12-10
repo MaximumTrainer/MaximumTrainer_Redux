@@ -71,7 +71,6 @@ public:
     QString os;
 
     QString email_clean; //"blais.maxime@gmail.com --> blaismaxime"
-    QSet<QString> hashWorkoutDone;
 
     int nb_sec_show_interval;
     int nb_sec_show_interval_before;

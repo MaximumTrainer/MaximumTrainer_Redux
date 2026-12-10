@@ -9,6 +9,7 @@
 #include "account.h"
 #include "fitworkoutwriter.h"
 #include "sortfilterproxymodel.h"
+#include "workouttablemodel.h"
 #include "workout.h"
 
 #include <QStandardItemModel>
@@ -57,6 +58,17 @@ private slots:
         account->LTHR = 170;
         account->isOffline = true;
         QCoreApplication::instance()->setProperty("Account", QVariant::fromValue<Account *>(account));
+    }
+
+    void list_lastRiddenText()
+    {
+        const QDate today(2026, 12, 10);
+        QCOMPARE(WorkoutTableModel::sinceText(QDate(), today), QString());
+        QCOMPARE(WorkoutTableModel::sinceText(today, today), QStringLiteral("today"));
+        QCOMPARE(WorkoutTableModel::sinceText(today.addDays(-3), today), QStringLiteral("3 d"));
+        QCOMPARE(WorkoutTableModel::sinceText(today.addDays(-20), today), QStringLiteral("2 wk"));
+        QCOMPARE(WorkoutTableModel::sinceText(today.addDays(-150), today), QStringLiteral("5 mo"));
+        QCOMPARE(WorkoutTableModel::sinceText(today.addDays(-800), today), QStringLiteral("2 yr"));
     }
 
     void listFilter_lengthFavouritesAndAnywhereInTheName()
