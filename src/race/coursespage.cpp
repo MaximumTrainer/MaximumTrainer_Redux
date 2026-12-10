@@ -35,7 +35,7 @@ namespace {
 
 constexpr QSize kProfileThumb(200, 48);
 
-enum Column { ProfileColumn, NameColumn, LapsColumn, PlaceColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn };
+enum Column { ProfileColumn, NameColumn, LapsColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn, PlaceColumn };
 constexpr int kMostLaps = 20;
 constexpr double kEstimateShareOfFtp = 0.70;
 constexpr int kCourseIndexRole = Qt::UserRole;
@@ -261,8 +261,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_courseList->setRootIsDecorated(false);
     m_courseList->setUniformRowHeights(true);
     m_courseList->setIconSize(kProfileThumb);
-    m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Laps"), tr("Where"), tr("Length (km)"), tr("Climbing (m)"),
-                                   tr("Est. time"), tr("Your best")});
+    m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Laps"), tr("Length (km)"), tr("Climbing (m)"),
+                                   tr("Est. time"), tr("Your best"), tr("Where")});
     // The laps last picked for each loop.
     QHash<QString, int> pickedLaps;
     for (const QString &entry : AppSettings::read(QSettings(), SettingKeys::Courses::Laps).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -301,7 +301,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         item->setTextAlignment(LengthColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(ClimbColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(TimeColumn, Qt::AlignRight | Qt::AlignVCenter);
-        item->setTextAlignment(BestColumn, Qt::AlignRight | Qt::AlignVCenter);
+        item->setTextAlignment(BestColumn, Qt::AlignCenter);
         item->setSizeHint(ProfileColumn, kProfileThumb + QSize(8, 8));
     }
     QHeaderView *header = m_courseList->header();
@@ -318,7 +318,9 @@ CoursesPage::CoursesPage(QWidget *parent)
     header->setSectionResizeMode(LengthColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(ClimbColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(TimeColumn, QHeaderView::ResizeToContents);
-    header->setSectionResizeMode(BestColumn, QHeaderView::ResizeToContents);
+    // Wide enough to centre a best in, clear of the place after it.
+    header->setSectionResizeMode(BestColumn, QHeaderView::Interactive);
+    header->resizeSection(BestColumn, QFontMetrics(header->font()).horizontalAdvance(tr("Your best")) + 48);
     m_courseList->headerItem()->setToolTip(BestColumn, tr("Your fastest finish. Ride the course again to race it as a ghost."));
     showBests();
     m_courseList->setSortingEnabled(true);

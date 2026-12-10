@@ -720,9 +720,9 @@ private slots:
             if (list->itemWidget(list->topLevelItem(row), 2) == laps->parentWidget())
                 park = list->topLevelItem(row);
         QVERIFY(park);
-        const double oneLapKm = park->text(4).toDouble() / laps->currentData().toInt();
+        const double oneLapKm = park->text(3).toDouble() / laps->currentData().toInt();
         laps->setCurrentIndex(4);
-        QVERIFY(std::abs(park->text(4).toDouble() - 5 * oneLapKm) < 0.3);
+        QVERIFY(std::abs(park->text(3).toDouble() - 5 * oneLapKm) < 0.3);
         std::optional<RaceCourse> asked;
         connect(&page, &CoursesPage::rideRequested, &page, [&asked](const RaceCourse &course, const RaceBot::FieldSettings &) { asked = course; });
         emit list->itemActivated(park, 1);
