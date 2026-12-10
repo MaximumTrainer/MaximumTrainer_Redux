@@ -3474,7 +3474,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
-                    if (along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
+                    // Behind the camera, or level with it at the road's edge, where only a
+                    // slice of a giant face would show in the corner of the view.
+                    constexpr float kNearestFanAheadM = 4.5f;
+                    if ((along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
+                        || QVector3D::dotProduct(feet - eye, looking) < kNearestFanAheadM)
                         continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
                         RiderMesh shade(m_gpuShadows, 1.0);
