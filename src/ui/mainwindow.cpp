@@ -307,6 +307,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         ftb->setTabIcon(0, workoutTabIcon(account->rowing_mode));
         if (auto *sw = qobject_cast<SensorsWidget*>(ui->sensorsWidget))
             sw->refreshRowingMode();
+        ui->tab_workout1->setRowingMode(account->rowing_mode);
     });
 
 
