@@ -762,6 +762,11 @@
               <strong>Pace per 500&nbsp;m</strong> (e.g. <code>2:05</code>).</li>
           <li>Workout power targets and ERG control work as for cycling — rowing ergometer
               watts are real watts.</li>
+          <li>Workouts are marked <strong>Cycling</strong> or <strong>Rowing</strong> (the workout list shows
+              <em>Rowing - …</em> in the Type column). A rowing workout's cadence targets are stroke
+              rates (spm). A cycling workout ridden in Rowing mode keeps its power targets, but its rpm
+              cadence targets are ignored (a note on the graph says so). With Rowing mode off, the app
+              shows nothing about rowing.</li>
           <li>Completed activities are saved (and uploaded) as <strong>rowing</strong>, so
               Strava and Intervals.icu classify them correctly.</li>
         </ul>
@@ -897,7 +902,10 @@
 
         <ol class="steps">
           <li>Open the <strong>Editor</strong> tab at the top of the main window (next to <strong>List</strong>).</li>
-          <li>Fill in the <strong>Name</strong>, <strong>Type</strong>, and optional <strong>Plan</strong>, <strong>Creator</strong>, and <strong>Description</strong>.</li>
+          <li>Fill in the <strong>Name</strong>, <strong>Type</strong>, and optional <strong>Plan</strong>, <strong>Creator</strong>, and <strong>Description</strong>.
+              With <a href="#rowing-beta">Rowing mode (Beta)</a> on, the <strong>Cycling / Rowing</strong> selector
+              under <strong>Save</strong> sets what the workout is for:
+              cadence targets are in rpm for cycling and stroke rate (spm, 10-50) for rowing.</li>
           <li>
             Build the session in the interval table:
             <ul>

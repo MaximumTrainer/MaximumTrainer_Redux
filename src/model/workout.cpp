@@ -72,6 +72,47 @@ Workout::Workout(QString filePath, WORKOUT_NAME workout_name_enum, QList<Interva
 }
 
 
+QString Workout::activityToXml(Activity activity)
+{
+    return activity == Activity::Rowing ? QStringLiteral("rowing") : QStringLiteral("cycling");
+}
+
+Workout::Activity Workout::activityFromXml(const QString &text)
+{
+    return text.trimmed().compare(QLatin1String("rowing"), Qt::CaseInsensitive) == 0
+        ? Activity::Rowing : Activity::Cycling;
+}
+
+QString Workout::cadenceUnit(Activity activity)
+{
+    return activity == Activity::Rowing ? QApplication::translate("Workout", "spm")
+                                        : QApplication::translate("Workout", "rpm");
+}
+
+bool Workout::hasCadenceTargets() const
+{
+    for (const Interval &interval : lstInterval)
+        if (interval.getCadenceStepType() != Interval::StepType::NONE)
+            return true;
+    return false;
+}
+
+Workout Workout::forPlayerMode(bool rowingMode, bool *cadenceTargetsDropped) const
+{
+    Workout adapted = *this;
+    const bool drop = (activity == Activity::Rowing) != rowingMode && hasCadenceTargets();
+    if (drop) {
+        for (Interval &interval : adapted.lstInterval)
+            interval.setCadenceStepType(Interval::StepType::NONE);
+        for (Interval &interval : adapted.lstIntervalSource)
+            interval.setCadenceStepType(Interval::StepType::NONE);
+    }
+    if (cadenceTargetsDropped)
+        *cadenceTargetsDropped = drop;
+    return adapted;
+}
+
+
 void Workout::computeWorkout() {
 
 

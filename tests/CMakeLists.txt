@@ -292,6 +292,14 @@ add_custom_command(TARGET workout_io_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/resources/included_workout" "${MT_TEST_OUTPUT_DIR}/included_workout")
 
+mt_add_test(workout_activity_tests QWT
+    SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB}
+        "${SRC}/persistence/file/importerworkoutzwo.cpp" "${SRC}/model/intervaltablemodel.cpp"
+        "${SRC}/ui/workout_editor/cadenceeditor.cpp" "${SRC}/ui/workout_editor/cadenceeditor.ui"
+        workout_activity/tst_workout_activity.cpp
+    QT Gui Widgets Network
+    INCLUDES ${APP_INCLUDES})
+
 mt_add_test(workout_ui_tests QWT
     SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB} ${REPEAT_WIDGET}
         "${SRC}/btle/simulator_hub.cpp" integration/tst_workout_ui.cpp

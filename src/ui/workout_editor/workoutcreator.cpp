@@ -1,5 +1,7 @@
 
 #include "workoutcreator.h"
+#include <QComboBox>
+#include <QSignalBlocker>
 #include "asyncdialogs.h"
 #include "ui_workoutcreator.h"
 
@@ -48,6 +50,16 @@ WorkoutCreator::WorkoutCreator(QWidget *parent) : QWidget(parent), ui(new Ui::Wo
     ui->comboBox_type_workout->addItem(tr("Other"),     Workout::T_OTHERS);
     ui->comboBox_type_workout->addItem(tr("Threshold"), Workout::T_THRESHOLD);
 
+    // Activity sits under Save: cadence targets are rpm for cycling and stroke
+    // rate (spm) for rowing.
+    comboBoxActivity = new QComboBox(this);
+    comboBoxActivity->setObjectName(QStringLiteral("comboBox_activity_workout"));
+    comboBoxActivity->setToolTip(tr("Activity: sets the cadence target unit (rpm for cycling, spm for rowing)"));
+    comboBoxActivity->addItem(tr("Cycling"), static_cast<int>(Workout::Activity::Cycling));
+    comboBoxActivity->addItem(tr("Rowing"),  static_cast<int>(Workout::Activity::Rowing));
+    comboBoxActivity->setMaximumHeight(24);
+    ui->gridLayout_workout_meta->addWidget(comboBoxActivity, 2, 4);
+
     // Note: pushButton_save_workout::clicked() is hooked up automatically by
     // QMetaObject::connectSlotsByName via the on_pushButton_save_workout_clicked
     // slot name — adding an explicit connect() here would fire it twice and
@@ -76,6 +88,11 @@ WorkoutCreator::WorkoutCreator(QWidget *parent) : QWidget(parent), ui(new Ui::Wo
     intervalModel = new IntervalTableModel(this);
     intervalModel->setListInterval(lstInterval);
     connect(intervalModel, &IntervalTableModel::dataChanged, this, &WorkoutCreator::computeWorkout);
+    connect(comboBoxActivity, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &WorkoutCreator::onActivityChanged);
+    // New workouts start in the app's current mode.
+    if (account->rowing_mode)
+        setActivity(Workout::Activity::Rowing);
 
 
     IntervalDelegate *delegateTableView = new IntervalDelegate(ui->tableView);
@@ -161,6 +178,36 @@ void WorkoutCreator::populateInputsFromWorkout() {
     int typeIndex = ui->comboBox_type_workout->findData(static_cast<int>(workout.getType()));
     if (typeIndex < 0) typeIndex = 0;
     ui->comboBox_type_workout->setCurrentIndex(typeIndex);
+
+    setActivity(workout.getActivity());
+}
+
+void WorkoutCreator::setActivity(Workout::Activity activity) {
+
+    workout.setActivity(activity);
+    intervalModel->setActivity(activity);
+    const int activityIndex = comboBoxActivity->findData(static_cast<int>(activity));
+    if (activityIndex >= 0 && comboBoxActivity->currentIndex() != activityIndex) {
+        const QSignalBlocker blocker(comboBoxActivity);
+        comboBoxActivity->setCurrentIndex(activityIndex);
+    }
+    updateActivityVisibility();
+}
+
+void WorkoutCreator::updateActivityVisibility() {
+
+    comboBoxActivity->setVisible(account->rowing_mode);
+}
+
+void WorkoutCreator::showEvent(QShowEvent *event) {
+
+    updateActivityVisibility();
+    QWidget::showEvent(event);
+}
+
+void WorkoutCreator::onActivityChanged(int index) {
+
+    setActivity(static_cast<Workout::Activity>(comboBoxActivity->itemData(index).toInt()));
 }
 
 
@@ -198,6 +245,7 @@ void WorkoutCreator::resetWorkout() {
     workout.setCreator(account->display_name);
     workout.setDescription("");
     workout.setType(Workout::T_ENDURANCE);
+    workout.setActivity(account->rowing_mode ? Workout::Activity::Rowing : Workout::Activity::Cycling);
     populateInputsFromWorkout();
 
     computeWorkout();
@@ -222,7 +270,9 @@ void WorkoutCreator::computeWorkout() {
     QString descTmp = workout.getDescription();
     QString plan = workout.getPlan();
     Workout::Type type = workout.getType();
+    const Workout::Activity activity = workout.getActivity();
     workout = Workout(workout.getFilePath(), Workout::USER_MADE, intervalModel->getLstInterval(), lstRepData, nameTmp, creatorTmp, descTmp, plan, type);
+    workout.setActivity(activity);
 
 
     checkToEnableButtonSave();

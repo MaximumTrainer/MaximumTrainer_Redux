@@ -10,6 +10,7 @@
 #include "hreditor.h"
 #include "repeatincreaseeditor.h"
 #include "tableviewinterval.h"
+#include "intervaltablemodel.h"
 
 
 //void IntervalDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
@@ -110,6 +111,8 @@ void IntervalDelegate::setEditorData(QWidget *editor, const QModelIndex &index) 
     else if (index.column() == 3 ) {
         Interval interval = index.model()->data(index, Qt::EditRole).value<Interval>();
         CadenceEditor *cadenceEditor = qobject_cast<CadenceEditor*>(editor);
+        if (const auto *intervalModel = qobject_cast<const IntervalTableModel*>(index.model()))
+            cadenceEditor->setActivity(intervalModel->activity());
         cadenceEditor->setInterval(interval);
 
     }
