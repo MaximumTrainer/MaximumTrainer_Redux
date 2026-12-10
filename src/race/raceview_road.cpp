@@ -1036,17 +1036,19 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QColor tape(0x22, 0x23, 0x27);
     const QVector3D bottomBracket = at(-0.05, 0, 0.3);
     const QVector3D seatTop = at(-0.2, 0, 0.85);
-    const QVector3D headTop = at(0.42, 0, 0.92);
+    // A road bike: the bars a little under the saddle, not above it like a town bike's.
+    constexpr double kBarM = 0.86;
+    const QVector3D headTop = at(0.42, 0, kBarM - 0.03);
     for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
              {at(-kHubM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
              {bottomBracket, headTop}, {headTop, at(kHubM, 0, kWheelR)}, {at(-kHubM, 0, kWheelR), seatTop},
-             {headTop, at(0.48, 0, 0.95)}})
+             {headTop, at(0.48, 0, kBarM)}})
         mesh.tube(from, to, 0.02, 0.02, frame, sides);
     mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
-    mesh.tube(at(0.48, -0.2, 0.95), at(0.48, 0.2, 0.95), 0.016, 0.016, tape, sides);
+    mesh.tube(at(0.48, -0.2, kBarM), at(0.48, 0.2, kBarM), 0.016, 0.016, tape, sides);
     for (const int side : {-1, 1}) {
-        const QVector3D drop[] = {at(0.48, side * 0.2, 0.95), at(0.54, side * 0.2, 0.97), at(0.57, side * 0.2, 0.9),
-                                  at(0.54, side * 0.2, 0.83), at(0.47, side * 0.2, 0.84)};
+        const QVector3D drop[] = {at(0.48, side * 0.2, kBarM), at(0.54, side * 0.2, kBarM + 0.02), at(0.57, side * 0.2, kBarM - 0.05),
+                                  at(0.54, side * 0.2, kBarM - 0.12), at(0.47, side * 0.2, kBarM - 0.11)};
         for (int piece = 0; piece + 1 < 5; ++piece)
             mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
     }
@@ -1054,8 +1056,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     struct Stance {
         double hipAlong, hipUp, shoulderAlong, shoulderUp, headAlong, headUp;
     };
-    const Stance stance{blend(-0.2, 0.02, 0.0), blend(0.88, 1.0, 1.06), blend(0.2, 0.33, 0.44),
-                        blend(1.18, 1.35, 1.22), blend(0.14, 0.15, 0.2), blend(0.16, 0.13, 0.1)};
+    const Stance stance{blend(-0.2, 0.02, 0.0), blend(0.88, 1.0, 1.06), blend(0.23, 0.35, 0.45),
+                        blend(1.11, 1.27, 1.13), blend(0.14, 0.15, 0.2), blend(0.15, 0.13, 0.1)};
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
     const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * look.pedalPhase);
     const double roll = blend(0.0, 0.4, 1.0) * drive;
@@ -1133,14 +1135,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         mesh.ball(shoulderOn(side), near ? 0.088 : 0.082, jersey, bodyUp, 0.92, near);
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
-        // In the drops for a sprint, on the hoods for a climb, on the tops seated.
-        const QVector3D hand = at(blend(0.52, 0.55, 0.53), side * 0.2, blend(0.97, 1.0, 0.86));
+        // On the hoods, in the drops for a sprint.
+        const QVector3D hand = at(blend(0.55, 0.555, 0.53), side * 0.2, blend(kBarM + 0.02, kBarM + 0.03, kBarM - 0.1));
         const QColor sleeve = jersey.darker(115);
         const double pull = side * roll;
         // Standing, the arm on the pushing leg's side hauls the bar up, elbow flaring out.
-        const QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.04f;
-        const QVector3D climbElbow = body(0.43 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.15 + 0.02 * pull);
-        const QVector3D sprintElbow = body(0.36 - 0.05 * pull, side * (0.3 + 0.08 * pull), 1.0 + 0.04 * pull);
+        const QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.06f + (shoulder - shoulderCentre).normalized() * 0.03f;
+        const QVector3D climbElbow = body(0.45 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.07 + 0.02 * pull);
+        const QVector3D sprintElbow = body(0.37 - 0.05 * pull, side * (0.3 + 0.08 * pull), 0.91 + 0.04 * pull);
         const QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
         if (near) {
