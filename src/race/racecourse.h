@@ -1,6 +1,7 @@
 #ifndef RACECOURSE_H
 #define RACECOURSE_H
 
+#include <QPointF>
 #include <QString>
 #include <QVector>
 
@@ -99,6 +100,10 @@ private:
     /// Where the route meets itself (a crossing, or a street ridden twice),
     /// eases each pass to one shared height.
     void levelWhereRouteMeets();
+    /// Rounds a corner too sharp for the road's width (a hairpin is one or
+    /// two points turning 100 degrees or more) into an arc it can follow,
+    /// clear of \a walls (map metres, each two points a wall).
+    void roundSharpCorners(const QVector<QPointF> &walls);
 
     QString m_id;
     QString m_name;

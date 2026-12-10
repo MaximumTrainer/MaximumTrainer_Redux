@@ -104,6 +104,7 @@ private slots:
     void surroundings_bundledCoursesHaveTheirGround();
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
+    void course_hairpinsRoundedForTheRoadsWidth();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_ventouxSummitIsBareLimestone();
@@ -1149,6 +1150,38 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
             }
         }
         QVERIFY2(worstM < 0.2, qPrintable(QStringLiteral("%1: ground %2 m over the road at %3 m").arg(id).arg(worstM).arg(worstAtM)));
+    }
+}
+
+void TstRace::course_hairpinsRoundedForTheRoadsWidth()
+{
+    // The mapped Alpe d'Huez hairpins were a point or two turning 100
+    // degrees and more: the road's inside edge folded back over itself, the
+    // ground stood over the asphalt and riders sank into it. Rounded on
+    // loading, each is a bend the 7.2 m road can follow.
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    for (const double hairpinM : {3050.0, 3180.0, 3390.0, 3730.0}) {
+        double tightestM = std::numeric_limits<double>::infinity();
+        double turnedDeg = 0.0;
+        for (double distanceM = hairpinM - 40.0; distanceM <= hairpinM + 40.0; distanceM += 1.0) {
+            const QPointF a = mapAt(distanceM - 3.0);
+            const QPointF b = mapAt(distanceM);
+            const QPointF c = mapAt(distanceM + 3.0);
+            const double twiceArea = std::abs((b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x()));
+            if (twiceArea > 1e-9)
+                tightestM = std::min(tightestM, QLineF(b, c).length() * QLineF(a, c).length() * QLineF(a, b).length() / (2.0 * twiceArea));
+            const QPointF in = b - a;
+            const QPointF out = c - b;
+            turnedDeg += qRadiansToDegrees(std::atan2(in.x() * out.y() - in.y() * out.x(), QPointF::dotProduct(in, out))) / 3.0;
+        }
+        QVERIFY2(std::abs(turnedDeg) > 140.0, qPrintable(QStringLiteral("%1 m: turns %2 degrees").arg(hairpinM).arg(turnedDeg)));
+        QVERIFY2(tightestM > 5.0, qPrintable(QStringLiteral("%1 m: bends at %2 m").arg(hairpinM).arg(tightestM)));
     }
 }
 

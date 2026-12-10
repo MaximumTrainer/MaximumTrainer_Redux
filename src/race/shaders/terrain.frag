@@ -29,8 +29,13 @@ vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
     vec2 within = vec2(fract((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), fract(up / 0.55));
     vec3 stone = vec3(0.71, 0.68, 0.6) * (0.82 + 0.3 * hash12(block + 7.7));
     stone = mix(stone, stone * vec3(1.02, 0.97, 0.88), step(0.7, hash12(block + 1.9)));
-    stone = mix(stone, vec3(0.64, 0.61, 0.54), smoothstep(0.06, 0.25, pixelM));
-    float jointShown = 1.0 - smoothstep(0.03, 0.08, pixelM);
+    // How many blocks a pixel spans, the longer way: at a slant the courses
+    // crowd together long before the pixel's size says so, and each block's
+    // own shade would flicker as you ride past.
+    vec2 blocksAPixel = fwidth(vec2(alongM / 1.1, up / 0.55));
+    float crowded = max(blocksAPixel.x, blocksAPixel.y);
+    stone = mix(stone, vec3(0.64, 0.61, 0.54), max(smoothstep(0.06, 0.25, pixelM), smoothstep(0.12, 0.35, crowded)));
+    float jointShown = (1.0 - smoothstep(0.03, 0.08, pixelM)) * (1.0 - smoothstep(0.06, 0.14, crowded));
     float joint = max(1.0 - smoothstep(0.0, 0.07, within.y), 1.0 - smoothstep(0.0, 0.05, min(within.x, 1.0 - within.x)));
     return mix(stone, stone * 0.55, joint * jointShown);
 }
@@ -75,10 +80,19 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
 {
     vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
     float alongM = dot(map, across);
-    float stratum = valueNoise(vec2(alongM / 40.0, up / 2.6));
-    vec3 rock = mix(vec3(0.53, 0.52, 0.49), vec3(0.62, 0.6, 0.55), paintedStep(0.5, stratum));
-    rock = mix(rock, rock * vec3(0.92, 0.94, 1.0), paintedStep(0.62, valueNoise(map / 11.0 + 3.7)));
-    float crack = paintedStep(0.86, valueNoise(vec2(alongM / 2.2, up / 14.0) + 19.0)) * (1.0 - smoothstep(0.3, 1.5, pixelM));
+    // Strata and patches fade to their average once a pixel spans a few,
+    // or a far face shimmers as you ride (the noise changes within a pixel).
+    vec2 strataAt = vec2(alongM / 40.0, up / 2.6);
+    vec2 strataAPixel = fwidth(strataAt);
+    float strataShown = 1.0 - smoothstep(0.2, 0.5, max(strataAPixel.x, strataAPixel.y));
+    float stratum = mix(0.5, paintedStep(0.5, valueNoise(strataAt)), strataShown);
+    vec3 rock = mix(vec3(0.53, 0.52, 0.49), vec3(0.62, 0.6, 0.55), stratum);
+    vec2 patchAt = map / 11.0 + 3.7;
+    vec2 patchAPixel = fwidth(patchAt);
+    float patchShown = 1.0 - smoothstep(0.2, 0.5, max(patchAPixel.x, patchAPixel.y));
+    rock = mix(rock, rock * vec3(0.92, 0.94, 1.0), mix(0.38, paintedStep(0.62, valueNoise(patchAt)), patchShown));
+    float crack = paintedStep(0.86, valueNoise(vec2(alongM / 2.2, up / 14.0) + 19.0)) * (1.0 - smoothstep(0.3, 1.5, pixelM))
+        * (1.0 - smoothstep(0.15, 0.4, fwidth(alongM / 2.2)));
     return mix(rock, rock * 0.62, crack);
 }
 
@@ -143,10 +157,13 @@ void main()
         vec3 face = normalize(cross(dFdx(drawn), dFdy(drawn)));
         float steep = smoothstep(0.55, 0.45, normal.y) * smoothstep(0.75, 0.65, abs(face.y));
         float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
-        // Too steep for a grassy bank (an upper leg of a hairpin over a lower
-        // one): masonry all the way up, as the real road is held there.
-        low = max(low, smoothstep(0.45, 0.33, normal.y + 0.08 * ragged));
-        float wall = smoothstep(0.45, 0.6, steep + 0.3 * ragged) * low;
+        float faced = smoothstep(0.45, 0.6, steep + 0.3 * ragged);
+        float wall = faced * low;
+        // Above it, too steep for a grassy bank (an upper leg of a hairpin
+        // over a lower one): the mountain's own limestone.
+        float bare = (1.0 - low) * smoothstep(0.6, 0.48, normal.y + 0.1 * ragged);
+        if (bare > 0.0)
+            colour = mix(colour, rockFace(normal, vMap, vUp, pixelM) * groundLight(normal), bare);
         if (wall > 0.0)
             colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
     }

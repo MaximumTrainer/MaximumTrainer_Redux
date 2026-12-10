@@ -10,9 +10,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRectF>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 
 namespace {
 constexpr double kGradeHalfWindowM = 20.0;
@@ -48,7 +51,16 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     if (!course.m_loop)
         course.m_laps = 1;
     course.levelWhereRouteMeets();
-    if (auto surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject())) {
+    std::optional<RaceScenery::Surroundings> surroundings = RaceScenery::Surroundings::fromJson(object.value(QStringLiteral("scenery")).toObject());
+    {
+        QVector<QPointF> walls;
+        if (surroundings)
+            for (const auto &building : surroundings->buildings())
+                for (qsizetype corner = 0; corner < building.footprint.size(); ++corner)
+                    walls << building.footprint.at(corner) << building.footprint.at((corner + 1) % building.footprint.size());
+        course.roundSharpCorners(walls);
+    }
+    if (surroundings) {
         // The road on the scenery's map (metres east and north of the first point).
         constexpr double kMetresPerDegreeLat = 110540.0;
         constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
@@ -285,6 +297,191 @@ double RaceCourse::lapPosition(double raceDistanceM) const
         return std::fmod(raceDistanceM, m_lapDistanceM);
     }
     return std::min(raceDistanceM, m_lapDistanceM);
+}
+
+void RaceCourse::roundSharpCorners(const QVector<QPointF> &walls)
+{
+    // A hairpin: corners turning one way this much in all, close together.
+    constexpr double kHairpinTurnDeg = 110.0;
+    constexpr double kHairpinSpanM = 60.0;
+    constexpr double kBendDeg = 4.0;      // a corner turning less is a straight
+    constexpr double kMostShiftM = 6.0;   // the drawn road never further from the mapped line
+    constexpr double kClearOfWallsM = 5.6;   // as the mapped road keeps clear of houses
+    constexpr double kLongestLeadM = 30.0;
+    constexpr int kSamples = 40;
+    const qsizetype count = m_points.size();
+    if (count < 4)
+        return;
+    const Point &origin = m_points.constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    constexpr double kLatScale = 110540.0;
+    auto mapOf = [&](const Point &point) {
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kLatScale);
+    };
+    auto length = [](const QPointF &vector) { return std::hypot(vector.x(), vector.y()); };
+    auto cross = [](const QPointF &a, const QPointF &b) { return a.x() * b.y() - a.y() * b.x(); };
+    QVector<QPointF> map(count);
+    for (qsizetype index = 0; index < count; ++index)
+        map[index] = mapOf(m_points.at(index));
+    QVector<double> turns(count, 0.0);   // left positive
+    for (qsizetype index = 1; index + 1 < count; ++index) {
+        const QPointF before = map.at(index) - map.at(index - 1);
+        const QPointF after = map.at(index + 1) - map.at(index);
+        turns[index] = std::atan2(cross(before, after), QPointF::dotProduct(before, after));
+    }
+    auto awayFrom = [&](const QPointF &at, const QVector<QPointF> &line) {
+        double nearestM = std::numeric_limits<double>::infinity();
+        for (qsizetype corner = 0; corner + 1 < line.size(); ++corner) {
+            const QPointF segment = line.at(corner + 1) - line.at(corner);
+            const double share = std::clamp(QPointF::dotProduct(at - line.at(corner), segment) / std::max(1e-9, QPointF::dotProduct(segment, segment)), 0.0, 1.0);
+            nearestM = std::min(nearestM, length(at - (line.at(corner) + segment * share)));
+        }
+        return nearestM;
+    };
+    auto tightestM = [&](const std::array<QPointF, kSamples + 1> &curve) {
+        double tightest = std::numeric_limits<double>::infinity();
+        for (std::size_t at = 1; at + 1 < curve.size(); ++at) {
+            const QPointF &a = curve.at(at - 1);
+            const QPointF &b = curve.at(at);
+            const QPointF &c = curve.at(at + 1);
+            const double twiceArea = std::abs(cross(b - a, c - a));
+            if (twiceArea > 1e-9)
+                tightest = std::min(tightest, length(b - c) * length(a - c) * length(a - b) / (2.0 * twiceArea));
+        }
+        return tightest;
+    };
+    QVector<Point> rounded;
+    rounded.reserve(count * 2);
+    rounded.append(m_points.constFirst());
+    qsizetype index = 1;
+    while (index + 1 < count) {
+        qsizetype last = index;
+        double total = turns.at(index);
+        if (std::abs(total) >= qDegreesToRadians(kBendDeg))
+            while (last + 2 < count && turns.at(last + 1) * total > 0.0 && std::abs(turns.at(last + 1)) >= qDegreesToRadians(kBendDeg)
+                   && m_points.at(last + 1).distanceM - m_points.at(index).distanceM <= kHairpinSpanM) {
+                ++last;
+                total += turns.at(last);
+            }
+        const Point from = rounded.constLast();   // where the line has got to
+        const QPointF fromMap = mapOf(from);
+        const double inM = length(map.at(index) - fromMap);
+        const double outM = length(map.at(last + 1) - map.at(last));
+        if (std::abs(total) < qDegreesToRadians(kHairpinTurnDeg) || inM < 2.0 || outM < 2.0) {
+            if (m_points.at(index).distanceM > from.distanceM)
+                rounded.append(m_points.at(index));
+            ++index;
+            continue;
+        }
+        // A curve leaving the straight in and joining the one out on their
+        // headings (a cubic Bezier): of where it may leave and join and how
+        // far its handles reach, the widest bend that stays near the map.
+        const QPointF inWay = (map.at(index) - fromMap) / inM;
+        const QPointF outWay = (map.at(last + 1) - map.at(last)) / outM;
+        QVector<QPointF> mapped{fromMap};
+        for (qsizetype corner = index; corner <= last + 1; ++corner)
+            mapped.append(map.at(corner));
+        // The walls near it, which it keeps clear of.
+        QRectF around(fromMap, QSizeF(0.0, 0.0));
+        for (const QPointF &corner : std::as_const(mapped))
+            around = around.united(QRectF(corner, QSizeF(1e-6, 1e-6)));
+        around.adjust(-kMostShiftM - kClearOfWallsM, -kMostShiftM - kClearOfWallsM, kMostShiftM + kClearOfWallsM, kMostShiftM + kClearOfWallsM);
+        QVector<QPointF> nearWalls;
+        for (qsizetype wall = 0; wall + 1 < walls.size(); wall += 2)
+            if (around.contains(walls.at(wall)) || around.contains(walls.at(wall + 1)))
+                nearWalls << walls.at(wall) << walls.at(wall + 1);
+        auto clearOfWalls = [&](const QPointF &at) {
+            for (qsizetype wall = 0; wall + 1 < nearWalls.size(); wall += 2) {
+                const QPointF segment = nearWalls.at(wall + 1) - nearWalls.at(wall);
+                const double share = std::clamp(QPointF::dotProduct(at - nearWalls.at(wall), segment) / std::max(1e-9, QPointF::dotProduct(segment, segment)), 0.0, 1.0);
+                if (length(at - (nearWalls.at(wall) + segment * share)) < kClearOfWallsM)
+                    return false;
+            }
+            return true;
+        };
+        // Nor nearer the route's other legs (the switchbacks above and below)
+        // than the mapped line comes: the bank between them is no steeper.
+        QVector<QPointF> otherLegs;
+        for (qsizetype other = 0; other + 1 < count; ++other) {
+            if (m_points.at(other + 1).distanceM > from.distanceM - kHairpinSpanM
+                && m_points.at(other).distanceM < m_points.at(last + 1).distanceM + kHairpinSpanM)
+                continue;
+            if (around.contains(map.at(other)) || around.contains(map.at(other + 1)))
+                otherLegs << map.at(other) << map.at(other + 1);
+        }
+        auto toOtherLegsM = [&](const QPointF &at) {
+            double nearestM = std::numeric_limits<double>::infinity();
+            for (qsizetype leg = 0; leg + 1 < otherLegs.size(); leg += 2) {
+                const QPointF segment = otherLegs.at(leg + 1) - otherLegs.at(leg);
+                const double share = std::clamp(QPointF::dotProduct(at - otherLegs.at(leg), segment) / std::max(1e-9, QPointF::dotProduct(segment, segment)), 0.0, 1.0);
+                nearestM = std::min(nearestM, length(at - (otherLegs.at(leg) + segment * share)));
+            }
+            return nearestM;
+        };
+        double mappedApartM = std::numeric_limits<double>::infinity();
+        for (qsizetype corner = 0; corner + 1 < mapped.size(); ++corner)
+            for (int step = 0; step <= 10; ++step)
+                mappedApartM = std::min(mappedApartM, toOtherLegsM(mapped.at(corner) + (mapped.at(corner + 1) - mapped.at(corner)) * (step / 10.0)));
+        double widestM = 0.0;
+        std::array<QPointF, kSamples + 1> best{};
+        double bestLeaveM = 0.0;
+        double bestJoinM = 0.0;
+        std::array<QPointF, kSamples + 1> curve{};
+        const int mostLeave = static_cast<int>(std::min(inM, kLongestLeadM));
+        const int mostJoin = static_cast<int>(std::min(outM, kLongestLeadM));
+        for (int leave = 1; leave <= mostLeave; ++leave)
+            for (int join = 1; join <= mostJoin; ++join) {
+                const auto leaveM = static_cast<double>(leave);
+                const auto joinM = static_cast<double>(join);
+                const QPointF start = map.at(index) - inWay * leaveM;
+                const QPointF end = map.at(last) + outWay * joinM;
+                const double chordM = length(end - start);
+                for (const double reach : {0.3, 0.45, 0.6, 0.75, 0.9, 1.1, 1.3}) {
+                    const QPointF startHandle = start + inWay * (reach * std::max(chordM, leaveM));
+                    const QPointF endHandle = end - outWay * (reach * std::max(chordM, joinM));
+                    bool near = true;
+                    for (int sample = 0; sample <= kSamples && near; ++sample) {
+                        const double t = static_cast<double>(sample) / kSamples;
+                        const double u = 1.0 - t;
+                        const QPointF at = start * (u * u * u) + startHandle * (3.0 * u * u * t) + endHandle * (3.0 * u * t * t) + end * (t * t * t);
+                        curve.at(static_cast<std::size_t>(sample)) = at;
+                        near = awayFrom(at, mapped) <= kMostShiftM && clearOfWalls(at) && toOtherLegsM(at) >= mappedApartM - 0.25;
+                    }
+                    if (!near)
+                        continue;
+                    const double radiusM = tightestM(curve);
+                    if (radiusM > widestM) {
+                        widestM = radiusM;
+                        best = curve;
+                        bestLeaveM = leaveM;
+                        bestJoinM = joinM;
+                    }
+                }
+            }
+        if (widestM <= 0.0) {
+            if (m_points.at(index).distanceM > from.distanceM)
+                rounded.append(m_points.at(index));
+            ++index;
+            continue;
+        }
+        // Along the route as it was, spread by the curve's length.
+        const double fromM = m_points.at(index).distanceM - bestLeaveM / inM * (m_points.at(index).distanceM - from.distanceM);
+        const double toM = m_points.at(last).distanceM + bestJoinM / outM * (m_points.at(last + 1).distanceM - m_points.at(last).distanceM);
+        std::array<double, kSamples + 1> lengths{};
+        for (std::size_t at = 1; at < best.size(); ++at)
+            lengths.at(at) = lengths.at(at - 1) + length(best.at(at) - best.at(at - 1));
+        for (std::size_t at = 0; at < best.size(); ++at) {
+            Point point = pointAt(fromM + (toM - fromM) * lengths.at(at) / std::max(1e-9, lengths.back()));
+            point.latitude = origin.latitude + best.at(at).y() / kLatScale;
+            point.longitude = origin.longitude + best.at(at).x() / lonScale;
+            if (point.distanceM > rounded.constLast().distanceM)
+                rounded.append(point);
+        }
+        index = last + 1;
+    }
+    if (m_points.constLast().distanceM > rounded.constLast().distanceM)
+        rounded.append(m_points.constLast());
+    m_points = rounded;
 }
 
 RaceCourse::Point RaceCourse::pointAt(double raceDistanceM) const

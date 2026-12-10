@@ -619,15 +619,25 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
         const int cellX = static_cast<int>(std::floor(at.x() / kCellM));
         const int cellY = static_cast<int>(std::floor(at.y() / kCellM));
         const int cellsOut = static_cast<int>(std::ceil(kReachM / kCellM));
+        // Each leg once, where it passes closest: its nearest point, then the
+        // segment either side. Round a hairpin the road passes about as close
+        // at several points, a few metres apart in height: one leg, its nearest.
+        struct Pass {
+            int index;
+            double closestM;
+            double roadM;
+        };
+        QVarLengthArray<Pass, 16> passes;
+        QVarLengthArray<std::pair<int, double>, 64> reachable;   // road samples its triangles could reach, and their level
         for (int y = cellY - cellsOut; y <= cellY + cellsOut; ++y)
             for (int x = cellX - cellsOut; x <= cellX + cellsOut; ++x) {
                 const auto found = byCell.constFind(cellKey(x, y));
                 if (found == byCell.constEnd())
                     continue;
                 for (const int index : *found) {
-                    // Each leg once, where it passes closest: its nearest
-                    // point, then the segment either side.
                     const double awayM = pointAway(at, index);
+                    if (awayM <= kCutFromM)
+                        reachable.append({index, roadHeightsM.at(index)});
                     if (awayM >= kReachM || (index > 0 && pointAway(at, index - 1) <= awayM)
                         || (index + 1 < road.size() && pointAway(at, index + 1) < awayM))
                         continue;
@@ -649,28 +659,48 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
                             roadM = roadHeightsM.at(index) + (roadHeightsM.at(other) - roadHeightsM.at(index)) * t;
                         }
                     }
-                    const double fallOutM = std::max(0.0, closestM - kShoulderM);
-                    const double riseOutM = std::max(0.0, closestM - kCutFromM);
-                    const double levelM = roadM - kUnderRoadM;
-                    legs.append({closestM, roadM});
-                    if (closestM < nearestM) {
-                        nearestM = closestM;
-                        nearestLevelM = roadM;
-                        nearestLowM = levelM - kFillSlope * fallOutM;
-                        nearestHighM = levelM + kCutSlope * riseOutM;
-                    }
-                    if (riseOutM <= 0.0)
-                        nearHighM = std::min(nearHighM, levelM);
-                    if (levelM - kFillSlope * fallOutM > lowM) {
-                        lowM = levelM - kFillSlope * fallOutM;
-                        lowOutM = fallOutM;
-                    }
-                    if (levelM + kCutSlope * riseOutM < highM) {
-                        highM = levelM + kCutSlope * riseOutM;
-                        highOutM = riseOutM;
-                    }
+                    passes.append({index, closestM, roadM});
                 }
             }
+        constexpr int kOneLegSamples = 15;   // 30 m along the road
+        int nearestIndex = -1;
+        for (const Pass &pass : passes) {
+            const bool nearerOnThisLeg = std::any_of(passes.cbegin(), passes.cend(), [&pass](const Pass &other) {
+                return std::abs(other.index - pass.index) <= kOneLegSamples
+                    && (other.closestM < pass.closestM || (other.closestM == pass.closestM && other.index < pass.index));
+            });
+            if (nearerOnThisLeg)
+                continue;
+            const double closestM = pass.closestM;
+            const double roadM = pass.roadM;
+            const double fallOutM = std::max(0.0, closestM - kShoulderM);
+            const double riseOutM = std::max(0.0, closestM - kCutFromM);
+            const double levelM = roadM - kUnderRoadM;
+            legs.append({closestM, roadM});
+            if (closestM < nearestM) {
+                nearestM = closestM;
+                nearestIndex = pass.index;
+                nearestLevelM = roadM;
+                nearestLowM = levelM - kFillSlope * fallOutM;
+                nearestHighM = levelM + kCutSlope * riseOutM;
+            }
+            if (riseOutM <= 0.0)
+                nearHighM = std::min(nearHighM, levelM);
+            if (levelM - kFillSlope * fallOutM > lowM) {
+                lowM = levelM - kFillSlope * fallOutM;
+                lowOutM = fallOutM;
+            }
+            if (levelM + kCutSlope * riseOutM < highM) {
+                highM = levelM + kCutSlope * riseOutM;
+                highOutM = riseOutM;
+            }
+        }
+        // Under all of the nearest road its triangles could reach, not only
+        // its nearest point: round a hairpin the far side of the bend stands
+        // higher than the near one.
+        for (const auto &[index, levelM] : reachable)
+            if (nearestIndex >= 0 && std::abs(index - nearestIndex) <= kOneLegSamples)
+                nearHighM = std::min(nearHighM, levelM - kUnderRoadM);
         if (nearestM >= kReachM)
             return std::pair{fittedM, std::numeric_limits<double>::quiet_NaN()};
         double benchM = std::clamp(fittedM, std::min(lowM, highM), std::max(lowM, highM));
