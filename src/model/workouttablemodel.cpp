@@ -144,7 +144,7 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
 
     /// TOOLTIP
     if (role == Qt::ToolTipRole) {
-        if (work.getActivity() == Workout::Activity::Rowing)
+        if (account->rowing_mode && work.getActivity() == Workout::Activity::Rowing)
             return "<qt/><b>" + tr("Rowing workout") + "</b> - " + tr("cadence targets are stroke rates (spm)")
                    + "<br>" + work.getDescription();
         return "<qt/>"+work.getDescription();
@@ -204,7 +204,7 @@ QVariant WorkoutTableModel::data(const QModelIndex &index, int role) const {
             return work.getCreatedBy();
         }
         else if(index.column() == 3) {
-            if (work.getActivity() == Workout::Activity::Rowing)
+            if (account->rowing_mode && work.getActivity() == Workout::Activity::Rowing)
                 return tr("Rowing - %1").arg(work.getTypeToString());
             return work.getTypeToString();
         }

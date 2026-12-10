@@ -134,10 +134,9 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     achievementManager->startLiveRide();
     bool cadenceTargetsDropped = false;
     this->workout = workout.forPlayerMode(account->rowing_mode, &cadenceTargetsDropped);
-    if (cadenceTargetsDropped)
+    // Cycling mode never mentions rowing: a rowing workout's spm targets are just left out.
+    if (cadenceTargetsDropped && account->rowing_mode)
         m_activityNotice = tr("Cadence targets ignored: this is a cycling workout (rpm). Power targets still apply.");
-    else if (!account->rowing_mode && workout.getActivity() == Workout::Activity::Rowing)
-        m_activityNotice = tr("This workout was designed for rowing: its cadence targets are stroke rates (spm).");
     soundPlayer->setVolume(account->sound_player_vol);
     msgPairingDone = tr("Done!");
 
