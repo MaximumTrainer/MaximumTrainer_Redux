@@ -1,4 +1,5 @@
 #include "btle_sensor_store.h"
+#include "pm5_data.h"
 
 #include <QSettings>
 #include <QObject>
@@ -98,7 +99,8 @@ QList<QBluetoothUuid> BtleSensorStore::serviceUuidsForRole(BtleSensorRole role)
     case BtleSensorRole::Oxygen:
         return { QBluetoothUuid(MoxyOxygen) };
     case BtleSensorRole::Rower:
-        return { QBluetoothUuid(FitnessMachine) };
+        // A Concept2 PM5 advertises its own discovery service.
+        return { QBluetoothUuid(FitnessMachine), Pm5::uuid(Pm5::kDiscoveryService) };
     case BtleSensorRole::SecondaryPower:
         return { QBluetoothUuid(CyclingPower) };
     }
@@ -120,6 +122,9 @@ QMap<BtleSensorRole, BtleSavedSensor> BtleSensorStore::loadAll()
         s.address    = settings.value(key + QLatin1String("/address")).toString();
         s.deviceUuid = settings.value(key + QLatin1String("/deviceUuid")).toString();
         s.enabled    = settings.value(key + QLatin1String("/enabled"), true).toBool();
+        s.serialNumber    = settings.value(key + QLatin1String("/serialNumber")).toString();
+        s.hardwareVersion = settings.value(key + QLatin1String("/hardwareVersion")).toString();
+        s.firmwareVersion = settings.value(key + QLatin1String("/firmwareVersion")).toString();
 
         if (s.isValid())
             result.insert(role, s);
@@ -139,6 +144,29 @@ void BtleSensorStore::saveSensor(const BtleSavedSensor &sensor)
     settings.setValue(key + QLatin1String("/address"),    sensor.address);
     settings.setValue(key + QLatin1String("/deviceUuid"), sensor.deviceUuid);
     settings.setValue(key + QLatin1String("/enabled"),    sensor.enabled);
+    // A newly paired device starts without the details of the one it replaces.
+    settings.setValue(key + QLatin1String("/serialNumber"),    sensor.serialNumber);
+    settings.setValue(key + QLatin1String("/hardwareVersion"), sensor.hardwareVersion);
+    settings.setValue(key + QLatin1String("/firmwareVersion"), sensor.firmwareVersion);
+    settings.endGroup();
+}
+
+void BtleSensorStore::saveDeviceDetails(BtleSensorRole role, const QString &serialNumber,
+                                        const QString &hardwareVersion, const QString &firmwareVersion)
+{
+    const QString key = roleKey(role);
+    QSettings settings;
+    settings.beginGroup(QLatin1String(kGroup));
+    if (!settings.contains(key + QLatin1String("/name"))) {
+        settings.endGroup();
+        return;
+    }
+    if (!serialNumber.isEmpty())
+        settings.setValue(key + QLatin1String("/serialNumber"), serialNumber);
+    if (!hardwareVersion.isEmpty())
+        settings.setValue(key + QLatin1String("/hardwareVersion"), hardwareVersion);
+    if (!firmwareVersion.isEmpty())
+        settings.setValue(key + QLatin1String("/firmwareVersion"), firmwareVersion);
     settings.endGroup();
 }
 

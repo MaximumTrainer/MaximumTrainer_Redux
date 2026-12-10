@@ -1842,6 +1842,35 @@ void WorkoutDialog::RowerStrokeCountReceived(int userID, int totalStrokes) {
 }
 
 
+void WorkoutDialog::RowerDragFactorReceived(int userID, int dragFactor) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    ui->wid_5_infoWorkout->rowerDragFactorChanged(dragFactor);
+    // Only a Concept2 PM5 reports a drag factor, and it has no resistance control.
+    if (!m_pm5AdvisoryNoticeShown && !m_simulatedDataNotice) {
+        m_pm5AdvisoryNoticeShown = true;
+        ui->widget_workoutPlot->showNotice(
+            tr("Concept2 PM5: power targets are a guide - the PM5 can't set resistance, so row to the target yourself."));
+        QTimer::singleShot(15000, this, [this]() { ui->widget_workoutPlot->hideNotice(); });
+    }
+}
+
+void WorkoutDialog::RowerStrokeTimingReceived(int userID, double driveSec, double recoverySec) {
+    Q_UNUSED(userID);
+    if (account->rowing_mode)
+        ui->wid_5_infoWorkout->rowerStrokeTimingChanged(driveSec, recoverySec);
+}
+
+void WorkoutDialog::RowerSplitReceived(int userID, int splitNumber, double splitTimeSec, int splitDistanceM) {
+    Q_UNUSED(userID);
+    if (!account->rowing_mode)
+        return;
+    LOG_INFO("WorkoutDialog", QStringLiteral("PM5 split %1: %2 m in %3 s")
+                                  .arg(splitNumber).arg(splitDistanceM).arg(splitTimeSec, 0, 'f', 1));
+}
+
+
 /// value = KMH,
 void WorkoutDialog::speedDataChosen(double value) {
 

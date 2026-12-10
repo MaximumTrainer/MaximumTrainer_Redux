@@ -5,6 +5,7 @@
 #include <QMessageBox>
 
 #include "btle_sensor_store.h"
+#include "pm5_data.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 BtleScannerDialog::BtleScannerDialog(QWidget *parent)
@@ -135,6 +136,8 @@ bool BtleScannerDialog::passesFilter(const QBluetoothDeviceInfo &device) const
     // their primary service; unrelated gadgets (phones, TVs) do not, and most
     // advertise no service UUIDs at all. A sensor that doesn't advertise its
     // service is recovered via the "Show all devices" toggle.
+    if (m_role == BtleSensorRole::Rower && Pm5::isPm5Name(device.name()))
+        return true;
     const QList<QBluetoothUuid> advertised = device.serviceUuids();
     for (const QBluetoothUuid &uuid : advertised) {
         if (wanted.contains(uuid))

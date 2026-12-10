@@ -51,6 +51,10 @@ struct BtleSavedSensor {
     QString        address;     // MAC address (Linux/Windows), empty on macOS
     QString        deviceUuid;  // CoreBluetooth peripheral UUID (macOS), empty elsewhere
     bool           enabled = true; // when false, the slot is skipped at connect time
+    // Read from the device once connected (Concept2 PM5: needed for Logbook uploads).
+    QString        serialNumber;
+    QString        hardwareVersion;
+    QString        firmwareVersion;
 
     bool isValid() const {
         return !name.isEmpty() && (!address.isEmpty() || !deviceUuid.isEmpty());

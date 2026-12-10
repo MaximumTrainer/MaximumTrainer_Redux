@@ -228,6 +228,10 @@ public slots:
     /// the workout's distance and stroke count, counting only while it records.
     void RowerDistanceReceived(int userID, int totalMeters);
     void RowerStrokeCountReceived(int userID, int totalStrokes);
+    /// Concept2 PM5 extras, shown on the workout card in Rowing mode.
+    void RowerDragFactorReceived(int userID, int dragFactor);
+    void RowerStrokeTimingReceived(int userID, double driveSec, double recoverySec);
+    void RowerSplitReceived(int userID, int splitNumber, double splitTimeSec, int splitDistanceM);
     void OxygenValueChanged(int userID, double, double);
 
     void start_or_pause_workout();
@@ -268,6 +272,7 @@ private slots:
 
 private:
     bool m_simulatedDataNotice = false;
+    bool m_pm5AdvisoryNoticeShown = false;
     class SensorStatusStrip *m_sensorStrip = nullptr;
     double m_lastPowerTargetPct = 0.0;
     int m_lastPowerTargetRange = 0;

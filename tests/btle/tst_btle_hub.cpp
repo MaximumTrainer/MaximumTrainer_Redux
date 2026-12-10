@@ -33,6 +33,8 @@
 #include "../../src/btle/zwift/zwift_click_manager.h"
 #include "../../src/model/intervalsummaryutil.h"
 #include "btle_device_simulator.h"
+#include "pm5_data.h"
+#include "../../src/btle/btle_sensor_store.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tolerance for floating-point comparisons (km/h or RPM)
@@ -129,6 +131,16 @@ private slots:
     void testFtmsRower_everyField();
     void testFtmsRower_distanceU24Max();
     void testFtmsRower_truncatedPacket();
+    void testPm5_decodeGeneralStatus();
+    void testPm5_decodeAdditionalStatus1();
+    void testPm5_decodeAdditionalStatus2();
+    void testPm5_decodeStrokeAndSplit();
+    void testPm5_shortPacketsDecodeNothing();
+    void testPm5_hubEmitsRowingMetrics();
+    void testPm5_sourceSelection_ftmsIgnoredOncePm5Sends();
+    void testPm5_noHeartRateWhenNoStrap();
+    void testPm5_deviceInfo();
+    void testPm5_uuidAndName();
     void testFtms_allThree();
     void testFtms_zeroValues();
     void testFtms_tooShort_ignored();
@@ -746,6 +758,185 @@ void TstBtleHub::testFtmsRower_truncatedPacket()
 
     QCOMPARE(spyDist.count(), 0);
     QCOMPARE(spyPwr.count(), 0);
+}
+
+void TstBtleHub::testPm5_decodeGeneralStatus()
+{
+    const auto status = Pm5::GeneralStatus::parse(BtlePacketBuilder::Pm5Packet::generalStatus(754.32, 2345.6, 118));
+    QVERIFY(status.has_value());
+    QCOMPARE(status.value_or(Pm5::GeneralStatus()).elapsedSec, 754.32);
+    QCOMPARE(status.value_or(Pm5::GeneralStatus()).distanceM, 2345.6);
+    QCOMPARE(status.value_or(Pm5::GeneralStatus()).dragFactor, 118);
+    QCOMPARE(status.value_or(Pm5::GeneralStatus()).rowingState, 1);
+
+    // u24 maximum on both counters, drag factor at 255.
+    const auto max = Pm5::GeneralStatus::parse(BtlePacketBuilder::Pm5Packet::generalStatus(167772.15, 1677721.5, 255));
+    QCOMPARE(max.value_or(Pm5::GeneralStatus()).elapsedSec, 167772.15);
+    QCOMPARE(max.value_or(Pm5::GeneralStatus()).distanceM, 1677721.5);
+    QCOMPARE(max.value_or(Pm5::GeneralStatus()).dragFactor, 255);
+}
+
+void TstBtleHub::testPm5_decodeAdditionalStatus1()
+{
+    const auto status = Pm5::AdditionalStatus1::parse(
+        BtlePacketBuilder::Pm5Packet::additionalStatus1(4.167, 28, 152, 120.0, 121.5));
+    QVERIFY(status.has_value());
+    const Pm5::AdditionalStatus1 value = status.value_or(Pm5::AdditionalStatus1());
+    QCOMPARE(value.speedMps, 4.167);
+    QCOMPARE(value.strokeRateSpm, 28);
+    QCOMPARE(value.heartRateBpm, 152);
+    QCOMPARE(value.currentPaceSec, 120.0);
+    QCOMPARE(value.averagePaceSec, 121.5);
+
+    // 255 = no heart rate.
+    const auto noHr = Pm5::AdditionalStatus1::parse(BtlePacketBuilder::Pm5Packet::additionalStatus1(4.0, 24, 255, 125, 125));
+    QCOMPARE(noHr.value_or(Pm5::AdditionalStatus1()).heartRateBpm, 0);
+}
+
+void TstBtleHub::testPm5_decodeAdditionalStatus2()
+{
+    const auto status = Pm5::AdditionalStatus2::parse(
+        BtlePacketBuilder::Pm5Packet::additionalStatus2(3, 205, 87, 119.8, 500));
+    QVERIFY(status.has_value());
+    const Pm5::AdditionalStatus2 value = status.value_or(Pm5::AdditionalStatus2());
+    QCOMPARE(value.intervalCount, 3);
+    QCOMPARE(value.averagePowerW, 205);
+    QCOMPARE(value.totalCalories, 87);
+    QCOMPARE(value.splitAveragePaceSec, 120.0);
+    QCOMPARE(value.lastSplitTimeSec, 119.8);
+    QCOMPARE(value.lastSplitDistanceM, 500);
+}
+
+void TstBtleHub::testPm5_decodeStrokeAndSplit()
+{
+    const auto stroke = Pm5::StrokeData::parse(BtlePacketBuilder::Pm5Packet::strokeData(512.3, 0.82, 1.64, 64));
+    QVERIFY(stroke.has_value());
+    const Pm5::StrokeData strokeValue = stroke.value_or(Pm5::StrokeData());
+    QCOMPARE(strokeValue.distanceM, 512.3);
+    QCOMPARE(strokeValue.driveTimeSec, 0.82);
+    QCOMPARE(strokeValue.recoveryTimeSec, 1.64);
+    QCOMPARE(strokeValue.driveLengthM, 1.40);
+    QCOMPARE(strokeValue.strokeCount, 64);
+
+    const auto extra = Pm5::AdditionalStrokeData::parse(BtlePacketBuilder::Pm5Packet::additionalStrokeData(231, 65));
+    QCOMPARE(extra.value_or(Pm5::AdditionalStrokeData()).strokePowerW, 231);
+    QCOMPARE(extra.value_or(Pm5::AdditionalStrokeData()).strokeCount, 65);
+
+    const auto split = Pm5::SplitData::parse(BtlePacketBuilder::Pm5Packet::splitData(118.7, 500, 2));
+    QVERIFY(split.has_value());
+    const Pm5::SplitData splitValue = split.value_or(Pm5::SplitData());
+    QCOMPARE(splitValue.splitTimeSec, 118.7);
+    QCOMPARE(splitValue.splitDistanceM, 500);
+    QCOMPARE(splitValue.splitNumber, 2);
+}
+
+void TstBtleHub::testPm5_shortPacketsDecodeNothing()
+{
+    QByteArray general = BtlePacketBuilder::Pm5Packet::generalStatus(10, 10, 100);
+    general.chop(1);
+    QVERIFY(!Pm5::GeneralStatus::parse(general).has_value());
+    QVERIFY(!Pm5::AdditionalStatus1::parse(QByteArray(16, '\0')).has_value());
+    QVERIFY(!Pm5::AdditionalStatus2::parse(QByteArray(19, '\0')).has_value());
+    QVERIFY(!Pm5::StrokeData::parse(QByteArray(19, '\0')).has_value());
+    QVERIFY(!Pm5::SplitData::parse(QByteArray(17, '\0')).has_value());
+    QVERIFY(!Pm5::AdditionalStrokeData::parse(QByteArray(8, '\0')).has_value());
+
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    hub->simulatePm5Notification(Pm5::kGeneralStatus, general);
+    QCOMPARE(spyDist.count(), 0);
+    QVERIFY(!hub->pm5DataActive());
+}
+
+void TstBtleHub::testPm5_hubEmitsRowingMetrics()
+{
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+    QSignalSpy spyDrag(hub, &BtleHub::signal_rowerDragFactor);
+    QSignalSpy spyCad(hub, &BtleHub::signal_cadence);
+    QSignalSpy spySpd(hub, &BtleHub::signal_speed);
+    QSignalSpy spyHr(hub, &BtleHub::signal_hr);
+    QSignalSpy spyStrokes(hub, &BtleHub::signal_rowerStrokeCount);
+    QSignalSpy spyTiming(hub, &BtleHub::signal_rowerStrokeTiming);
+    QSignalSpy spyPwr(hub, &BtleHub::signal_power);
+    QSignalSpy spySplit(hub, &BtleHub::signal_rowerSplit);
+
+    using namespace BtlePacketBuilder::Pm5Packet;
+    hub->simulatePm5Notification(Pm5::kGeneralStatus, generalStatus(300, 1234.5, 121));
+    hub->simulatePm5Notification(Pm5::kAdditionalStatus1, additionalStatus1(4.2, 27, 148, 125.0, 126.0));
+    hub->simulatePm5Notification(Pm5::kStrokeData, strokeData(1234.5, 0.80, 1.70, 140));
+    hub->simulatePm5Notification(Pm5::kAdditionalStroke, additionalStrokeData(212, 140));
+    hub->simulatePm5Notification(Pm5::kSplitData, splitData(119.5, 500, 2));
+
+    QVERIFY(hub->pm5DataActive());
+    QCOMPARE(spyDist.at(0).at(1).toInt(), 1234);
+    QCOMPARE(spyDrag.at(0).at(1).toInt(), 121);
+    QCOMPARE(spyCad.at(0).at(1).toInt(), 27);
+    QVERIFY(qAbs(spySpd.at(0).at(1).toDouble() - 1800.0 / 125.0) < 0.01);
+    QCOMPARE(spyHr.at(0).at(1).toInt(), 148);
+    QCOMPARE(spyStrokes.at(0).at(1).toInt(), 140);
+    QCOMPARE(spyTiming.at(0).at(1).toDouble(), 0.80);
+    QCOMPARE(spyTiming.at(0).at(2).toDouble(), 1.70);
+    QCOMPARE(spyPwr.at(0).at(1).toInt(), 212);
+    QCOMPARE(spySplit.at(0).at(1).toInt(), 2);
+    QCOMPARE(spySplit.at(0).at(2).toDouble(), 119.5);
+    QCOMPARE(spySplit.at(0).at(3).toInt(), 500);
+}
+
+void TstBtleHub::testPm5_sourceSelection_ftmsIgnoredOncePm5Sends()
+{
+    QSignalSpy spyCad(hub, &BtleHub::signal_cadence);
+    QSignalSpy spyPwr(hub, &BtleHub::signal_power);
+    QSignalSpy spyDist(hub, &BtleHub::signal_rowerDistance);
+
+    // FTMS alone: FTMS is the source.
+    BtlePacketBuilder::FtmsRowerFields fields;
+    fields.strokeRateSpm = 22.0;
+    fields.strokeCount = 10;
+    fields.totalDistanceM = 100;
+    fields.powerW = 150;
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+    QCOMPARE(spyCad.count(), 1);
+    QCOMPARE(spyPwr.count(), 1);
+    QCOMPARE(spyDist.count(), 1);
+
+    // The PM5 service sends: from now on FTMS adds nothing.
+    hub->simulatePm5Notification(Pm5::kGeneralStatus,
+                                 BtlePacketBuilder::Pm5Packet::generalStatus(60, 120.0, 110));
+    QCOMPARE(spyDist.count(), 2);
+    hub->simulateNotification(BTLE_UUID_FTMS_ROWER_DATA, BtlePacketBuilder::ftmsRowerData(fields));
+    QCOMPARE(spyCad.count(), 1);
+    QCOMPARE(spyPwr.count(), 1);
+    QCOMPARE(spyDist.count(), 2);
+}
+
+void TstBtleHub::testPm5_noHeartRateWhenNoStrap()
+{
+    QSignalSpy spyHr(hub, &BtleHub::signal_hr);
+    QSignalSpy spyBridge(hub, &BtleHub::signal_trainerProvidesHr);
+    hub->simulatePm5Notification(Pm5::kAdditionalStatus1,
+                                 BtlePacketBuilder::Pm5Packet::additionalStatus1(4.0, 24, 255, 125, 125));
+    QCOMPARE(spyHr.count(), 0);
+    QCOMPARE(spyBridge.count(), 0);
+}
+
+void TstBtleHub::testPm5_deviceInfo()
+{
+    QSignalSpy spyInfo(hub, &BtleHub::signal_rowerDeviceInfo);
+    hub->simulatePm5Notification(Pm5::kSerialNumber, QByteArray("431234567"));
+    hub->simulatePm5Notification(Pm5::kHardwareVersion, QByteArray("634"));
+    hub->simulatePm5Notification(Pm5::kFirmwareVersion, QByteArray("210", 3) + QByteArray(1, '\0'));
+    QCOMPARE(spyInfo.count(), 3);
+    QCOMPARE(spyInfo.last().at(0).toString(), QStringLiteral("431234567"));
+    QCOMPARE(spyInfo.last().at(1).toString(), QStringLiteral("634"));
+    QCOMPARE(spyInfo.last().at(2).toString(), QStringLiteral("210"));
+}
+
+void TstBtleHub::testPm5_uuidAndName()
+{
+    QCOMPARE(Pm5::uuid(Pm5::kRowingService), QBluetoothUuid(QStringLiteral("{CE060030-43E5-11E4-916C-0800200C9A66}")));
+    QCOMPARE(Pm5::uuid(Pm5::kStrokeData), QBluetoothUuid(QStringLiteral("{CE060035-43E5-11E4-916C-0800200C9A66}")));
+    QVERIFY(Pm5::isPm5Name(QStringLiteral("PM5 431234567 Row")));
+    QVERIFY(!Pm5::isPm5Name(QStringLiteral("KICKR CORE 1234")));
+    QVERIFY(BtleSensorStore::serviceUuidsForRole(BtleSensorRole::Rower).contains(Pm5::uuid(Pm5::kDiscoveryService)));
 }
 
 void TstBtleHub::testFtms_allThree()

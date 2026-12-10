@@ -952,6 +952,8 @@ void MainWindow::connectSimulatorHub(SimulatorHub *hub, WorkoutDialog *dialog)
     connect(hub, &SimulatorHub::signal_oxygen,  dialog, &WorkoutDialog::OxygenValueChanged);
     connect(hub, &SimulatorHub::signal_rowerDistance,    dialog, &WorkoutDialog::RowerDistanceReceived);
     connect(hub, &SimulatorHub::signal_rowerStrokeCount, dialog, &WorkoutDialog::RowerStrokeCountReceived);
+    connect(hub, &SimulatorHub::signal_rowerDragFactor,   dialog, &WorkoutDialog::RowerDragFactorReceived);
+    connect(hub, &SimulatorHub::signal_rowerStrokeTiming, dialog, &WorkoutDialog::RowerStrokeTimingReceived);
 }
 
 void MainWindow::startSimulatedWorkout(const Workout &workout)
@@ -1250,6 +1252,9 @@ void MainWindow::wireHubsToDialog(WorkoutDialog *w,
                 []() { BtleSensorStore::setTrainerProvidesHr(true); });
         connect(hub, &BtleHub::signal_rowerDistance, w, &WorkoutDialog::RowerDistanceReceived);
         connect(hub, &BtleHub::signal_rowerStrokeCount, w, &WorkoutDialog::RowerStrokeCountReceived);
+        connect(hub, &BtleHub::signal_rowerDragFactor, w, &WorkoutDialog::RowerDragFactorReceived);
+        connect(hub, &BtleHub::signal_rowerStrokeTiming, w, &WorkoutDialog::RowerStrokeTimingReceived);
+        connect(hub, &BtleHub::signal_rowerSplit, w, &WorkoutDialog::RowerSplitReceived);
         connect(w, &WorkoutDialog::setLoad, hub, &BtleHub::setLoad);
         connect(w, &WorkoutDialog::setSlope, hub, &BtleHub::setSlope);
         connect(w, &WorkoutDialog::setResistance, hub, &BtleHub::setResistanceLevel);
