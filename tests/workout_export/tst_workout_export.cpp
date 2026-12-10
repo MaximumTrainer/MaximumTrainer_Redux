@@ -56,7 +56,7 @@ private slots:
         account->FTP = 200;
         account->LTHR = 170;
         account->isOffline = true;
-        qApp->setProperty("Account", QVariant::fromValue<Account *>(account));
+        QCoreApplication::instance()->setProperty("Account", QVariant::fromValue<Account *>(account));
     }
 
     void listFilter_lengthFavouritesAndAnywhereInTheName()

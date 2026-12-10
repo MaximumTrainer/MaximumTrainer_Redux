@@ -1,6 +1,7 @@
 #include "workouttablemodel.h"
 #include "sortfilterproxymodel.h"
 
+#include <QCoreApplication>
 #include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
@@ -17,7 +18,7 @@
 
 WorkoutTableModel::WorkoutTableModel(QObject *parent) : QAbstractTableModel(parent) {
 
-    this->account = qApp->property("Account").value<Account*>();
+    this->account = QCoreApplication::instance()->property("Account").value<Account*>();
 
     rowHovered = -2;
 }
