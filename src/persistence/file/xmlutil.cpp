@@ -15,31 +15,6 @@ XmlUtil::XmlUtil(QObject *parent) :QObject(parent) {
 }
 
 
-void XmlUtil::parseWorkoutDone(Account *account, QXmlStreamReader& xml) {
-
-
-    while (true) {
-
-        if (xml.hasError()) {
-            qWarning() << "Error in XML, parseWorkoutDone method" << xml.error();
-            return;
-        }
-        xml.readNextStartElement();
-
-        //stop condition
-        if (xml.tokenType() == QXmlStreamReader::EndElement && xml.name() == QLatin1String("WorkoutDone"))
-            return;
-
-        ///-------------------------------------------------------------------------------
-        if(xml.name() == QLatin1String("Workout")) {
-            QString workoutName  = xml.readElementText();
-            if (workoutName.size() > 0)
-                account->hashWorkoutDone.insert(workoutName);
-        }
-    }
-}
-
-
 ///Read xml file (.save file), construct Settings Object and Account QSet from it
 void XmlUtil::parseLocalSaveFile(Account *account) {
 
@@ -68,11 +43,7 @@ void XmlUtil::parseLocalSaveFile(Account *account) {
             }
             xml.readNextStartElement();
 
-            if (xml.name() == QLatin1String("WorkoutDone") && xml.isStartElement()) {
-                parseWorkoutDone(account, xml);
-            }
-
-            else if (xml.name() == QLatin1String("IntervalsIcu") && xml.isStartElement()) {
+            if (xml.name() == QLatin1String("IntervalsIcu") && xml.isStartElement()) {
                 while (!xml.atEnd()) {
                     xml.readNextStartElement();
                     if (xml.name() == QLatin1String("AthleteId")) {
@@ -106,7 +77,7 @@ bool XmlUtil::saveLocalSaveFile(Account *account) {
 
 
     if (!fileMt.open(QIODevice::WriteOnly)) {
-        qWarning() << "problem writing to file xml SaveLstWorkoutDone";
+        qWarning() << "problem writing the .save file";
         return false;
     }
     else {
@@ -124,13 +95,6 @@ bool XmlUtil::saveLocalSaveFile(Account *account) {
 
 
         ///-------------------------------------------------------------------------------------------------------
-        writer.writeStartElement("WorkoutDone");
-
-        for (const QString &value : std::as_const(account->hashWorkoutDone)) {
-            if (value.size() > 1)
-                writer.writeTextElement("Workout", value);
-        }
-        writer.writeEndElement();  // WorkoutDone
 
         ///-------------------------------------------------------------------------------------------------------
         // Intervals.icu athlete id — stored locally so it survives re-login.
@@ -151,24 +115,6 @@ bool XmlUtil::saveLocalSaveFile(Account *account) {
     }
 
 }
-
-
-///Save QSet to xml file (.save file)
-//bool XmlUtil::saveLstWorkoutDone(QString email_clean, QSet<QString> hashWorkout) {
-
-
-//    QString nameFile = Util::getMaximumTrainerDocumentPath() + QDir::separator() + email_clean + ".save";
-//    QFile fileMt(nameFile);
-
-
-//    if (!fileMt.open(QIODevice::WriteOnly)) {
-//        return false;
-//    }
-//    else {
-//        //        this->setDevice(&fileMt);
-
-
-//        writer.writeEndElement();  /// WorkoutDone
 
 
 QList<Workout> XmlUtil::parseWorkoutLstPath(QStringList lstPath, Workout::WORKOUT_NAME workoutType) {

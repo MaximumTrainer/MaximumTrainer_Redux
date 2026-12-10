@@ -105,7 +105,6 @@ Account::Account(QObject *parent) : QObject(parent)  {
 #endif
 
     email_clean = "user1";
-    hashWorkoutDone = QSet<QString>();
 
     // Display, sound and trainer preferences (defaults in SettingKeys::DisplayPrefs).
     loadDisplayPrefs();

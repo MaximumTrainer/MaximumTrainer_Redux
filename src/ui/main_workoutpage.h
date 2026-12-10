@@ -89,7 +89,6 @@ private slots:
     void tableViewSelectionChanged(QItemSelection,QItemSelection);
     void editWorkout();
     void deleteWorkout();
-    void setAsDone();
     void toggleFavourite();
     void applyLengthFilter(int bucket);
     void openFolderWorkout();
@@ -102,6 +101,8 @@ private slots:
 
 
 private:
+    /// When each workout was last ridden, from the History folder's file names.
+    void refreshLastRidden();
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
     QString nameFilter;
@@ -123,7 +124,6 @@ private:
     QMenu *contextMenu;
     QAction *actionEdit;
     QAction *actionDelete;
-    QAction *actionSetAsDone;
     QAction *actionFavourite = nullptr;
     class QComboBox *m_lengthFilter = nullptr;
     class QCheckBox *m_favouritesOnly = nullptr;

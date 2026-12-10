@@ -44,15 +44,11 @@ public:
 
     //parse .save file and load data in Settings and Account
     static void parseLocalSaveFile(Account *account);
-    static void parseWorkoutDone(Account *account, QXmlStreamReader&);
 
     //Save data from Settings and Account to .save file
     static bool saveLocalSaveFile(Account *account);
 
 
-
-    // List workout Done
-    //    static bool saveLstWorkoutDone(QString email_clean, QSet<QString> hashWorkoutDone);
 
     Workout parseSingleWorkoutXml(QString filePath);
     Interval parseInterval(QXmlStreamReader&);
