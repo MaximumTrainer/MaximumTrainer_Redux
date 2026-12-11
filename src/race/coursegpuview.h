@@ -204,7 +204,16 @@ private:
     std::unique_ptr<QRhiBuffer> m_glowQuad;
     std::unique_ptr<QRhiBuffer> m_propInstances;   // the posts, then the lamps
     quint32 m_propCount = 0;
-    std::array<TreeKindDraw, 12> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows
+    struct PropCell {
+        int kind = 0;
+        std::pair<int, int> cell;
+        QPointF middle;   // map metres
+        quint32 first = 0, count = 0;
+    };
+    QVector<PropCell> m_propCells;   // by kind, then by square of the map: runs of the prop buffer
+    /// Draws the props near enough to \a eyeMap to show within \a rangeM (each kind its share of it).
+    void drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap, float rangeM) const;
+    std::array<TreeKindDraw, 15> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
