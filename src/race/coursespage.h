@@ -18,8 +18,6 @@ class QTreeWidget;
 class QTreeWidgetItem;
 
 /// The Courses tab: pick a real road and ride it against a field of bots.
-/// Your weight is shown for a check before starting, since it sets your
-/// speed on the climbs.
 class CoursesPage : public QWidget
 {
     Q_OBJECT
@@ -34,11 +32,8 @@ public:
     /// The left-bar icon: a climb profile in the gradient colours.
     static QIcon tabIcon();
 
-    /// The rider's profile (from Intervals.icu): sets the weight shown and the
-    /// estimated times.
-    /// \a fromIntervals: the weight comes from Intervals.icu and is shown
-    /// read-only; otherwise it can be edited here (weightEdited).
-    void setProfile(int ftpWatts, double weightKg, double bikeKg, double cda, bool fromIntervals);
+    /// The rider's profile: sets the estimated times and the bots' level.
+    void setProfile(int ftpWatts, double weightKg, double bikeKg, double cda);
     /// Your time riding \a course alone at \a watts.
     static double estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda);
     /// The bots as the page has them set.
@@ -53,8 +48,6 @@ public:
 
 signals:
     void rideRequested(const RaceCourse &course, const RaceBot::FieldSettings &bots);
-    /// The rider changed their weight here (not signed in with Intervals.icu).
-    void weightEdited(double weightKg);
 
 private:
     void showBests();
@@ -73,8 +66,6 @@ private:
     QTreeWidget *m_courseList = nullptr;
     class CoursePreview *m_preview = nullptr;
     void showPreview();
-    QLabel *m_weight = nullptr;
-    QDoubleSpinBox *m_weightEdit = nullptr;
     int m_ftpWatts = 0;
     double m_bikeKg = 0.0;
     double m_cda = 0.0;
