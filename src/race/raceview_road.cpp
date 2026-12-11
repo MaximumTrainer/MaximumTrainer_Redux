@@ -4355,14 +4355,26 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 
     // Fans at the roadside: a crowd at the finish and at the top of each climb,
     // a few at its foot and at the start, some scattered up a steep climb.
-    // A park loop with no climb has people out along all of it.
+    // On a loop, a crowd at the lap line every lap; a park loop with no climb
+    // has a couple of small groups out on it, not people dotted all along.
     // Each spot along the road always has the same fan (or none).
     {
         auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
-        constexpr double kParkGoers = 0.025;
         const bool parkLoop = course.isLoop() && course.climbs().isEmpty() && !course.onWater();
+        const double lapM = course.isLoop() ? course.lapDistanceM() : 0.0;
+        constexpr double kParkGroupShares[] = {0.32, 0.68};
+        constexpr double kParkGroupHalfM = 12.0;
         auto crowdAt = [&](double distance) {
-            double density = parkLoop ? kParkGoers : 0.0;
+            double density = 0.0;
+            if (lapM > 0.0 && distance > 0.0) {
+                const double intoLap = std::fmod(distance, lapM);
+                if (intoLap > lapM - 60.0 || intoLap < 20.0)
+                    density = 0.45;
+                if (parkLoop)
+                    for (const double share : kParkGroupShares)
+                        if (std::abs(intoLap - share * lapM) < kParkGroupHalfM)
+                            density = std::max(density, 0.4);
+            }
             if (distance > finishLine - 400.0 && distance < finishLine + 30.0)
                 density = std::max(density, 0.35 + 0.6 * ramp(distance, finishLine - 400.0, finishLine - 50.0));
             if (distance > -20.0 && distance < 40.0)
