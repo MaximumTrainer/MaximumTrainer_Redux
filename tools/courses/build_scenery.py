@@ -224,6 +224,10 @@ COURSES = {
             {"kind": "watchtower", "lat": 43.828413, "lon": 7.845721, "height": 12, "replaces": 5},
             # The lighthouse on Capo dell'Arma, with its keeper's house.
             {"kind": "lighthouse", "lat": 43.817313, "lon": 7.831732, "height": 22, "replaces": 10},
+            # Villa Nobel, on the Corso Cavallotti into Sanremo.
+            {"kind": "villa", "lat": 43.821248, "lon": 7.792755, "height": 18, "replaces": 4},
+            # The co-cathedral of San Siro and its bell tower, by the finish.
+            {"kind": "cathedral", "lat": 43.816817, "lon": 7.774201, "height": 42, "replaces": 8},
         ],
     },
     "mont-ventoux": {

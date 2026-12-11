@@ -742,6 +742,153 @@ void watchtower(Builder &shapes, float heightM)
         shapes.box({x, course - 1.6f, face + kBatter * 0.12f}, {0.25f, 0.8f, 0.06f}, slot);
 }
 
+// A window with shutters folded back either side: \a centre on a wall facing
+// +z, \a width x \a height.
+void shutteredWindow(Builder &shapes, const QVector3D &centre, float width, float height, const QColor &shutter)
+{
+    shapes.box(centre - QVector3D(0, height / 2.0f, 0), {width, height, 0.06f}, QColor(0x3a, 0x3e, 0x42));
+    for (const float side : {-1.0f, 1.0f})
+        shapes.box(centre + QVector3D(side * (width * 0.5f + 0.28f), -height / 2.0f, 0.02f), {0.5f, height, 0.06f}, shutter);
+}
+
+// Villa Nobel in Sanremo, where Alfred Nobel lived: three pale yellow floors
+// over an arcaded ground floor, ochre shutters, a balcony across the middle,
+// a grey slate mansard with a pedimented dormer and chimneys. Its front (+z)
+// to the road.
+void villa(Builder &shapes, float heightM)
+{
+    const QColor wall(0xf1, 0xda, 0xa8);
+    const QColor trim(0xf6, 0xec, 0xd8);
+    const QColor plinth(0xd9, 0xc3, 0x9c);
+    const QColor shutter(0xd8, 0xa8, 0x3a);
+    const QColor slate(0x8c, 0x96, 0x9e);
+    const QColor dark(0x3a, 0x3e, 0x42);
+    constexpr float kWidth = 22.0f;
+    constexpr float kDepth = 15.0f;
+    const float eaves = heightM * 0.66f;
+    const float floorM = eaves / 3.0f;
+    block(shapes, 0, 0, kWidth, kDepth, 0, floorM, plinth);
+    shapes.box({0, floorM, 0}, {kWidth, eaves - floorM, kDepth}, wall);
+    const float front = kDepth / 2.0f + 0.03f;
+    // The ground floor's arched windows and doors.
+    const QColor glass(0x6a, 0x78, 0x82);
+    for (int arch = 0; arch < 6; ++arch) {
+        const float x = -kWidth / 2.0f + 2.2f + static_cast<float>(arch) * (kWidth - 4.4f) / 5.0f;
+        const float spring = 0.4f + floorM * 0.55f;
+        shapes.box({x, 0.3f, front}, {2.3f, floorM * 0.55f + 0.1f, 0.05f}, trim);
+        shapes.tube({x, spring, front - 0.03f}, {x, spring, front + 0.02f}, 1.15f, 1.15f, trim, 12);
+        shapes.box({x, 0.4f, front + 0.02f}, {2.0f, floorM * 0.55f, 0.05f}, glass);
+        shapes.tube({x, spring, front - 0.01f}, {x, spring, front + 0.045f}, 1.0f, 1.0f, glass, 12);
+        shapes.box({x, 0.4f, front + 0.05f}, {0.08f, floorM * 0.55f + 0.9f, 0.03f}, trim);
+    }
+    // Bands between the floors, the cornice under the roof.
+    for (const float band : {floorM, 2.0f * floorM})
+        shapes.box({0, band - 0.15f, 0}, {kWidth + 0.3f, 0.35f, kDepth + 0.3f}, trim);
+    shapes.box({0, eaves - 0.2f, 0}, {kWidth + 1.2f, 0.5f, kDepth + 1.2f}, trim);
+    // Tall windows with their shutters on the two floors above.
+    for (int floor = 1; floor < 3; ++floor)
+        for (int bay = 0; bay < 5; ++bay) {
+            const float x = -kWidth / 2.0f + 2.8f + static_cast<float>(bay) * (kWidth - 5.6f) / 4.0f;
+            shutteredWindow(shapes, {x, static_cast<float>(floor) * floorM + floorM * 0.8f, front}, 1.2f, floorM * 0.6f, shutter);
+        }
+    // The balcony across the middle of the first floor, its railing.
+    shapes.box({0, floorM + 0.05f, front + 0.6f}, {11.0f, 0.25f, 1.3f}, trim);
+    for (int post = 0; post <= 22; ++post)
+        shapes.box({-5.4f + static_cast<float>(post) * 0.49f, floorM + 0.3f, front + 1.2f}, {0.06f, 0.9f, 0.06f}, dark);
+    shapes.box({0, floorM + 1.2f, front + 1.2f}, {11.0f, 0.08f, 0.1f}, dark);
+    // The slate mansard, its dormer with a pediment, two chimneys.
+    batteredBlock(shapes, 0, 0, kWidth + 0.4f, kDepth + 0.4f, kWidth - 4.0f, kDepth - 4.0f, eaves + 0.3f, heightM - 1.2f, slate);
+    shapes.pyramid({0, heightM - 1.2f, 0}, kWidth - 4.0f, kDepth - 4.0f, 1.2f, slate);
+    const float dormerZ = kDepth / 2.0f - 1.1f;
+    shapes.box({0, eaves + 0.3f, dormerZ}, {3.6f, 2.6f, 1.8f}, trim);
+    shapes.gable({0, eaves + 2.9f, dormerZ}, 4.0f, 2.0f, 1.2f, trim);
+    for (const float x : {-0.8f, 0.8f})
+        shapes.box({x, eaves + 0.8f, dormerZ + 0.92f}, {0.9f, 1.5f, 0.05f}, dark);
+    for (const float x : {-7.0f, 7.5f})
+        shapes.box({x, heightM - 3.0f, -1.0f}, {0.9f, 3.6f, 0.9f}, wall);
+}
+
+// The co-cathedral of San Siro in Sanremo's old town: a Romanesque basilica
+// in honey-coloured stone, its gabled front (+z) with a rose window over the
+// deep arched portal, the lower aisles either side, and the bell tower with
+// its white baroque top and green-tiled dome. \a heightM is the tower's.
+void cathedral(Builder &shapes, float heightM)
+{
+    const QColor stone(0xd6, 0xbc, 0x8c);
+    const QColor shade(0xc2, 0xa6, 0x76);
+    const QColor roof(0x8e, 0x80, 0x6a);
+    const QColor dark(0x3e, 0x34, 0x2a);
+    const QColor white(0xec, 0xe6, 0xd8);
+    const QColor tiles(0x3e, 0x7c, 0x5c);
+    constexpr float kNaveWidth = 11.0f;
+    constexpr float kAisleWidth = 6.0f;
+    constexpr float kLength = 40.0f;
+    constexpr float kNaveM = 18.0f;
+    constexpr float kAisleM = 10.0f;
+    // Nave and aisles, each under its own roof (ridges along z).
+    block(shapes, 0, 0, kNaveWidth, kLength, 0, kNaveM, stone);
+    shapes.gable({0, kNaveM, 0}, kLength, kNaveWidth + 0.6f, 4.5f, roof, static_cast<float>(M_PI) / 2.0f);
+    for (const float side : {-1.0f, 1.0f}) {
+        const float x = side * (kNaveWidth + kAisleWidth) / 2.0f;
+        block(shapes, x, 0, kAisleWidth, kLength, 0, kAisleM, shade);
+        shapes.gable({x, kAisleM, 0}, kLength, kAisleWidth + 0.4f, 1.6f, roof, static_cast<float>(M_PI) / 2.0f);
+        for (int window = 0; window < 5; ++window)   // the clerestory's narrow round-headed windows
+            shapes.box({side * (kNaveWidth / 2.0f + 0.03f), kNaveM - 5.5f, -14.0f + 7.0f * static_cast<float>(window)},
+                       {0.06f, 2.6f, 0.7f}, dark);
+    }
+    // The front: its gable, the rose window, the portal and the aisles' doors.
+    const float front = kLength / 2.0f + 0.04f;
+    shapes.gable({0, kNaveM, kLength / 2.0f - 0.3f}, kNaveWidth + 0.6f, 0.8f, 4.5f, stone);
+    shapes.tube({0, kNaveM - 2.5f, front - 0.05f}, {0, kNaveM - 2.5f, front + 0.08f}, 2.3f, 2.3f, shade, 20);
+    shapes.tube({0, kNaveM - 2.5f, front + 0.08f}, {0, kNaveM - 2.5f, front + 0.12f}, 1.6f, 1.6f, dark, 16);
+    for (int spoke = 0; spoke < 8; ++spoke) {
+        const float around = static_cast<float>(M_PI) * static_cast<float>(spoke) / 8.0f;
+        shapes.box({0, kNaveM - 2.5f - 1.5f * std::sin(around), front + 0.13f}, {0.18f, 3.0f * std::sin(around) + 0.01f, 0.03f}, shade,
+                   around);
+    }
+    // The portal: a deep arch in a gabled porch.
+    shapes.box({0, 0, front}, {6.4f, 9.0f, 1.6f}, shade);
+    shapes.gable({0, 9.0f, front}, 6.8f, 1.6f, 2.2f, stone);
+    shapes.box({0, 0, front + 0.82f}, {3.4f, 4.8f, 0.06f}, dark);
+    shapes.tube({0, 4.8f, front + 0.79f}, {0, 4.8f, front + 0.85f}, 1.7f, 1.7f, dark, 14);
+    for (const float side : {-1.0f, 1.0f}) {
+        const float x = side * (kNaveWidth + kAisleWidth) / 2.0f;
+        shapes.box({x, 0, front}, {1.6f, 3.2f, 0.06f}, dark);
+        shapes.box({x + side * 0.9f, 4.5f, front}, {0.5f, 2.0f, 0.06f}, dark);
+    }
+    shapes.tube({0, kNaveM + 4.5f, kLength / 2.0f}, {0, kNaveM + 6.3f, kLength / 2.0f}, 0.08f, 0.08f, dark, 4);
+    shapes.box({0, kNaveM + 5.6f, kLength / 2.0f}, {0.9f, 0.09f, 0.09f}, dark);
+    // The bell tower at the back corner: square stone, then the white baroque
+    // drum with its arched openings, corner pinnacles, the green dome.
+    const QVector3D foot(kNaveWidth / 2.0f + kAisleWidth - 3.2f, 0, -kLength / 2.0f + 4.0f);
+    const float stoneTop = heightM * 0.56f;
+    shapes.box(foot - QVector3D(0, kFootingM, 0), {6.4f, stoneTop + kFootingM, 6.4f}, stone);
+    shapes.box(foot + QVector3D(0, stoneTop, 0), {7.0f, 0.6f, 7.0f}, white);
+    const float drum = stoneTop + 0.6f;
+    const float drumTop = heightM * 0.78f;
+    shapes.tube(foot + QVector3D(0, drum, 0), foot + QVector3D(0, drumTop, 0), 3.0f, 2.8f, white, 8);
+    for (int side = 0; side < 4; ++side) {
+        const float around = static_cast<float>(M_PI) / 2.0f * static_cast<float>(side);
+        const QVector3D out(std::cos(around), 0, std::sin(around));
+        shapes.box(foot + out * 2.85f + QVector3D(0, drum + 1.6f, 0), {0.9f, 3.0f, 0.9f}, dark, around);
+        const QVector3D corner = foot + QVector3D(3.1f * (side < 2 ? 1.0f : -1.0f), drum, 3.1f * (side % 2 ? 1.0f : -1.0f));
+        shapes.tube(corner, corner + QVector3D(0, 3.6f, 0), 0.35f, 0.02f, white, 4);
+    }
+    shapes.box(foot + QVector3D(0, drumTop, 0), {6.0f, 0.5f, 6.0f}, white, static_cast<float>(M_PI) / 8.0f);
+    const float upper = drumTop + 0.5f;
+    shapes.tube(foot + QVector3D(0, upper, 0), foot + QVector3D(0, upper + heightM * 0.1f, 0), 2.2f, 2.0f, white, 8);
+    for (int side = 0; side < 4; ++side) {
+        const float around = static_cast<float>(M_PI) / 2.0f * static_cast<float>(side) + static_cast<float>(M_PI) / 4.0f;
+        shapes.box(foot + QVector3D(2.05f * std::cos(around), upper + 0.8f, 2.05f * std::sin(around)), {0.7f, 2.0f, 0.7f}, dark, around);
+    }
+    const float domeAt = upper + heightM * 0.1f;
+    shapes.dome(foot + QVector3D(0, domeAt, 0), {2.2f, 2.6f, 2.2f}, tiles, 5, 12);
+    shapes.tube(foot + QVector3D(0, domeAt + 2.5f, 0), foot + QVector3D(0, domeAt + 3.3f, 0), 0.45f, 0.4f, white, 8);
+    shapes.ball(foot + QVector3D(0, domeAt + 3.5f, 0), {0.3f, 0.3f, 0.3f}, QColor(0xc8, 0xa2, 0x4a), 3, 8);
+    shapes.tube(foot + QVector3D(0, domeAt + 3.7f, 0), foot + QVector3D(0, domeAt + 5.2f, 0), 0.06f, 0.06f, dark, 4);
+    shapes.box(foot + QVector3D(0, domeAt + 4.6f, 0), {0.8f, 0.07f, 0.07f}, dark);
+}
+
 void castle(Builder &shapes, float heightM)
 {
     const QColor stone(0x9a, 0x92, 0x84);
@@ -797,6 +944,10 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         lighthouse(shapes, height);
     else if (kind == QLatin1String("watchtower"))
         watchtower(shapes, height);
+    else if (kind == QLatin1String("villa"))
+        villa(shapes, height);
+    else if (kind == QLatin1String("cathedral"))
+        cathedral(shapes, height);
     return shapes.vertices;
 }
 
