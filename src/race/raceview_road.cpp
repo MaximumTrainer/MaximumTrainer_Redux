@@ -1787,12 +1787,15 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             ? std::array<QColor, 3>{QColor(0x3e, 0x6a, 0x44), QColor(0x3f, 0x66, 0x7e), QColor(0x7a, 0x5a, 0x3a)}.at(pick)
             : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
         const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
+        // The cornice slot also says (plus 2) that a shop takes this stretch's ground floor.
+        bool shopBelow = false;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
                           int wallFloors, double roofSlopeM, quint32 normalRgba) {
+            const float cornice = (rowHouse ? 1.0f : 0.0f) + (shopBelow ? 2.0f : 0.0f);
             m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
                                    rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
                                    static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(roofSlopeM),
-                                   rowHouse ? 1.0f : 0.0f, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
+                                   cornice, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
         };
         for (qsizetype index = 0; index < count; ++index) {
             if (building.hiddenWalls.value(index, false))
@@ -1811,12 +1814,45 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = across;
-            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
-            corner(to, rgba, wallM, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
-            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
-            corner(from, rgba, 0.0, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
-            corner(to, rgba, wallM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
-            corner(from, rgba, 0.0, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+            // A shopfront takes the place of the ground floor's windows and
+            // front door over the whole window cells it covers: the wall is
+            // drawn in stretches, those cells marked, the rest as it was.
+            std::vector<std::pair<double, double>> shopCells;
+            if (across >= 1) {
+                const double cellM = wallM / across;
+                for (const auto &shop : building.shopfronts) {
+                    if (shop.wall != index)
+                        continue;
+                    const double fromM = std::floor((shop.alongU * wallM - shop.widthM / 2.0) / cellM) * cellM;
+                    const double toM = std::ceil((shop.alongU * wallM + shop.widthM / 2.0) / cellM) * cellM;
+                    shopCells.emplace_back(std::max(0.0, fromM), std::min(wallM, toM));
+                }
+                std::sort(shopCells.begin(), shopCells.end());
+            }
+            std::vector<std::tuple<double, double, bool>> stretches;
+            double doneM = 0.0;
+            for (const auto &[fromM, toM] : shopCells) {
+                if (toM <= doneM)
+                    continue;
+                if (fromM > doneM)
+                    stretches.emplace_back(doneM, fromM, false);
+                stretches.emplace_back(std::max(fromM, doneM), toM, true);
+                doneM = toM;
+            }
+            if (doneM < wallM)
+                stretches.emplace_back(doneM, wallM, false);
+            for (const auto &[startM, endM, shop] : stretches) {
+                shopBelow = shop;
+                const QPointF start = from + edge * (startM / wallM);
+                const QPointF end = from + edge * (endM / wallM);
+                corner(start, rgba, startM, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+                corner(end, rgba, endM, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+                corner(end, rgba, endM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+                corner(start, rgba, startM, belowM, wallM, windows, wallFloors, 0.0, normalRgba);
+                corner(end, rgba, endM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+                corner(start, rgba, startM, wallHeightM, wallM, windows, wallFloors, 0.0, normalRgba);
+            }
+            shopBelow = false;
 
             // What stands out from the wall: plain coloured faces, given by
             // (share along the wall, metres above the base, metres out).
