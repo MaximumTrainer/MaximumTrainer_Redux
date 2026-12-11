@@ -2613,6 +2613,39 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>((endM - startM) / kFenceRailM)});
             }
         }
+    // Vines in rows beside the road where the map has a vineyard (the plain
+    // below the Ventoux): rows along the road, a lane between them, from a
+    // few metres off the verge to where a row is too small to tell from the
+    // vineyard's colour on the ground.
+    constexpr double kVineSegmentM = 4.0;
+    constexpr double kVineRowGapM = 2.4;
+    constexpr int kVineRows = 12;
+    constexpr double kFirstVineRowM = 5.0;
+    const auto firstVine = static_cast<qint64>(std::ceil(fromDistance / kVineSegmentM));
+    const auto lastVine = static_cast<qint64>(toDistance / kVineSegmentM);
+    for (qint64 slot = firstVine; slot <= lastVine; ++slot) {
+        const double distance = static_cast<double>(slot) * kVineSegmentM;
+        const double yaw = alongRoad(distance);
+        for (const int side : {-1, 1}) {
+            // Most of a stretch is or is not vineyard: probe the middle of the rows first.
+            if (land->coverAt(mapPoint(distance, side * (kRoadHalfWidthM + kFirstVineRowM + kVineRows * kVineRowGapM / 2.0)))
+                    != Cover::Vineyard
+                && land->coverAt(mapPoint(distance, side * (kRoadHalfWidthM + kFirstVineRowM))) != Cover::Vineyard)
+                continue;
+            for (int row = 0; row < kVineRows; ++row) {
+                const double outM = kRoadHalfWidthM + kFirstVineRowM + row * kVineRowGapM;
+                const QPointF vineMap = mapPoint(distance, side * outM);
+                if (land->coverAt(vineMap) != Cover::Vineyard || land->nearBuilding(vineMap, 4.0)
+                    || !clearOfRoad(onFirstLap(distance, vineMap), kRoadHalfWidthM + 3.5))
+                    continue;
+                const double startM = land->heightAt(mapPoint(distance - kVineSegmentM / 2.0, side * outM));
+                const double endM = land->heightAt(mapPoint(distance + kVineSegmentM / 2.0, side * outM));
+                m_gpuProps.append({static_cast<float>(vineMap.x()), static_cast<float>(vineMap.y()),
+                                   static_cast<float>((startM + endM) / 2.0), facing(11, yaw),
+                                   static_cast<float>((endM - startM) / kVineSegmentM)});
+            }
+        }
+    }
     // Boulders on bare rock and scree beside the road, fallen from the
     // slopes above: white limestone in Provence, grey rock elsewhere.
     constexpr double kBoulderSlotM = 25.0;
