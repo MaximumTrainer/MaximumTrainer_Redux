@@ -553,6 +553,35 @@ private slots:
         QSettings().remove(QStringLiteral("courses/weather"));
     }
 
+    // Graphics: hidden with no card to draw on; where there is one, a pick is kept at once.
+    void coursesPage_graphicsPickIsKept()
+    {
+        QSettings().remove(QStringLiteral("courses/graphics"));
+        {
+            CoursesPage page;   // offscreen: no 3D view, so nothing to set
+            QVERIFY(!page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_high")));
+        }
+        qputenv("MT_COURSE_GPU", "1");
+        {
+            CoursesPage page;
+            auto *medium = page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_medium"));
+            auto *high = page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_high"));
+            auto *note = page.findChild<QLabel *>(QStringLiteral("coursesGraphicsNote"));
+            QVERIFY(medium && high && note);
+            QVERIFY(!medium->isChecked() && !high->isChecked());   // guessed on the first ride
+            QVERIFY(!note->text().isEmpty());
+            QTest::mouseClick(medium, Qt::LeftButton);
+            QCOMPARE(QSettings().value(QStringLiteral("courses/graphics")).toString(), QStringLiteral("medium"));
+        }
+        {
+            CoursesPage page;
+            QVERIFY(page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_medium"))->isChecked());
+            QVERIFY(page.findChild<QLabel *>(QStringLiteral("coursesGraphicsNote"))->text().isEmpty());
+        }
+        qunsetenv("MT_COURSE_GPU");
+        QSettings().remove(QStringLiteral("courses/graphics"));
+    }
+
     void coursesPage_workoutBoxClearsAndPicksAgain()
     {
         CoursesPage page;

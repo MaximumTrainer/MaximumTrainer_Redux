@@ -53,6 +53,8 @@ signals:
     void rideRequested(const RaceCourse &course, const RaceBot::FieldSettings &bots);
 
 private:
+    /// Graphics: Low, Medium, High and Auto detect, under the weather.
+    class QLayout *makeGraphicsRow();
     void showBests();
     /// A course's row: its laps, length and climbing, your best and time.
     void showCourseRow(QTreeWidgetItem *item);

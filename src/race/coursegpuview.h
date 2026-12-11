@@ -16,6 +16,7 @@
 
 #include "courseterrainmesh.h"
 #include "gpushapes.h"
+#include "graphicsquality.h"
 #include "raceview.h"
 class QRhiBuffer;
 class QRhiRenderPassDescriptor;
@@ -271,6 +272,18 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_shaftRaysPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_shaftAddPipeline;
     QSize m_shaftSize;
+    // Below High: the view drawn into this at fewer pixels, then stretched (smoothly) onto the widget.
+    std::unique_ptr<QRhiTexture> m_sceneColour;
+    std::unique_ptr<QRhiRenderBuffer> m_sceneSamples;
+    std::unique_ptr<QRhiRenderBuffer> m_sceneDepth;
+    std::unique_ptr<QRhiTextureRenderTarget> m_sceneTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_scenePass;
+    std::unique_ptr<QRhiShaderResourceBindings> m_upscaleBindings;
+    std::unique_ptr<QRhiGraphicsPipeline> m_upscalePipeline;
+    QSize m_sceneSize;
+    QSize scenePixels() const;
+    QRhiRenderPassDescriptor *scenePass() const;
+    int sceneSampleCount() const;
     std::unique_ptr<QRhiGraphicsPipeline> m_shadowPipeline;
     std::unique_ptr<QRhiBuffer> m_riderVertices;
     quint32 m_riderCapacity = 0;   // vertices
@@ -279,6 +292,8 @@ private:
     QRhiResourceUpdateBatch *m_pendingUploads = nullptr;   // the static meshes, sent with the next frame
     double m_recordMs = 0.0;
     double m_drawMs = 0.0;
+    GraphicsQuality::Budget m_budget;
+    bool m_levelGuessed = false;   // nothing saved: guess from the card once it is known
     quint64 m_frames = 0;
 };
 
