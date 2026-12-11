@@ -70,6 +70,10 @@ namespace {
 
 
 WorkoutDialog::~WorkoutDialog() {
+    // The course view reads the race (and its scenery, from a loading thread):
+    // gone before m_race is, not with the other children after it.
+    delete m_raceView;
+    m_raceView = nullptr;
 
     if (m_freeRideAfterWorkout && virtualShiftingActive()) {
         if (m_trainerSupportsResistanceLevel)
