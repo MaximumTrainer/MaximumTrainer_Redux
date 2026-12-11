@@ -9,6 +9,8 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QRadioButton>
+#include "graphicssettings.h"
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QToolButton>
@@ -553,33 +555,42 @@ private slots:
         QSettings().remove(QStringLiteral("courses/weather"));
     }
 
-    // Graphics: hidden with no card to draw on; where there is one, a pick is kept at once.
-    void coursesPage_graphicsPickIsKept()
+    // Settings > Courses > Graphics: a pick is kept at once and shown again.
+    void graphicsSettings_pickIsKept()
     {
         QSettings().remove(QStringLiteral("courses/graphics"));
         {
-            CoursesPage page;   // offscreen: no 3D view, so nothing to set
-            QVERIFY(!page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_high")));
-        }
-        qputenv("MT_COURSE_GPU", "1");
-        {
-            CoursesPage page;
-            auto *medium = page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_medium"));
-            auto *high = page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_high"));
-            auto *note = page.findChild<QLabel *>(QStringLiteral("coursesGraphicsNote"));
-            QVERIFY(medium && high && note);
+            GraphicsSettings box;
+            auto *medium = box.findChild<QRadioButton *>(QStringLiteral("graphics_medium"));
+            auto *high = box.findChild<QRadioButton *>(QStringLiteral("graphics_high"));
+            auto *result = box.findChild<QLabel *>(QStringLiteral("graphicsResult"));
+            QVERIFY(medium && high && result);
             QVERIFY(!medium->isChecked() && !high->isChecked());   // guessed on the first ride
-            QVERIFY(!note->text().isEmpty());
-            QTest::mouseClick(medium, Qt::LeftButton);
+            QVERIFY(!result->text().isEmpty());
+            medium->click();
             QCOMPARE(QSettings().value(QStringLiteral("courses/graphics")).toString(), QStringLiteral("medium"));
         }
         {
-            CoursesPage page;
-            QVERIFY(page.findChild<QToolButton *>(QStringLiteral("coursesGraphics_medium"))->isChecked());
-            QVERIFY(page.findChild<QLabel *>(QStringLiteral("coursesGraphicsNote"))->text().isEmpty());
+            GraphicsSettings box;
+            QVERIFY(box.findChild<QRadioButton *>(QStringLiteral("graphics_medium"))->isChecked());
+            QVERIFY(box.findChild<QLabel *>(QStringLiteral("graphicsResult"))->text().isEmpty());
         }
-        qunsetenv("MT_COURSE_GPU");
         QSettings().remove(QStringLiteral("courses/graphics"));
+    }
+
+    // Auto detect says what it measured and what it picked, and why.
+    void graphicsSettings_describesTheResult()
+    {
+        using GraphicsQuality::Level;
+        const QString high = GraphicsSettings::describe({{Level::High, 52.4}}, Level::High, 45.0);
+        QVERIFY(high.contains(QStringLiteral("High 52 fps")));
+        QVERIFY(high.contains(QStringLiteral("High is recommended and now selected")));
+        const QString medium = GraphicsSettings::describe({{Level::High, 38.0}, {Level::Medium, 47.0}}, Level::Medium, 45.0);
+        QVERIFY(medium.contains(QStringLiteral("High 38 fps, Medium 47 fps")));
+        QVERIFY(medium.contains(QStringLiteral("Medium is the best level")));
+        const QString none = GraphicsSettings::describe({{Level::High, 12.0}, {Level::Medium, 15.0}, {Level::Low, 20.0}}, Level::Low, 45.0);
+        QVERIFY(none.contains(QStringLiteral("Even Low")));
+        QVERIFY(!none.contains(QChar(0x2014)));   // no em-dashes
     }
 
     void coursesPage_workoutBoxClearsAndPicksAgain()

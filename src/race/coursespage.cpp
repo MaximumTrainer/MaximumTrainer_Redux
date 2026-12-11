@@ -6,10 +6,6 @@
 
 #include "coursepreview.h"
 #include "courserecords.h"
-#include "graphicsquality.h"
-#ifdef MT_COURSE_GPU
-#include "graphicsbenchmark.h"
-#endif
 #include "courserecords.h"
 #include "racesimulation.h"
 #include "raceview.h"
@@ -34,7 +30,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
-#include <QScreen>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
@@ -500,8 +495,6 @@ CoursesPage::CoursesPage(QWidget *parent)
     layout->addLayout(botsBoxRow);
     auto *weatherForm = new QFormLayout();
     weatherForm->addRow(tr("Weather"), weatherRow);
-    if (RaceView::gpuWanted())
-        weatherForm->addRow(tr("Graphics"), makeGraphicsRow());
     // The bottom row: the weather, and the button that starts the picked course.
     auto *bottomRow = new QHBoxLayout();
     bottomRow->addLayout(weatherForm);
@@ -776,68 +769,3 @@ void CoursesPage::showPreview()
     m_preview->setCourse(course, bests);
 }
 
-QLayout *CoursesPage::makeGraphicsRow()
-{
-    using GraphicsQuality::Level;
-    auto *row = new QHBoxLayout();
-    row->setSpacing(4);
-    auto *group = new QButtonGroup(this);
-    const std::optional<Level> saved = GraphicsQuality::fromKey(AppSettings::read(QSettings(), SettingKeys::Courses::Graphics));
-    const std::array<std::tuple<Level, QString, QString>, 3> levels{{
-        {Level::Low, tr("Low"), tr("Low: the 3D view at two thirds of its size, for older or slower graphics")},
-        {Level::Medium, tr("Medium"), tr("Medium: the 3D view at four fifths of its size, smaller shadows")},
-        {Level::High, tr("High"), tr("High: the full look")},
-    }};
-    for (const auto &[level, label, tip] : levels) {
-        auto *button = new QToolButton(this);
-        button->setObjectName(QStringLiteral("coursesGraphics_") + GraphicsQuality::key(level));
-        button->setText(label);
-        button->setCheckable(true);
-        button->setAutoRaise(true);
-        button->setToolTip(tip + tr(" (from the next ride)"));
-        button->setAccessibleName(tip);
-        button->setChecked(saved == level);
-        group->addButton(button, static_cast<int>(level));
-        row->addWidget(button);
-        connect(button, &QToolButton::toggled, this, [level](bool on) {
-            if (!on)
-                return;
-            QSettings settings;
-            AppSettings::write(settings, SettingKeys::Courses::Graphics, GraphicsQuality::key(level));
-        });
-    }
-    auto *detect = new QPushButton(tr("Auto detect"), this);
-    detect->setObjectName(QStringLiteral("coursesGraphicsDetect"));
-    detect->setToolTip(tr("Rides the busiest scene full screen for a few seconds at each level and picks the best one this computer draws smoothly"));
-    row->addSpacing(8);
-    row->addWidget(detect);
-    auto *note = new QLabel(this);
-    note->setObjectName(QStringLiteral("coursesGraphicsNote"));
-    note->setText(saved ? QString() : tr("Picked for this computer on your first ride"));
-    note->setEnabled(false);
-    row->addWidget(note);
-    row->addStretch(1);
-#ifdef MT_COURSE_GPU
-    connect(detect, &QPushButton::clicked, this, [this, group, note, detect]() {
-        detect->setEnabled(false);
-        QScreen *screen = window()->screen();
-        const GraphicsBenchmark::Result result = GraphicsBenchmark::run(screen, 3.0);
-        detect->setEnabled(true);
-        window()->activateWindow();
-        if (result.cancelled || result.runs.isEmpty()) {
-            note->setText(result.cancelled ? tr("Auto detect stopped") : tr("Auto detect could not draw the course here"));
-            return;
-        }
-        if (QAbstractButton *button = group->button(static_cast<int>(result.suggested)))
-            button->setChecked(true);
-        const auto picked = *std::find_if(result.runs.cbegin(), result.runs.cend(),
-                                          [&result](const GraphicsBenchmark::Run &each) { return each.level == result.suggested; });
-        note->setText(GraphicsQuality::holdsFrameRate(picked.framesPerSecond, result.targetFps)
-                          ? tr("%1 fps in the busiest scene").arg(qRound(picked.framesPerSecond))
-                          : tr("%1 fps in the busiest scene, even at Low").arg(qRound(picked.framesPerSecond)));
-    });
-#else
-    detect->hide();
-#endif
-    return row;
-}

@@ -1,4 +1,8 @@
 #include "settingspage.h"
+
+#include "coursespage.h"
+#include "graphicssettings.h"
+#include "raceview.h"
 #include <QAbstractSpinBox>
 #include <QLocale>
 #include "setting_keys.h"
@@ -143,23 +147,25 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
 #endif
 
     addGroupTitle(tr("YOU"));
-    addSection(Section::Profile, QStringLiteral(":/image/icon/user"), tr("Profile"), {profilePage});
-    addSection(Section::Accounts, QStringLiteral(":/image/icon/intervals"), tr("Accounts"),
+    addSection(Section::Profile, QIcon(QStringLiteral(":/image/icon/user")), tr("Profile"), {profilePage});
+    addSection(Section::Accounts, QIcon(QStringLiteral(":/image/icon/intervals")), tr("Accounts"),
                {intervalsPage, stravaPage, createConcept2Group()});
     refreshConcept2Group();   // addSection shows every group
     addGroupTitle(tr("RIDE"));
-    addSection(Section::Ride, QStringLiteral(":/image/icon/workoutMan"), tr("Start && alerts"),
+    addSection(Section::Ride, QIcon(QStringLiteral(":/image/icon/workoutMan")), tr("Start && alerts"),
                {ride.at(DialogConfig::GeneralPage), createSensorAlertsGroup()});
-    addSection(Section::RideScreen, QStringLiteral(":/image/icon/display"), tr("Ride screen"),
+    addSection(Section::RideScreen, QIcon(QStringLiteral(":/image/icon/display")), tr("Ride screen"),
                {ride.at(DialogConfig::WidgetsPage), titled(tr("Graph"), ride.at(DialogConfig::GraphPage))});
-    addSection(Section::Sounds, QStringLiteral(":/image/icon/sound"), tr("Sounds"), {ride.at(DialogConfig::SoundsPage)});
-    addSection(Section::Media, QStringLiteral(":/image/icon/movie"), tr("Video && radio"),
+    addSection(Section::Sounds, QIcon(QStringLiteral(":/image/icon/sound")), tr("Sounds"), {ride.at(DialogConfig::SoundsPage)});
+    addSection(Section::Media, QIcon(QStringLiteral(":/image/icon/movie")), tr("Video && radio"),
                {titled(tr("Video"), ride.at(DialogConfig::VideoPage)),
                 titled(tr("Radio stations"), ride.at(DialogConfig::RadioPage))}, true);
+    if (RaceView::gpuWanted())
+        addSection(Section::Courses, CoursesPage::tabIcon(), tr("Courses"), {new GraphicsSettings()});
     addGroupTitle(tr("APP"));
-    addSection(Section::General, QStringLiteral(":/image/icon/general"), tr("General"), {generalPage});
-    addSection(Section::Logs, QStringLiteral(":/image/icon/gear"), tr("Files && logs"), {createFoldersGroup(), createLoggingPage()});
-    addSection(Section::Help, QStringLiteral(":/image/icon/main_icon"), tr("Help && about"), {createHelpPage()});
+    addSection(Section::General, QIcon(QStringLiteral(":/image/icon/general")), tr("General"), {generalPage});
+    addSection(Section::Logs, QIcon(QStringLiteral(":/image/icon/gear")), tr("Files && logs"), {createFoldersGroup(), createLoggingPage()});
+    addSection(Section::Help, QIcon(QStringLiteral(":/image/icon/main_icon")), tr("Help && about"), {createHelpPage()});
 
     connect(ui->listWidget_settings, &QListWidget::currentRowChanged, this, &SettingsPage::currentListViewSelectionChanged);
     showSection(Section::Profile);
@@ -309,7 +315,7 @@ void SettingsPage::addGroupTitle(const QString &title)
     item->setSizeHint(QSize(35, ui->listWidget_settings->count() == 1 ? 24 : 38));
 }
 
-void SettingsPage::addSection(Section section, const QString &iconPath, const QString &label,
+void SettingsPage::addSection(Section section, const QIcon &icon, const QString &label,
                               const QList<QWidget *> &widgets, bool lastFillsPage)
 {
     constexpr int kContentWidth = 720;
@@ -348,7 +354,7 @@ void SettingsPage::addSection(Section section, const QString &iconPath, const QS
     scroll->viewport()->setAutoFillBackground(false);
     holder->setAutoFillBackground(false);
 
-    auto *item = new QListWidgetItem(QIcon(iconPath), title->text(), ui->listWidget_settings);
+    auto *item = new QListWidgetItem(icon, title->text(), ui->listWidget_settings);
     item->setSizeHint(QSize(35, 34));
     item->setData(Qt::UserRole, ui->stackedWidget->addWidget(scroll));
     item->setData(Qt::UserRole + 1, static_cast<int>(section));
