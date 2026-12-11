@@ -2731,17 +2731,37 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     }
     // Delineator posts every 50 m along open roads, as in the Alps and
     // Provence; none on closed park loops, in towns or beside a barrier.
+    // Where snow lies all winter (the Ventoux above Chalet Reynard), a tall
+    // yellow and black snow pole on the valley side instead, as many
+    // metres out, and none on the side the slope rises from.
     const auto firstPost = static_cast<qint64>(std::ceil(fromDistance / kPostSpacingM));
     const auto lastPost = course.isLoop() ? firstPost - 1 : static_cast<qint64>(toDistance / kPostSpacingM);
+    const auto [snowPolesFromM, snowPolesToM] = land->snowPolesM();
     for (qint64 post = firstPost; post <= lastPost; ++post)
         for (const int side : {-1, 1}) {
             const double distance = static_cast<double>(post) * kPostSpacingM;
-            const QPointF postMap = mapPoint(distance, side * (kRoadHalfWidthM + 0.6));
+            const bool snowPole = distance >= snowPolesFromM && distance <= snowPolesToM;
+            // In front of a wall or rail (0.7 m out), else a little beyond the verge.
+            const bool barrierHere = land->barrierAt(std::max(0.0, distance), side > 0) != RaceScenery::Surroundings::Barrier::None;
+            const double outM = !snowPole ? 0.6 : barrierHere ? 0.45 : 1.1;
+            const QPointF postMap = mapPoint(distance, side * (kRoadHalfWidthM + outM));
             if (!clearOfRoad(onFirstLap(distance, postMap), kPostClearanceM))
                 continue;
+            if (snowPole) {
+                // Far enough out to be past the bench the road is cut into.
+                constexpr double kValleyLookM = 30.0;
+                const double here = land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + kValleyLookM)));
+                const double across = land->heightAt(mapPoint(distance, -side * (kRoadHalfWidthM + kValleyLookM)));
+                if (here > across)
+                    continue;
+                constexpr double kPoleFootM = 0.2;
+                m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
+                                   static_cast<float>(lowestUnderFoot(distance, side, postMap, side * (kRoadHalfWidthM + outM), kPoleFootM)),
+                                   15.0f});
+                continue;
+            }
             const Cover around = land->coverAt(mapPoint(distance, side * (kRoadHalfWidthM + 8.0)));
-            if (around == Cover::Town || around == Cover::Park
-                || land->barrierAt(std::max(0.0, distance), side > 0) != RaceScenery::Surroundings::Barrier::None)
+            if (around == Cover::Town || around == Cover::Park || barrierHere)
                 continue;
             m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
                                static_cast<float>(drawnBeside(distance, side, 0.6)), 0.0f});
@@ -4335,11 +4355,14 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 
     // Fans at the roadside: a crowd at the finish and at the top of each climb,
     // a few at its foot and at the start, some scattered up a steep climb.
+    // A park loop with no climb has people out along all of it.
     // Each spot along the road always has the same fan (or none).
     {
         auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
+        constexpr double kParkGoers = 0.025;
+        const bool parkLoop = course.isLoop() && course.climbs().isEmpty() && !course.onWater();
         auto crowdAt = [&](double distance) {
-            double density = 0.0;
+            double density = parkLoop ? kParkGoers : 0.0;
             if (distance > finishLine - 400.0 && distance < finishLine + 30.0)
                 density = std::max(density, 0.35 + 0.6 * ramp(distance, finishLine - 400.0, finishLine - 50.0));
             if (distance > -20.0 && distance < 40.0)
@@ -4399,11 +4422,15 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             const bool onPavement = outM <= kRoadHalfWidthM + pavementWidthBeside(spot.along, side);
                             // On the verge's bank, which falls (or rises) to the ground beside the road.
                             const double roadM = course.elevationAt(std::clamp(spot.along, firstDistance, lastDistance));
-                            const double standM = land && !onPavement
-                                ? standOnVerge(roadM, outM - kRoadHalfWidthM, [&](double beyondM) {
-                                      return land->heightAt(mapPoint(spot.along, side * (kRoadHalfWidthM + beyondM)));
-                                  }, land->benched(mapPoint(spot.along, side * (kRoadHalfWidthM + kOntoBenchM)))) - roadM
-                                : 0.0;
+                            // Past the verge as drawn (cut short on a bend's inside), on the ground.
+                            auto groundOut = [&](double beyondM) {
+                                return land->heightAt(mapPoint(spot.along, side * (kRoadHalfWidthM + beyondM)));
+                            };
+                            const double standM = !land || onPavement ? 0.0
+                                : outM > drawnVergeReachM(spot.along, side)
+                                ? groundOut(outM - kRoadHalfWidthM) - roadM
+                                : standOnVerge(roadM, outM - kRoadHalfWidthM, groundOut,
+                                               land->benched(mapPoint(spot.along, side * (kRoadHalfWidthM + kOntoBenchM)))) - roadM;
                             // Nobody stands up a steep bank.
                             constexpr double kSteepestStandM = 0.5;
                             spot.there = std::abs(standM) <= kSteepestStandM;

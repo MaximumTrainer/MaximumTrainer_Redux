@@ -124,6 +124,9 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     }
     const QJsonObject road = scenery.value(QStringLiteral("road")).toObject();
     result.m_roadStepM = std::max(1.0, road.value(QStringLiteral("step")).toDouble(20.0));
+    const QJsonArray snowPoles = road.value(QStringLiteral("snowPoles")).toArray();
+    if (snowPoles.size() == 2)
+        result.m_snowPolesM = {snowPoles.at(0).toDouble(), snowPoles.at(1).toDouble()};
     const QByteArray barriers = unpack(road.value(QStringLiteral("barriers")));
     result.m_barriers = QVector<quint8>(barriers.cbegin(), barriers.cend());
     // The map leaves short holes in a rail or wall (a stretch it lost, a
@@ -230,6 +233,7 @@ bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
             : landmark.kind == QLatin1String("dome")                    ? 45.0
             : landmark.kind == QLatin1String("chapel")                  ? 22.0
             : landmark.kind == QLatin1String("windmill")                ? 14.0
+            : landmark.kind == QLatin1String("memorial")                ? 3.0
                                                                        : 0.0;
         if (clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < clearM + marginM)
             return true;

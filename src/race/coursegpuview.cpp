@@ -101,7 +101,7 @@ constexpr double kPropCellM = 100.0;
 // How far each kind of prop shows, as a share of the pass's range (prop.vert).
 float propReach(int kind)
 {
-    return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind == 14 ? 0.35f : kind > 1 ? 0.5f : 1.0f;
+    return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind == 14 ? 0.35f : kind > 1 && kind < 15 ? 0.5f : 1.0f;
 }
 
 // The four sides of the view (clip space's w ± x, w ± y), as planes in the

@@ -232,7 +232,11 @@ COURSES = {
             {"kind": "mast", "lat": 44.17376, "lon": 5.27778, "height": 78},
             # Chalet Reynard, where the forest ends; it stands in for the restaurant's two buildings.
             {"kind": "chalet", "lat": 44.15246, "lon": 5.31903, "height": 12, "replaces": 16},
+            # The Tom Simpson memorial, a granite stele 1.4 km below the top.
+            {"kind": "memorial", "lat": 44.169711, "lon": 5.28618, "height": 2.8},
         ],
+        # Snow poles line the road from Chalet Reynard to the summit (course metres).
+        "snow_poles_m": [15400, 21400],
     },
     # A rowing course: the course runs on water, so nothing stands on it
     # (no barriers, lamps or shopfronts); Montreal's towers across the river.
@@ -1268,7 +1272,8 @@ def build(course_id, spec):
                      "heights": qt_compress(row_deltas(np.round(fine_heights * 2).astype(np.int64)))},
         "buildings": footprints,
         "landmarks": landmarks,
-        "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps},
+        "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps,
+                 **({"snowPoles": spec["snow_poles_m"]} if spec.get("snow_poles_m") else {})},
         "trees": trees,
         "shops": shops,
         "style": spec["style"],
