@@ -19,6 +19,10 @@
 #include <QPixmap>
 #include <QRandomGenerator>
 #include <QTest>
+#ifdef MT_COURSE_GPU
+#include <QDir>
+#include <rhi/qshader.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -124,6 +128,34 @@ private:
     double m_referenceMs = 0.0;
 
 private slots:
+#ifdef MT_COURSE_GPU
+    // Every course shader shares frame.glsl's uniform block. One baked from
+    // an older frame.glsl still runs on Vulkan, but OpenGL refuses to link
+    // it with the other stage and that pipeline draws nothing.
+    void shadersShareTheFrameBlock() {
+        const QStringList names = QDir(QStringLiteral(":/course/shaders")).entryList({QStringLiteral("*.qsb")});
+        QVERIFY(names.size() > 30);
+        QByteArray reference;
+        QString referenceName;
+        for (const QString &name : names) {
+            QFile file(QStringLiteral(":/course/shaders/") + name);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QShader shader = QShader::fromSerialized(file.readAll());
+            const QByteArray glsl = shader.shader(QShaderKey(QShader::GlslShader, QShaderVersion(150))).shader();
+            QVERIFY2(!glsl.isEmpty(), qPrintable(name));
+            const qsizetype start = glsl.indexOf("struct Frame");
+            if (start < 0)
+                continue;
+            const QByteArray block = glsl.mid(start, glsl.indexOf("};", start) - start);
+            if (reference.isEmpty()) {
+                reference = block;
+                referenceName = name;
+            }
+            QVERIFY2(block == reference, qPrintable(name + QStringLiteral(" has another Frame block than ") + referenceName
+                                                    + QStringLiteral(": bake it again")));
+        }
+    }
+#endif
     void initTestCase() {
         Q_INIT_RESOURCE(MyResources);
         m_referenceMs = referenceWorkMs();
