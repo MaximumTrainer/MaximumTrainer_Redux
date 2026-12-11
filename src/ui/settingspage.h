@@ -88,7 +88,7 @@ private:
     void addSection(Section section, const QString &iconPath, const QString &label,
                     const QList<QWidget *> &widgets, bool lastFillsPage = false);
     void addGroupTitle(const QString &title);
-    QWidget *createAccountPage();
+    void addSignInRow();
     /// Concept2 Logbook link (rowing mode, desktop, only when the build has a client id).
     QWidget *createConcept2Group();
     void refreshConcept2Group();
