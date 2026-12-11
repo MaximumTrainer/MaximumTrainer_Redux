@@ -23,7 +23,11 @@ layout(binding = 3) uniform sampler2D coverNormals;
 vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
 {
     vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
-    float alongM = dot(map, across);
+    // Measured from a mark a few metres off, not the map's far corner: the
+    // normal turns a little across a triangle, and kilometres out that
+    // slid the joints metres, twisting the blocks into diamonds and slabs.
+    const float kAnchorM = 4.0;
+    float alongM = dot(map - floor(map / kAnchorM) * kAnchorM, across);
     float course = floor(up / 0.55);
     vec2 block = vec2(floor((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), course);
     vec2 within = vec2(fract((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), fract(up / 0.55));
@@ -158,7 +162,9 @@ void main()
         float steep = smoothstep(0.55, 0.45, normal.y) * smoothstep(0.75, 0.65, abs(face.y));
         float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
         float faced = smoothstep(0.45, 0.6, steep + 0.3 * ragged);
-        float wall = faced * low;
+        // A crisp, ragged edge (about a pixel wide), not a smear.
+        float wallShare = faced * low;
+        float wall = clamp((wallShare - 0.5) / max(fwidth(wallShare), 1e-3) + 0.5, 0.0, 1.0);
         // Above it, too steep for a grassy bank (an upper leg of a hairpin
         // over a lower one): the mountain's own limestone.
         float bare = (1.0 - low) * smoothstep(0.6, 0.48, normal.y + 0.1 * ragged);
