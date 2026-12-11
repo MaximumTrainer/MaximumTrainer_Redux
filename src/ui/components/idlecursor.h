@@ -9,7 +9,8 @@
 class QWidget;
 
 /// Hides the mouse cursor over \a window after kIdleMs without movement and
-/// shows it again as soon as it moves, or when another window is active.
+/// shows it again as soon as it moves or a key is pressed, or when another
+/// window is active.
 class IdleCursor : public QObject
 {
     Q_OBJECT
@@ -21,6 +22,9 @@ public:
     ~IdleCursor() override;
 
     bool isHidden() const { return m_hidden; }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void poll();

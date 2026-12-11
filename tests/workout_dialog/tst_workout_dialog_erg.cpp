@@ -38,6 +38,7 @@
 #include "workoutplotzoomer.h"
 #include "workoutprofile.h"
 #include "zoneblock.h"
+#include "idlecursor.h"
 #include "delegaterowhover.h"
 #include "powerzones.h"
 
@@ -147,6 +148,25 @@ private:
     bool sentFreeRide() const { return !m_slopes->isEmpty() || !m_resistances->isEmpty(); }
 
 private slots:
+    // A hidden cursor comes back on a key press, not only when the mouse moves.
+    void idleCursor_keyPressShowsIt()
+    {
+        QWidget window;
+        window.resize(400, 300);
+        window.show();
+        window.activateWindow();
+        if (!QTest::qWaitForWindowActive(&window))
+            QSKIP("No active window on this platform");
+        QCursor::setPos(window.frameGeometry().center());
+        IdleCursor cursor(&window, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(cursor.isHidden(), 2000);
+        QCOMPARE(QApplication::overrideCursor()->shape(), Qt::BlankCursor);
+
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!cursor.isHidden());
+        QCOMPARE(QApplication::overrideCursor(), nullptr);
+    }
+
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
