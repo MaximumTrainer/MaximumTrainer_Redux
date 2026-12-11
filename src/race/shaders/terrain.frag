@@ -17,32 +17,6 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "mirror.glsl"
 #endif
 
-// A dry-stone retaining wall, as the steep cuts and banks along an alpine
-// road are faced: courses of pale limestone blocks, each its own shade,
-// with dark joints, laid level whatever the face's lean.
-vec3 stoneWall(vec3 normal, vec2 map, float up, float pixelM)
-{
-    vec2 across = normalize(vec2(normal.z, normal.x) + vec2(1e-4, 0.0));
-    // Measured from a mark a few metres off, not the map's far corner: the
-    // normal turns a little across a triangle, and kilometres out that
-    // slid the joints metres, twisting the blocks into diamonds and slabs.
-    const float kAnchorM = 4.0;
-    float alongM = dot(map - floor(map / kAnchorM) * kAnchorM, across);
-    float course = floor(up / 0.55);
-    vec2 block = vec2(floor((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), course);
-    vec2 within = vec2(fract((alongM + hash12(vec2(course, 3.1)) * 1.3) / 1.1), fract(up / 0.55));
-    vec3 stone = vec3(0.71, 0.68, 0.6) * (0.82 + 0.3 * hash12(block + 7.7));
-    stone = mix(stone, stone * vec3(1.02, 0.97, 0.88), step(0.7, hash12(block + 1.9)));
-    // How many blocks a pixel spans, the longer way: at a slant the courses
-    // crowd together long before the pixel's size says so, and each block's
-    // own shade would flicker as you ride past.
-    vec2 blocksAPixel = fwidth(vec2(alongM / 1.1, up / 0.55));
-    float crowded = max(blocksAPixel.x, blocksAPixel.y);
-    stone = mix(stone, vec3(0.64, 0.61, 0.54), max(smoothstep(0.06, 0.25, pixelM), smoothstep(0.12, 0.35, crowded)));
-    float jointShown = (1.0 - smoothstep(0.03, 0.08, pixelM)) * (1.0 - smoothstep(0.06, 0.14, crowded));
-    float joint = max(1.0 - smoothstep(0.0, 0.07, within.y), 1.0 - smoothstep(0.0, 0.05, min(within.x, 1.0 - within.x)));
-    return mix(stone, stone * 0.55, joint * jointShown);
-}
 
 // Forest seen from afar: a canopy of crowns, each lit on the sun's side
 // with dark gaps between, blending into a mottled tone where they shrink
@@ -121,7 +95,7 @@ void main()
     float ragged = valueNoise(vMap / 7.0 + 61.0) - 0.5;
     float cliff = smoothstep(0.6, 0.5, normal.y + 0.12 * ragged);
     // Not on a bank the road was cut into (alpha under 248: its height over
-    // the road): that is a grassy bank over its retaining wall.
+    // the road): that is a grassy bank over a rock cut.
     float kindHere = vColour.a * 255.0;
     cliff *= kindHere > 4.0 && kindHere < 247.5 ? 0.0 : 1.0;
     // Snow over the high peaks, on what is gentle enough to hold it.
@@ -147,9 +121,10 @@ void main()
     if (forest > 0.0)
         colour = mix(colour, forestCanopy(colour, vMap, pixelM, vDistance, conifer), forest);
     // Along the road (alpha: metres over the road beneath, 128 level, four
-    // steps a metre), what is too steep to stand is a retaining wall for its
-    // first few metres up or down; higher, a grassy bank. A ragged noise
-    // edge keeps the grid's triangles out of the wall's outline.
+    // steps a metre), what is too steep to stand is cut rock for its first
+    // few metres up or down; higher, a grassy bank, or bare rock where too
+    // steep for one. A ragged noise edge keeps the grid's triangles out of
+    // the cut's outline.
     float kind = vColour.a * 255.0;
     if (kind > 4.0 && kind < 250.0) {
         const float kWallHighM = 2.2;
@@ -168,10 +143,9 @@ void main()
         // Above it, too steep for a grassy bank (an upper leg of a hairpin
         // over a lower one): the mountain's own limestone.
         float bare = (1.0 - low) * smoothstep(0.6, 0.48, normal.y + 0.1 * ragged);
-        if (bare > 0.0)
-            colour = mix(colour, rockFace(normal, vMap, vUp, pixelM) * groundLight(normal), bare);
-        if (wall > 0.0)
-            colour = mix(colour, stoneWall(normal, vMap, vUp, pixelM) * groundLight(normal), wall);
+        float rock = max(wall, bare);
+        if (rock > 0.0)
+            colour = mix(colour, rockFace(normal, vMap, vUp, pixelM) * groundLight(normal), rock);
     }
     vec3 ground = toonColour(colour);
     colour = sunShaded(ground, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
