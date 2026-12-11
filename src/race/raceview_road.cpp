@@ -3685,9 +3685,16 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
     constexpr double kFromShareUp = 0.45;
     static const std::array<const char *, 5> kCheers{"ALLEZ", "VAS-Y", "GO", "FORZA", "ALLEZ ALLEZ"};
     const RaceCourse &course = m_race->course();
+    constexpr double kWordLengthM = 2.6;
+    constexpr double kJitterM = 20.0;
     QVector<RoadWord> words;
-    for (auto slot = static_cast<qint64>(std::ceil(std::max(0.0, fromM) / kWordSpacingM)); slot * kWordSpacingM <= toM; ++slot) {
-        const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * 20.0;
+    // From a slot back: a word sits up to half the jitter off its slot, so the
+    // slot before the first one in range can still put a word in front of the camera.
+    for (auto slot = static_cast<qint64>(std::floor(std::max(0.0, fromM - kJitterM / 2.0 - kWordLengthM) / kWordSpacingM));
+         slot * kWordSpacingM <= toM + kJitterM / 2.0; ++slot) {
+        const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * kJitterM;
+        if (distance + kWordLengthM < fromM || distance > toM)
+            continue;
         const RaceCourse::NamedClimb *on = nullptr;
         for (const RaceCourse::NamedClimb &climb : course.climbs())
             if (distance > climb.startM + 50.0 && distance < climb.endM() - 10.0)
@@ -3707,7 +3714,7 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
         const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);
         const double widthM = std::clamp(0.55 * static_cast<double>(text.size()), 1.6, 4.2);
         const double lateral = (scatter(slot, 47) - 0.5) * 2.0 * std::max(0.0, kRoadHalfWidthM - 0.4 - widthM / 2.0);
-        words.append({distance, 2.6, lateral, widthM, text, paint});
+        words.append({distance, kWordLengthM, lateral, widthM, text, paint});
     }
     return words;
 }
@@ -4018,6 +4025,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         // Just behind the camera: it follows you round every bend.
         constexpr double kCrowdBehindM = 10.0;
         const QVector3D looking = (pose.target - eye).normalized();
+        const QVector3D lookingRight = QVector3D::crossProduct(looking, QVector3D(0.0f, 1.0f, 0.0f)).normalized();
+        const auto halfWideTan = static_cast<float>(std::tan(qDegreesToRadians(kFovDeg) / 2.0) * areaPx.width()
+                                                    / std::max(1.0, areaPx.height()));
         const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
         // Where the world's origin (you) lies from a fixed spot on the map.
@@ -4076,11 +4086,15 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     const double along = spotAt->along;
                     const QVector3D feet = spotAt->feet - fixedSpot;
                     const QVector3D facing = spotAt->facing;
-                    // Behind the camera, or level with it at the road's edge, where only a
-                    // slice of a giant face would show in the corner of the view.
-                    constexpr float kNearestFanAheadM = 4.5f;
-                    if ((along < yourDistance - kCameraBackM && QVector3D::dotProduct(feet - eye, looking) < 0.0f)
-                        || QVector3D::dotProduct(feet - eye, looking) < kNearestFanAheadM)
+                    // Kept until wholly out of the side of the view: dropped while still
+                    // in the frame, a fan vanished beside the camera. Not nearer than
+                    // a couple of metres, where only a slice of a giant face would show.
+                    constexpr float kNearestFanAheadM = 2.0f;
+                    constexpr float kFanHalfWidthM = 0.7f;
+                    const QVector3D toFan = feet + QVector3D(0.0f, 0.9f, 0.0f) - eye;
+                    const float fanAheadM = QVector3D::dotProduct(toFan, looking);
+                    if (fanAheadM < kNearestFanAheadM
+                        || std::abs(QVector3D::dotProduct(toFan, lookingRight)) - kFanHalfWidthM > fanAheadM * halfWideTan)
                         continue;
                     if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
                         RiderMesh shade(m_gpuShadows, 1.0);
