@@ -1,5 +1,7 @@
 #include "coursegpuview.h"
 
+#include "setting_keys.h"
+
 #include <cstdint>
 #include "gpushapes.h"
 
@@ -10,6 +12,7 @@
 #include "raceview.h"
 
 #include <QElapsedTimer>
+#include <QSettings>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFile>
 #include <QImage>
@@ -82,14 +85,11 @@ qint64 waterCellKey(double eastM, double northM)
     return static_cast<qint64>(std::floor(eastM / kWaterCellM)) * kWaterCellsAcross
            + static_cast<qint64>(std::floor(northM / kWaterCellM));
 }
-// The sun's shadow cascades: each a square of this many pixels in a 2x2
-// atlas, covering the view out to these depths (metres); things at least
-// this far along the sun's rays either side of a cascade's middle cast.
-constexpr int kCascadePx = 1536;
+// The sun's shadow cascades: each a square of the 2x2 atlas (its size by
+// the graphics level), covering the view out to these depths (metres); things
+// at least this far along the sun's rays either side of a cascade's middle cast.
 constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 500.0f, 4000.0f};
 constexpr float kCascadeDepthM = 400.0f;
-// Grass casts only into the nearest cascades.
-constexpr int kGrassCascades = 2;
 // A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
 constexpr float kLampHeadM = 4.55f;
 constexpr float kLampShadowHalfDeg = 70.0f;
@@ -153,7 +153,32 @@ QShader loadShader(const QString &name)
 
 CourseGpuView::CourseGpuView(RaceView *view) : QRhiWidget(view), m_view(view)
 {
-    setSampleCount(4);
+    QSettings settings;
+    // MT_GRAPHICS=low|medium|high: a level for this run only (renders, benchmarks).
+    const QString forced = qEnvironmentVariable("MT_GRAPHICS");
+    const std::optional<GraphicsQuality::Level> saved = GraphicsQuality::forcedLevel()
+        ? GraphicsQuality::forcedLevel()
+        : GraphicsQuality::fromKey(forced.isEmpty() ? AppSettings::read(settings, SettingKeys::Courses::Graphics) : forced);
+    m_levelGuessed = !saved;
+    m_budget = GraphicsQuality::budget(saved.value_or(GraphicsQuality::Level::High));
+    // Scaled down, the view is drawn with its samples into its own target; the widget only shows it.
+    setSampleCount(m_budget.renderScale < 1.0 ? 1 : m_budget.sampleCount);
+}
+
+QSize CourseGpuView::scenePixels() const
+{
+    const QSize full = renderTarget() ? renderTarget()->pixelSize() : QSize();
+    return QSize(std::max(16, qRound(full.width() * m_budget.renderScale)), std::max(16, qRound(full.height() * m_budget.renderScale)));
+}
+
+QRhiRenderPassDescriptor *CourseGpuView::scenePass() const
+{
+    return m_sceneTarget ? m_scenePass.get() : renderTarget()->renderPassDescriptor();
+}
+
+int CourseGpuView::sceneSampleCount() const
+{
+    return m_sceneTarget ? m_budget.sampleCount : sampleCount();
 }
 
 CourseGpuView::~CourseGpuView()
@@ -238,6 +263,13 @@ QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
 void CourseGpuView::releaseResources()
 {
     m_skyPipeline.reset();
+    m_upscalePipeline.reset();
+    m_upscaleBindings.reset();
+    m_sceneTarget.reset();
+    m_scenePass.reset();
+    m_sceneColour.reset();
+    m_sceneSamples.reset();
+    m_sceneDepth.reset();
     m_terrainPipeline.reset();
     m_roadPipeline.reset();
     m_riderPipeline.reset();
@@ -380,6 +412,20 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
             QMetaObject::invokeMethod(
                 m_view, [view = m_view]() { view->leaveGpu(QStringLiteral("only a software renderer")); }, Qt::QueuedConnection);
             return;
+        }
+        // No level picked yet: a first guess from the card, kept for the rides
+        // after. Not from a software renderer forced on for screenshots.
+        if (m_levelGuessed && !software) {
+            m_levelGuessed = false;
+            const QRhiDriverInfo::DeviceType type = m_rhi->driverInfo().deviceType;
+            const GraphicsQuality::Device kind = type == QRhiDriverInfo::DiscreteDevice ? GraphicsQuality::Device::Discrete
+                : type == QRhiDriverInfo::IntegratedDevice ? GraphicsQuality::Device::Integrated
+                                                           : GraphicsQuality::Device::Unknown;
+            const GraphicsQuality::Level level = GraphicsQuality::guess(kind, m_rhi->driverInfo().deviceName);
+            m_budget = GraphicsQuality::budget(level);
+            QSettings settings;
+            AppSettings::write(settings, SettingKeys::Courses::Graphics, GraphicsQuality::key(level));
+            qInfo().noquote() << "Course graphics, first guess:" << GraphicsQuality::key(level);
         }
     }
     if (m_skyPipeline || m_prepared.isValid())
@@ -963,7 +1009,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 
     // The sun's shadow atlas: drawn into each frame from the sun, read by
     // everything the shadows fall on (sampler binding 2).
-    const QSize atlas(2 * kCascadePx, 2 * kCascadePx);
+    const QSize atlas(2 * m_budget.shadowMapPx, 2 * m_budget.shadowMapPx);
     const QRhiTexture::Format depthFormat =
         m_rhi->isTextureFormatSupported(QRhiTexture::D32F) ? QRhiTexture::D32F : QRhiTexture::D24;
     m_sunTexture.reset(m_rhi->newTexture(depthFormat, atlas, 1, QRhiTexture::RenderTarget));
@@ -1118,6 +1164,24 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     }
     m_terrainLitBindings->create();
 
+    if (m_budget.renderScale < 1.0) {
+        m_sceneSize = scenePixels();
+        m_sceneColour.reset(m_rhi->newTexture(QRhiTexture::RGBA8, m_sceneSize, 1, QRhiTexture::RenderTarget));
+        m_sceneColour->create();
+        m_sceneSamples.reset(m_rhi->newRenderBuffer(QRhiRenderBuffer::Color, m_sceneSize, m_budget.sampleCount, {}, QRhiTexture::RGBA8));
+        m_sceneSamples->create();
+        m_sceneDepth.reset(m_rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, m_sceneSize, m_budget.sampleCount));
+        m_sceneDepth->create();
+        QRhiColorAttachment colour(m_sceneSamples.get());
+        colour.setResolveTexture(m_sceneColour.get());
+        QRhiTextureRenderTargetDescription description(colour);
+        description.setDepthStencilBuffer(m_sceneDepth.get());
+        m_sceneTarget.reset(m_rhi->newTextureRenderTarget(description));
+        m_scenePass.reset(m_sceneTarget->newCompatibleRenderPassDescriptor());
+        m_sceneTarget->setRenderPassDescriptor(m_scenePass.get());
+        m_sceneTarget->create();
+    }
+
     auto pipeline = [&](const QString &shader, QRhiVertexInputLayout layout, bool depth,
                         QRhiShaderResourceBindings *bindings = nullptr) {
         std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
@@ -1125,8 +1189,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                {QRhiShaderStage::Fragment, loadShader(shader + QStringLiteral(".frag"))}});
         made->setVertexInputLayout(layout);
         made->setShaderResourceBindings(bindings ? bindings : ownBindings());
-        made->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-        made->setSampleCount(sampleCount());
+        made->setRenderPassDescriptor(scenePass());
+        made->setSampleCount(sceneSampleCount());
         made->setDepthTest(depth);
         made->setDepthWrite(depth);
         made->setCullMode(QRhiGraphicsPipeline::None);
@@ -1157,8 +1221,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                          {QRhiShaderStage::Fragment, loadShader(QStringLiteral("road.frag"))}});
         m_roadPipeline->setVertexInputLayout(meshLayout);
         m_roadPipeline->setShaderResourceBindings(m_roadBindings.get());
-        m_roadPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-        m_roadPipeline->setSampleCount(sampleCount());
+        m_roadPipeline->setRenderPassDescriptor(scenePass());
+        m_roadPipeline->setSampleCount(sceneSampleCount());
         m_roadPipeline->setDepthTest(true);
         m_roadPipeline->setDepthWrite(true);
         m_roadPipeline->setDepthBias(-4);
@@ -1172,8 +1236,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("world.frag"))}});
     m_riderPipeline->setVertexInputLayout(meshLayout);
     m_riderPipeline->setShaderResourceBindings(ownBindings());
-    m_riderPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_riderPipeline->setSampleCount(sampleCount());
+    m_riderPipeline->setRenderPassDescriptor(scenePass());
+    m_riderPipeline->setSampleCount(sceneSampleCount());
     m_riderPipeline->setDepthTest(true);
     m_riderPipeline->setDepthWrite(true);
     m_riderPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1192,8 +1256,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                        {QRhiShaderStage::Fragment, loadShader(QStringLiteral("world.frag"))}});
     m_shadowPipeline->setVertexInputLayout(meshLayout);
     m_shadowPipeline->setShaderResourceBindings(ownBindings());
-    m_shadowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_shadowPipeline->setSampleCount(sampleCount());
+    m_shadowPipeline->setRenderPassDescriptor(scenePass());
+    m_shadowPipeline->setSampleCount(sceneSampleCount());
     m_shadowPipeline->setDepthTest(true);
     m_shadowPipeline->setDepthWrite(false);
     m_shadowPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1249,8 +1313,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("panel.frag"))}});
     m_panelPipeline->setVertexInputLayout(panelLayout);
     m_panelPipeline->setShaderResourceBindings(m_panelBindings.get());
-    m_panelPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_panelPipeline->setSampleCount(sampleCount());
+    m_panelPipeline->setRenderPassDescriptor(scenePass());
+    m_panelPipeline->setSampleCount(sceneSampleCount());
     m_panelPipeline->setDepthTest(true);
     m_panelPipeline->setDepthWrite(true);
     // A little more than the road's, so words painted on it show over it.
@@ -1288,8 +1352,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("glow.frag"))}});
     m_glowPipeline->setVertexInputLayout(propLayout);
     m_glowPipeline->setShaderResourceBindings(ownBindings());
-    m_glowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_glowPipeline->setSampleCount(sampleCount());
+    m_glowPipeline->setRenderPassDescriptor(scenePass());
+    m_glowPipeline->setSampleCount(sceneSampleCount());
     m_glowPipeline->setDepthTest(true);
     m_glowPipeline->setDepthWrite(false);
     m_glowPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1308,8 +1372,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tint.frag"))}});
     m_tintPipeline->setVertexInputLayout(skyLayout);
     m_tintPipeline->setShaderResourceBindings(ownBindings());
-    m_tintPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_tintPipeline->setSampleCount(sampleCount());
+    m_tintPipeline->setRenderPassDescriptor(scenePass());
+    m_tintPipeline->setSampleCount(sceneSampleCount());
     QRhiGraphicsPipeline::TargetBlend multiply;
     multiply.enable = true;
     multiply.srcColor = QRhiGraphicsPipeline::DstColor;
@@ -1326,8 +1390,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("raindrop.frag"))}});
     m_rainPipeline->setVertexInputLayout(rainLayout);
     m_rainPipeline->setShaderResourceBindings(ownBindings());
-    m_rainPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_rainPipeline->setSampleCount(sampleCount());
+    m_rainPipeline->setRenderPassDescriptor(scenePass());
+    m_rainPipeline->setSampleCount(sceneSampleCount());
     m_rainPipeline->setDepthTest(true);
     m_rainPipeline->setDepthWrite(false);
     m_rainPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1353,8 +1417,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_treePipeline->setVertexInputLayout(treeLayout);
     m_treePipeline->setShaderResourceBindings(ownBindings());
-    m_treePipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_treePipeline->setSampleCount(sampleCount());
+    m_treePipeline->setRenderPassDescriptor(scenePass());
+    m_treePipeline->setSampleCount(sceneSampleCount());
     m_treePipeline->setDepthTest(true);
     m_treePipeline->setDepthWrite(true);
     m_treePipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1409,9 +1473,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_shaftTreePipeline = shaftPipeline(QStringLiteral("tree"), QStringLiteral("shaftmask"), treeLayout, m_shaftMaskPass.get(), ownBindings());
     m_shaftRaysPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftmarch"), skyLayout, m_shaftRaysPass.get(),
                                         m_shaftRaysBindings.get());
-    m_shaftAddPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftadd"), skyLayout, renderTarget()->renderPassDescriptor(),
+    m_shaftAddPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftadd"), skyLayout, scenePass(),
                                        m_shaftAddBindings.get());
-    m_shaftAddPipeline->setSampleCount(sampleCount());
+    m_shaftAddPipeline->setSampleCount(sceneSampleCount());
     QRhiGraphicsPipeline::TargetBlend added;
     added.enable = true;
     added.srcColor = QRhiGraphicsPipeline::One;
@@ -1422,14 +1486,21 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     for (auto *made : {m_shaftSkyPipeline.get(), m_shaftTerrainPipeline.get(), m_shaftBuildingPipeline.get(), m_shaftTreePipeline.get(),
                        m_shaftRaysPipeline.get(), m_shaftAddPipeline.get()})
         made->create();
+    if (m_sceneTarget) {
+        m_upscaleBindings = shaftBindings(m_sceneColour.get());
+        m_upscalePipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("upscale"), skyLayout, renderTarget()->renderPassDescriptor(),
+                                          m_upscaleBindings.get());
+        m_upscalePipeline->setSampleCount(sampleCount());
+        m_upscalePipeline->create();
+    }
     m_sunTrees = sunPipeline(QStringLiteral("tree"), treeLayout);
     m_treeOutlinePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treeOutlinePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeoutline.vert"))},
                                             {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_treeOutlinePipeline->setVertexInputLayout(treeLayout);
     m_treeOutlinePipeline->setShaderResourceBindings(ownBindings());
-    m_treeOutlinePipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_treeOutlinePipeline->setSampleCount(sampleCount());
+    m_treeOutlinePipeline->setRenderPassDescriptor(scenePass());
+    m_treeOutlinePipeline->setSampleCount(sceneSampleCount());
     m_treeOutlinePipeline->setDepthTest(true);
     m_treeOutlinePipeline->setDepthWrite(true);
     m_treeOutlinePipeline->setCullMode(QRhiGraphicsPipeline::Front);
@@ -1447,8 +1518,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_grassPipeline->setVertexInputLayout(grassLayout);
     m_grassPipeline->setShaderResourceBindings(ownBindings());
-    m_grassPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_grassPipeline->setSampleCount(sampleCount());
+    m_grassPipeline->setRenderPassDescriptor(scenePass());
+    m_grassPipeline->setSampleCount(sceneSampleCount());
     m_grassPipeline->setDepthTest(true);
     m_grassPipeline->setDepthWrite(true);
     m_grassPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1459,8 +1530,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                           {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_butterflyPipeline->setVertexInputLayout(grassLayout);
     m_butterflyPipeline->setShaderResourceBindings(ownBindings());
-    m_butterflyPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_butterflyPipeline->setSampleCount(sampleCount());
+    m_butterflyPipeline->setRenderPassDescriptor(scenePass());
+    m_butterflyPipeline->setSampleCount(sceneSampleCount());
     m_butterflyPipeline->setDepthTest(true);
     m_butterflyPipeline->setDepthWrite(true);
     m_butterflyPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1470,8 +1541,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                            {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_groundBirdPipeline->setVertexInputLayout(grassLayout);
     m_groundBirdPipeline->setShaderResourceBindings(ownBindings());
-    m_groundBirdPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_groundBirdPipeline->setSampleCount(sampleCount());
+    m_groundBirdPipeline->setRenderPassDescriptor(scenePass());
+    m_groundBirdPipeline->setSampleCount(sceneSampleCount());
     m_groundBirdPipeline->setDepthTest(true);
     m_groundBirdPipeline->setDepthWrite(true);
     m_groundBirdPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1481,8 +1552,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_leafPipeline->setVertexInputLayout(grassLayout);
     m_leafPipeline->setShaderResourceBindings(ownBindings());
-    m_leafPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_leafPipeline->setSampleCount(sampleCount());
+    m_leafPipeline->setRenderPassDescriptor(scenePass());
+    m_leafPipeline->setSampleCount(sceneSampleCount());
     m_leafPipeline->setDepthTest(true);
     m_leafPipeline->setDepthWrite(true);
     m_leafPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1500,8 +1571,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                 {1, 5, QRhiVertexInputAttribute::Float2, offsetof(RaceView::GpuAnimal, slopeEast)}});
     m_animalPipeline->setVertexInputLayout(animalLayout);
     m_animalPipeline->setShaderResourceBindings(ownBindings());
-    m_animalPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_animalPipeline->setSampleCount(sampleCount());
+    m_animalPipeline->setRenderPassDescriptor(scenePass());
+    m_animalPipeline->setSampleCount(sceneSampleCount());
     m_animalPipeline->setDepthTest(true);
     m_animalPipeline->setDepthWrite(true);
     m_animalPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1516,8 +1587,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                      {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
     m_gullPipeline->setVertexInputLayout(gullLayout);
     m_gullPipeline->setShaderResourceBindings(ownBindings());
-    m_gullPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_gullPipeline->setSampleCount(sampleCount());
+    m_gullPipeline->setRenderPassDescriptor(scenePass());
+    m_gullPipeline->setSampleCount(sceneSampleCount());
     m_gullPipeline->setDepthTest(true);
     m_gullPipeline->setDepthWrite(true);
     m_gullPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1528,8 +1599,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                            {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treeshadow.frag"))}});
     m_treeShadowPipeline->setVertexInputLayout(treeLayout);
     m_treeShadowPipeline->setShaderResourceBindings(ownBindings());
-    m_treeShadowPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_treeShadowPipeline->setSampleCount(sampleCount());
+    m_treeShadowPipeline->setRenderPassDescriptor(scenePass());
+    m_treeShadowPipeline->setSampleCount(sceneSampleCount());
     m_treeShadowPipeline->setDepthTest(true);
     m_treeShadowPipeline->setDepthWrite(false);
     m_treeShadowPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1544,8 +1615,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treeshadow.frag"))}});
     m_apronPipeline->setVertexInputLayout(apronLayout);
     m_apronPipeline->setShaderResourceBindings(ownBindings());
-    m_apronPipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    m_apronPipeline->setSampleCount(sampleCount());
+    m_apronPipeline->setRenderPassDescriptor(scenePass());
+    m_apronPipeline->setSampleCount(sceneSampleCount());
     m_apronPipeline->setDepthTest(true);
     m_apronPipeline->setDepthWrite(false);
     m_apronPipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -1772,7 +1843,19 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     ++m_frames;
     QElapsedTimer timer;
     timer.start();
-    const QSize pixels = renderTarget()->pixelSize();
+    if (m_sceneTarget && scenePixels() != m_sceneSize) {
+        m_sceneSize = scenePixels();
+        m_sceneColour->setPixelSize(m_sceneSize);
+        m_sceneColour->create();
+        for (QRhiRenderBuffer *buffer : {m_sceneSamples.get(), m_sceneDepth.get()}) {
+            buffer->setPixelSize(m_sceneSize);
+            buffer->create();
+        }
+        m_sceneTarget->create();
+        m_upscaleBindings->create();
+    }
+    QRhiRenderTarget *const scene = m_sceneTarget ? static_cast<QRhiRenderTarget *>(m_sceneTarget.get()) : renderTarget();
+    const QSize pixels = scene->pixelSize();
     const RaceView::GpuFrame frame = m_view->gpuFrame(size());
     // The riders, signs and banners for this very camera.
     m_view->buildGpuScene(size());
@@ -1830,7 +1913,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     QVector3D right(frame.view(0, 0), 0.0f, frame.view(0, 2));
     right.normalize();
     uniforms.cameraRight = {right.x(), right.y(), right.z(), kTreeRangeM};
-    const int heightPx = renderTarget()->pixelSize().height();
+    const int heightPx = pixels.height();
     const float pixelM = heightPx > 0 ? 2.0f * std::tan(qDegreesToRadians(static_cast<float>(frame.fovDeg)) / 2.0f) / static_cast<float>(heightPx) : 0.0f;
     uniforms.props = {kPropRangeM, pixelM, 0.0f, 0.0f};
     uniforms.tint = rgb(frame.tint);
@@ -1938,7 +2021,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             const QVector3D middle = eye + look * middleM;
             QMatrix4x4 sunView;
             sunView.lookAt(middle + toSun * depthM, middle, std::abs(toSun.y()) > 0.99f ? QVector3D(0, 0, -1) : level);
-            const float texelM = 2.0f * radiusM / static_cast<float>(kCascadePx);
+            const float texelM = 2.0f * radiusM / static_cast<float>(m_budget.shadowMapPx);
             const QVector3D seen = sunView.map(middle);
             QMatrix4x4 snapped;
             snapped.translate(std::round(seen.x() / texelM) * texelM - seen.x(),
@@ -1962,7 +2045,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             uniforms.cascadeBias.at(cascade) = (0.03f + 1.5f * texelM * slope) / depthRangeM;
             uniforms.cascadeDepth.at(cascade) = 1.0f / depthRangeM;
         }
-        uniforms.shadow = {static_cast<float>(frame.sunShadowShare), 0.5f / static_cast<float>(kCascadePx), 0.0f, 0.0f};
+        uniforms.shadow = {static_cast<float>(frame.sunShadowShare), 0.5f / static_cast<float>(m_budget.shadowMapPx), 0.0f, 0.0f};
         for (std::size_t cascade = 0; cascade < kSunCascades; ++cascade) {
             FrameUniforms &fromSun = sunUniforms.at(cascade);
             fromSun = uniforms;
@@ -2008,7 +2091,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                                       0.0f, 0.0f, 0.0f, 1.0f);
             uniforms.sunShadow.at(at) = columns(toSquare * toPicture * sunViewProjections.at(at));
         }
-        uniforms.shadow = {0.0f, 0.5f / static_cast<float>(kCascadePx), 0.0f, static_cast<float>(lampShadows)};
+        uniforms.shadow = {0.0f, 0.5f / static_cast<float>(m_budget.shadowMapPx), 0.0f, static_cast<float>(lampShadows)};
         for (std::size_t slot = 0; slot < static_cast<std::size_t>(lampShadows); ++slot) {
             FrameUniforms &fromLamp = sunUniforms.at(slot);
             fromLamp = uniforms;
@@ -2160,8 +2243,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 commands->setGraphicsPipeline(sun.pipeline.get());
                 commands->setShaderResources(sun.bindings.at(at));
             };
-            commands->setViewport({static_cast<float>((cascade % 2) * kCascadePx), static_cast<float>(cascade >= 2 ? kCascadePx : 0),
-                                   static_cast<float>(kCascadePx), static_cast<float>(kCascadePx)});
+            commands->setViewport({static_cast<float>((cascade % 2) * m_budget.shadowMapPx), static_cast<float>(cascade >= 2 ? m_budget.shadowMapPx : 0),
+                                   static_cast<float>(m_budget.shadowMapPx), static_cast<float>(m_budget.shadowMapPx)});
             // The ground casts for the sun only: under a lamp's glass a bank
             // beside the road would shade itself in long wedges.
             if (sunShadows && m_terrainIndexCount > 0) {
@@ -2192,7 +2275,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 use(m_sunTrees);
                 drawTrees(commands, m_sunTreeRuns.at(at), false, true);
             }
-            if (sunShadows && cascade < kGrassCascades && !grassRuns.isEmpty()) {
+            if (sunShadows && cascade < m_budget.grassShadowCascades && !grassRuns.isEmpty()) {
                 use(m_sunGrass);
                 drawGrass();
             }
@@ -2217,7 +2300,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const QVector3D forwardFlat = QVector3D(forward.x(), 0.0f, forward.z()).normalized();
     const QVector3D sunFlat = QVector3D(frame.toSun.x(), 0.0f, frame.toSun.z()).normalized();
     const float sunElevationDeg = qRadiansToDegrees(std::asin(std::clamp(frame.toSun.normalized().y(), -1.0f, 1.0f)));
-    const bool shafts = sunShadows && QVector3D::dotProduct(forwardFlat, sunFlat) > 0.0f && sunElevationDeg > 0.5f
+    const bool shafts = m_budget.sunShafts && sunShadows && QVector3D::dotProduct(forwardFlat, sunFlat) > 0.0f && sunElevationDeg > 0.5f
         && sunElevationDeg < 48.0f;
     const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
     if (shafts) {
@@ -2276,7 +2359,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // The wet road's reflections: what stands above the road, drawn again at
     // half size for road.frag to trace (the road itself is left out).
     if (mirrorOn) {
-        const QSize mirrorSize(std::max(16, pixels.width() / 2), std::max(16, pixels.height() / 2));
+        const QSize mirrorSize(std::max(16, pixels.width() / m_budget.mirrorDivisor), std::max(16, pixels.height() / m_budget.mirrorDivisor));
         if (mirrorSize != m_mirrorSize) {
             m_mirrorSize = mirrorSize;
             for (QRhiTexture *texture : {m_mirrorColour.get(), m_mirrorDepth.get()}) {
@@ -2354,7 +2437,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->endPass();
     }
 
-    commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0}, updates);
+    commands->beginPass(scene, kGroundHaze, {1.0f, 0}, updates);
     commands->setViewport({0.0f, 0.0f, static_cast<float>(pixels.width()), static_cast<float>(pixels.height())});
 
     commands->setGraphicsPipeline(m_skyPipeline.get());
@@ -2525,6 +2608,16 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->draw(6);
     }
     commands->endPass();
+    if (m_sceneTarget) {
+        commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0});
+        const QSize full = renderTarget()->pixelSize();
+        commands->setViewport({0.0f, 0.0f, static_cast<float>(full.width()), static_cast<float>(full.height())});
+        commands->setGraphicsPipeline(m_upscalePipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
+        commands->endPass();
+    }
 
     m_recordMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
     m_drawMs = commands->lastCompletedGpuTime() * 1000.0;

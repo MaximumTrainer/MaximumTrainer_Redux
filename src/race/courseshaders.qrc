@@ -5,6 +5,7 @@
         <file alias="shaftmask.frag.qsb">shaders/shaftmask.frag.qsb</file>
         <file alias="shaftmarch.frag.qsb">shaders/shaftmarch.frag.qsb</file>
         <file alias="shaftadd.frag.qsb">shaders/shaftadd.frag.qsb</file>
+        <file alias="upscale.frag.qsb">shaders/upscale.frag.qsb</file>
         <file alias="grass.vert.qsb">shaders/grass.vert.qsb</file>
         <file alias="gull.vert.qsb">shaders/gull.vert.qsb</file>
         <file alias="butterfly.vert.qsb">shaders/butterfly.vert.qsb</file>

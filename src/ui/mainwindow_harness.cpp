@@ -414,6 +414,7 @@ void MainWindow::screenshotNextStep()
                  {SettingsPage::Section::RideScreen, "settings"},
                  {SettingsPage::Section::Sounds, "settings_sounds"},
                  {SettingsPage::Section::Media, "settings_media"},
+                 {SettingsPage::Section::Courses, "settings_courses"},
                  {SettingsPage::Section::General, "settings_general"},
                  {SettingsPage::Section::Logs, "settings_logs"},
                  {SettingsPage::Section::Help, "settings_help"}}) {

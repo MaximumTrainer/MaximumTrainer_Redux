@@ -34,7 +34,7 @@ public:
     explicit SettingsPage(QWidget *parent = nullptr);
     ~SettingsPage() override;
 
-    enum class Section { Profile, Accounts, Ride, RideScreen, Sounds, Media, General, Logs, Help };
+    enum class Section { Profile, Accounts, Ride, RideScreen, Sounds, Media, General, Logs, Help, Courses };
     void showSection(Section section);
     /// Stop the station being tried out (a ride has its own player).
     void stopRadio();
@@ -85,7 +85,7 @@ private:
     void initUI();
     /// Save everything on the app pages (called on each change).
     void apply();
-    void addSection(Section section, const QString &iconPath, const QString &label,
+    void addSection(Section section, const QIcon &icon, const QString &label,
                     const QList<QWidget *> &widgets, bool lastFillsPage = false);
     void addGroupTitle(const QString &title);
     void addSignInRow();

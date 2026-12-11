@@ -43,6 +43,9 @@
 #include "workout.h"
 #include "interval.h"
 #include "powerzones.h"
+#ifdef MT_COURSE_GPU
+#include "graphicsbenchmark.h"
+#endif
 #include "apptheme.h"
 #endif
 
@@ -436,6 +439,23 @@ int main(int argc, char *argv[]) {
         return view.grab().save(outPath) ? 0 : 1;
     }
 
+#ifdef MT_COURSE_GPU
+    // --graphics-bench [seconds]: Auto detect's runs, printed (nothing saved).
+    if (cliArgs.contains(QLatin1String("--graphics-bench"))) {
+        splash.hide();
+        const int idx = cliArgs.indexOf(QLatin1String("--graphics-bench"));
+        const double seconds = idx + 1 < cliArgs.size() && cliArgs.at(idx + 1).toDouble() > 0.0 ? cliArgs.at(idx + 1).toDouble() : 3.0;
+        const GraphicsBenchmark::Result result = GraphicsBenchmark::run(QGuiApplication::primaryScreen(), seconds, {}, cliArgs.contains(QLatin1String("--all")));
+        for (const GraphicsBenchmark::Run &each : result.runs)
+            qInfo().noquote() << QStringLiteral("GRAPHICS %1 %2 fps (paint %3 ms, record %4 ms, GPU %5 ms)")
+                                     .arg(GraphicsQuality::key(each.level)).arg(each.framesPerSecond, 0, 'f', 1)
+                                     .arg(each.paintMs, 0, 'f', 1).arg(each.recordMs, 0, 'f', 1).arg(each.drawMs, 0, 'f', 1);
+        qInfo().noquote() << QStringLiteral("GRAPHICS target %1 fps, suggested %2%3")
+                                 .arg(result.targetFps, 0, 'f', 0).arg(GraphicsQuality::key(result.suggested))
+                                 .arg(result.cancelled ? QStringLiteral(" (cancelled)") : QString());
+        return 0;
+    }
+#endif
     // --race-video DIR [course] [metres]: the end of a course without riding
     // it - a bot race fast-forwarded to \a metres before the line, then one
     // frame every 0.08 s (twice real time at 25 fps) through the finish, Keep

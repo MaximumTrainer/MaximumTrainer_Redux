@@ -6,6 +6,7 @@
 
 #include "coursepreview.h"
 #include "courserecords.h"
+#include "courserecords.h"
 #include "racesimulation.h"
 #include "raceview.h"
 
@@ -767,3 +768,4 @@ void CoursesPage::showPreview()
             bests.insert(climb.key, best->seconds);
     m_preview->setCourse(course, bests);
 }
+

@@ -55,7 +55,7 @@ target_sources(mt_core PRIVATE
     group/groupsimtest.cpp group/groupworkoutcodec.cpp group/grouppanel.cpp
     group/joingroupdialog.cpp group/groupridersmodel.cpp group/groupriderdelegate.cpp
     # race
-    race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/gpushapes.cpp race/coursespage.cpp
+    race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/gpushapes.cpp race/graphicsquality.cpp race/graphicssettings.cpp race/coursespage.cpp
     # ui
     ui/mainwindow.cpp ui/mainwindow_harness.cpp ui/workoutdialog.cpp ui/main_workoutpage.cpp
     ui/dialogconfig.cpp ui/dialoglogin.cpp ui/z_stylesheet.cpp
@@ -145,7 +145,7 @@ if(NOT EMSCRIPTEN)
 endif()
 if(MT_HAVE_QRHI)
     message(STATUS "Courses drawn on the graphics card (rhi/qrhi.h in ${MT_QRHI_HEADER_DIR})")
-    target_sources(mt_core PRIVATE race/coursegpuview.cpp race/courseterrainmesh.cpp race/courseshaders.qrc)
+    target_sources(mt_core PRIVATE race/coursegpuview.cpp race/graphicsbenchmark.cpp race/courseterrainmesh.cpp race/courseshaders.qrc)
     target_compile_definitions(mt_core PUBLIC MT_COURSE_GPU)
     target_include_directories(mt_core SYSTEM PUBLIC "${MT_QRHI_HEADER_DIR}")
 elseif(MT_REQUIRE_COURSE_GPU)

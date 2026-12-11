@@ -222,6 +222,8 @@ inline const SettingKey<QString> Field {"courses/field", QStringLiteral("level")
 inline constexpr SettingKey<bool>   Rival         {"courses/rival",           false};
 /// random (each course its own each day), fair, grey or rain.
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
+/// The course view's graphics: low, medium or high; empty until first guessed from the card.
+inline const SettingKey<QString> Graphics {"courses/graphics", QString()};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses

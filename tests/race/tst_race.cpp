@@ -2,6 +2,7 @@
 #include <QMap>
 #include <QTemporaryDir>
 
+#include "graphicsquality.h"
 #include "racebot.h"
 #include "racecourse.h"
 #include "racephysics.h"
@@ -50,6 +51,41 @@ class TstRace : public QObject
     Q_OBJECT
 
 private slots:
+    void graphicsQuality_levelsDrawLessAndKeepTheirNames()
+    {
+        using GraphicsQuality::Level;
+        const auto low = GraphicsQuality::budget(Level::Low);
+        const auto medium = GraphicsQuality::budget(Level::Medium);
+        const auto high = GraphicsQuality::budget(Level::High);
+        QCOMPARE(high.renderScale, 1.0);
+        QVERIFY(low.renderScale < medium.renderScale && medium.renderScale < high.renderScale);
+        QVERIFY(low.sampleCount <= medium.sampleCount && medium.sampleCount <= high.sampleCount);
+        QVERIFY(low.shadowMapPx <= medium.shadowMapPx && medium.shadowMapPx <= high.shadowMapPx);
+        for (const Level level : {Level::Low, Level::Medium, Level::High})
+            QCOMPARE(GraphicsQuality::fromKey(GraphicsQuality::key(level)), level);
+        QVERIFY(!GraphicsQuality::fromKey(QString()));
+        QVERIFY(!GraphicsQuality::fromKey(QStringLiteral("ultra")));
+    }
+
+    void graphicsQuality_firstGuessAndTarget()
+    {
+        using GraphicsQuality::Device;
+        using GraphicsQuality::Level;
+        QCOMPARE(GraphicsQuality::guess(Device::Software, "llvmpipe (LLVM 19)"), Level::Low);
+        QCOMPARE(GraphicsQuality::guess(Device::Unknown, "llvmpipe (LLVM 19)"), Level::Low);
+        QCOMPARE(GraphicsQuality::guess(Device::Discrete, "NVIDIA GeForce GTX 1650"), Level::High);
+        QCOMPARE(GraphicsQuality::guess(Device::Integrated, "AMD Radeon 780M (radeonsi, gfx1103)"), Level::High);
+        QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Apple M2"), Level::High);
+        QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Intel(R) UHD Graphics 620"), Level::Low);
+        QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Intel(R) Iris(R) Xe Graphics"), Level::Medium);
+        QCOMPARE(GraphicsQuality::targetFps(60.0), 45.0);
+        QCOMPARE(GraphicsQuality::targetFps(144.0), 45.0);   // never more than 60's
+        QCOMPARE(GraphicsQuality::targetFps(0.0), 45.0);     // the screen did not say
+        QCOMPARE(GraphicsQuality::targetFps(30.0), 22.5);
+        QVERIFY(GraphicsQuality::holdsFrameRate(50.8, 45.0));
+        QVERIFY(!GraphicsQuality::holdsFrameRate(40.0, 45.0));
+    }
+
     void bundledCourses_loadWithSaneShape_data();
     void bundledCourses_loadWithSaneShape();
     void loopCourse_wrapsLapsAndGoesOnPastTheFinish();

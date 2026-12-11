@@ -9,6 +9,8 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QRadioButton>
+#include "graphicssettings.h"
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QToolButton>
@@ -551,6 +553,44 @@ private slots:
             QVERIFY(page.findChild<QToolButton *>(QStringLiteral("coursesWeather_fair"))->isChecked());
         }
         QSettings().remove(QStringLiteral("courses/weather"));
+    }
+
+    // Settings > Courses > Graphics: a pick is kept at once and shown again.
+    void graphicsSettings_pickIsKept()
+    {
+        QSettings().remove(QStringLiteral("courses/graphics"));
+        {
+            GraphicsSettings box;
+            auto *medium = box.findChild<QRadioButton *>(QStringLiteral("graphics_medium"));
+            auto *high = box.findChild<QRadioButton *>(QStringLiteral("graphics_high"));
+            auto *result = box.findChild<QLabel *>(QStringLiteral("graphicsResult"));
+            QVERIFY(medium && high && result);
+            QVERIFY(!medium->isChecked() && !high->isChecked());   // guessed on the first ride
+            QVERIFY(!result->text().isEmpty());
+            medium->click();
+            QCOMPARE(QSettings().value(QStringLiteral("courses/graphics")).toString(), QStringLiteral("medium"));
+        }
+        {
+            GraphicsSettings box;
+            QVERIFY(box.findChild<QRadioButton *>(QStringLiteral("graphics_medium"))->isChecked());
+            QVERIFY(box.findChild<QLabel *>(QStringLiteral("graphicsResult"))->text().isEmpty());
+        }
+        QSettings().remove(QStringLiteral("courses/graphics"));
+    }
+
+    // Auto detect says what it measured and what it picked, and why.
+    void graphicsSettings_describesTheResult()
+    {
+        using GraphicsQuality::Level;
+        const QString high = GraphicsSettings::describe({{Level::High, 52.4}}, Level::High, 45.0);
+        QVERIFY(high.contains(QStringLiteral("High 52 fps")));
+        QVERIFY(high.contains(QStringLiteral("High is recommended and now selected")));
+        const QString medium = GraphicsSettings::describe({{Level::High, 38.0}, {Level::Medium, 47.0}}, Level::Medium, 45.0);
+        QVERIFY(medium.contains(QStringLiteral("High 38 fps, Medium 47 fps")));
+        QVERIFY(medium.contains(QStringLiteral("Medium is the best level")));
+        const QString none = GraphicsSettings::describe({{Level::High, 12.0}, {Level::Medium, 15.0}, {Level::Low, 20.0}}, Level::Low, 45.0);
+        QVERIFY(none.contains(QStringLiteral("Even Low")));
+        QVERIFY(!none.contains(QChar(0x2014)));   // no em-dashes
     }
 
     void coursesPage_workoutBoxClearsAndPicksAgain()
