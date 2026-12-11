@@ -1259,6 +1259,113 @@ private slots:
         QVERIFY2(realSensors < 1.5 * realTime, qPrintable(QStringLiteral("%1 vs %2").arg(realSensors).arg(realTime)));
     }
 
+    void race_wattsLockHoldsThePowerAndTakesTheShifts()
+    {
+        m_account->weight_kg = kRiderKg;
+        m_account->FTP = 250;
+        m_account->control_trainer_resistance = true;
+        m_account->virtual_shifting = true;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        auto cleanup = qScopeGuard([dialog]() { delete dialog; });
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view);
+        // No trainer: nothing to lock.
+        dialog->toggleWattsLock();
+        QVERIFY(!dialog->wattsLockOn());
+        dialog->enableTrainerControl();
+        dialog->start_or_pause_workout();
+        ride(dialog, kThreeWattsPerKg, 1500);
+        QVERIFY(view->gearShown());
+
+        QSignalSpy loads(dialog, &WorkoutDialog::setLoad);
+        QSignalSpy slopes(dialog, &WorkoutDialog::setSlope);
+        QSignalSpy resistances(dialog, &WorkoutDialog::setResistance);
+        dialog->toggleWattsLock();
+        QVERIFY(dialog->wattsLockOn());
+        QVERIFY(view->wattsLockOn());
+        QCOMPARE(dialog->wattsLockWatts(), kThreeWattsPerKg);   // at the power you ride
+        QVERIFY(!loads.isEmpty());
+        QCOMPARE(loads.last().at(1).toInt(), kThreeWattsPerKg);
+        QVERIFY(!view->gearShown());   // no gears while the watts are locked
+
+        // The shift controls (Zwift Click, keys, - / +) move the target a watt.
+        dialog->shiftGear(1);
+        dialog->shiftGear(1);
+        dialog->nudgeWattsLock(-1);
+        QCOMPARE(dialog->wattsLockWatts(), kThreeWattsPerKg + 1);
+        QTRY_COMPARE(loads.last().at(1).toInt(), kThreeWattsPerKg + 1);
+        // Riding on: the trainer gets no gradient nor gear on top of it.
+        slopes.clear();
+        resistances.clear();
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QVERIFY(slopes.isEmpty());
+        QVERIFY(resistances.isEmpty());
+
+        // Clicking the lock's - on the road view.
+        view->grab();   // lays the panel out
+        QVERIFY(!view->wattsLockMinusRect().isEmpty());
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->wattsLockMinusRect().center().toPoint());
+        QCOMPARE(dialog->wattsLockWatts(), kThreeWattsPerKg);
+
+        // Unlocked: back to the gears, the gear shown again; the gear's
+        // command goes out at once (resistance level, or its ERG fallback).
+        loads.clear();
+        resistances.clear();
+        slopes.clear();
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->wattsLockRect().center().toPoint());
+        QVERIFY(!dialog->wattsLockOn());
+        QVERIFY(view->gearShown());
+        QCOMPARE(loads.size() + resistances.size(), 1);
+        QVERIFY(slopes.isEmpty());
+        ride(dialog, kThreeWattsPerKg, 1500);
+        QVERIFY(loads.size() + resistances.size() > 1);   // the gear rides on
+    }
+
+    void race_wattsLockOffGoesBackToTheRoad()
+    {
+        m_account->weight_kg = kRiderKg;
+        m_account->control_trainer_resistance = true;
+        m_account->virtual_shifting = false;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        auto cleanup = qScopeGuard([dialog]() { delete dialog; });
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        dialog->enableTrainerControl();
+        dialog->start_or_pause_workout();
+        ride(dialog, kThreeWattsPerKg, 3500);
+        QSignalSpy loads(dialog, &WorkoutDialog::setLoad);
+        QSignalSpy slopes(dialog, &WorkoutDialog::setSlope);
+        dialog->toggleWattsLock();
+        QCOMPARE(loads.size(), 1);
+        QCOMPARE(loads.last().at(1).toInt(), kThreeWattsPerKg);
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QVERIFY(slopes.isEmpty());   // the road does not take the trainer back while locked
+        dialog->toggleWattsLock();
+        // At once, the road's gradient (half of it, as on any course ride).
+        QCOMPARE(slopes.size(), 1);
+        const double grade = course->gradeAt(dialog->race()->you().distanceM) * 100.0;
+        QVERIFY2(std::abs(slopes.last().at(1).toDouble() - 0.5 * grade) < 0.5,
+                 qPrintable(QStringLiteral("sent %1 %, road %2 %").arg(slopes.last().at(1).toDouble()).arg(grade)));
+        ride(dialog, kThreeWattsPerKg, 2500);
+        QVERIFY(slopes.size() > 1);
+        QCOMPARE(loads.size(), 1);   // and no more ERG
+        // Closing the ride while locked lets go of the trainer.
+        dialog->toggleWattsLock();
+        loads.clear();
+        cleanup.dismiss();
+        delete dialog;
+        QCOMPARE(loads.size(), 1);
+        QCOMPARE(loads.last().at(1).toInt(), 0);
+    }
+
     void race_followsPowerAndSteersTheTrainer()
     {
         m_account->weight_kg = kRiderKg;

@@ -222,6 +222,7 @@ private slots:
     void zwiftClick_stopCutsHubsOffBeforeClosingThem();
     void ftms_ergAfterSimulationResetsTheTrainerFirst();
     void ftms_simulationAfterErgResetsTheTrainerFirst();
+    void ftms_sameRoadAfterErgIsSentAgain();
     void ftms_resistanceAfterSimulationResetsTheTrainerFirst();
     void ftms_resetNotSupportedSendsTheTargetDirectly();
     void ftms_newConnectionResetsTheTrainerOnce();
@@ -2091,6 +2092,31 @@ void TstBtleHub::ftms_simulationAfterErgResetsTheTrainerFirst()
     control.onControlPointIndication(answer(0x01, 0x01));
     grantAgain(control, writes);
     QCOMPARE(lastWrite(writes), resistanceLevel(40));
+}
+
+// Watts lock on a course: the road, ERG while locked, then the very same road
+// again: it must reach the trainer even though it was confirmed before.
+void TstBtleHub::ftms_sameRoadAfterErgIsSentAgain()
+{
+    FtmsControl control;
+    QSignalSpy writes(&control, &FtmsControl::writeRequested);
+    grantControl(control, writes);
+    control.setTarget(flatRoad());
+    control.onControlPointIndication(answer(0x11, 0x01));
+    control.setTarget(targetPower(216));
+    QCOMPARE(lastWrite(writes), kReset);
+    control.onControlPointIndication(answer(0x01, 0x01));
+    grantAgain(control, writes);
+    QCOMPARE(lastWrite(writes), targetPower(216));
+    control.onControlPointIndication(answer(0x05, 0x01));
+    control.setTarget(targetPower(217));
+    QCOMPARE(lastWrite(writes), targetPower(217));   // within ERG: no reset
+    control.onControlPointIndication(answer(0x05, 0x01));
+    control.setTarget(flatRoad());
+    QCOMPARE(lastWrite(writes), kReset);
+    control.onControlPointIndication(answer(0x01, 0x01));
+    grantAgain(control, writes);
+    QCOMPARE(lastWrite(writes), flatRoad());
 }
 
 // 28 Nov course: the ride before left the trainer a flat road (0x11); the
