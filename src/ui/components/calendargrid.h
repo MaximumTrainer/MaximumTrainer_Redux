@@ -1,0 +1,81 @@
+#ifndef CALENDARGRID_H
+#define CALENDARGRID_H
+
+#include <QDate>
+#include <QRectF>
+#include <QString>
+#include <QVector>
+#include <QWidget>
+
+/// A week or a month of days as boxes, as in a desk calendar: each day lists
+/// what you rode (green) and what is planned (blue) as cards. A planned
+/// workout's card is picked with a click and opened with a double-click.
+class CalendarGrid : public QWidget
+{
+    Q_OBJECT
+
+public:
+    struct Entry {
+        QDate date;
+        QString name;
+        QString type;
+        int durationSec = 0;
+        bool ridden = false;
+        QString eventId;      ///< a workout that can be downloaded; empty for others
+        QString toolTip;
+        bool dimmed = false;  ///< shown greyed (a workout Intervals.icu could not read)
+    };
+
+    explicit CalendarGrid(QWidget *parent = nullptr);
+
+    /// Shows \a weeks weeks from \a firstDay (a Monday); in a month view the
+    /// days outside \a month are greyed. No month: every day is in it.
+    void setRange(const QDate &firstDay, int weeks, const QDate &month = QDate());
+    void setEntries(const QVector<Entry> &entries);
+    QDate firstDay() const { return m_firstDay; }
+    int weeks() const { return m_weeks; }
+
+    /// The picked planned workout's event id; empty if none.
+    QString selectedEventId() const;
+    /// The picked entry; nullptr if none.
+    const Entry *selectedEntry() const;
+    void clearSelection();
+
+    QSize minimumSizeHint() const override;
+
+signals:
+    void selectionChanged();
+    /// A planned workout's card was double-clicked.
+    void activated(const QString &eventId);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
+
+private:
+    struct Card {
+        int entry = -1;   ///< index into m_entries; -1 for the "+N more" line
+        QRectF rect;
+        int moreCount = 0;
+        QDate day;
+    };
+    /// Where each day's box and each card lie for the current size.
+    void layOut();
+    int cardAt(const QPointF &pos) const;
+    QRectF dayBox(int index) const;
+
+    QDate m_firstDay;
+    int m_weeks = 1;
+    QDate m_month;
+    QVector<Entry> m_entries;
+    QVector<Card> m_cards;
+    QSize m_laidOutFor;
+    int m_selected = -1;   ///< index into m_entries
+    int m_hovered = -1;    ///< index into m_cards
+};
+
+#endif // CALENDARGRID_H

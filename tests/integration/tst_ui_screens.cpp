@@ -36,6 +36,7 @@
 #include <QtTest/QtTest>
 #include <QToolButton>
 #include "sensorstatusstrip.h"
+#include "calendargrid.h"
 #include <QApplication>
 #include <QWidget>
 #include <QVBoxLayout>
@@ -210,6 +211,75 @@ private:
     Account *m_account = nullptr;
 
 private slots:
+
+    // The calendar: a week of day boxes with cards; a planned workout's card
+    // is picked with a click and loaded with a double-click; ridden cards and
+    // other events can't be picked. Saved as a picture of each view.
+    void calendarGrid_weekAndMonthCardsPickAndOpen()
+    {
+        const QDate monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());
+        QVector<CalendarGrid::Entry> entries;
+        CalendarGrid::Entry ridden;
+        ridden.date = monday;
+        ridden.name = QStringLiteral("Camp 1-1 Easy Start");
+        ridden.type = QStringLiteral("Ridden");
+        ridden.durationSec = 2400;
+        ridden.ridden = true;
+        entries << ridden;
+        CalendarGrid::Entry planned;
+        planned.date = monday.addDays(2);
+        planned.name = QStringLiteral("Sweet Spot 3x12");
+        planned.type = QStringLiteral("Ride");
+        planned.durationSec = 3600;
+        planned.eventId = QStringLiteral("42");
+        entries << planned;
+        CalendarGrid::Entry note;
+        note.date = monday.addDays(4);
+        note.name = QStringLiteral("Rest day");
+        note.type = QStringLiteral("Note");
+        entries << note;
+
+        CalendarGrid grid;
+        grid.resize(1120, 420);
+        grid.setRange(monday, 1);
+        grid.setEntries(entries);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        QSignalSpy picked(&grid, &CalendarGrid::selectionChanged);
+        QSignalSpy opened(&grid, &CalendarGrid::activated);
+
+        // Each day is a seventh of the width; a day's first card sits under its date.
+        auto firstCardOf = [&](int day) { return QPoint(day * grid.width() / 7 + 40, 26 + 24 + 20); };
+        QTest::mouseClick(&grid, Qt::LeftButton, {}, firstCardOf(0));
+        QCOMPARE(grid.selectedEventId(), QString());
+        QTest::mouseClick(&grid, Qt::LeftButton, {}, firstCardOf(4));
+        QCOMPARE(grid.selectedEventId(), QString());
+        QTest::mouseClick(&grid, Qt::LeftButton, {}, firstCardOf(2));
+        QCOMPARE(grid.selectedEventId(), QStringLiteral("42"));
+        QCOMPARE(picked.count(), 1);
+        QTest::mouseDClick(&grid, Qt::LeftButton, {}, firstCardOf(2));
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(opened.constFirst().constFirst().toString(), QStringLiteral("42"));
+        QVERIFY(!grid.grab().isNull());
+        grid.grab().save(m_outDir + QStringLiteral("/calendar_week.png"), "PNG");
+
+        // A month: six weeks; a crowded day shows "+N more" instead of spilling over.
+        const QDate first(monday.year(), monday.month(), 1);
+        for (int extra = 0; extra < 5; ++extra) {
+            CalendarGrid::Entry more = note;
+            more.date = monday.addDays(4);
+            more.name = QStringLiteral("Event %1").arg(extra);
+            entries << more;
+        }
+        grid.setRange(first.addDays(1 - first.dayOfWeek()), 6, first);
+        grid.setEntries(entries);
+        QCOMPARE(grid.weeks(), 6);
+        QCOMPARE(grid.selectedEventId(), QStringLiteral("42"));
+        grid.resize(1120, 640);
+        QVERIFY(!grid.grab().isNull());
+        grid.grab().save(m_outDir + QStringLiteral("/calendar_month.png"), "PNG");
+    }
+
 
     void initTestCase()
     {

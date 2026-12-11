@@ -11,6 +11,7 @@
 
 class QLabel;
 class QPushButton;
+class CalendarGrid;
 
 namespace Ui {
 class TabIntervalsIcu;
@@ -81,12 +82,20 @@ private:
     void updateWeekLabel();
     /// Shows the week starting on \a monday and loads it.
     void showWeek(const QDate &monday);
+    /// Shows the month of \a day (six weeks from the Monday on or before its 1st) and loads it.
+    void showMonth(const QDate &day);
+    /// Shows the days from \a firstDay (a Monday) in the current view and loads them.
+    void showRange(const QDate &firstDay);
+    /// Week or month, kept for next time.
+    void setMonthView(bool month);
+    /// Days shown: a week, or the six weeks round a month.
+    int rangeDays() const { return m_monthView ? 42 : 7; }
     static QDate currentMonday();
     void populateTable(const QList<IntervalsIcuService::CalendarEvent> &events);
-    /// The shown week: your rides from History, then what Intervals.icu plans.
+    /// The shown days: your rides from History, then what Intervals.icu plans.
     void fillWeek();
-    QList<IntervalsIcuService::CalendarEvent> m_events;   ///< Intervals.icu's, for m_eventsWeek
-    QDate m_eventsWeek;
+    QList<IntervalsIcuService::CalendarEvent> m_events;   ///< Intervals.icu's, for m_eventsStart
+    QDate m_eventsStart;
     void setStatus(const QString &msg);
     void setBusy(bool busy);
     /// Shows the calendar controls, or hides them behind \a banner.
@@ -98,11 +107,17 @@ private:
     Ui::TabIntervalsIcu *ui;
 
     IntervalsIcuService *m_service;
-    QDate m_weekStart;   ///< Monday of the currently displayed week
+    QDate m_rangeStart;   ///< Monday of the first day shown
+    bool m_monthView = false;
+    QDate m_month;        ///< the 1st of the month shown, in the month view
+    CalendarGrid *m_grid = nullptr;
+    QPushButton *m_weekButton = nullptr;
+    QPushButton *m_monthButton = nullptr;
+    class QButtonGroup *m_viewGroup = nullptr;
     bool  m_networkOnline = true;
     bool  m_calendarAvailable = false;
-    QDate m_fetchingWeek;      ///< week of the calendar request in flight
-    QDate m_loadedWeek;        ///< week shown in the table
+    QDate m_fetchingStart;      ///< week of the calendar request in flight
+    QDate m_loadedStart;        ///< week shown in the table
     QDateTime m_loadedAt;
     QLabel *m_updatedLabel = nullptr;
     QPushButton *m_thisWeekButton = nullptr;
@@ -111,10 +126,6 @@ private:
     QNetworkReply *m_downloadReply  = nullptr;
     QString        m_pendingWorkoutName; ///< name captured at download start
 
-    // Parallel list of event IDs for each table row (empty string = the event
-    // is not a downloadable workout). Loadable rows store the event id used by
-    // the /events/{id}/download.zwo endpoint.
-    QList<QString> m_rowEventIds;
 
     // Batch sync state
     QNetworkReply *m_syncCalendarReply  = nullptr;
