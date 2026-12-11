@@ -596,9 +596,24 @@ void MainWindow::startDevices()
 
     auto *bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("deviceBar"));
+    // The status bar's own shade shows through.
+    bar->setStyleSheet(QStringLiteral("#deviceBar, #deviceBarNote, SensorStatusStrip { background: transparent; }"
+                                      "#deviceBarDevices { background: transparent; border: none; padding: 2px 4px; }"
+                                      "#deviceBarDevices:hover { background: rgba(128, 128, 128, 60); border-radius: 3px; }"));
     auto *row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(4);
+    // Says what the bar is about, and opens the Devices page.
+    auto *devicesButton = new QToolButton(bar);
+    devicesButton->setObjectName(QStringLiteral("deviceBarDevices"));
+    devicesButton->setIcon(SidebarIcons::devices());
+    devicesButton->setIconSize(QSize(16, 16));
+    devicesButton->setText(tr("Devices:"));
+    devicesButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    devicesButton->setAutoRaise(true);
+    devicesButton->setToolTip(tr("Your trainer and sensors. Click to open the Devices page"));
+    connect(devicesButton, &QToolButton::clicked, this, [this]() { ftb->setCurrentIndex(m_tabs.devices); });
+    row->addWidget(devicesButton);
     m_deviceStrip = new SensorStatusStrip(bar);
     m_deviceStrip->setAutoHide(false);
     m_deviceStrip->layout()->setContentsMargins(4, 2, 4, 2);

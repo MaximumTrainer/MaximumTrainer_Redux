@@ -43,6 +43,7 @@ public:
 
     /// The workouts offered under "Workout" (by name, in this order).
     void setWorkoutNames(const QStringList &names);
+    bool eventFilter(QObject *watched, QEvent *event) override;
     /// Pick a workout (an index into the names) to ride on the next course;
     /// -1 for none, a plain course ride.
     void selectWorkout(int index);
@@ -59,6 +60,12 @@ private:
     void setLaps(QTreeWidgetItem *item, int laps);
 
     void showWorkoutChoice();
+    /// Starts the course on \a item's row with the bots as set.
+    void startCourse(QTreeWidgetItem *item);
+    /// The profile takes the list's spare width.
+    void fitProfileColumn();
+    bool m_fittingColumns = false;
+    class QPushButton *m_start = nullptr;
     /// Shows the courses of the sport that match the search.
     void filterCourses();
 

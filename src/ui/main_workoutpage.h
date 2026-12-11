@@ -112,6 +112,7 @@ private:
     void refreshLastRidden();
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
+    class QPushButton *m_startWorkout = nullptr;
     QString nameFilter;
     QString planFilter;
     QString creatorFilter;

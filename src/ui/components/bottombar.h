@@ -18,6 +18,11 @@ public:
     /// Places \a widget at the left end of the bar (the device status).
     void setStatusWidget(QWidget *widget);
 
+protected:
+    /// A strip of its own, a shade off the page, with a line along its top:
+    /// it reads as the app's status bar, not as part of the page above.
+    void paintEvent(QPaintEvent *event) override;
+
 
 
 

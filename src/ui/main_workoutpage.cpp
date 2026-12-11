@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QTimer>
+#include "startbutton.h"
 
 #include "managerachievement.h"
 #include "weeklysummary.h"
@@ -54,6 +55,16 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
 
     loadFilterFields();
     setupWeeklyGoal();
+    m_startWorkout = makeStartButton(tr("Start workout"), this);
+    m_startWorkout->setObjectName(QStringLiteral("pushButton_startWorkout"));
+    m_startWorkout->setToolTip(tr("Start the selected workout (or double-click it)"));
+    m_startWorkout->setEnabled(false);
+    ui->horizontalLayout->addWidget(m_startWorkout);
+    connect(m_startWorkout, &QPushButton::clicked, this, [this] {
+        const QModelIndexList rows = ui->tableView_workout->selectionModel()->selectedRows();
+        if (rows.size() == 1)
+            on_tableView_workout_doubleClicked(rows.constFirst());
+    });
 
 
     tableModel = new WorkoutTableModel(this);
@@ -380,6 +391,7 @@ void Main_WorkoutPage::tableViewSelectionChanged(QItemSelection, QItemSelection)
 
 
     QModelIndexList lstIndex = ui->tableView_workout->selectionModel()->selectedRows();
+    m_startWorkout->setEnabled(lstIndex.size() == 1);
 
     if (lstIndex.size() < 1) {
         return;
