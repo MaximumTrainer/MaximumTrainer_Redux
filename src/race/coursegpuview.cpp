@@ -1718,17 +1718,25 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const RaceView::GpuFrame frame = m_view->gpuFrame(size());
     // The riders, signs and banners for this very camera.
     m_view->buildGpuScene(size());
-    const QVector<RaceView::GpuVertex> riders = m_view->gpuRiders();
+    const auto riderParts = m_view->gpuRiderParts();
+    qsizetype riderVertices = 0;
+    for (const QVector<RaceView::GpuVertex> *part : riderParts)
+        riderVertices += part->size();
 
     // The near plane in close only while a rider is that near the lens (a bot
     // alongside, low in the picture), else it cuts their wheels away; out at
     // a metre otherwise, for the depth's precision far off.
     float nearM = kNearM;
-    for (const RaceView::GpuVertex &vertex : riders) {
-        const float depthM = -frame.view.map(QVector3D(vertex.x, vertex.y, vertex.z)).z();
-        if (depthM > 0.0f)
-            nearM = std::min(nearM, depthM);
-    }
+    // The depth is minus the view's third row on the point (the view is rigid, w stays 1).
+    const float depthX = -frame.view(2, 0);
+    const float depthY = -frame.view(2, 1);
+    const float depthZ = -frame.view(2, 2);
+    const float depthW = -frame.view(2, 3);
+    for (const QVector<RaceView::GpuVertex> *part : riderParts)
+        for (const RaceView::GpuVertex &vertex : *part) {
+            const float depthM = depthX * vertex.x + depthY * vertex.y + depthZ * vertex.z + depthW;
+            nearM = std::min(nearM, depthM > 0.0f ? depthM : kNearM);
+        }
     nearM = std::clamp(nearM * 0.8f, kNearestM, kNearM);
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
     projection.perspective(kFovDeg, static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height())),
@@ -1999,7 +2007,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         updates->updateDynamicBuffer(m_roadVertices.get(), 0, roadCount * sizeof(RaceView::GpuVertex), frame.road.constData());
 
     // The riders, signs and banners for this very camera.
-    const auto riderCount = static_cast<quint32>(riders.size());
+    const auto riderCount = static_cast<quint32>(riderVertices);
     const auto shadowCount = static_cast<quint32>(m_view->gpuShadows().size());
     if (riderCount > m_riderCapacity) {
         m_riderCapacity = riderCount + riderCount / 2;
@@ -2007,9 +2015,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                                                static_cast<quint32>(sizeof(RaceView::GpuVertex) * m_riderCapacity)));
         m_riderVertices->create();
     }
-    if (riderCount > 0)
-        updates->updateDynamicBuffer(m_riderVertices.get(), 0, static_cast<quint32>(sizeof(RaceView::GpuVertex) * riderCount),
-                                     riders.constData());
+    quint32 riderOffset = 0;
+    for (const QVector<RaceView::GpuVertex> *part : riderParts) {
+        const auto bytes = static_cast<quint32>(sizeof(RaceView::GpuVertex) * part->size());
+        if (bytes > 0)
+            updates->updateDynamicBuffer(m_riderVertices.get(), riderOffset, bytes, part->constData());
+        riderOffset += bytes;
+    }
     // The panels that cast a shadow first: the sun's pass draws only those.
     QVector<float> panelCorners;
     bool facesChanged = false;
