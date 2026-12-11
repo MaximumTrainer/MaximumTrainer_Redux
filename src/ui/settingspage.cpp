@@ -124,6 +124,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     QWidget *profilePage = ui->page_profile;
     QWidget *stravaPage = ui->page_upload;
     QWidget *intervalsPage = ui->page_cloud_sync;
+    addSignInRow();
     while (ui->stackedWidget->count() > 0)
         ui->stackedWidget->removeWidget(ui->stackedWidget->widget(0));
 
@@ -144,7 +145,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     addGroupTitle(tr("YOU"));
     addSection(Section::Profile, QStringLiteral(":/image/icon/user"), tr("Profile"), {profilePage});
     addSection(Section::Accounts, QStringLiteral(":/image/icon/intervals"), tr("Accounts"),
-               {createAccountPage(), intervalsPage, stravaPage, createConcept2Group()});
+               {intervalsPage, stravaPage, createConcept2Group()});
     refreshConcept2Group();   // addSection shows every group
     addGroupTitle(tr("RIDE"));
     addSection(Section::Ride, QStringLiteral(":/image/icon/workoutMan"), tr("Start && alerts"),
@@ -376,19 +377,21 @@ void SettingsPage::showSection(Section section)
     }
 }
 
-QWidget *SettingsPage::createAccountPage()
+// Who you are signed in as and the button to leave sit at the top of the
+// Intervals.icu box, so the account and its upload option read as one.
+void SettingsPage::addSignInRow()
 {
-    auto *page = new QGroupBox(tr("MaximumTrainer"));
-    auto *layout = new QHBoxLayout(page);
-    m_signInStatus = new QLabel(page);
+    auto *row = new QHBoxLayout();
+    m_signInStatus = new QLabel(ui->groupBox_intervals);
     m_signInStatus->setObjectName(QStringLiteral("settingsSignInStatus"));
-    m_logoutButton = new QPushButton(page);
+    m_logoutButton = new QPushButton(ui->groupBox_intervals);
     m_logoutButton->setObjectName(QStringLiteral("settingsLogout"));
     connect(m_logoutButton, &QPushButton::clicked, this, &SettingsPage::logoutRequested);
-    layout->addWidget(m_signInStatus);
-    layout->addStretch(1);
-    layout->addWidget(m_logoutButton);
-    return page;
+    row->addWidget(m_signInStatus);
+    row->addSpacing(12);
+    row->addWidget(m_logoutButton);
+    row->addStretch(1);
+    ui->formLayout_intervals->insertRow(0, row);
 }
 
 QWidget *SettingsPage::createConcept2Group()
@@ -702,7 +705,7 @@ void SettingsPage::updateIntervalsAvailability()
     const bool signedIn = !account->intervals_icu_access_token.isEmpty();
     QString reason;
     if (!signedIn)
-        reason = tr("Sign in with Intervals.icu (above) to use these features.");
+        reason = tr("Sign in with Intervals.icu to use these features.");
     else if (!m_networkOnline)
         reason = tr("Intervals.icu is not available while offline. "
                     "Please check your internet connection.");
