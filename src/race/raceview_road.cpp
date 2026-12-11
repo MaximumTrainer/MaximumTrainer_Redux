@@ -67,6 +67,17 @@ constexpr double kPitchShare = 0.6;       // tilts with 60 % of the slope, so cl
 constexpr double kViewDistanceM = 400.0;
 constexpr double kNearM = 0.3;
 constexpr double kFovDeg = 60.0;
+// Wider with speed: as at a crawl up to 25 km/h, 70 degrees from 55 km/h,
+// eased over a second and a half so a sprint opens the view rather than jumps it.
+constexpr double kFastFovDeg = 70.0;
+constexpr double kFovEaseSec = 1.5;
+double fovForSpeed(double speedMps)
+{
+    constexpr double kSlowMps = 25.0 / 3.6;
+    constexpr double kFastMps = 55.0 / 3.6;
+    const double t = std::clamp((speedMps - kSlowMps) / (kFastMps - kSlowMps), 0.0, 1.0);
+    return kFovDeg + (kFastFovDeg - kFovDeg) * t * t * (3.0 - 2.0 * t);
+}
 constexpr double kNameRangeM = 30.0;
 constexpr double kPostSpacingM = 50.0;   // delineators on European roads
 constexpr double kTreeSlotM = 13.0;
@@ -159,10 +170,10 @@ double wrapAngle(double radians)
 class Lens
 {
 public:
-    Lens(const QVector3D &eye, const QVector3D &target, const QRectF &area) : m_area(area)
+    Lens(const QVector3D &eye, const QVector3D &target, const QRectF &area, double fovDeg) : m_area(area)
     {
         m_view.lookAt(eye, target, QVector3D(0, 1, 0));
-        m_focalPx = area.height() / 2.0 / std::tan(qDegreesToRadians(kFovDeg) / 2.0);
+        m_focalPx = area.height() / 2.0 / std::tan(qDegreesToRadians(fovDeg) / 2.0);
     }
 
     /// Screen point and depth (m in front of the camera); empty behind it.
@@ -541,11 +552,16 @@ RaceView::CameraPose RaceView::moveCamera() const
     const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
     const double cameraStepSec = raceSec - m_cameraRaceSec;
     const double yourLateral = m_race->riders().constFirst().lateralM;
+    // The view widens as you go faster, the roadside streaming past the edges:
+    // it is how speed feels on a bike, without changing the speed shown.
+    const double wantedFovDeg = fovForSpeed(m_race->riders().constFirst().speedMps);
     if (m_cameraRaceSec < 0.0 || cameraStepSec < 0.0 || cameraStepSec > 3.0) {
         m_cameraYaw = wantedYaw;
         m_cameraPitch = wantedPitch;
         m_cameraLateral = yourLateral;
+        m_cameraFovDeg = wantedFovDeg;
     } else {
+        m_cameraFovDeg += (wantedFovDeg - m_cameraFovDeg) * (1.0 - std::exp(-cameraStepSec / kFovEaseSec));
         const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
         m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
         m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
@@ -571,7 +587,7 @@ RaceView::CameraPose RaceView::moveCamera() const
     if (sideCamera) {
         const QVector3D toRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
         const QVector3D you = toRight * static_cast<float>(m_race->riders().constFirst().lateralM) + QVector3D(0, 1.25f, 0);
-        return {origin, originElevation, you + toRight * 3.6f + facing * 0.6f, you};
+        return {origin, originElevation, you + toRight * 3.6f + facing * 0.6f, you, kFovDeg};
     }
     // For checking the scenery (--race-video): "yaw,pitch,metres" orbits you.
     static const QStringList orbit = qEnvironmentVariable("MT_RACE_VIDEO_ORBIT").split(QLatin1Char(','));
@@ -582,9 +598,9 @@ RaceView::CameraPose RaceView::moveCamera() const
         const QVector3D you = onYourLine + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance))) + 1.2f, 0.0f);
         const QVector3D away(static_cast<float>(-std::cos(yaw) * std::cos(pitch)), static_cast<float>(std::sin(pitch)),
                              static_cast<float>(std::sin(yaw) * std::cos(pitch)));
-        return {origin, originElevation, you + away * static_cast<float>(reachM), you};
+        return {origin, originElevation, you + away * static_cast<float>(reachM), you, kFovDeg};
     }
-    return {origin, originElevation, eye, target};
+    return {origin, originElevation, eye, target, water ? kFovDeg : m_cameraFovDeg};
 }
 
 namespace {
@@ -3160,7 +3176,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
     const double firstDistance = -kStartGridM - kLeadInM;
     const CameraPose pose = moveCamera();
-    const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx));
+    const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx), pose.fovDeg);
     const DayLight daylight = dayLightAt(hourOfDay());
 
     GpuFrame frame;
@@ -3168,6 +3184,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.originMap = pose.origin;
     frame.eyeMap = pose.origin + QPointF(pose.eye.x(), -pose.eye.z());
     frame.originElevationM = pose.originElevation;
+    frame.fovDeg = pose.fovDeg;
     frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
@@ -3800,7 +3817,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const CameraPose pose = moveCamera();
     const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
     const QVector3D eye = pose.eye;
-    const Lens lens(eye, pose.target, area);
+    const Lens lens(eye, pose.target, area, pose.fovDeg);
     const DayLight daylight = dayLightAt(hourOfDay());
     g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg) * (1.0 - 0.8 * m_weatherGrey)));
     // By day the card's shadow map casts every shadow; after sunset riders
@@ -4059,7 +4076,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kCrowdBehindM = 10.0;
         const QVector3D looking = (pose.target - eye).normalized();
         const QVector3D lookingRight = QVector3D::crossProduct(looking, QVector3D(0.0f, 1.0f, 0.0f)).normalized();
-        const auto halfWideTan = static_cast<float>(std::tan(qDegreesToRadians(kFovDeg) / 2.0) * areaPx.width()
+        const auto halfWideTan = static_cast<float>(std::tan(qDegreesToRadians(pose.fovDeg) / 2.0) * areaPx.width()
                                                     / std::max(1.0, areaPx.height()));
         const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});

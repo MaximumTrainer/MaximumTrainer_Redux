@@ -205,6 +205,7 @@ public:
         QPointF originMap;          // your map point
         QPointF eyeMap;             // the camera's
         double originElevationM = 0.0;
+        double fovDeg = 60.0;       // the camera's, up and down
         double horizonShare = 0.5;  // where the level horizon is, down the road view (0..1)
         QColor skyTop;
         QColor skyHorizon;
@@ -396,6 +397,7 @@ private:
         double originElevation = 0.0;
         QVector3D eye;               // world metres from you
         QVector3D target;
+        double fovDeg = 60.0;        // up and down: widens with your speed
     };
     /// Turns the camera smoothly towards where the road goes and returns where it is.
     CameraPose moveCamera() const;
@@ -506,6 +508,7 @@ private:
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at
     mutable double m_cameraLateral = 0.0;   // metres right of the road's middle: your line, eased
+    mutable double m_cameraFovDeg = 60.0;   // widens with your speed, eased
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.
     double laneStepSec() const;
