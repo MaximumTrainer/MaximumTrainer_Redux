@@ -219,7 +219,12 @@ COURSES = {
         "margin_m": 12000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 180, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "riviera", "place_signs": True, "guard_rails": True,
-        "landmarks": [],
+        "landmarks": [
+            # The Torre dell'Arma, the watchtower on the point at Arma di Taggia.
+            {"kind": "watchtower", "lat": 43.828413, "lon": 7.845721, "height": 12, "replaces": 5},
+            # The lighthouse on Capo dell'Arma, with its keeper's house.
+            {"kind": "lighthouse", "lat": 43.817313, "lon": 7.831732, "height": 22, "replaces": 10},
+        ],
     },
     "mont-ventoux": {
         "regions": ["europe/france/provence-alpes-cote-d-azur"],   # Geofabrik extracts
