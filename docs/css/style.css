@@ -475,12 +475,6 @@ code, pre {
   text-align: center;
 }
 
-.gallery-youtube {
-  text-align: center;
-  color: var(--clr-text-muted);
-  font-size: 0.95rem;
-}
-
 /* ── Download ─────────────────────────────────────────────────────────────── */
 .download-grid {
   display: grid;
