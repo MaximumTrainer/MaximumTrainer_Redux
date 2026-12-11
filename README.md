@@ -77,7 +77,7 @@ For everything about **using** the app — pairing sensors, finding / importing 
 
 | Workout in progress |
 |---------------------|
-| ![Workout player — video, interval graph, and live power, heart rate, and cadence](docs/assets/screenshots/screenshot_workout_running.png) |
+| ![Workout in progress on Alpe d'Huez - the interval card and live metrics over the course, riding through the meadows at hairpin 14 with the valley behind](docs/assets/screenshots/screenshot_workout_alpe.png) |
 
 | Courses - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
 |---------------------------------------------------------------------------|
