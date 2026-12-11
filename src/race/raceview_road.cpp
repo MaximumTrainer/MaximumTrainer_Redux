@@ -2047,11 +2047,11 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double length = std::hypot(ahead.x(), ahead.y());
         m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
         m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
-        // A hairpin's sign faces the riders on the leg coming up to it; at
-        // the bend's apex the road runs across them.
-        constexpr qsizetype kApproachSamples = 3;
-        const QPointF approach = road.size() > 1 ? road.at(std::max<qsizetype>(nearest - kApproachSamples + 1, 1))
-                - road.at(std::max<qsizetype>(nearest - kApproachSamples - 1, 0))
+        // A hairpin's sign faces the riders coming up to it, turned to where
+        // they first see it, on the leg before the bend (the road just before
+        // the apex is already turning, up to side-on in a long bend).
+        constexpr qsizetype kSeenFromSamples = 6;   // 10 m apart
+        const QPointF approach = road.size() > 1 ? mark.position - road.at(std::max<qsizetype>(nearest - kSeenFromSamples, 0))
                                                : QPointF(0, 1);
         const double approachLength = std::hypot(approach.x(), approach.y());
         m_landmarkFacing.append(mark.kind == QLatin1String("hairpin") && approachLength > 0.0 ? approach / approachLength
@@ -3082,6 +3082,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                           return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM)));
                       })
                     : groundM;
+                // A verge lies between the road and the ground; one over both
+                // is the bank's slope run up a cut's wall behind it, where the
+                // wall is drawn instead.
+                constexpr double kOverVergeM = 0.3;
+                if (elevationM > std::max(roadM, groundM) + kOverVergeM)
+                    continue;
                 // Wildflowers in a meadow, mostly in drifts of one colour, now and
                 // then a stray one; white ones under trees. The colour's alpha
                 // picks which (255 plain grass).
