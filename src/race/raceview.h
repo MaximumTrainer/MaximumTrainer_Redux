@@ -330,6 +330,11 @@ public:
     /// The riders as solid shapes, built by buildGpuScene: their shadows
     /// first (gpuShadows), then the riders, the see-through ones last.
     QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
+    /// gpuRiders() in its three parts, in that order, without joining them.
+    std::array<const QVector<GpuVertex> *, 3> gpuRiderParts() const
+    {
+        return {&m_gpuShadows, &m_gpuRiders, &m_gpuRidersSeeThrough};
+    }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
     /// How many of gpuRiders() after the shadows cast a shadow: the solid
