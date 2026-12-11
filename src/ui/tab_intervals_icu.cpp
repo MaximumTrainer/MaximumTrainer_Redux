@@ -1,5 +1,6 @@
 #include "tab_intervals_icu.h"
 
+#include <numeric>
 #include <utility>
 #include "ui_tab_intervals_icu.h"
 
@@ -13,8 +14,8 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
-#include <QTableWidgetItem>
-#include <QHeaderView>
+#include <QButtonGroup>
+#include <QSettings>
 #include <QMessageBox>
 #include <QDebug>
 #include <QApplication>
@@ -24,6 +25,8 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include <QTimer>
 
 #include "account.h"
+#include "calendargrid.h"
+#include "setting_keys.h"
 #include "fitactivityreader.h"
 #include "util.h"
 #include "importerworkoutzwo.h"
@@ -105,18 +108,15 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::TabIntervalsIcu)
     , m_service(new IntervalsIcuService(this))
-    , m_weekStart(QDate::currentDate())
+    , m_rangeStart(QDate::currentDate())
 {
     ui->setupUi(this);
 
     // Align week start to Monday
-    const int dow = m_weekStart.dayOfWeek(); // 1=Mon … 7=Sun
-    m_weekStart = m_weekStart.addDays(1 - dow);
+    const int dow = m_rangeStart.dayOfWeek(); // 1=Mon … 7=Sun
+    m_rangeStart = m_rangeStart.addDays(1 - dow);
     updateWeekLabel();
 
-    // Stretch the "Name" column to fill available space
-    ui->tableWidget_calendar->horizontalHeader()->setSectionResizeMode(
-        1, QHeaderView::Stretch);
 
 #ifdef GC_WASM_BUILD
     g_intervalsTab = this;
@@ -127,7 +127,6 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
     ui->pushButton_refresh->setText(QString());
     ui->pushButton_refresh->setFlat(true);
     ui->pushButton_refresh->setToolTip(tr("Reload this week from Intervals.icu"));
-    ui->tableWidget_calendar->verticalHeader()->hide();
     m_updatedLabel = new QLabel(this);
     m_updatedLabel->setStyleSheet(QStringLiteral("color: #8d8d8d;"));
     ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_refresh), m_updatedLabel);
@@ -149,25 +148,59 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
             this, &TabIntervalsIcu::onLoadWorkoutClicked);
     connect(ui->pushButton_syncAll, &QPushButton::clicked,
             this, &TabIntervalsIcu::onSyncAllClicked);
-    m_thisWeekButton = new QPushButton(tr("This week"), this);
-    m_thisWeekButton->setToolTip(tr("Back to the current week"));
+    m_thisWeekButton = new QPushButton(tr("Today"), this);
+    m_thisWeekButton->setToolTip(tr("Back to today"));
     ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_nextWeek) + 1,
                                            m_thisWeekButton);
-    connect(m_thisWeekButton, &QPushButton::clicked, this, [this] { showWeek(currentMonday()); });
-    updateWeekLabel();
-    connect(ui->tableWidget_calendar, &QTableWidget::cellDoubleClicked, this, [this](int row) {
-        if (row >= 0 && row < m_rowEventIds.size() && !m_rowEventIds[row].isEmpty() && !m_downloadReply)
+    connect(m_thisWeekButton, &QPushButton::clicked, this, [this] {
+        if (m_monthView)
+            showMonth(QDate::currentDate());
+        else
+            showWeek(currentMonday());
+    });
+    // Week or month: a pair of buttons, as in a desk calendar app.
+    m_weekButton = new QPushButton(tr("Week"), this);
+    m_monthButton = new QPushButton(tr("Month"), this);
+    m_viewGroup = new QButtonGroup(this);
+    for (QPushButton *button : {m_weekButton, m_monthButton}) {
+        button->setCheckable(true);
+        button->setStyleSheet(QStringLiteral("QPushButton:checked { background: #3f86d0; color: white; border: none; }"));
+        m_viewGroup->addButton(button);
+    }
+    m_weekButton->setObjectName(QStringLiteral("pushButton_weekView"));
+    m_monthButton->setObjectName(QStringLiteral("pushButton_monthView"));
+    ui->horizontalLayout_nav->insertWidget(0, m_monthButton);
+    ui->horizontalLayout_nav->insertWidget(0, m_weekButton);
+    ui->horizontalLayout_nav->insertSpacing(2, 12);
+    ui->pushButton_prevWeek->setText(QStringLiteral("\u25c0"));
+    ui->pushButton_nextWeek->setText(QStringLiteral("\u25b6"));
+    for (QPushButton *arrow : {ui->pushButton_prevWeek, ui->pushButton_nextWeek})
+        arrow->setMaximumWidth(40);
+
+    m_grid = new CalendarGrid(this);
+    ui->verticalLayout->replaceWidget(ui->widget_calendarPlace, m_grid);
+    delete ui->widget_calendarPlace;
+    ui->widget_calendarPlace = nullptr;
+    connect(m_grid, &CalendarGrid::activated, this, [this]() {
+        if (!m_downloadReply)
             onLoadWorkoutClicked();
     });
-    connect(ui->tableWidget_calendar,
-            &QTableWidget::itemSelectionChanged, this, [this]() {
-                const int row =
-                    ui->tableWidget_calendar->currentRow();
-                const bool hasWorkout =
-                    row >= 0 && row < m_rowEventIds.size() &&
-                    !m_rowEventIds[row].isEmpty();
-                ui->pushButton_loadWorkout->setEnabled(hasWorkout);
-            });
+    connect(m_grid, &CalendarGrid::selectionChanged, this, [this]() {
+        const CalendarGrid::Entry *picked = m_grid->selectedEntry();
+        ui->pushButton_loadWorkout->setEnabled(picked && !picked->eventId.isEmpty());
+    });
+
+    const bool month = AppSettings::read(QSettings(), SettingKeys::Calendar::MonthView);
+    (month ? m_monthButton : m_weekButton)->setChecked(true);
+    if (month) {
+        m_monthView = true;
+        m_month = QDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
+        m_rangeStart = m_month.addDays(1 - m_month.dayOfWeek());
+    }
+    connect(m_weekButton, &QPushButton::clicked, this, [this]() { setMonthView(false); });
+    connect(m_monthButton, &QPushButton::clicked, this, [this]() { setMonthView(true); });
+    updateWeekLabel();
+    fillWeek();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -201,10 +234,9 @@ void TabIntervalsIcu::refreshCredentials()
     if (!hasCredentials) {
         // Clear any stale calendar data so the old content isn't visible.
         m_events.clear();
-        m_eventsWeek = QDate();
+        m_eventsStart = QDate();
         fillWeek();
-        if (m_downloadReply)
-            ui->tableWidget_calendar->setSelectionMode(QAbstractItemView::SingleSelection);
+        m_grid->setEnabled(true);
         abortCalendarRequests();
         setBusy(false);
         setCalendarAvailable(false, tr("Sign in with Intervals.icu to see your planned workouts here too "
@@ -230,7 +262,7 @@ void TabIntervalsIcu::autoRefresh(qint64 maxAgeSeconds)
         return;
     if (m_calendarReply || m_downloadReply || m_syncCalendarReply || m_syncDownloadReply)
         return;
-    if (maxAgeSeconds > 0 && m_loadedWeek == m_weekStart && m_loadedAt.isValid()
+    if (maxAgeSeconds > 0 && m_loadedStart == m_rangeStart && m_loadedAt.isValid()
         && m_loadedAt.secsTo(QDateTime::currentDateTime()) < maxAgeSeconds)
         return;
     onRefreshClicked();
@@ -242,7 +274,7 @@ void TabIntervalsIcu::updateFreshnessLabel()
         m_updatedLabel->setText(tr("Updating..."));
         return;
     }
-    if (!m_loadedAt.isValid() || m_loadedWeek != m_weekStart) {
+    if (!m_loadedAt.isValid() || m_loadedStart != m_rangeStart) {
         m_updatedLabel->clear();
         return;
     }
@@ -318,9 +350,9 @@ void TabIntervalsIcu::onRefreshClicked()
     setStatus(tr("Fetching calendar…"));
     m_updatedLabel->setText(tr("Updating..."));
 
-    m_fetchingWeek = m_weekStart;
-    const QDate newest = m_weekStart.addDays(6);
-    m_calendarReply = m_service->fetchCalendar(m_weekStart, newest);
+    m_fetchingStart = m_rangeStart;
+    const QDate newest = m_rangeStart.addDays(rangeDays() - 1);
+    m_calendarReply = m_service->fetchCalendar(m_rangeStart, newest);
     if (!m_calendarReply) {
         setBusy(false);
         setStatus(tr("Network error: could not initiate calendar request."));
@@ -335,25 +367,28 @@ void TabIntervalsIcu::onRefreshClicked()
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::onPrevWeekClicked()
 {
-    showWeek(m_weekStart.addDays(-7));
+    if (m_monthView)
+        showMonth(m_month.addMonths(-1));
+    else
+        showWeek(m_rangeStart.addDays(-7));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::onNextWeekClicked()
 {
-    showWeek(m_weekStart.addDays(7));
+    if (m_monthView)
+        showMonth(m_month.addMonths(1));
+    else
+        showWeek(m_rangeStart.addDays(7));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::onLoadWorkoutClicked()
 {
-    const int row = ui->tableWidget_calendar->currentRow();
-    if (row < 0 || row >= m_rowEventIds.size())
+    const CalendarGrid::Entry *picked = m_grid->selectedEntry();
+    if (!picked || picked->eventId.isEmpty())
         return;
-
-    const QString eventId = m_rowEventIds[row];
-    if (eventId.isEmpty())
-        return;
+    const QString eventId = picked->eventId;
 
     // Disconnect first: abort() emits finished(), whose handler nulls the member.
     if (QNetworkReply *previous = std::exchange(m_downloadReply, nullptr)) {
@@ -367,14 +402,10 @@ void TabIntervalsIcu::onLoadWorkoutClicked()
 
     // Capture workout name now so a mid-flight selection change can't
     // affect which file name we write.
-    const int nameRow = ui->tableWidget_calendar->currentRow();
-    const QTableWidgetItem *nameItem = (nameRow >= 0)
-        ? ui->tableWidget_calendar->item(nameRow, 1)
-        : nullptr;
-    m_pendingWorkoutName = nameItem ? nameItem->text() : "intervals_workout";
+    m_pendingWorkoutName = picked->name.isEmpty() ? QStringLiteral("intervals_workout") : picked->name;
 
-    // Disable selection while download is in progress
-    ui->tableWidget_calendar->setSelectionMode(QAbstractItemView::NoSelection);
+    // No other pick while it downloads.
+    m_grid->setEnabled(false);
 
     m_downloadReply = m_service->downloadEventZwo(eventId);
     connect(m_downloadReply, &QNetworkReply::finished,
@@ -408,12 +439,12 @@ void TabIntervalsIcu::onCalendarFetchFinished()
         IntervalsIcuService::parseEvents(data);
 
     populateTable(events);
-    m_loadedWeek = m_fetchingWeek;
+    m_loadedStart = m_fetchingStart;
     m_loadedAt = QDateTime::currentDateTime();
     updateFreshnessLabel();
 
     if (events.isEmpty()) {
-        setStatus(tr("No events found for this week."));
+        setStatus(m_monthView ? tr("No events found for this month.") : tr("No events found for this week."));
     } else {
         setStatus(tr("%1 event(s) loaded.").arg(events.size()));
     }
@@ -434,8 +465,7 @@ void TabIntervalsIcu::onWorkoutDownloadFinished()
         setStatus(tr("Error downloading workout: %1").arg(errMsg));
         m_downloadReply->deleteLater();
         m_downloadReply = nullptr;
-        // Restore selection mode on error too
-        ui->tableWidget_calendar->setSelectionMode(QAbstractItemView::SingleSelection);
+        m_grid->setEnabled(true);
         return;
     }
 
@@ -443,8 +473,7 @@ void TabIntervalsIcu::onWorkoutDownloadFinished()
     m_downloadReply->deleteLater();
     m_downloadReply = nullptr;
 
-    // Restore normal row selection
-    ui->tableWidget_calendar->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_grid->setEnabled(true);
 
     // Intervals.icu exports an empty <workout/> when it could not read the
     // steps (e.g. "10min 80%" instead of "10m 80%"): say so instead of saving
@@ -493,12 +522,21 @@ void TabIntervalsIcu::onWorkoutDownloadFinished()
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::updateWeekLabel()
 {
-    const QDate weekEnd = m_weekStart.addDays(6);
-    ui->label_week->setText(
-        m_weekStart.toString("d MMM") + " – " +
-        weekEnd.toString("d MMM yyyy"));
+    const QDate today = QDate::currentDate();
+    bool showsToday = false;
+    if (m_monthView) {
+        ui->label_week->setText(QLocale().standaloneMonthName(m_month.month()) + QLatin1Char(' ') + QString::number(m_month.year()));
+        showsToday = m_month.month() == today.month() && m_month.year() == today.year();
+    } else {
+        const QDate weekEnd = m_rangeStart.addDays(6);
+        ui->label_week->setText(m_rangeStart.toString("d MMM") + " – " + weekEnd.toString("d MMM yyyy"));
+        showsToday = m_rangeStart == currentMonday();
+    }
+    ui->pushButton_prevWeek->setToolTip(m_monthView ? tr("Previous month") : tr("Previous week"));
+    ui->pushButton_nextWeek->setToolTip(m_monthView ? tr("Next month") : tr("Next week"));
+    ui->pushButton_syncAll->setText(m_monthView ? tr("Sync All This Month") : tr("Sync All This Week"));
     if (m_thisWeekButton)
-        m_thisWeekButton->setEnabled(m_weekStart != currentMonday() && ui->pushButton_prevWeek->isEnabled());
+        m_thisWeekButton->setEnabled(!showsToday && ui->pushButton_prevWeek->isEnabled());
 }
 
 QDate TabIntervalsIcu::currentMonday()
@@ -507,13 +545,45 @@ QDate TabIntervalsIcu::currentMonday()
     return today.addDays(1 - today.dayOfWeek());
 }
 
+void TabIntervalsIcu::setMonthView(bool month)
+{
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::Calendar::MonthView, month);
+    if (month == m_monthView)
+        return;
+    // The month holding the week shown, or the week of today in that month
+    // (else its first week).
+    if (month) {
+        const QDate day = m_rangeStart.addDays(3);
+        showMonth(day);
+    } else {
+        const QDate today = QDate::currentDate();
+        const bool todayInMonth = today.month() == m_month.month() && today.year() == m_month.year();
+        const QDate day = todayInMonth ? today : m_month;
+        showWeek(day.addDays(1 - day.dayOfWeek()));
+    }
+}
+
+void TabIntervalsIcu::showMonth(const QDate &day)
+{
+    m_monthView = true;
+    m_month = QDate(day.year(), day.month(), 1);
+    showRange(m_month.addDays(1 - m_month.dayOfWeek()));
+}
+
 void TabIntervalsIcu::showWeek(const QDate &monday)
 {
-    m_weekStart = monday;
+    m_monthView = false;
+    showRange(monday);
+}
+
+void TabIntervalsIcu::showRange(const QDate &firstDay)
+{
+    m_rangeStart = firstDay;
     updateWeekLabel();
     m_events.clear();
-    m_eventsWeek = QDate();
-    m_loadedWeek = QDate();
+    m_eventsStart = QDate();
+    m_loadedStart = QDate();
     fillWeek();
     autoRefresh(0);
 }
@@ -523,83 +593,69 @@ void TabIntervalsIcu::populateTable(
     const QList<IntervalsIcuService::CalendarEvent> &events)
 {
     m_events = events;
-    m_eventsWeek = m_fetchingWeek;
+    m_eventsStart = m_fetchingStart;
     fillWeek();
 }
 
 void TabIntervalsIcu::fillWeek()
 {
-    ui->tableWidget_calendar->setRowCount(0);
-    m_rowEventIds.clear();
-    ui->pushButton_loadWorkout->setEnabled(false);
-
-    auto durationText = [](int seconds) {
-        if (seconds <= 0)
-            return QString();
-        const int h = seconds / 3600;
-        const int m = (seconds % 3600) / 60;
-        return h > 0 ? QString("%1h %2m").arg(h).arg(m, 2, 10, QChar('0')) : QString("%1 min").arg(m);
-    };
-    struct Row {
-        QDate date;
-        QDateTime at;
-        bool ridden = false;
-        QString name;
-        QString type;
-        int durationSec = 0;
-        QString eventId;
-        bool noSteps = false;
-    };
-    QVector<Row> rows;
-    const QDate sunday = m_weekStart.addDays(6);
+    if (!m_grid)
+        return;
+    QVector<CalendarGrid::Entry> entries;
+    const QDate lastDay = m_rangeStart.addDays(rangeDays() - 1);
+    QVector<QDateTime> startTimes;
     const QDir history(Util::getSystemPathHistory());
     for (const QString &file : history.entryList({QStringLiteral("*.fit")}, QDir::Files)) {
         const QDate day = FitActivityReader::dateFromFileName(file);
-        if (!day.isValid() || day < m_weekStart || day > sunday)
+        if (!day.isValid() || day < m_rangeStart || day > lastDay)
             continue;
         const WorkoutHistorySummary ride = FitActivityReader::readFile(history.filePath(file));
         if (!ride.valid)
             continue;
-        rows.append({day, ride.startTime, true, ride.workoutName, tr("Ridden"), ride.durationSec, QString(), false});
+        CalendarGrid::Entry entry;
+        entry.date = day;
+        entry.name = ride.workoutName;
+        entry.type = tr("Ridden");
+        entry.durationSec = ride.durationSec;
+        entry.ridden = true;
+        entries.append(entry);
+        startTimes.append(ride.startTime);
     }
-    if (m_eventsWeek == m_weekStart)
-        for (const IntervalsIcuService::CalendarEvent &ev : std::as_const(m_events))
-            rows.append({ev.date, QDateTime(), false, ev.name, ev.type, ev.duration_sec,
-                         ev.isDownloadableWorkout() ? ev.id : QString(), ev.isDownloadableWorkout() && ev.duration_sec <= 0});
-    // Day by day; on each, what you rode (in order) before what is planned.
-    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
-        if (a.date != b.date)
-            return a.date < b.date;
-        if (a.ridden != b.ridden)
-            return a.ridden;
-        return a.at < b.at;
-    });
-
-    const QColor riddenColour(0x2f, 0xaf, 0x5a);
-    for (const Row &entry : std::as_const(rows)) {
-        const int row = ui->tableWidget_calendar->rowCount();
-        ui->tableWidget_calendar->insertRow(row);
-        ui->tableWidget_calendar->setItem(row, 0, new QTableWidgetItem(entry.date.toString("ddd d MMM")));
-        ui->tableWidget_calendar->setItem(row, 1, new QTableWidgetItem(entry.name));
-        auto *type = new QTableWidgetItem(entry.ridden ? QStringLiteral("\u2714 ") + entry.type : entry.type);
-        if (entry.ridden)
-            type->setForeground(riddenColour);
-        ui->tableWidget_calendar->setItem(row, 2, type);
-        ui->tableWidget_calendar->setItem(row, 3, new QTableWidgetItem(durationText(entry.durationSec)));
-        m_rowEventIds.append(entry.eventId);
-
-        // Intervals.icu gives a workout it could not read (no steps) no duration.
-        if (entry.noSteps) {
-            const QString why = tr("No steps in Intervals.icu (its graph there is empty). "
+    if (m_eventsStart == m_rangeStart)
+        for (const IntervalsIcuService::CalendarEvent &ev : std::as_const(m_events)) {
+            CalendarGrid::Entry entry;
+            entry.date = ev.date;
+            entry.name = ev.name;
+            entry.type = ev.type;
+            entry.durationSec = ev.duration_sec;
+            entry.eventId = ev.isDownloadableWorkout() ? ev.id : QString();
+            // Intervals.icu gives a workout it could not read (no steps) no duration.
+            if (ev.isDownloadableWorkout() && ev.duration_sec <= 0) {
+                entry.dimmed = true;
+                entry.toolTip = tr("No steps in Intervals.icu (its graph there is empty). "
                                    "Write each step as a duration and a target, for example 10m 80%.");
-            for (int column = 0; column < ui->tableWidget_calendar->columnCount(); ++column) {
-                if (QTableWidgetItem *item = ui->tableWidget_calendar->item(row, column)) {
-                    item->setForeground(palette().color(QPalette::PlaceholderText));
-                    item->setToolTip(why);
-                }
             }
+            entries.append(entry);
+            startTimes.append(QDateTime());
         }
-    }
+    // Day by day; on each, what you rode (in order) before what is planned.
+    QVector<int> order(entries.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        if (entries.at(a).date != entries.at(b).date)
+            return entries.at(a).date < entries.at(b).date;
+        if (entries.at(a).ridden != entries.at(b).ridden)
+            return entries.at(a).ridden;
+        return startTimes.at(a) < startTimes.at(b);
+    });
+    QVector<CalendarGrid::Entry> sorted;
+    sorted.reserve(entries.size());
+    for (const int index : std::as_const(order))
+        sorted.append(entries.at(index));
+    m_grid->setRange(m_rangeStart, rangeDays() / 7, m_monthView ? m_month : QDate());
+    m_grid->setEntries(sorted);
+    const CalendarGrid::Entry *picked = m_grid->selectedEntry();
+    ui->pushButton_loadWorkout->setEnabled(picked && !picked->eventId.isEmpty());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -662,7 +718,10 @@ void TabIntervalsIcu::startBatchSync(const QDate &from, const QDate &to)
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::onSyncAllClicked()
 {
-    startBatchSync(m_weekStart, m_weekStart.addDays(6));
+    if (m_monthView)
+        startBatchSync(m_month, m_month.addMonths(1).addDays(-1));
+    else
+        startBatchSync(m_rangeStart, m_rangeStart.addDays(6));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

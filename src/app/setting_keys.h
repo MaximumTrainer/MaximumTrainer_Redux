@@ -203,6 +203,11 @@ inline constexpr SettingKey<bool>      AutoUpload     {"concept2/auto_upload",  
 inline const SettingKey<QVariantMap>   UploadedResults {"concept2/uploaded_results", QVariantMap()};
 } // namespace Concept2
 
+namespace Calendar {
+/// The calendar shows a month (else a week).
+inline constexpr SettingKey<bool> MonthView {"calendar/month_view", false};
+} // namespace Calendar
+
 namespace Courses {
 /// The bot field last chosen on the Courses page.
 inline constexpr SettingKey<int>    Bots          {"courses/bots",            20};

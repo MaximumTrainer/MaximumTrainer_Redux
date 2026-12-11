@@ -158,42 +158,9 @@
      </item>
     </layout>
    </item>
-   <!-- Calendar table -->
+   <!-- Calendar: a CalendarGrid takes this place (TabIntervalsIcu) -->
    <item>
-    <widget class="QTableWidget" name="tableWidget_calendar">
-     <property name="selectionBehavior">
-      <enum>QAbstractItemView::SelectRows</enum>
-     </property>
-     <property name="selectionMode">
-      <enum>QAbstractItemView::SingleSelection</enum>
-     </property>
-     <property name="editTriggers">
-      <set>QAbstractItemView::NoEditTriggers</set>
-     </property>
-     <property name="alternatingRowColors">
-      <bool>true</bool>
-     </property>
-     <column>
-      <property name="text">
-       <string>Date</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>Name</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>Type</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>Duration</string>
-      </property>
-     </column>
-    </widget>
+    <widget class="QWidget" name="widget_calendarPlace" native="true"/>
    </item>
    <!-- Action buttons -->
    <item>
