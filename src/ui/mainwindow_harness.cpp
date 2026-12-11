@@ -814,6 +814,14 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             QKeyEvent faster(QEvent::KeyPress, Qt::Key_BracketRight, Qt::NoModifier, QStringLiteral("]"));
             QApplication::sendEvent(ride, &faster);
         }
+        // MT_COURSE_CHECK_WATTS_LOCK=s: the watts lock on after s seconds, then + held a moment.
+        if (const int lockAfterSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WATTS_LOCK"); lockAfterSec > 0)
+            QTimer::singleShot(lockAfterSec * 1000, ride, [ride]() {
+                ride->toggleWattsLock();
+                constexpr int kPresses = 12;
+                for (int press = 0; press < kPresses; ++press)
+                    ride->nudgeWattsLock(1);
+            });
         // MT_COURSE_CHECK_WARP_FOR=s: back to real time after s seconds.
         if (const int warpForSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP_FOR"); warps > 0 && warpForSec > 0)
             QTimer::singleShot(warpForSec * 1000, ride, [ride, warps]() {

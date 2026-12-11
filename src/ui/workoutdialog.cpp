@@ -75,6 +75,9 @@ WorkoutDialog::~WorkoutDialog() {
     delete m_raceView;
     m_raceView = nullptr;
 
+    // Locked watts: let go of the trainer, as after a workout.
+    if (m_wattsLockOn)
+        emit setLoad(trainerControlUserId, 0);
     if (m_freeRideAfterWorkout && virtualShiftingActive()) {
         if (m_trainerSupportsResistanceLevel)
             emit setResistance(trainerControlUserId, 0);
@@ -2043,7 +2046,7 @@ void WorkoutDialog::sendTargetsHr(double percentageTarget, int range) {
 void WorkoutDialog::sendSlopes(double slope) {
 
 
-    if (trainerControlUserId != -1) {
+    if (trainerControlUserId != -1 && !m_wattsLockOn) {
         forgetErgTarget();
         emit setSlope(trainerControlUserId, slope);
     }
@@ -2114,7 +2117,8 @@ bool WorkoutDialog::ergOwnsThisInterval() const {
 // Gears are the active resistance source whenever a trainer is controllable, the
 // workout isn't over, and ERG isn't currently owning the interval.
 bool WorkoutDialog::gearsDriveNow() const {
-    return virtualShiftingActive() && (!isWorkoutOver || m_freeRideAfterWorkout) && !ergOwnsThisInterval();
+    return virtualShiftingActive() && (!isWorkoutOver || m_freeRideAfterWorkout) && !ergOwnsThisInterval()
+        && !m_wattsLockOn;
 }
 
 // Once the workout is saved the rider can keep pedaling (cool-down): the trainer
@@ -2243,6 +2247,11 @@ void WorkoutDialog::connectZwiftClick()
 }
 
 void WorkoutDialog::shiftGear(int delta) {
+    // Locked watts: the shift controls (Zwift Click, keys, the gear buttons) move the target.
+    if (m_wattsLockOn) {
+        nudgeWattsLock(delta);
+        return;
+    }
     // During an ERG-owned interval a virtual gear has no effect, so the gear-up/
     // gear-down controls (Zwift Click buttons, the toolbar ▲/▼, or the Up/Down
     // keys) instead nudge the whole-workout difficulty - the same action as the
@@ -2273,16 +2282,88 @@ void WorkoutDialog::shiftGear(int delta) {
 // so the whole indicator is hidden (the gear up/down controls re-task to
 // difficulty there - see shiftGear()).
 void WorkoutDialog::updateGearIndicator() {
-    const bool show = virtualShiftingActive() && !ergOwnsThisInterval();
+    const bool show = virtualShiftingActive() && !ergOwnsThisInterval() && !m_wattsLockOn;
     if (m_raceView) {
         // In a course the gear sits on the map, not in the top bar.
         ui->widget_topMenu->setGearVisible(false);
         m_raceView->setGear(m_virtualGear, kVirtualGearCount, show);
+        updateWattsLockView();
         return;
     }
     ui->widget_topMenu->setGearVisible(show);
     if (show)
         ui->widget_topMenu->updateGear(m_virtualGear, kVirtualGearCount);
+}
+
+namespace {
+constexpr int kWattsLockHighest = 1500;
+}
+
+bool WorkoutDialog::wattsLockOffered() const {
+    return isCourseRide() && trainerControlUserId != -1 && account && !account->rowing_mode
+        && !m_race->course().onWater();
+}
+
+void WorkoutDialog::updateWattsLockView() {
+    if (m_raceView)
+        m_raceView->setWattsLock(wattsLockOffered(), m_wattsLockOn, m_wattsLockWatts);
+}
+
+void WorkoutDialog::toggleWattsLock() {
+    if (!wattsLockOffered())
+        return;
+    if (!m_wattsLockOn) {
+        // The power you ride now; stopped, an easy endurance pace.
+        constexpr int kLowestWatts = 50;
+        constexpr double kRestingShareOfFtp = 0.6;
+        constexpr int kRestingWithoutFtp = 150;
+        int watts = qRound(m_race->you().powerW);
+        if (watts < kLowestWatts)
+            watts = account->FTP > 0 ? qRound(kRestingShareOfFtp * account->FTP) : kRestingWithoutFtp;
+        m_wattsLockWatts = std::clamp(watts, kLowestWatts, kWattsLockHighest);
+        m_wattsLockOn = true;
+        forgetErgTarget();
+        emit setLoad(trainerControlUserId, m_wattsLockWatts);
+        qInfo() << "Watts lock on at" << m_wattsLockWatts << "W";
+    } else {
+        m_wattsLockOn = false;
+        if (m_wattsLockSend)
+            m_wattsLockSend->stop();
+        forgetErgTarget();
+        if (virtualShiftingActive())
+            sendGearLoad();
+        else
+            sendSlopes(raceTrainerSlopePercent());
+        qInfo() << "Watts lock off";
+    }
+    updateGearIndicator();
+}
+
+void WorkoutDialog::nudgeWattsLock(int deltaWatts) {
+    if (!m_wattsLockOn || deltaWatts == 0)
+        return;
+    constexpr int kLowestWatts = 50;
+    const int watts = std::clamp(m_wattsLockWatts + deltaWatts, kLowestWatts, kWattsLockHighest);
+    if (m_raceView)
+        m_raceView->flashWattsLock(deltaWatts > 0 ? 1 : -1);
+    if (watts == m_wattsLockWatts)
+        return;
+    m_wattsLockWatts = watts;
+    updateWattsLockView();
+    // A held button moves the target up to 40 W a second: the trainer gets
+    // where it has got to a few times a second, not every watt.
+    if (!m_wattsLockSend) {
+        constexpr int kSendEveryMs = 150;
+        m_wattsLockSend = new QTimer(this);
+        m_wattsLockSend->setSingleShot(true);
+        m_wattsLockSend->setInterval(kSendEveryMs);
+        connect(m_wattsLockSend, &QTimer::timeout, this, [this]() {
+            if (m_wattsLockOn)
+                emit setLoad(trainerControlUserId, m_wattsLockWatts);
+        });
+    }
+    if (!m_wattsLockSend->isActive())
+        m_wattsLockSend->start();
 }
 
 void WorkoutDialog::sendLoads(double percentageFTP) {
@@ -3523,12 +3604,12 @@ bool WorkoutDialog::eventFilter(QObject *watched, QEvent *event) {
         if (keyEvent->key() == Qt::Key_Up) {
             // Virtual shifting takes the arrows when enabled; otherwise they keep
             // their legacy role of nudging workout difficulty.
-            if (virtualShiftingActive()) shiftGear(+1);
+            if (virtualShiftingActive() || m_wattsLockOn) shiftGear(+1);
             else emit increaseDifficulty();
             return true;
         }
         else if (keyEvent->key() == Qt::Key_Down) {
-            if (virtualShiftingActive()) shiftGear(-1);
+            if (virtualShiftingActive() || m_wattsLockOn) shiftGear(-1);
             else emit decreaseDifficulty();
             return true;
         }
@@ -3651,6 +3732,8 @@ void WorkoutDialog::showRaceView() {
         videoLayout->insertWidget(videoLayout->indexOf(ui->widgetVideo), m_raceView, 1);
     connect(m_raceView, &RaceView::gearUpClicked, this, [this]() { shiftGear(1); });
     connect(m_raceView, &RaceView::gearDownClicked, this, [this]() { shiftGear(-1); });
+    connect(m_raceView, &RaceView::wattsLockClicked, this, &WorkoutDialog::toggleWattsLock);
+    connect(m_raceView, &RaceView::wattsLockNudged, this, &WorkoutDialog::nudgeWattsLock);
     updateGearIndicator();
     // On a course the window's bar is drawn over the road (setCourseTopBar).
     connect(ui->widget_topMenu, &TopMenuWorkout::courseStateChanged, this, &WorkoutDialog::pushCourseTopBar);

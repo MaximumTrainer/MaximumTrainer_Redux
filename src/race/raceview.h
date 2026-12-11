@@ -58,11 +58,14 @@ public:
 
     /// The virtual gear, drawn top left of the map with ▼/▲ buttons.
     void setGear(int gear, int gearCount, bool visible);
+    bool gearShown() const { return m_gearVisible; }
     /// Shows \a strip (the sensor connection chips) at the top of the map, right
     /// of the progress panel. The view takes ownership.
     void setTopStrip(QWidget *strip);
     /// Light the ▲ (direction > 0) or ▼ button briefly after a shift.
     void flashShift(int direction);
+    /// Light the watts lock's - (\a direction -1) or + (1) for a moment.
+    void flashWattsLock(int direction);
     /// Simulated rides only: the course runs \a factor times as fast (1 = real time).
     void setTimeWarp(int factor) { m_timeWarp = factor; update(); }
     /// A prompt over the map (how to start or resume); empty hides it.
@@ -99,6 +102,14 @@ public:
     void rideOn();
     /// The workout's power target (ERG); 0 for none.
     void setTargetWatts(int watts) { m_targetWatts = watts; }
+    /// The watts lock on the power: offered (a course ride with trainer
+    /// control), on (the trainer holds \a watts) or off (it follows the road).
+    void setWattsLock(bool offered, bool on, int watts);
+    bool wattsLockOn() const { return m_wattsLockOn; }
+    /// Where the lock and its - / + buttons are drawn, empty when not shown.
+    QRectF wattsLockRect() const { return m_wattsLockRect; }
+    QRectF wattsLockMinusRect() const { return m_wattsLockMinusRect; }
+    QRectF wattsLockPlusRect() const { return m_wattsLockPlusRect; }
 
     /// A workout on the course: the card under the map.
     struct WorkoutCard {
@@ -382,6 +393,9 @@ public:
 signals:
     void gearUpClicked();
     void gearDownClicked();
+    void wattsLockClicked();
+    /// The locked target moved by \a deltaWatts (- / + pressed, or held).
+    void wattsLockNudged(int deltaWatts);
     void topBarClicked(RaceView::TopBarButton button);
     void workoutSkipClicked();
     void workoutEasierClicked();
@@ -392,6 +406,7 @@ signals:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
@@ -572,6 +587,20 @@ private:
     bool m_gearVisible = false;
     bool m_workoutMode = false;
     int m_targetWatts = 0;
+    bool m_wattsLockOffered = false;
+    bool m_wattsLockOn = false;
+    int m_wattsLockWatts = 0;
+    mutable QRectF m_wattsLockRect;
+    mutable QRectF m_wattsLockMinusRect;
+    mutable QRectF m_wattsLockPlusRect;
+    // Held - / +: repeats, faster the longer it is held.
+    QTimer m_wattsLockRepeat;
+    int m_wattsLockHeldDirection = 0;
+    int m_wattsLockRepeats = 0;
+    qint64 m_wattsLockNudgeAtMs = 0;
+    int m_wattsLockFlashDirection = 0;
+    void paintWattsLock(QPainter &painter, const QRectF &powerBox, double labelWidth, double buttonsTop) const;
+    void repeatWattsLockNudge();
     WorkoutCard m_workoutCard;
     std::shared_ptr<const Workout> m_workout;
     mutable QPixmap m_workoutProfile;   // drawn once per size

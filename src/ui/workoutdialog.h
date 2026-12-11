@@ -93,6 +93,14 @@ public:
     /// A gear up (+1) or down (-1): Zwift Click, the toolbar, the keys or the simulated trainer.
     void shiftGear(int delta);
 
+    /// Course ride without a workout: lock the trainer (ERG) at the power you
+    /// ride now, or unlock it back to the road's gradient (or the gears).
+    void toggleWattsLock();
+    /// Move the locked target by \a deltaWatts (- / +, held, or a Zwift Click).
+    void nudgeWattsLock(int deltaWatts);
+    bool wattsLockOn() const { return m_wattsLockOn; }
+    int wattsLockWatts() const { return m_wattsLockWatts; }
+
     /// Chips showing the sensors connecting for this ride (created on first use,
     /// top-left of the main graph).
     class SensorStatusStrip *sensorStrip();
@@ -368,6 +376,11 @@ private:
     void sendGearLoad();                          // emit setLoad for current gear
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
+    bool m_wattsLockOn = false;
+    int m_wattsLockWatts = 0;
+    QTimer *m_wattsLockSend = nullptr;            // coalesces held - / + into one ERG write
+    bool wattsLockOffered() const;
+    void updateWattsLockView();
     bool m_courseCard = false;   // a workout on a course drawn in 3D: the card under the map, messages over the road
     QTimer *m_freeRideGearTimer = nullptr;
     void updateGearIndicator();                   // refresh the top-bar gear UI

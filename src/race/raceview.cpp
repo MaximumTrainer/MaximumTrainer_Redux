@@ -164,6 +164,8 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves
     // One look in either theme: the panels sit on the scenery, not on the window.
     setPalette(AppTheme::darkPalette());
+    m_wattsLockRepeat.setSingleShot(true);
+    connect(&m_wattsLockRepeat, &QTimer::timeout, this, &RaceView::repeatWattsLockNudge);
 
     const QVector<RaceCourse::Point> &points = m_race->course().points();
     const double originLat = points.constFirst().latitude;
@@ -939,8 +941,9 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     // W/kg sits under the power, in the power cell.
     // In a workout the trainer holds the target: it goes under the power.
     // The workout card shows the target when there is one.
-    const QString powerSub = m_targetWatts > 0 && !m_workout ? tr("Target %1 W").arg(m_targetWatts)
-                                               : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
+    const QString powerSub = m_wattsLockOn ? QString()
+        : m_targetWatts > 0 && !m_workout  ? tr("Target %1 W").arg(m_targetWatts)
+                                           : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
     const bool rowing = m_race->course().onWater();
     // On water: the stroke rate and the split, as a rower's monitor shows them.
     const double paceSec = RowingPhysics::paceSecPer500(you.speedMps);
@@ -1019,6 +1022,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
             paintZoneShareBar(painter, QRectF(box.center().x() - barWidth / 2, valueBox.bottom() - 4, barWidth, kBarHeight));
             subTop += kBarHeight - 1.0;
         }
+        if (index == 0 && !rowing)
+            paintWattsLock(painter, box, QFontMetricsF(labelFont).horizontalAdvance(cell.label), subTop);
         if (!cell.sub.isEmpty()) {
             painter.setFont(subFont);
             painter.setPen(cell.subColour);
@@ -1208,6 +1213,13 @@ void RaceView::flashCardButton(CardButton button)
     update();
 }
 
+void RaceView::flashWattsLock(int direction)
+{
+    m_wattsLockFlashDirection = direction;
+    m_wattsLockNudgeAtMs = QDateTime::currentMSecsSinceEpoch();
+    update();
+}
+
 void RaceView::flashShift(int direction)
 {
     m_shiftDirection = direction;
@@ -1281,12 +1293,121 @@ void RaceView::mousePressEvent(QMouseEvent *event)
     }
     if (m_workoutMode && m_workout && m_workoutCardToggleRect.contains(event->position()))
         setWorkoutCardHidden(!m_workoutCardHidden);
+    else if (m_wattsLockOffered && m_wattsLockRect.contains(event->position()))
+        emit wattsLockClicked();
+    else if (m_wattsLockOn && (m_wattsLockMinusRect.contains(event->position())
+                               || m_wattsLockPlusRect.contains(event->position()))) {
+        m_wattsLockHeldDirection = m_wattsLockPlusRect.contains(event->position()) ? 1 : -1;
+        m_wattsLockRepeats = 0;
+        emit wattsLockNudged(m_wattsLockHeldDirection);
+        constexpr int kHoldBeforeRepeatMs = 400;
+        m_wattsLockRepeat.start(kHoldBeforeRepeatMs);
+    }
     else if (m_gearVisible && m_gearUpRect.contains(event->position()))
         emit gearUpClicked();
     else if (m_gearVisible && m_gearDownRect.contains(event->position()))
         emit gearDownClicked();
     else
         QWidget::mousePressEvent(event);
+}
+
+void RaceView::mouseReleaseEvent(QMouseEvent *event)
+{
+    m_wattsLockRepeat.stop();
+    m_wattsLockHeldDirection = 0;
+    QWidget::mouseReleaseEvent(event);
+}
+
+void RaceView::repeatWattsLockNudge()
+{
+    if (m_wattsLockHeldDirection == 0 || !m_wattsLockOn) {
+        m_wattsLockRepeat.stop();
+        return;
+    }
+    // A watt at a time, quicker and quicker: from 6 a second to 40 a second
+    // after about two seconds held.
+    constexpr int kSlowestMs = 160;
+    constexpr int kFastestMs = 25;
+    constexpr int kQuickerEachMs = 8;
+    ++m_wattsLockRepeats;
+    emit wattsLockNudged(m_wattsLockHeldDirection);
+    m_wattsLockRepeat.start(std::max(kFastestMs, kSlowestMs - kQuickerEachMs * m_wattsLockRepeats));
+}
+
+void RaceView::setWattsLock(bool offered, bool on, int watts)
+{
+    m_wattsLockOffered = offered;
+    m_wattsLockOn = offered && on;
+    m_wattsLockWatts = watts;
+    if (!m_wattsLockOn) {
+        m_wattsLockRepeat.stop();
+        m_wattsLockHeldDirection = 0;
+    }
+    update();
+}
+
+void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double labelWidth, double buttonsTop) const
+{
+    m_wattsLockRect = QRectF();
+    m_wattsLockMinusRect = QRectF();
+    m_wattsLockPlusRect = QRectF();
+    if (!m_wattsLockOffered)
+        return;
+    // A padlock left of "POWER", as the zone pill sits right of it: closed
+    // and lit when the trainer holds the watts, open when it follows the road.
+    constexpr double kLock = 20.0;
+    m_wattsLockRect = QRectF(powerBox.center().x() - labelWidth / 2 - 6 - kLock, powerBox.top() - 2, kLock, kLock);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QColor ink(0x1d, 0x1d, 0x1d);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_wattsLockOn ? kProgress : palette().color(QPalette::Mid));
+    painter.drawRoundedRect(m_wattsLockRect, 5, 5);
+    const QRectF body(m_wattsLockRect.left() + 5, m_wattsLockRect.top() + 9, 10, 7.5);
+    painter.setBrush(ink);
+    painter.drawRoundedRect(body, 1.5, 1.5);
+    painter.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
+    painter.setBrush(Qt::NoBrush);
+    const QRectF shackle(body.left() + 1.8, body.top() - 6.5, body.width() - 3.6, 11);
+    if (m_wattsLockOn) {
+        painter.drawArc(shackle, 0, 180 * 16);
+    } else {
+        // Open: the shackle lifted and swung off its right post.
+        painter.drawArc(shackle.translated(0, -2.5), 30 * 16, 150 * 16);
+    }
+    painter.restore();
+    if (!m_wattsLockOn)
+        return;
+
+    // - 216 W + where the W/kg was: the trainer's target, a watt a press.
+    constexpr double kButton = 24.0;
+    QFont targetFont = font();
+    targetFont.setBold(true);
+    targetFont.setPointSizeF(font().pointSizeF() * 1.3);
+    const QString target = tr("%1 W").arg(m_wattsLockWatts);
+    const double labelRoom = QFontMetricsF(targetFont).horizontalAdvance(tr("%1 W").arg(8888)) + 8;
+    const double left = powerBox.center().x() - (labelRoom + 2 * kButton) / 2;
+    const double top = buttonsTop + 3;
+    m_wattsLockMinusRect = QRectF(left, top, kButton, kButton);
+    const QRectF label(m_wattsLockMinusRect.right(), top, labelRoom, kButton);
+    m_wattsLockPlusRect = QRectF(label.right(), top, kButton, kButton);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr qint64 kFlashMs = 200;
+    auto drawButton = [&](const QRectF &button, const QString &sign, int direction) {
+        const bool lit = m_wattsLockHeldDirection == direction
+            || (direction == m_wattsLockFlashDirection && now - m_wattsLockNudgeAtMs < kFlashMs);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
+        painter.drawRoundedRect(button, 6, 6);
+        painter.setFont(targetFont);
+        painter.setPen(QColor(0x1d, 0x1d, 0x1d));
+        painter.drawText(button, Qt::AlignCenter, sign);
+    };
+    drawButton(m_wattsLockMinusRect, QStringLiteral("−"), -1);
+    drawButton(m_wattsLockPlusRect, QStringLiteral("+"), 1);
+    painter.setFont(targetFont);
+    painter.setPen(kProgress);
+    painter.drawText(label, Qt::AlignCenter, target);
 }
 
 QVector<int> RaceView::standingsPlaces(int riders, int yourPlace, int rowsThatFit)
