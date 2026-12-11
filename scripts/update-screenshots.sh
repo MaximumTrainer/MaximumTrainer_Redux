@@ -88,5 +88,16 @@ if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
   updated=$((updated + 1))
 fi
 
+# A workout on Alpe d'Huez, the whole window at 1280x720: warped 50 s up the
+# climb to the meadows at hairpin 14 (5 km), then real speed, the shot 75 s in.
+if [[ -f "$DEST/screenshot_workout_alpe.png" ]]; then
+  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_WORKOUT=1 MT_COURSE_CHECK_SIZE=1280x720 \
+    MT_COURSE_CHECK_WARP=6 MT_COURSE_CHECK_WARP_FOR=50 \
+    "${RUN[@]}" --ride-course alpe-dhuez "$SHOTS/alpe" 75
+  cp "$SHOTS/alpe/screen-16.png" "$DEST/screenshot_workout_alpe.png"
+  echo "  updated screenshot_workout_alpe.png"
+  updated=$((updated + 1))
+fi
+
 echo "Done. $updated image(s) updated."
 echo "Review with 'git diff --stat docs/assets/screenshots' and commit what you want."
