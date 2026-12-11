@@ -66,12 +66,12 @@ for src in "$SHOTS"/out/*.png; do
 done
 
 # A course ride, the whole window at 1280x720: the start of Milan-San Remo,
-# in the bunch between the fans, 10 s in; the shot taken 5 s apart, the
-# second one kept.
+# in the bunch between the fans; shots 5 s apart, the one 16 s in kept (the
+# course takes about 12 s to load on a software renderer).
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
   MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_SIZE=1280x720 \
-    "${RUN[@]}" --ride-course milan-sanremo "$SHOTS/race" 10
-  cp "$SHOTS/race/screen-03.png" "$DEST/screenshot_course_race.png"
+    "${RUN[@]}" --ride-course milan-sanremo "$SHOTS/race" 20
+  cp "$SHOTS/race/screen-04.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
