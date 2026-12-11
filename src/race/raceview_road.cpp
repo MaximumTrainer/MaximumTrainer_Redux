@@ -110,6 +110,26 @@ double standOnVerge(double roadM, double outFromEdgeM, const GroundOut &groundOu
     // hillside) the ground is what shows.
     return std::max(groundM, roadM + (groundOut(bankM) - roadM) * std::max(0.0, outFromEdgeM / bankM));
 }
+// The ground's rise a metre east and north at \a map (real metres, not as drawn).
+QPointF groundSlope(const RaceScenery::Surroundings &land, const QPointF &map, double probeM = 1.0)
+{
+    return {(land.heightAt(map + QPointF(probeM, 0.0)) - land.heightAt(map - QPointF(probeM, 0.0))) / (2.0 * probeM),
+            (land.heightAt(map + QPointF(0.0, probeM)) - land.heightAt(map - QPointF(0.0, probeM))) / (2.0 * probeM)};
+}
+// The steepest the ground gets within a bench cell of \a map: a stone on a
+// wall's lip or at its foot is as out of place as one on its face.
+double steepestNear(const RaceScenery::Surroundings &land, const QPointF &map)
+{
+    double steepest = 0.0;
+    for (const double probeM : {1.0, 3.0, RaceScenery::Surroundings::kBenchStepM}) {
+        const QPointF slope = groundSlope(land, map, probeM);
+        steepest = std::max(steepest, std::hypot(slope.x(), slope.y()));
+    }
+    return steepest;
+}
+// Loose stones and fallen wood lie no steeper than this (real metres a metre;
+// about 34 degrees as drawn): steeper is a cut or a crag, and they would slide off it.
+constexpr double kSteepestScree = 0.45;
 constexpr double kKerbM = 0.13;             // a town pavement stands this far over the road
 constexpr double kPavementM = 2.6;          // and reaches this far out from its edge
 constexpr double kGrassBucketM = 10.0;       // grass is looked up along the road this finely
@@ -2684,7 +2704,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double groundM = onVerge ? standOnVerge(roadElevation(distance), std::abs(lateral) - kRoadHalfWidthM,
                                                           [&](double outM) { return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM))); })
                                            : land->heightAt(stoneMap);
-            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
+            const QPointF slope = groundSlope(*land, stoneMap);
+            const double steepness = std::hypot(slope.x(), slope.y());
+            // Nor where the verge's bank and the ground part (a road on a wall over a drop).
+            constexpr double kVergeOffGroundM = 0.4;
+            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM)
+                continue;
+            // Laid along the slope (sheared up it), so no side hangs in the air.
+            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM),
+                               steepness < 0.03 ? kind : facing(static_cast<int>(kind), std::atan2(-slope.y(), slope.x())),
+                               static_cast<float>(steepness)});
         }
     // Small stones in the grass beside the road, the odd few on the verge:
     // limestone in Provence, grey elsewhere; none on a city's paving or in a mown park.
@@ -2713,7 +2742,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double groundM = onVerge ? standOnVerge(roadElevation(distance), std::abs(lateral) - kRoadHalfWidthM,
                                                           [&](double outM) { return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM))); })
                                            : land->heightAt(stoneMap);
-            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
+            const QPointF slope = groundSlope(*land, stoneMap);
+            const double steepness = std::hypot(slope.x(), slope.y());
+            // Nor where the verge's bank and the ground part (a road on a wall over a drop).
+            constexpr double kVergeOffGroundM = 0.4;
+            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM)
+                continue;
+            // Laid along the slope (sheared up it), so no side hangs in the air.
+            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM),
+                               steepness < 0.03 ? kind : facing(static_cast<int>(kind), std::atan2(-slope.y(), slope.x())),
+                               static_cast<float>(steepness)});
         }
     // Now and then a fallen trunk by its stump on the forest floor, back from the road.
     constexpr double kLogSlotM = 35.0;
@@ -2735,7 +2773,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const QPointF along(std::cos(yaw) * kHalfLogM, -std::sin(yaw) * kHalfLogM);
             const double startM = land->heightAt(logMap - along);
             const double endM = land->heightAt(logMap + along);
-            if (std::abs(endM - startM) > 1.2)
+            if (std::abs(endM - startM) > 1.2 || steepestNear(*land, logMap) > kSteepestScree)
                 continue;
             m_gpuProps.append({static_cast<float>(logMap.x()), static_cast<float>(logMap.y()),
                                static_cast<float>((startM + endM) / 2.0), facing(14, yaw),
@@ -2757,11 +2795,17 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 continue;
             if (!clearOfRoad(onFirstLap(distance, rockMap), kRoadHalfWidthM + 8.0) || land->nearBuilding(rockMap, 10.0))
                 continue;
-            double lowestM = land->heightAt(rockMap);
-            for (const QPointF &offset : {QPointF(3.0, 0.0), QPointF(-3.0, 0.0), QPointF(0.0, 3.0), QPointF(0.0, -3.0)})
-                lowestM = std::min(lowestM, land->heightAt(rockMap + offset));
+            // Not on a crag's face, where it would stand out like a shelf;
+            // laid along the slope, a little sunk.
+            constexpr double kSteepestOutcrop = 0.6;
+            const QPointF slope = groundSlope(*land, rockMap);
+            const double steepness = std::hypot(slope.x(), slope.y());
+            if (steepestNear(*land, rockMap) > kSteepestOutcrop)
+                continue;
             const float kind = limestoneCountry || under == Cover::Limestone ? 9.0f : 10.0f;
-            m_gpuProps.append({static_cast<float>(rockMap.x()), static_cast<float>(rockMap.y()), static_cast<float>(lowestM), kind});
+            m_gpuProps.append({static_cast<float>(rockMap.x()), static_cast<float>(rockMap.y()), static_cast<float>(land->heightAt(rockMap) - 0.3),
+                               steepness < 0.03 ? kind : facing(static_cast<int>(kind), std::atan2(-slope.y(), slope.x())),
+                               static_cast<float>(steepness)});
         }
     // Round bales of hay left in farm fields, by twos and threes, below the
     // high pastures and away from houses (a city park's meadow is mown, not baled).
@@ -3068,8 +3112,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                                  static_cast<float>(scatter(key, 71) * 100.0), packColour(wing)});
                     }
                 }
+                // Its foot is flat: sunk by the slope across it, so its downhill side stays in the ground.
+                constexpr double kTuftFootM = 0.25;
+                const QPointF slope = groundSlope(*land, tuftMap);
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
-                                   static_cast<float>(elevationM),
+                                   static_cast<float>(elevationM - kTuftFootM * std::hypot(slope.x(), slope.y())),
                                    static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
             }
     }
