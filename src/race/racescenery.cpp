@@ -503,7 +503,9 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     // ground over the road is lowered to just under it; ground well below
     // (the road on an embankment) is raised, but never over any road near by,
     // or the slope under a hairpin's upper leg would rise over the lower one.
-    constexpr double kUnderRoadM = 0.3;
+    // To the road's own level: the bench grid along it keeps the ground from
+    // showing through the asphalt (benchRoad).
+    constexpr double kUnderRoadM = 0.0;
     constexpr double kBelowAllowedM = 0.6;
     constexpr double kCapReachM = 30.0;
     constexpr double kCapFlatM = 2.0;
@@ -657,7 +659,9 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
     // (half its width, then a cell's diagonal) has a corner, or the
     // triangle's slope would cut over the asphalt's edge.
     constexpr double kCutFromM = 3.6 + 1.5 * kBenchStepM;
-    constexpr double kUnderRoadM = 0.3;
+    // Just under the road (its depth bias covers the rest): further down,
+    // every road stood on a low bank its verge sloped down from.
+    constexpr double kUnderRoadM = 0.05;
     // Real metres a metre out; drawn half as steep again (about 42 and 37 degrees).
     constexpr double kCutSlope = 0.6;
     constexpr double kFillSlope = 0.5;
@@ -729,8 +733,24 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
                     continue;
                 for (const int index : *found) {
                     const double awayM = pointAway(at, index);
-                    if (awayM <= kCutFromM)
-                        reachable.append({index, roadHeightsM.at(index)});
+                    if (awayM <= kCutFromM) {
+                        // The road's surface carried out to here: up its
+                        // grade (it is level across). A triangle whose corners
+                        // are all under it is under it where it reaches the
+                        // asphalt; under the sample's own height instead, a
+                        // corner on a 10 % climb sank a metre below the road.
+                        const int before = std::max(0, index - 1);
+                        const int after = std::min(static_cast<int>(road.size()) - 1, index + 1);
+                        const QPointF along = road.at(after) - road.at(before);
+                        const double alongM = std::hypot(along.x(), along.y());
+                        double surfaceM = roadHeightsM.at(index);
+                        if (alongM > 1e-6) {
+                            const QPointF offset = at - road.at(index);
+                            const double grade = (roadHeightsM.at(after) - roadHeightsM.at(before)) / alongM;
+                            surfaceM += grade * (offset.x() * along.x() + offset.y() * along.y()) / alongM;
+                        }
+                        reachable.append({index, surfaceM});
+                    }
                     if (awayM >= kReachM || (index > 0 && pointAway(at, index - 1) <= awayM)
                         || (index + 1 < road.size() && pointAway(at, index + 1) < awayM))
                         continue;
