@@ -75,6 +75,7 @@ public:
         int number = 0;                // hairpin number
         int elevationM = 0;            // shown on a hairpin sign
         QString text;                  // a place sign's name
+        double clearM = 0.0;           // the ground kept clear around one drawn in full
     };
     enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence };
     struct Lamp {
