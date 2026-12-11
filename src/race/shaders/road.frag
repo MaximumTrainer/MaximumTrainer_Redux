@@ -48,14 +48,21 @@ void main()
         colour = mix(colour, colour * vec3(0.87, 0.86, 0.85), mended);
         colour = mix(colour, colour * 1.14, 0.8 * seam);
         colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
-        // Cracks: thin dark lines wandering across the older stretches, close by.
-        float crackShown = 1.0 - smoothstep(0.012, 0.04, pixelM);
+        // Cracks: thin dark lines wandering across the older stretches. Far
+        // off a crack is thinner than a pixel: drawn a pixel wide and paler
+        // instead, so it shows down the road, not only under the wheels.
+        float crackShown = 1.0 - smoothstep(0.08, 0.35, pixelM);
         if (crackShown > 0.0) {
             vec2 warped = vMap + 1.4 * (vec2(valueNoise(vMap / 1.7 + 3.0), valueNoise(vMap / 1.7 + 9.0)) - 0.5)
                 + 0.22 * (vec2(valueNoise(vMap / 0.23 + 5.0), valueNoise(vMap / 0.23 + 15.0)) - 0.5);
             float line = abs(valueNoise(warped / 0.9 + 31.0) - 0.5);
-            float crack = (1.0 - smoothstep(0.008, 0.02, line)) * paintedStep(0.42, valueNoise(vMap / 6.0 + 55.0)) * (1.0 - mended);
-            colour = mix(colour, colour * 0.58, crack * crackShown);
+            float lineAPixel = fwidth(line);
+            const float kCrackWidth = 0.009;
+            float drawn = max(kCrackWidth, 0.6 * lineAPixel);
+            float edge = max(0.6 * lineAPixel, 0.006);
+            float crack = (1.0 - smoothstep(drawn - edge, drawn + edge, line)) * mix(1.0, kCrackWidth / drawn, 0.7)
+                * paintedStep(0.5, valueNoise(vMap / 6.0 + 55.0)) * (1.0 - mended);
+            colour = mix(colour, colour * 0.68, crack * crackShown);
         }
     } else if (max(colour.r, max(colour.g, colour.b)) > 0.75) {
         // Road paint (not the grey rails): worn through in places by the tyres.

@@ -224,9 +224,11 @@ void main()
         // fanlight over it, a painted frame, two panels and a stone step.
         // The door matches the shutters, or is plain wood.
         float doorCell = floor(fract(wallM * 0.1137 + vLook.w * 0.0731) * max(windows, 1.0));
-        float doorColumn = windows > 0.0 && cell == doorCell ? 1.0 : 0.0;
+        // Where a shop has the ground floor, its windows and door give way to it.
+        bool shopBelow = vLook.z > 1.5;
+        float doorColumn = windows > 0.0 && cell == doorCell && !shopBelow ? 1.0 : 0.0;
         float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(upM, -1.0, 3.12, upPx);
-        float windowGone = doorColumn * band(fromMiddle, -1.0, 1.2, alongPx) * band(upM, -1.0, 3.6, upPx);
+        float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx), shopBelow ? 1.0 : 0.0) * band(upM, -1.0, 3.6, upPx);
         colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
         if (doorColumn > 0.0) {
             vec3 wood = shutters ? vShutter.rgb * 0.78 : vec3(0.36, 0.25, 0.17);
@@ -253,7 +255,7 @@ void main()
             }
         }
         // A brownstone's or a plex's cornice along the top.
-        if (vLook.z > 0.5 && upM > vLook.w - 0.7)
+        if (mod(vLook.z, 2.0) > 0.5 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;
     }
     // Ink along a wall's corners and under its eaves, about a pixel wide.
