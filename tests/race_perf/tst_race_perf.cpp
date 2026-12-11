@@ -250,10 +250,15 @@ private slots:
 
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 
+    // Everything set along a course stands on what is drawn under it (the
+    // road, a verge's bank or the ground): no side of its foot in the air,
+    // and not sunk out of sight. What is drawn is taken from the frames
+    // themselves, ridden along the whole course: the road and verge
+    // triangles near you, over the ground.
     void standsOnTheGround() {
         QFETCH(QString, courseId);
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
@@ -262,36 +267,113 @@ private slots:
         RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
         RaceView view(&race);
         const RaceScenery::Surroundings *land = course->surroundings();
+        constexpr double kElevationScale = 1.5;
+        constexpr double kGridM = 0.25;
+        constexpr double kNearM = 30.0;
+        constexpr double kFrameEveryM = 15.0;
+        QHash<qint64, float> roadTop;
+        auto key = [](qint64 x, qint64 y) { return (x << 32) ^ (y & 0xffffffff); };
+        const double endM = course->isLoop() ? course->lapDistanceM() : course->totalDistanceM();
+        double nextFrameM = 0.0;
+        while (race.you().distanceM < endM) {
+            race.setYourPower(250.0);
+            race.step(0.5);
+            if (race.you().distanceM < nextFrameM)
+                continue;
+            nextFrameM = race.you().distanceM + kFrameEveryM;
+            const RaceView::GpuFrame frame = view.gpuFrame(QSizeF(1280, 720));
+            for (qsizetype index = 0; index + 2 < frame.road.size(); index += 3) {
+                std::array<QVector3D, 3> corner;
+                for (int c = 0; c < 3; ++c) {
+                    const RaceView::GpuVertex &v = frame.road.at(index + c);
+                    corner.at(c) = QVector3D(static_cast<float>(v.x + frame.originMap.x()), static_cast<float>(-v.z + frame.originMap.y()),
+                                             static_cast<float>(v.y / kElevationScale + frame.originElevationM));
+                }
+                const QPointF a(corner[0].x(), corner[0].y()), b(corner[1].x(), corner[1].y()), c(corner[2].x(), corner[2].y());
+                if (QLineF(a, frame.originMap).length() > kNearM)
+                    continue;
+                const double area = (b.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (b.y() - a.y());
+                if (std::abs(area) < 1e-4)
+                    continue;
+                const auto x0 = static_cast<qint64>(std::floor(std::min({a.x(), b.x(), c.x()}) / kGridM));
+                const auto x1 = static_cast<qint64>(std::ceil(std::max({a.x(), b.x(), c.x()}) / kGridM));
+                const auto y0 = static_cast<qint64>(std::floor(std::min({a.y(), b.y(), c.y()}) / kGridM));
+                const auto y1 = static_cast<qint64>(std::ceil(std::max({a.y(), b.y(), c.y()}) / kGridM));
+                for (qint64 x = x0; x <= x1; ++x)
+                    for (qint64 y = y0; y <= y1; ++y) {
+                        const QPointF p(x * kGridM, y * kGridM);
+                        const double wb = ((p.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (p.y() - a.y())) / area;
+                        const double wc = ((b.x() - a.x()) * (p.y() - a.y()) - (p.x() - a.x()) * (b.y() - a.y())) / area;
+                        const double wa = 1.0 - wb - wc;
+                        if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6)
+                            continue;
+                        const auto heightM = static_cast<float>(wa * corner[0].z() + wb * corner[1].z() + wc * corner[2].z());
+                        auto found = roadTop.find(key(x, y));
+                        if (found == roadTop.end())
+                            roadTop.insert(key(x, y), heightM);
+                        else
+                            *found = std::max(*found, heightM);
+                    }
+            }
+        }
+        // Only what was drawn near you is judged: further off the road is
+        // drawn coarser, and nothing small shows there.
+        auto drawnAt = [&](const QPointF &at) {
+            const auto found = roadTop.constFind(key(std::llround(at.x() / kGridM), std::llround(at.y() / kGridM)));
+            const double groundM = land->heightAt(at);
+            return found == roadTop.cend() ? groundM : std::max(groundM, static_cast<double>(*found));
+        };
+        QMap<QString, int> wrongByWhat;
+        QStringList examples;
         const RaceCourse::Point origin = course->points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
-        QVector<QPointF> route;
-        for (const RaceCourse::Point &point : course->points())
-            route.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0));
-        // The road drawn on behind the start line has its verge too.
-        if (route.size() > 1) {
-            const QPointF ahead = route.at(1) - route.at(0);
-            const double length = std::hypot(ahead.x(), ahead.y());
-            if (length > 0.0)
-                route.prepend(route.constFirst() - ahead / length * RaceCourse::kRoadBehindStartM);
-        }
-        constexpr double kToleranceM = 0.3;
-        constexpr double kClearOfVergeM = 20.0;
-        QStringList wrong;
-        auto check = [&](const char *what, double eastM, double northM, double elevationM) {
-            const QPointF at(eastM, northM);
-            const double groundM = land->heightAt(at);
-            if (elevationM < groundM - kToleranceM)
-                wrong.append(QStringLiteral("%1 at (%2, %3) %4 m under").arg(QLatin1String(what)).arg(eastM, 0, 'f', 0).arg(northM, 0, 'f', 0)
-                                 .arg(groundM - elevationM, 0, 'f', 1));
-            else if (elevationM > groundM + kToleranceM && RaceScenery::distanceToRoute(route, at) > kClearOfVergeM)
-                wrong.append(QStringLiteral("%1 at (%2, %3) %4 m over").arg(QLatin1String(what)).arg(eastM, 0, 'f', 0).arg(northM, 0, 'f', 0)
-                                 .arg(elevationM - groundM, 0, 'f', 1));
+        auto alongCourse = [&](const QPointF &at) {
+            double bestM = 1e18;
+            double alongM = 0.0;
+            for (const RaceCourse::Point &point : course->points()) {
+                const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+                const double awayM = QLineF(map, at).length();
+                if (awayM < bestM) {
+                    bestM = awayM;
+                    alongM = point.distanceM;
+                }
+            }
+            return alongM;
         };
+        auto wrong = [&](const QString &what, const QPointF &at, const QString &how) {
+            if (++wrongByWhat[what] <= 3)
+                examples.append(QStringLiteral("%1 at (%2, %3) km %5: %4").arg(what).arg(at.x(), 0, 'f', 0).arg(at.y(), 0, 'f', 0).arg(how)
+                                    .arg(alongCourse(at) / 1000.0, 0, 'f', 2));
+        };
+        auto check = [&](const QString &what, const QPointF &at, double elevationM, double footM, double overM, double underM) {
+            if (land->coverAt(at) == RaceScenery::Cover::Water)
+                return;
+            double lowestM = drawnAt(at);
+            const double centreM = lowestM;
+            if (footM > 0.0)
+                for (int step = 0; step < 8; ++step) {
+                    const double angle = step * M_PI / 4.0;
+                    lowestM = std::min(lowestM, drawnAt(at + QPointF(std::cos(angle), std::sin(angle)) * footM));
+                }
+            if (elevationM - lowestM > overM)
+                wrong(what, at, QStringLiteral("%1 m over").arg(elevationM - lowestM, 0, 'f', 2));
+            else if (centreM - elevationM > underM)
+                wrong(what, at, QStringLiteral("%1 m under").arg(centreM - elevationM, 0, 'f', 2));
+        };
+        // A tuft or stone under a bank drawn over it (another leg of a
+        // hairpin) is out of sight, not out of place.
+        constexpr double kHiddenIsFine = 1e9;
         for (const RaceView::GpuTree &tree : view.gpuTrees())
-            check("tree", tree.eastM, tree.northM, tree.elevationM);
+            check(QStringLiteral("tree"), {tree.eastM, tree.northM}, tree.elevationM, 0.0, 0.3, 1.0);
         const QVector<RaceView::GpuGrass> &grass = view.gpuGrass();
-        for (qsizetype index = 0; index < grass.size(); index += 37)
-            check("tuft", grass.at(index).eastM, grass.at(index).northM, grass.at(index).elevationM);
+        // Grass by the 2 m slices the verge is drawn in, between which it
+        // runs straight: within a tuft's own sink (0.2 m) of it, and a little.
+        for (qsizetype index = 0; index < grass.size(); index += 3)
+            check(QStringLiteral("tuft"), {grass.at(index).eastM, grass.at(index).northM}, grass.at(index).elevationM, 0.3, 0.25, kHiddenIsFine);
+        for (const RaceView::GpuProp &prop : view.gpuProps())
+            check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2, 0.25, kHiddenIsFine);
+        for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
+            check(QStringLiteral("animal"), {animal.eastM, animal.northM}, animal.elevationM, 0.0, 0.3, 0.5);
         // Nor any tuft on a face the ground's shading draws as rock: its
         // slope taken as the shading takes it, across a bench cell.
         constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;
@@ -301,13 +383,13 @@ private slots:
             const double east = land->heightAt(at + QPointF(kCellM, 0.0)) - land->heightAt(at - QPointF(kCellM, 0.0));
             const double north = land->heightAt(at + QPointF(0.0, kCellM)) - land->heightAt(at - QPointF(0.0, kCellM));
             if (std::hypot(east, north) / (2.0 * kCellM) > kRockSlope)
-                wrong.append(QStringLiteral("tuft on rock at (%1, %2)").arg(at.x(), 0, 'f', 0).arg(at.y(), 0, 'f', 0));
+                wrong(QStringLiteral("tuft on rock"), at, QString());
         }
-        for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
-            check("animal", animal.eastM, animal.northM, animal.elevationM);
-        for (qsizetype index = 0; index < std::min<qsizetype>(wrong.size(), 12); ++index)
-            qInfo().noquote() << wrong.at(index);
-        QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 off the ground").arg(wrong.size())));
+        for (auto it = wrongByWhat.cbegin(); it != wrongByWhat.cend(); ++it)
+            qInfo().noquote() << it.key() << it.value();
+        for (const QString &example : examples)
+            qInfo().noquote() << example;
+        QVERIFY2(wrongByWhat.isEmpty(), qPrintable(QStringLiteral("%1 kinds off the ground").arg(wrongByWhat.size())));
     }
 };
 

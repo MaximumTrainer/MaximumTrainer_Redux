@@ -316,6 +316,10 @@ public:
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
+    /// How far out from the road's middle its verge is drawn on \a side at
+    /// \a distanceM: its room, pulled in round a bend's inside as the road's
+    /// frames pull it in (no verge at all: the road's half width).
+    double drawnVergeReachM(double distanceM, int side) const;
     /// The narrowest it may be anywhere from \a fromM to \a toM.
     double vergeRoomM(double fromM, double toM, int side) const;
     /// Whether the edge line on \a side anywhere from \a fromM to \a toM would
@@ -444,6 +448,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<double> m_drawnVergeReach;      // drawnVergeReachM every 2 m, left then right
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
     bool m_courseLoading = false;
