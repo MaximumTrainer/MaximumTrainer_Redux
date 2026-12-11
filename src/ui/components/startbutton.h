@@ -10,6 +10,8 @@ inline QPushButton *makeStartButton(const QString &text, QWidget *parent)
 {
     auto *button = new QPushButton(parent->style()->standardIcon(QStyle::SP_MediaPlay), text, parent);
     button->setCursor(Qt::PointingHandCursor);
+    // Taking the focus would clear the list's selection (TableViewHover drops it on focus out).
+    button->setFocusPolicy(Qt::NoFocus);
     button->setMinimumHeight(32);
     button->setStyleSheet(QStringLiteral(
         "QPushButton { background: #2f9e5b; color: white; font-weight: bold; border: none;"

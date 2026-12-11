@@ -511,6 +511,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         m_start->setEnabled(item && !item->isHidden());
     });
     m_start->setEnabled(m_courseList->currentItem() != nullptr);
+    showWorkoutChoice();
     // Keep the range the right way round as either end is edited.
     connect(m_minWattsPerKg, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         if (m_maxWattsPerKg->value() < value) m_maxWattsPerKg->setValue(value);
@@ -744,7 +745,9 @@ void CoursesPage::showWorkoutChoice()
     m_clearWorkout->setVisible(workout);
     if (m_botsFollowWorkout)
         m_botsFollowWorkout->setVisible(workout);
-    m_workoutNote->setText(workout ? tr("ERG follows the workout. Double-click a course to start.") : QString());
+    m_workoutNote->setText(workout ? tr("ERG follows the workout.") : QString());
+    if (m_start)
+        m_start->setText(workout ? tr("Start workout on course") : tr("Start course"));
 }
 
 
