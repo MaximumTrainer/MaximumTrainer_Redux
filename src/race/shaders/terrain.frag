@@ -202,7 +202,8 @@ void main()
         float sunPath = pow(max(dot(bounce, frame.sun.xyz), 0.0), 120.0) * frame.sun.w * (1.0 - frame.weather.w);
         vec2 sparkCell = floor(vMap / 0.6);
         float twinkle = step(0.86, hash12(sparkCell + floor(seconds * 3.0 + hash12(sparkCell) * 3.0) * 0.37));
-        float sparkleShown = 1.0 - smoothstep(0.15, 0.6, pixelM);
+        float sparkAcross = min(length(dFdx(vMap)), length(dFdy(vMap)));
+        float sparkleShown = smoothstep(0.12, 0.2, sparkAcross) * (1.0 - smoothstep(0.15, 0.6, pixelM));
         colour += frame.sunColour.rgb * paintedStep(0.3, sunPath) * twinkle * sparkleShown * 0.9 * waterHere * (1.0 - foam);
     }
 #endif

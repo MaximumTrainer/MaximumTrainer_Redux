@@ -56,6 +56,8 @@ constexpr double kElevationScale = 1.5;   // climbs drawn steeper than they are,
 // A chase camera close behind you, on your line, as in a game.
 constexpr double kCameraBackM = 5.0;
 constexpr double kCameraUpM = 2.3;
+constexpr double kBoatCameraBackM = 10.0;
+constexpr double kBoatCameraUpM = 3.6;
 constexpr double kLookAheadM = 14.0;
 constexpr double kLookAtUpM = 1.0;        // aims a little above the road, so you sit in the lower third
 constexpr double kTurnChordM = 12.0;      // the camera faces where the road is 12 m on
@@ -555,8 +557,13 @@ RaceView::CameraPose RaceView::moveCamera() const
     const QPointF along = heading(yourDistance);
     const QVector3D onYourLine = QVector3D(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()))
         * static_cast<float>(m_cameraLateral);
-    const QVector3D eye = onYourLine - facing * static_cast<float>(kCameraBackM)
-        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - kCameraBackM)) + kCameraUpM), 0.0f);
+    // A boat is 8 m long: on water the camera follows from further back and
+    // higher, as from a coach's launch, the lanes either side in view.
+    const bool water = m_race->course().onWater();
+    const double backM = water ? kBoatCameraBackM : kCameraBackM;
+    const double upM = water ? kBoatCameraUpM : kCameraUpM;
+    const QVector3D eye = onYourLine - facing * static_cast<float>(backM)
+        + QVector3D(0.0f, static_cast<float>(std::max(0.0, height(yourDistance - backM)) + upM), 0.0f);
     const QVector3D target = onYourLine + facing * static_cast<float>(kLookAheadM)
         + QVector3D(0.0f, static_cast<float>(kLookAtUpM + std::tan(m_cameraPitch) * kLookAheadM), 0.0f);
     // For checking how riders move (--race-video): a camera at your side, level with you.
@@ -1276,6 +1283,295 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     marks.backUp = backAlong;
     marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.17f;
     marks.headTop = head + bodyUp * 0.17f;
+    return marks;
+}
+
+// Where a sculler is in the stroke at \a phase (0..1, the catch at 0): the
+// seat along its slide, the back's lean, the oars' sweep and how high the
+// blades ride, each eased as a rower moves: legs, then back, then arms on
+// the drive; hands, back, then the slide on the way forward.
+struct StrokePose {
+    double seatShare = 0.0;    // 0 at the catch (the stern end of the slide), 1 at the finish
+    double leanRad = 0.0;      // the back from upright, positive towards the stern
+    double sweepRad = 0.0;     // the oars from square to the boat, positive with the handles to the stern
+    double bladeLiftM = 0.0;   // the blades over the water (0 buried in it)
+    double featherShare = 0.0; // 0 square (on the drive), 1 flat (on the way forward)
+};
+
+constexpr double kCatchSweepRad = 0.96;    // about 55 degrees
+constexpr double kFinishSweepRad = -0.72;  // about 41 degrees the other way
+
+StrokePose strokePose(double phase, double strokeRateSpm)
+{
+    constexpr double kCatchLeanRad = 0.45;
+    constexpr double kFinishLeanRad = -0.33;
+    constexpr double kRecoveryLiftM = 0.16;
+    auto ease = [](double from, double to, double share) {
+        const double t = std::clamp((share - from) / (to - from), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    };
+    // The drive takes about the same time at any rate: a higher rate is a quicker recovery.
+    const double periodSec = 60.0 / std::max(strokeRateSpm, 10.0);
+    const double driveShare = std::clamp(0.85 / periodSec, 0.3, 0.5);
+    StrokePose pose;
+    const double cycle = phase - std::floor(phase);
+    if (cycle < driveShare) {
+        const double drive = cycle / driveShare;
+        pose.seatShare = ease(0.0, 0.6, drive);
+        const double swing = ease(0.3, 0.85, drive);
+        pose.leanRad = kCatchLeanRad + (kFinishLeanRad - kCatchLeanRad) * swing;
+        pose.sweepRad = kCatchSweepRad + (kFinishSweepRad - kCatchSweepRad) * ease(0.0, 1.0, drive);
+        // In at the catch, out at the finish.
+        pose.bladeLiftM = kRecoveryLiftM * (1.0 - ease(0.0, 0.08, drive) + ease(0.94, 1.0, drive));
+        pose.featherShare = 1.0 - ease(-0.06, 0.02, drive) + ease(0.97, 1.06, drive);
+    } else {
+        const double recovery = (cycle - driveShare) / (1.0 - driveShare);
+        pose.seatShare = 1.0 - ease(0.3, 1.0, recovery);
+        const double swing = ease(0.05, 0.35, recovery);
+        pose.leanRad = kFinishLeanRad + (kCatchLeanRad - kFinishLeanRad) * swing;
+        pose.sweepRad = kFinishSweepRad + (kCatchSweepRad - kFinishSweepRad) * ease(0.0, 1.0, recovery);
+        pose.bladeLiftM = kRecoveryLiftM * (1.0 - ease(0.9, 1.0, recovery));
+        pose.featherShare = 1.0 - ease(0.82, 0.96, recovery);
+    }
+    return pose;
+}
+
+// A limb from \a root to \a target, \a upperM then \a lowerM long, bending
+// towards \a bendTowards; returns the joint (the knee, the elbow). Out of
+// reach, the limb points straight at the target.
+QVector3D limbJoint(const QVector3D &root, const QVector3D &target, double upperM, double lowerM, const QVector3D &bendTowards)
+{
+    const QVector3D toTarget = target - root;
+    const double reach = std::clamp(static_cast<double>(toTarget.length()), 1e-4, upperM + lowerM - 1e-4);
+    const QVector3D along = toTarget.normalized();
+    QVector3D bend = bendTowards - along * QVector3D::dotProduct(bendTowards, along);
+    bend = bend.lengthSquared() > 1e-8f ? bend.normalized() : QVector3D(0, 1, 0);
+    const double alongM = (upperM * upperM - lowerM * lowerM + reach * reach) / (2.0 * reach);
+    const double outM = std::sqrt(std::max(0.0, upperM * upperM - alongM * alongM));
+    return root + along * static_cast<float>(alongM) + bend * static_cast<float>(outM);
+}
+
+// What a boat looks like besides its rower's kit: the hull's paint and the blades'.
+struct BoatLook {
+    QColor hull;
+    QColor blades;
+};
+
+BoatLook boatLook(const RiderLook &look)
+{
+    static const std::array<QColor, 5> kHulls{QColor(0xf4, 0xf2, 0xea), QColor(0xf0, 0xd0, 0x3a), QColor(0x2c, 0x2e, 0x34),
+                                              QColor(0xf4, 0xf2, 0xea), QColor(0x9c, 0xc8, 0xe8)};
+    BoatLook boat;
+    boat.hull = look.you ? QColor(0xf4, 0xf2, 0xea)
+                         : kHulls.at(static_cast<std::size_t>(scatter(look.rider, 61) * static_cast<double>(kHulls.size())) % kHulls.size());
+    boat.blades = look.jersey;
+    return boat;
+}
+
+// A single scull and its rower, for the graphics card: the hull at the
+// water's surface (\a water), the riggers and oars, the rower on the
+// sliding seat facing the stern, posed by strokePose() at look.pedalPhase
+// (radians round the stroke). The puddles the last strokes left, and the
+// wake, are flat on the water.
+RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, const QVector3D &forward, const QVector3D &right,
+                     const RiderLook &look, double strokeRateSpm, double speedMps, double opacity, bool near,
+                     QVector<RaceView::GpuVertex> *shadows, const QVector3D &eye = {}, float inkM = 0.0f)
+{
+    RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
+    if (!look.ghost && opacity >= 1.0)
+        mesh.ink(eye, inkM);
+    const QVector3D up(0, 1, 0);
+    // Boat axes: along the boat to the bow, across to the right, up.
+    auto at = [&](double alongM, double acrossM, double upM) {
+        return water + forward * static_cast<float>(alongM) + right * static_cast<float>(acrossM) + up * static_cast<float>(upM);
+    };
+    const int sides = near ? 8 : 4;
+    const BoatLook boat = boatLook(look);
+    const RiderKit kit = riderKit(look);
+    const QColor skin = riderSkin(look);
+
+    // The hull: 8.2 m long, 0.3 m across at most, a needle at both ends;
+    // the deck a little over the water, the cockpit open in the middle.
+    constexpr double kHalfLengthM = 4.1;
+    constexpr double kHalfBeamM = 0.15;
+    constexpr double kDeckM = 0.1;
+    constexpr double kKeelM = -0.06;   // the water hides the rest
+    constexpr double kHullMiddleM = 0.35;   // the widest point, a little towards the bow of the rower
+    const int kSections = near ? 14 : 8;
+    auto halfBeam = [&](double alongM) {
+        const double share = (alongM - kHullMiddleM) / (alongM > kHullMiddleM ? kHalfLengthM - kHullMiddleM : kHalfLengthM + kHullMiddleM);
+        return kHalfBeamM * std::pow(std::max(0.0, 1.0 - share * share), 0.6);
+    };
+    const QColor deck = boat.hull.lighter(104);
+    const QColor side = boat.hull.darker(112);
+    const QColor cockpit = boat.hull.darker(160);
+    const QVector3D hullInside = at(kHullMiddleM, 0.0, 0.0);
+    for (int section = 0; section < kSections; ++section) {
+        const double fromM = -kHalfLengthM + 2.0 * kHalfLengthM * section / kSections;
+        const double toM = -kHalfLengthM + 2.0 * kHalfLengthM * (section + 1) / kSections;
+        const double fromHalf = halfBeam(fromM), toHalf = halfBeam(toM);
+        // The deck rises a touch to a ridge on the centre line.
+        for (const double sideSign : {-1.0, 1.0}) {
+            const QVector3D ridgeFrom = at(fromM, 0.0, kDeckM + 0.025), ridgeTo = at(toM, 0.0, kDeckM + 0.025);
+            const QVector3D edgeFrom = at(fromM, sideSign * fromHalf, kDeckM), edgeTo = at(toM, sideSign * toHalf, kDeckM);
+            const bool open = fromM > -0.75 && toM < 1.25;   // the cockpit, where the slide runs
+            const QColor top = open ? cockpit : deck;
+            mesh.triangle(ridgeFrom, edgeFrom, edgeTo, hullInside - up * 0.5f, top);
+            mesh.triangle(ridgeFrom, edgeTo, ridgeTo, hullInside - up * 0.5f, top);
+            const QVector3D keelFrom = at(fromM, sideSign * fromHalf * 0.7, kKeelM), keelTo = at(toM, sideSign * toHalf * 0.7, kKeelM);
+            mesh.triangle(edgeFrom, keelFrom, keelTo, hullInside, side);
+            mesh.triangle(edgeFrom, keelTo, edgeTo, hullInside, side);
+        }
+    }
+    // The bow ball, white rubber on the tip.
+    mesh.ball(at(kHalfLengthM - 0.02, 0.0, kDeckM + 0.01), 0.025, QColor(0xf6, 0xf6, 0xf2), up, 1.0, near);
+
+    const StrokePose pose = strokePose(look.pedalPhase / (2.0 * M_PI), strokeRateSpm);
+
+    // The riggers: a wing over the cockpit carrying the oarlocks out to each side.
+    constexpr double kPinAcrossM = 0.8;
+    constexpr double kPinUpM = 0.3;
+    constexpr double kInboardM = 0.88;
+    constexpr double kOutboardM = 2.0;
+    const QColor rigger(0x30, 0x32, 0x38);
+    const QColor oarShaft = look.you ? QColor(0x26, 0x27, 0x2c) : QColor(0xe8, 0xe6, 0xe0);
+    for (const double sideSign : {-1.0, 1.0}) {
+        const QVector3D pin = at(0.0, sideSign * kPinAcrossM, kPinUpM);
+        mesh.tube(at(0.25, sideSign * 0.13, kDeckM + 0.02), pin, 0.016, 0.014, rigger, near ? 5 : 3);
+        mesh.tube(at(-0.3, sideSign * 0.13, kDeckM + 0.02), pin, 0.014, 0.014, rigger, near ? 5 : 3);
+        mesh.tube(pin - up * 0.03f, pin + up * 0.06f, 0.02, 0.02, rigger, near ? 5 : 3);
+    }
+
+    // The oars: through the oarlock, the handles in the rower's hands, the
+    // blades out on the water. Square on the drive, flat on the way forward.
+    std::array<QVector3D, 2> handles;
+    std::array<QVector3D, 2> bladeTips;
+    const double handleUpM = kPinUpM + (kPinUpM + 0.04 - pose.bladeLiftM) * kInboardM / kOutboardM;
+    for (int oar = 0; oar < 2; ++oar) {
+        const double sideSign = oar == 0 ? -1.0 : 1.0;
+        const QVector3D pin = at(0.0, sideSign * kPinAcrossM, kPinUpM);
+        const double inward = std::cos(pose.sweepRad);
+        const double sternward = std::sin(pose.sweepRad);
+        const QVector3D handle = at(-sternward * kInboardM, sideSign * (kPinAcrossM - inward * kInboardM), handleUpM);
+        const QVector3D throughPin = (pin - handle).normalized();
+        const QVector3D blade = pin + throughPin * static_cast<float>(kOutboardM);
+        handles.at(static_cast<std::size_t>(oar)) = handle;
+        bladeTips.at(static_cast<std::size_t>(oar)) = blade;
+        mesh.tube(handle - throughPin * 0.02f, blade - throughPin * 0.45f, 0.017, 0.014, oarShaft, near ? 6 : 3);
+        mesh.tube(handle - throughPin * 0.03f, handle + throughPin * 0.14f, 0.021, 0.021, QColor(0x5a, 0x4a, 0x3a), near ? 6 : 3);
+        // The blade: a flat spoon, its face to the stern when square.
+        const QVector3D squareFace = QVector3D::crossProduct(throughPin, up).normalized();
+        const QVector3D flatAcross = QVector3D::crossProduct(throughPin, squareFace).normalized();
+        const auto feather = static_cast<float>(pose.featherShare);
+        const QVector3D bladeUp = (up * (1.0f - feather) + squareFace * feather).normalized();
+        const QVector3D halfHeight = (bladeUp - throughPin * QVector3D::dotProduct(bladeUp, throughPin)).normalized() * 0.1f;
+        const QVector3D neck = blade - throughPin * 0.45f;
+        const QVector3D tip = blade;
+        const QVector3D a = neck - halfHeight * 0.35f, b = neck + halfHeight * 0.35f;
+        const QVector3D c = tip + halfHeight, d = tip - halfHeight * 0.9f;
+        const QVector3D inside = (neck + tip) / 2.0f + flatAcross * 0.05f;
+        mesh.triangle(a, b, c, inside, boat.blades);
+        mesh.triangle(a, c, d, inside, boat.blades);
+        const QVector3D otherInside = (neck + tip) / 2.0f - flatAcross * 0.05f;
+        mesh.triangle(a, c, b, otherInside, boat.blades.darker(115));
+        mesh.triangle(a, d, c, otherInside, boat.blades.darker(115));
+    }
+
+    // The rower, facing the stern: the seat runs from over the pins (the
+    // catch) towards the bow (the finish), the feet on the stretcher.
+    constexpr double kSeatUpM = 0.17;
+    const double seatAlongM = 0.12 + 0.6 * pose.seatShare;
+    const QVector3D hips = at(seatAlongM, 0.0, kSeatUpM + 0.09);
+    const QVector3D backward = -forward;   // the way the rower faces
+    const QVector3D trunkUp = (up * static_cast<float>(std::cos(pose.leanRad)) + backward * static_cast<float>(std::sin(pose.leanRad))).normalized();
+    const QVector3D shoulders = hips + trunkUp * 0.52f;
+    const QVector3D head = shoulders + trunkUp * 0.2f + backward * 0.03f;
+    mesh.tube(at(seatAlongM, 0.0, kSeatUpM - 0.03), at(seatAlongM, 0.0, kSeatUpM + 0.01), 0.14, 0.14, rigger, near ? 8 : 4);
+    mesh.ovalTube(hips, shoulders, 0.15, 0.19, right, 0.62, look.jersey, near ? 10 : 6);
+    if (kit.band)
+        mesh.ovalTube(hips + trunkUp * 0.2f, hips + trunkUp * 0.3f, 0.162, 0.172, right, 0.66, *kit.band, near ? 10 : 6);
+    mesh.ball(head, 0.105, skin, trunkUp, 1.1, near);
+    // A cap on the head, not a helmet: in the kit's second colour, or white.
+    mesh.ball(head + trunkUp * 0.04f, 0.1, kit.band.value_or(kit.helmet), trunkUp, 0.75, near);
+    for (int limb = 0; limb < 2; ++limb) {
+        const double sideSign = limb == 0 ? -1.0 : 1.0;
+        const QVector3D sideways = right * static_cast<float>(sideSign);
+        // Legs: hip to the foot on the stretcher, the knee rising as the seat comes forward.
+        const QVector3D hip = hips + sideways * 0.1f - trunkUp * 0.03f;
+        const QVector3D foot = at(-0.62, sideSign * 0.1, kDeckM + 0.05);
+        const QVector3D knee = limbJoint(hip, foot, 0.45, 0.46, up + sideways * 0.15f);
+        mesh.tube(hip, knee, 0.075, 0.06, kit.shorts, sides);
+        mesh.tube(knee, foot, 0.055, 0.04, skin, sides);
+        mesh.tube(foot, foot + backward * 0.2f, 0.04, 0.04, kit.socks, sides);
+        // Arms: shoulder to the handle, the elbow out and down.
+        const QVector3D shoulder = shoulders + sideways * 0.18f - trunkUp * 0.04f;
+        const QVector3D hand = handles.at(static_cast<std::size_t>(limb)) + forward * 0.0f;
+        const QVector3D elbow = limbJoint(shoulder, hand, 0.3, 0.3, sideways * 0.6f - up + forward * 0.3f);
+        const QColor sleeve = kit.sleeves.value_or(look.jersey);
+        mesh.tube(shoulder, elbow, 0.05, 0.042, sleeve, sides);
+        mesh.tube(elbow, hand, 0.04, 0.032, skin, sides);
+        mesh.ball(hand, 0.04, skin, up, 1.0, false);
+    }
+
+    // On the water: the shade under the hull, the wake opening behind it,
+    // and the puddles the blades left, drifting back as the boat runs on.
+    if (!look.ghost) {
+        QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
+        RiderMesh water(shade, opacity);
+        constexpr double kOnWaterM = 0.02;
+        contactShade(water, at(0.0, 0.0, kOnWaterM), forward, right, kHalfLengthM * 0.9, kHalfBeamM * 1.6, 50);
+        const double wake = std::clamp(speedMps / 5.0, 0.0, 1.0);
+        if (wake > 0.05) {
+            const QColor foam(255, 255, 255, static_cast<int>(70 * wake));
+            for (const double sideSign : {-1.0, 1.0})
+                for (int piece = 0; piece < 6; ++piece) {
+                    const double fromM = kHalfLengthM - 0.3 - piece * 2.5;
+                    const double toM = fromM - 2.5;
+                    auto spread = [&](double alongM) { return kHalfBeamM + (kHalfLengthM - alongM) * 0.17; };
+                    const QColor fading(255, 255, 255, static_cast<int>(foam.alpha() * (1.0 - piece / 6.0)));
+                    const QVector3D a = at(fromM, sideSign * spread(fromM), kOnWaterM), b = at(toM, sideSign * spread(toM), kOnWaterM);
+                    const QVector3D c = at(toM, sideSign * (spread(toM) + 0.12), kOnWaterM);
+                    const QVector3D d = at(fromM, sideSign * (spread(fromM) + 0.08), kOnWaterM);
+                    water.flat(a, b, c, fading);
+                    water.flat(a, c, d, fading);
+                }
+        }
+        // A puddle where each blade came out, the last three strokes.
+        const double periodSec = 60.0 / std::max(strokeRateSpm, 10.0);
+        const double driveShare = std::clamp(0.85 / periodSec, 0.3, 0.5);
+        const double cycle = look.pedalPhase / (2.0 * M_PI) - std::floor(look.pedalPhase / (2.0 * M_PI));
+        const double sinceFinishSec = (cycle >= driveShare ? cycle - driveShare : cycle + 1.0 - driveShare) * periodSec;
+        if (strokeRateSpm > 0.0 && speedMps > 0.3)
+            for (int stroke = 0; stroke < 3; ++stroke) {
+                const double ageSec = sinceFinishSec + stroke * periodSec;
+                const double backM = speedMps * ageSec;
+                const double fade = 1.0 - ageSec / (3.2 * periodSec);
+                if (fade <= 0.0)
+                    continue;
+                const double finishAlongM = std::sin(kFinishSweepRad) * kOutboardM;
+                for (const double sideSign : {-1.0, 1.0}) {
+                    const QVector3D centre = at(finishAlongM - backM, sideSign * (kPinAcrossM + std::cos(kFinishSweepRad) * kOutboardM), kOnWaterM);
+                    const double radius = 0.22 + 0.12 * (ageSec / periodSec);
+                    const QColor swirl(255, 255, 255, static_cast<int>(60 * fade));
+                    for (int step = 0; step < 12; ++step) {
+                        const double from = step * 2.0 * M_PI / 12.0, to = (step + 1) * 2.0 * M_PI / 12.0;
+                        auto ringAt = [&](double angle, double scale) {
+                            return centre + forward * static_cast<float>(std::cos(angle) * radius * scale)
+                                + right * static_cast<float>(std::sin(angle) * radius * 0.8 * scale);
+                        };
+                        water.flat(ringAt(from, 0.8), ringAt(from, 1.0), ringAt(to, 1.0), swirl);
+                        water.flat(ringAt(from, 0.8), ringAt(to, 1.0), ringAt(to, 0.8), swirl);
+                    }
+                }
+            }
+    }
+
+    RiderMarks marks;
+    marks.backCentre = (hips + shoulders) / 2.0f;
+    marks.backOut = forward;
+    marks.backUp = trunkUp;
+    marks.across = -right;
+    marks.headTop = head + trunkUp * 0.15f;
     return marks;
 }
 } // namespace
@@ -2674,6 +2970,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
     }
     m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
+    // On a rowing course the course is the water: nothing set along a road stands in it.
+    if (course.onWater())
+        m_gpuProps.removeIf([land](const GpuProp &prop) {
+            return land->coverAt(QPointF(prop.eastM, prop.northM)) == Cover::Water;
+        });
     return m_gpuTrees;
 }
 
@@ -2910,6 +3211,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         }
     }
 
+    // On water the course is the lake itself: no road, verges or barriers;
+    // a rowing basin lies sheltered, a breeze barely ruffling it.
+    if (course.onWater()) {
+        constexpr double kShelteredWind = 0.2;
+        frame.windStrength = kShelteredWind;
+        return frame;
+    }
     const RaceScenery::Surroundings *land = course.surroundings();
     auto heading = [&](double distance) {
         const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
@@ -3601,10 +3909,45 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                           .arg(climb.grade * 100.0, 0, 'f', 1), kSprint});
         banners.append({climb.endM(), tr("TOP"), kSprint});
     }
+    // On water the lanes the boats race in, side by side: their outer edges.
+    double lanesLeftM = 0.0;
+    double lanesRightM = 0.0;
+    if (course.onWater()) {
+        for (int slot = 0; slot < riders.size(); ++slot) {
+            lanesLeftM = std::min(lanesLeftM, RaceSimulation::laneLateralM(slot));
+            lanesRightM = std::max(lanesRightM, RaceSimulation::laneLateralM(slot));
+        }
+        lanesLeftM -= RaceSimulation::kLaneWidthM / 2.0;
+        lanesRightM += RaceSimulation::kLaneWidthM / 2.0;
+    }
     for (const Banner &banner : std::as_const(banners)) {
         if (banner.distance < yourDistance - kCameraBackM || banner.distance > yourDistance + kViewDistanceM
             || banner.distance > finishLine)
             continue;
+        if (course.onWater()) {
+            // A gantry over all the lanes, on a pontoon at each end.
+            constexpr double kClothLowM = 5.0;
+            constexpr double kClothHighM = 7.5;
+            RiderMesh posts(m_gpuRiders, 1.0);
+            for (const double lateral : {lanesLeftM, lanesRightM}) {
+                posts.tube(world(banner.distance, lateral, -0.2), world(banner.distance, lateral, kClothHighM + 0.1), 0.15, 0.15,
+                           QColor(0xdd, 0xdd, 0xdd), 8);
+                posts.tube(world(banner.distance, lateral, -0.1), world(banner.distance, lateral, 0.25), 1.2, 1.2,
+                           QColor(0x8a, 0x8e, 0x94), 8);
+            }
+            const double widthM = lanesRightM - lanesLeftM;
+            const QString key = QStringLiteral("gantry|%1|%2|%3").arg(banner.text, banner.colour.name()).arg(qRound(widthM));
+            m_gpuPanels.append({{world(banner.distance, lanesLeftM, kClothLowM), world(banner.distance, lanesRightM, kClothLowM),
+                                 world(banner.distance, lanesRightM, kClothHighM), world(banner.distance, lanesLeftM, kClothHighM)},
+                                key, QSizeF(widthM, kClothHighM - kClothLowM),
+                                [banner, bannerFont = font()](QPainter &face, const QRectF &box) {
+                                    face.fillRect(box, banner.colour);
+                                    const QSizeF words(box.width() * 0.5, box.height() * 0.62);
+                                    drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
+                                                   banner.text, bannerFont, true, Qt::white);
+                                }});
+            continue;
+        }
         const double postLateral = kRoadHalfWidthM + 0.4;
         // Posts and a cloth across the road.
         RiderMesh posts(m_gpuRiders, 1.0);
@@ -3621,6 +3964,30 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                 drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
                                                banner.text, bannerFont, true, Qt::white);
                             }});
+    }
+
+    // Buoys between the lanes every 12.5 m, white, and red over the last 250 m.
+    if (course.onWater()) {
+        constexpr double kBuoySpacingM = 12.5;
+        constexpr double kBuoysAheadM = 320.0;
+        constexpr double kFinalStretchM = 250.0;
+        RiderMesh buoys(m_gpuRiders, 1.0);
+        const double from = std::max(0.0, yourDistance - kCameraBackM - 10.0);
+        const double to = std::min(finishLine, yourDistance + kBuoysAheadM);
+        for (auto slot = static_cast<qint64>(std::ceil(from / kBuoySpacingM)); static_cast<double>(slot) * kBuoySpacingM <= to; ++slot) {
+            const double distance = static_cast<double>(slot) * kBuoySpacingM;
+            const QColor colour = distance > finishLine - kFinalStretchM ? QColor(0xe0, 0x3a, 0x2c) : QColor(0xf4, 0xf2, 0xea);
+            const int lines = static_cast<int>(std::lround((lanesRightM - lanesLeftM) / RaceSimulation::kLaneWidthM));
+            for (int line = 0; line <= lines; ++line) {
+                const double lateral = lanesLeftM + line * RaceSimulation::kLaneWidthM;
+                const QVector3D buoy = world(distance, lateral, 0.04);
+                const float fromEyeM = (buoy - eye).length();
+                if (fromEyeM < 70.0f)
+                    buoys.ball(buoy, 0.14, colour, QVector3D(0, 1, 0), 0.8, fromEyeM < 25.0f);
+                else
+                    buoys.tube(buoy - QVector3D(0, 0.06f, 0), buoy + QVector3D(0, 0.12f, 0), 0.16, 0.05, colour, 3, false);
+            }
+        }
     }
 
     // Fans at the roadside: a crowd at the finish and at the top of each climb,
@@ -3995,6 +4362,41 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
                                             static_cast<float>(-along.y())).normalized();
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
+        if (course.onWater()) {
+            RiderLook look;
+            look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamJersey(index);
+            look.number = positionOf.at(index);
+            look.rider = index;
+            look.you = rider.isYou;
+            // Your rower's stroke rate; without one (and for the bots) the
+            // rate a rower holds at that power.
+            const bool pulling = rider.powerW > 0.0 && rider.speedMps > 0.3 && !rider.finishTimeSec;
+            const double strokeRateSpm = rider.isYou && m_cadenceRpm > 0 ? m_cadenceRpm
+                : pulling ? std::clamp(17.0 + 3.0 * rider.powerW / std::max(40.0, rider.riderKg), 18.0, 36.0)
+                          : 0.0;
+            double &phase = m_pedalPhases[index];
+            if (rider.isYou && m_cadenceRpm > 0)
+                phase = -m_yourPedalPhase / (2.0 * M_PI);
+            else if (strokeRateSpm > 0.0)
+                phase = std::fmod(phase + strokeRateSpm / 60.0 * pedalStepSec, 1.0);
+            look.pedalPhase = (phase + (rider.isYou ? 0.0 : scatter(index, 62))) * 2.0 * M_PI;
+            const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
+            if (index == 0) {
+                yourFeet = groundOnScreen->first;
+                yourPxPerM = pxPerM;
+            }
+            const double nearCamera = std::clamp((groundOnScreen->second - 3.0) / 3.0, 0.0, 1.0);
+            if (!rider.isYou && nearCamera <= 0.0)
+                continue;
+            const double opacity = rider.isYou ? 1.0 : nearCamera;
+            const RiderMarks marks = buildBoat(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward, right, look,
+                                               strokeRateSpm, rider.speedMps, opacity, pxPerM > 25.0, &m_gpuShadows, eye,
+                                               pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
+            constexpr double kBoatNameRangeM = 80.0;
+            if (!rider.isYou && std::abs(gapM(index)) <= kBoatNameRangeM && pxPerM >= 4.0)
+                tagPanel(marks.headTop, pxPerM, rider.name, false);
+            continue;
+        }
         RiderLook look;
         look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamJersey(index);
         look.number = positionOf.at(index);

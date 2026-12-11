@@ -149,6 +149,7 @@
         <file alias="mont-ventoux.json">resources/courses/mont-ventoux.json</file>
         <file alias="mont-royal.json">resources/courses/mont-royal.json</file>
         <file alias="milan-sanremo.json">resources/courses/milan-sanremo.json</file>
+        <file alias="montreal-olympic-basin.json">resources/courses/montreal-olympic-basin.json</file>
     </qresource>
     <qresource prefix="/fonts">
         <file>resources/fonts/Inter-Regular.ttf</file>

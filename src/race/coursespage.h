@@ -34,6 +34,8 @@ public:
 
     /// The rider's profile: sets the estimated times and the bots' level.
     void setProfile(int ftpWatts, double weightKg, double bikeKg, double cda);
+    /// Rowing mode lists the courses on water, cycling the roads; each keeps its own field size.
+    void setSport(RaceCourse::Sport sport);
     /// Your time riding \a course alone at \a watts.
     static double estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda);
     /// The bots as the page has them set.
@@ -57,8 +59,12 @@ private:
     void setLaps(QTreeWidgetItem *item, int laps);
 
     void showWorkoutChoice();
+    /// Shows the courses of the sport that match the search.
+    void filterCourses();
 
     QVector<RaceCourse> m_courses;
+    RaceCourse::Sport m_sport = RaceCourse::Sport::Cycling;
+    QLabel *m_intro = nullptr;
     QComboBox *m_workout = nullptr;
     class QToolButton *m_clearWorkout = nullptr;
     QLabel *m_workoutNote = nullptr;

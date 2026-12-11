@@ -206,6 +206,8 @@ inline const SettingKey<QVariantMap>   UploadedResults {"concept2/uploaded_resul
 namespace Courses {
 /// The bot field last chosen on the Courses page.
 inline constexpr SettingKey<int>    Bots          {"courses/bots",            20};
+/// The boats beside you on a rowing course (one a lane).
+inline constexpr SettingKey<int>    BoatsOnWater  {"courses/boats_on_water",  5};
 inline constexpr SettingKey<double> MinWattsPerKg {"courses/min_watts_per_kg", 1.0};
 inline constexpr SettingKey<double> MaxWattsPerKg {"courses/max_watts_per_kg", 3.0};
 inline constexpr SettingKey<bool>   BotsFollowWorkout {"courses/bots_follow_workout", false};

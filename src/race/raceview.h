@@ -223,6 +223,7 @@ public:
         QColor cloudTop;
         QColor cloudUnder;
         QVector4D weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
+        double windStrength = 1.0;  // how hard the wind blows (0..1): grass, trees and the water's foam
         std::array<QVector4D, kClouds> clouds{};
         std::array<QVector4D, kClouds * 6> puffs{};
         QVector<GpuVertex> road;    // triangles
@@ -473,6 +474,7 @@ private:
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
     void paintNowPanel(QPainter &painter, const QRectF &mapArea) const;
+    void paintBoatGapLine(QPainter &painter, const QRectF &card) const;
     void paintStandings(QPainter &painter, const QRectF &area) const;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;

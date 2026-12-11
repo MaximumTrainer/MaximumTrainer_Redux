@@ -429,6 +429,74 @@ void Surroundings::keepRoadDry(const QVector<QPointF> &road)
     });
 }
 
+void Surroundings::stillWater(const QVector<QPointF> &route, double levelM)
+{
+    const Grid &grid = m_roadside;
+    if (m_roadsideCover.isEmpty() || grid.cols < 1)
+        return;
+    const auto water = static_cast<quint8>(Cover::Water);
+    auto cellOf = [&grid](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
+    QVector<bool> still(m_roadsideCover.size(), false);
+    QVector<QPoint> todo;
+    for (const QPointF &point : route) {
+        const int col = static_cast<int>(std::floor((point.x() - grid.x0) / grid.step));
+        const int row = static_cast<int>(std::floor((point.y() - grid.y0) / grid.step));
+        if (col >= 0 && row >= 0 && col < grid.cols && row < grid.rows && m_roadsideCover.at(cellOf(col, row)) == water
+            && !still.at(cellOf(col, row))) {
+            still[cellOf(col, row)] = true;
+            todo.append(QPoint(col, row));
+        }
+    }
+    const std::array<QPoint, 4> kSides{QPoint(-1, 0), QPoint(1, 0), QPoint(0, -1), QPoint(0, 1)};
+    while (!todo.isEmpty()) {
+        const QPoint cell = todo.takeLast();
+        for (const QPoint &side : kSides) {
+            const QPoint next = cell + side;
+            if (next.x() < 0 || next.y() < 0 || next.x() >= grid.cols || next.y() >= grid.rows)
+                continue;
+            const qsizetype at = cellOf(next.x(), next.y());
+            if (still.at(at) || m_roadsideCover.at(at) != water)
+                continue;
+            still[at] = true;
+            todo.append(next);
+        }
+    }
+    const auto level = static_cast<float>(levelM);
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype at = cellOf(col, row);
+            if (still.at(at)) {
+                m_roadsideHeights[at] = level;
+                continue;
+            }
+            // The bank's first cell a lip just over the water (a basin's
+            // edge): higher, the ground sampled between the cells would
+            // slope up out of the water well before the shore.
+            constexpr float kLipM = 0.3f;
+            for (const QPoint &side : kSides) {
+                const int nextCol = col + side.x(), nextRow = row + side.y();
+                if (nextCol >= 0 && nextRow >= 0 && nextCol < grid.cols && nextRow < grid.rows && still.at(cellOf(nextCol, nextRow))) {
+                    m_roadsideHeights[at] = level + kLipM;
+                    break;
+                }
+            }
+        }
+    // The coarse ground under the same water, where the fine grid has it.
+    for (int row = 0; row < m_terrain.rows; ++row)
+        for (int col = 0; col < m_terrain.cols; ++col) {
+            const QPointF middle(m_terrain.x0 + (col + 0.5) * m_terrain.step, m_terrain.y0 + (row + 0.5) * m_terrain.step);
+            if (!grid.contains(middle))
+                continue;
+            const int fineCol = std::clamp(static_cast<int>((middle.x() - grid.x0) / grid.step), 0, grid.cols - 1);
+            const int fineRow = std::clamp(static_cast<int>((middle.y() - grid.y0) / grid.step), 0, grid.rows - 1);
+            if (still.at(cellOf(fineCol, fineRow)))
+                m_heights[static_cast<qsizetype>(row) * m_terrain.cols + col] = level;
+        }
+    m_light = lightOf(m_heights, m_terrain);
+    m_roadsideLight = lightOf(m_roadsideHeights, grid);
+    bakeColours();
+}
+
 void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
 {
     // Pulls the four cells under each road point towards it, a few passes:

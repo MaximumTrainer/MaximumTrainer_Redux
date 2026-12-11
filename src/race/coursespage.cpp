@@ -81,6 +81,10 @@ QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
         low = std::min(low, point.elevationM);
         high = std::max(high, point.elevationM);
     }
+    if (course.onWater()) {
+        CoursePreview::paintWater(painter, QRectF(QPointF(0, kProfileThumb.height() * 0.4), QSizeF(kProfileThumb.width(), kProfileThumb.height() * 0.6 - 2)));
+        return pixmap;
+    }
     const double span = std::max(60.0, high - low);
     const double lap = course.lapDistanceM();
     constexpr int kBands = 50;
@@ -235,8 +239,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     title->setFont(titleFont);
     layout->addWidget(title);
 
-    auto *intro = new QLabel(tr("Ride a real road against bots."), this);
-    layout->addWidget(intro);
+    m_intro = new QLabel(tr("Ride a real road against bots."), this);
+    layout->addWidget(m_intro);
 
     // A workout to ride on the course: the workout sets the trainer (ERG).
     auto *workoutRow = new QHBoxLayout();
@@ -467,17 +471,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         if (m_minWattsPerKg->value() > value) m_minWattsPerKg->setValue(value);
     });
 
-    connect(m_search, &QLineEdit::textChanged, this, [this](const QString &text) {
-        const QString needle = text.trimmed();
-        for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
-            QTreeWidgetItem *item = m_courseList->topLevelItem(row);
-            const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-            const bool match = needle.isEmpty()
-                || course.name().contains(needle, Qt::CaseInsensitive)
-                || course.place().contains(needle, Qt::CaseInsensitive);
-            item->setHidden(!match);
-        }
-    });
+    connect(m_search, &QLineEdit::textChanged, this, [this]() { filterCourses(); });
     // Double-click or Enter starts the course.
     connect(m_courseList, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
         const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
@@ -486,13 +480,52 @@ CoursesPage::CoursesPage(QWidget *parent)
         const RaceBot::FieldSettings bots = fieldSettings();
         QSettings settings;
         AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
-        AppSettings::write(settings, SettingKeys::Courses::Bots, m_botCount->value());
+        AppSettings::write(settings, m_sport == RaceCourse::Sport::Rowing ? SettingKeys::Courses::BoatsOnWater : SettingKeys::Courses::Bots,
+                           m_botCount->value());
         AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
         AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
         AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
         AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
         emit rideRequested(m_courses.at(row), bots);
     });
+    filterCourses();
+}
+
+void CoursesPage::setSport(RaceCourse::Sport sport)
+{
+    const bool rowing = sport == RaceCourse::Sport::Rowing;
+    const bool changed = sport != m_sport;
+    m_sport = sport;
+    m_intro->setText(rowing ? tr("Row a real course against other boats.") : tr("Ride a real road against bots."));
+    m_workout->setItemText(0, rowing ? tr("None - row the course") : tr("None - ride the course"));
+    if (changed) {
+        const QSignalBlocker quiet(m_botCount);
+        const QSettings settings;
+        m_botCount->setMaximum(rowing ? RaceSimulation::kMaxLanes - 1 : RaceBot::kMaxBots);
+        m_botCount->setValue(rowing ? AppSettings::read(settings, SettingKeys::Courses::BoatsOnWater)
+                                    : AppSettings::read(settings, SettingKeys::Courses::Bots));
+        setProfile(m_ftpWatts, m_weightKg, m_bikeKg, m_cda);
+    }
+    filterCourses();
+}
+
+void CoursesPage::filterCourses()
+{
+    const QString needle = m_search->text().trimmed();
+    QTreeWidgetItem *firstShown = nullptr;
+    for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
+        QTreeWidgetItem *item = m_courseList->topLevelItem(row);
+        const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
+        const bool match = course.sport() == m_sport
+            && (needle.isEmpty() || course.name().contains(needle, Qt::CaseInsensitive)
+                || course.place().contains(needle, Qt::CaseInsensitive));
+        item->setHidden(!match);
+        if (match && !firstShown)
+            firstShown = item;
+    }
+    QTreeWidgetItem *current = m_courseList->currentItem();
+    if ((!current || current->isHidden()) && firstShown)
+        m_courseList->setCurrentItem(firstShown);
 }
 
 double CoursesPage::yourWattsPerKg() const
@@ -539,9 +572,11 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
     if (m_field)
         showField();
     const double watts = kEstimateShareOfFtp * ftpWatts;
-    const QString how = tr("Your time riding alone at 70 % of your FTP (%1 W), with your weight (%2 kg) and "
-                           "your bike. Bots and drafting are not counted.")
-                            .arg(qRound(watts)).arg(weightKg, 0, 'f', 1);
+    const QString how = m_sport == RaceCourse::Sport::Rowing
+        ? tr("Your time rowing alone at 70 % of your FTP (%1 W) in a single scull.").arg(qRound(watts))
+        : tr("Your time riding alone at 70 % of your FTP (%1 W), with your weight (%2 kg) and "
+             "your bike. Bots and drafting are not counted.")
+              .arg(qRound(watts)).arg(weightKg, 0, 'f', 1);
     m_courseList->headerItem()->setToolTip(TimeColumn, how);
     showBests();
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {

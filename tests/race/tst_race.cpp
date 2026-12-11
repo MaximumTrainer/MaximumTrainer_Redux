@@ -8,6 +8,7 @@
 #include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
+#include "rowingphysics.h"
 #include "raceghost.h"
 #include "courserecords.h"
 #include "courseridesummary.h"
@@ -143,6 +144,9 @@ private slots:
     void lightRider_atTheSameWattsPerKg_holdsAHeavyWheelOnTheFlat();
     void gears_easyEndHasManySmallSteps();
     void gears_climbingMakesTheSameGearHarder();
+    void rowing_paceMatchesAConcept2Monitor();
+    void rowing_basinIsFlatWaterWideEnoughForTheLanes();
+    void rowing_boatsKeepTheirLanesWithNoDraft();
 };
 
 void TstRace::bundledCourses_loadWithSaneShape_data()
@@ -2049,3 +2053,86 @@ void TstRace::race_recordsYourTrackAndClimbTimes()
 
 QTEST_GUILESS_MAIN(TstRace)
 #include "tst_race.moc"
+
+// A boat's pace is the pace the rower's Concept2 shows for the same watts
+// (P = 2.80 v^3): 2:00 /500m at about 203 W.
+void TstRace::rowing_paceMatchesAConcept2Monitor()
+{
+    QVERIFY(std::abs(RowingPhysics::paceSecPer500(RowingPhysics::steadySpeed(202.5)) - 120.0) < 0.5);
+    QCOMPARE(RowingPhysics::paceSecPer500(0.0), 0.0);
+    double speed = 0.0;
+    for (int tick = 0; tick < 3000; ++tick)
+        speed = RowingPhysics::stepSpeed(speed, 202.5, 75.0 + RowingPhysics::kSingleScullKg, 0.1);
+    QVERIFY2(std::abs(speed - RowingPhysics::steadySpeed(202.5)) < 0.01, qPrintable(QString::number(speed)));
+    // The watts behind a step give that step back.
+    const double next = RowingPhysics::stepSpeed(3.0, 300.0, 89.0, 0.5);
+    QVERIFY(std::abs(RowingPhysics::powerForStep(3.0, next, 89.0, 0.5) - 300.0) < 1.0);
+    // Without power the boat glides on, slowing.
+    const double gliding = RowingPhysics::stepSpeed(4.0, 0.0, 89.0, 1.0);
+    QVERIFY(gliding > 3.0 && gliding < 4.0);
+}
+
+// The Olympic Basin: a 2 km rowing course, all on the water, at one level,
+// with room for every lane between its banks.
+void TstRace::rowing_basinIsFlatWaterWideEnoughForTheLanes()
+{
+    const RaceCourse basin = loadCourse(QStringLiteral("montreal-olympic-basin"));
+    QCOMPARE(basin.sport(), RaceCourse::Sport::Rowing);
+    QVERIFY(basin.onWater());
+    QVERIFY(!basin.isLoop());
+    QVERIFY(std::abs(basin.totalDistanceM() - 2000.0) < 10.0);
+    QVERIFY(loadCourse(QStringLiteral("mont-royal")).sport() == RaceCourse::Sport::Cycling);
+    const RaceScenery::Surroundings *land = basin.surroundings();
+    QVERIFY(land);
+    const double level = basin.points().constFirst().elevationM;
+    const double outerLaneM = (RaceSimulation::kMaxLanes / 2) * RaceSimulation::kLaneWidthM + RaceSimulation::kLaneWidthM / 2.0;
+    // The scenery's map: metres east and north of the first point.
+    const RaceCourse::Point &origin = basin.points().constFirst();
+    auto toMap = [&origin](const RaceCourse::Point &point) {
+        return QPointF((point.longitude - origin.longitude) * 111320.0 * std::cos(qDegreesToRadians(origin.latitude)),
+                       (point.latitude - origin.latitude) * 110540.0);
+    };
+    const QPointF along = toMap(basin.points().constLast()) / std::hypot(toMap(basin.points().constLast()).x(), toMap(basin.points().constLast()).y());
+    const QPointF right(along.y(), -along.x());
+    for (const RaceCourse::Point &point : basin.points()) {
+        QCOMPARE(point.elevationM, level);
+        for (const double lateral : {-outerLaneM, 0.0, outerLaneM}) {
+            const QPointF probe = toMap(point) + right * lateral;
+            QVERIFY2(land->coverAt(probe) == RaceScenery::Cover::Water,
+                     qPrintable(QStringLiteral("dry at %1 m, %2 m across").arg(point.distanceM).arg(lateral)));
+            // The outer boats' water is the course's level (its edge may meet the bank's slope).
+            const double outerBoatM = outerLaneM - RaceSimulation::kLaneWidthM / 2.0;
+            const QPointF boat = toMap(point) + right * std::clamp(lateral, -outerBoatM, outerBoatM);
+            QVERIFY2(std::abs(land->heightAt(boat) - level) < 0.2, qPrintable(QStringLiteral("%1 m at %2, %3 across").arg(land->heightAt(boat)).arg(point.distanceM).arg(lateral)));
+        }
+    }
+}
+
+// On water each boat rows its own lane from the line: nobody shelters
+// anybody, nobody steers, and equal boats at equal watts finish together.
+void TstRace::rowing_boatsKeepTheirLanesWithNoDraft()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("montreal-olympic-basin")), QStringLiteral("You"), 75.0, 8.0, 0.3);
+    for (int bot = 0; bot < RaceSimulation::maxBots(race.course()); ++bot)
+        race.addBot(RaceBot(QStringLiteral("Bot %1").arg(bot), 3.0, 75.0, static_cast<quint32>(bot)));
+    QCOMPARE(race.riders().size(), RaceSimulation::kMaxLanes);
+    QVector<double> lanes;
+    for (const RaceSimulation::Rider &boat : race.riders()) {
+        QCOMPARE(boat.distanceM, 0.0);
+        QVERIFY(!lanes.contains(boat.lateralM));
+        lanes.append(boat.lateralM);
+    }
+    QCOMPARE(race.you().lateralM, 0.0);
+    QCOMPARE(race.you().massKg, 75.0 + RowingPhysics::kSingleScullKg);
+    race.setYourPower(225.0);
+    for (int tick = 0; tick < 1200; ++tick) {
+        race.step(0.25);
+        for (int index = 0; index < race.riders().size(); ++index) {
+            const RaceSimulation::Rider &boat = race.riders().at(index);
+            QCOMPARE(boat.draftReduction, 0.0);
+            QCOMPARE(boat.lateralM, lanes.at(index));
+        }
+    }
+    // 300 s at 225 W: about 2:00 /500m from a standing start, well short of 2 km.
+    QVERIFY2(race.you().distanceM > 1150.0 && race.you().distanceM < 1300.0, qPrintable(QString::number(race.you().distanceM)));
+}

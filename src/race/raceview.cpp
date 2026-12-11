@@ -1,4 +1,5 @@
 #include "raceview.h"
+#include "rowingphysics.h"
 
 #include "apptheme.h"
 
@@ -940,12 +941,20 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     // The workout card shows the target when there is one.
     const QString powerSub = m_targetWatts > 0 && !m_workout ? tr("Target %1 W").arg(m_targetWatts)
                                                : tr("%1 W/kg").arg(wattsPerKg, 0, 'f', 1);
+    const bool rowing = m_race->course().onWater();
+    // On water: the stroke rate and the split, as a rower's monitor shows them.
+    const double paceSec = RowingPhysics::paceSecPer500(you.speedMps);
+    const QString pace = paceSec > 0.0 && paceSec < 600.0
+        ? QStringLiteral("%1:%2").arg(static_cast<int>(paceSec) / 60).arg(static_cast<int>(paceSec) % 60, 2, 10, QLatin1Char('0'))
+        : QStringLiteral("-");
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
          powerSub, sprinting(0) ? kSprint : text},
-        {tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
+        rowing ? Cell{tr("STROKE RATE"), orDash(m_cadenceRpm), tr("spm"), text, QString(), text}
+               : Cell{tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
         {tr("HEART RATE"), orDash(m_heartRateBpm), tr("bpm"), text, QString(), text},
-        {tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
+        rowing ? Cell{tr("PACE"), pace, tr("/500m"), text, QString(), text}
+               : Cell{tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
     };
     QFont labelFont = font();
     labelFont.setPointSizeF(font().pointSizeF() * 0.95);
@@ -1002,7 +1011,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
                              Qt::AlignLeft | Qt::AlignVCenter, cell.unit);
         }
         double subTop = valueBox.bottom();
-        if (index == 1)
+        if (index == 1 && !rowing)
             paintGearButtons(painter, QPointF(box.center().x(), valueBox.bottom() + 6));
         if (index == 0 && !m_zoneSeconds.isEmpty()) {
             const double barWidth = std::min(120.0, box.width() - 24);
@@ -1017,6 +1026,10 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         }
     }
 
+    if (rowing) {
+        paintBoatGapLine(painter, card);
+        return;
+    }
     // Eased in and out so a wheel changing, or a moment out of the wind, does
     // not flicker the line.
     const double draftSaving = you.draftingBehind >= 0 && !m_race->youFinished() ? you.powerSaving : 0.0;
@@ -1054,6 +1067,36 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
                          : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
                                         : tr("Next wheel %1 m ahead \u00b7 close the gap to draft").arg(qRound(gapM(nearest))));
     }
+}
+
+// No draft between lanes: the line says how far the boat nearest you is.
+void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
+{
+    QFont lineFont = font();
+    lineFont.setPointSizeF(font().pointSizeF() * 1.3);
+    painter.setFont(lineFont);
+    painter.setPen(palette().color(QPalette::PlaceholderText));
+    const QRectF lineCell(card.left() + 18, card.bottom() - 38, card.width() - 36, 30);
+    const double toGoM = std::max(0.0, m_race->finishLineM() - m_race->you().distanceM);
+    int ahead = -1;
+    int behind = -1;
+    for (int index = 1; index < m_race->riders().size(); ++index) {
+        const double gap = gapM(index);
+        if (gap >= 0.0 && (ahead < 0 || gap < gapM(ahead)))
+            ahead = index;
+        else if (gap < 0.0 && (behind < 0 || gap > gapM(behind)))
+            behind = index;
+    }
+    const QString toGo = tr("%1 m to go").arg(qRound(toGoM));
+    QString gap;
+    if (ahead >= 0 && gapM(ahead) < 0.5)
+        gap = tr("Level with %1").arg(m_race->riders().at(ahead).name);
+    else if (ahead >= 0)
+        gap = tr("%1 m behind %2").arg(qRound(gapM(ahead))).arg(m_race->riders().at(ahead).name);
+    else if (behind >= 0)
+        gap = tr("Leading by %1 m").arg(qRound(-gapM(behind)));
+    painter.drawText(lineCell, Qt::AlignHCenter | Qt::AlignVCenter,
+                     gap.isEmpty() ? toGo : gap + QStringLiteral(" \u00b7 ") + toGo);
 }
 
 void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
@@ -1439,7 +1482,9 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     painter.setPen(QPen(cardColour, 1.5));
     painter.drawEllipse(QPointF(toX(yourDistance), toY(course.elevationAt(yourDistance)) - 2), 5.0, 5.0);
 
-    // Grade where you are, riding along your line.
+    // Grade where you are, riding along your line (on water there is none).
+    if (course.onWater())
+        return;
     const double grade = shownGrade(yourDistance);
     QFont tagFont = font();
     tagFont.setBold(true);

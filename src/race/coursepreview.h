@@ -21,6 +21,9 @@ public:
     /// \a climbBestSec: your best up each climb, by climb key.
     void setCourse(const RaceCourse &course, const QHash<QString, double> &climbBestSec);
     QSize sizeHint() const override { return {900, 210}; }
+    /// A course on water in place of its (flat) profile: the water with
+    /// its lane buoys, red over the last stretch.
+    static void paintWater(QPainter &painter, const QRectF &area);
 
 protected:
     void paintEvent(QPaintEvent *event) override;

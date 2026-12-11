@@ -1,5 +1,7 @@
 #include "racesimulation.h"
 
+#include "rowingphysics.h"
+
 #include "racephysics.h"
 
 #include <algorithm>
@@ -61,10 +63,10 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     you.name = std::move(yourName);
     you.isYou = true;
     you.riderKg = yourRiderKg;
-    you.massKg = yourRiderKg + yourBikeKg;
+    you.massKg = yourRiderKg + (m_course.onWater() ? RowingPhysics::kSingleScullKg : yourBikeKg);
     you.cda = RacePhysics::cdaForWeight(referenceCda, yourRiderKg);
-    you.distanceM = gridDistanceM(0);
-    you.lateralM = gridLateralM(0);
+    you.distanceM = startDistanceM(0);
+    you.lateralM = startLateralM(0);
     m_riders.append(you);
 }
 
@@ -120,15 +122,19 @@ void RaceSimulation::addBot(const RaceBot &bot)
     rider.isRival = bot.isRival();
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
-    rider.massKg = bot.massKg() + you().massKg - you().riderKg;
+    rider.massKg = bot.massKg() + (m_course.onWater() ? RowingPhysics::kSingleScullKg : you().massKg - you().riderKg);
     rider.cda = RacePhysics::cdaForWeight(m_referenceCda, bot.massKg());
     rider.powerW = bot.wattsPerKg() * bot.massKg();   // on the start line, before the first step
     const int slot = static_cast<int>(m_bots.size());
-    rider.distanceM = gridDistanceM(slot);
-    rider.lateralM = gridLateralM(slot);
-    const int yourSlot = (slot / kGridAcross + 1) * kGridAcross;
-    m_riders.first().distanceM = gridDistanceM(yourSlot);
-    m_riders.first().lateralM = gridLateralM(yourSlot);
+    // On water you keep the middle lane, the boats beside you either side.
+    const int botSlot = m_course.onWater() ? slot + 1 : slot;
+    rider.distanceM = startDistanceM(botSlot);
+    rider.lateralM = startLateralM(botSlot);
+    if (!m_course.onWater()) {
+        const int yourSlot = (slot / kGridAcross + 1) * kGridAcross;
+        m_riders.first().distanceM = gridDistanceM(yourSlot);
+        m_riders.first().lateralM = gridLateralM(yourSlot);
+    }
     m_riders.append(rider);
     m_bots.append(bot);
 }
@@ -160,12 +166,12 @@ void RaceSimulation::lineUp(int yourSlot)
 {
     const int riders = static_cast<int>(m_riders.size());
     yourSlot = std::clamp(yourSlot, 0, riders - 1);
-    m_riders.first().distanceM = gridDistanceM(yourSlot);
-    m_riders.first().lateralM = gridLateralM(yourSlot);
+    m_riders.first().distanceM = startDistanceM(yourSlot);
+    m_riders.first().lateralM = startLateralM(yourSlot);
     for (int bot = 1; bot < riders; ++bot) {
         const int slot = bot - 1 < yourSlot ? bot - 1 : bot;
-        m_riders[bot].distanceM = gridDistanceM(slot);
-        m_riders[bot].lateralM = gridLateralM(slot);
+        m_riders[bot].distanceM = startDistanceM(slot);
+        m_riders[bot].lateralM = startLateralM(slot);
     }
 }
 
@@ -174,6 +180,16 @@ void RaceSimulation::lineUp(int yourSlot)
 // lane: you follow the wheel you are on.
 // On a loop, riders a lap or more apart meet on the road: their gap there is
 // the shorter way round the lap.
+double RaceSimulation::startDistanceM(int slot) const
+{
+    return m_course.onWater() ? 0.0 : gridDistanceM(slot);
+}
+
+double RaceSimulation::startLateralM(int slot) const
+{
+    return m_course.onWater() ? laneLateralM(slot) : gridLateralM(slot);
+}
+
 double RaceSimulation::roadGapM(const Rider &from, const Rider &to) const
 {
     const double gap = to.distanceM - from.distanceM;
@@ -239,6 +255,14 @@ void RaceSimulation::updateDrafting()
 {
     for (Rider &rider : m_riders)
         rider.shelterToYou = 0.0;
+    if (m_course.onWater()) {   // each boat in its own lane: nobody sheltered
+        for (Rider &rider : m_riders) {
+            rider.draftReduction = 0.0;
+            rider.draftingBehind = -1;
+            rider.ridersSheltering = 0;
+        }
+        return;
+    }
     for (Rider &rider : m_riders) {
         QVector<double> shelters;
         double bestShelter = 0.0;
@@ -284,6 +308,8 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     *heldBehind = -1;
     *strongEnough = false;
     const Rider &me = m_riders.at(riderIndex);
+    if (m_course.onWater())   // in lanes: nobody's boat holds up another's
+        return RowingPhysics::stepSpeed(me.speedMps, watts, me.massKg, dtSec);
     const double smoothedW = m_smoothedPowerW.at(riderIndex);
     const double plain = RacePhysics::stepSpeed(me.speedMps, watts, me.massKg, me.cda, grade,
                                                 me.draftReduction, dtSec);
@@ -580,7 +606,7 @@ void RaceSimulation::step(double dtSec)
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!rider.isYou && !rider.isRemote && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!m_course.onWater() && !rider.isYou && !rider.isRemote && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;
@@ -603,14 +629,15 @@ void RaceSimulation::step(double dtSec)
         m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
         if (m_tuckingIn.at(index) && heldBehind < 0)
             nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
-        rider.powerW = rider.isYou || rider.isRemote
-            ? watts
-            : std::min(watts, RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade,
-                                                        rider.draftReduction, dtSec));
+        const double pushedW = m_course.onWater()
+            ? RowingPhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, dtSec)
+            : RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade, rider.draftReduction, dtSec);
+        rider.powerW = rider.isYou || rider.isRemote ? watts : std::min(watts, pushedW);
         rider.speedMps = nextSpeed;
         m_smoothedSpeedMps[index] += (nextSpeed - m_smoothedSpeedMps.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        rider.powerSaving = RacePhysics::powerSaving(rider.speedMps, rider.massKg, rider.cda,
-                                                     grade, rider.draftReduction);
+        rider.powerSaving = m_course.onWater() ? 0.0
+                                               : RacePhysics::powerSaving(rider.speedMps, rider.massKg, rider.cda,
+                                                                          grade, rider.draftReduction);
         const double before = rider.distanceM;
         rider.distanceM += rider.speedMps * dtSec;
         if (rider.isRemote) {
@@ -636,7 +663,7 @@ void RaceSimulation::step(double dtSec)
         }
         if (rider.isYou)
             noteYourProgress(before, after, m_elapsedSec, endSec);
-        if (!outOfRace(rider))
+        if (!outOfRace(rider) && !m_course.onWater())   // a boat keeps to its lane
             steer(index, heldBehind, dtSec);
     }
     m_elapsedSec += dtSec;

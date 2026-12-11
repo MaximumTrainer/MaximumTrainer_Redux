@@ -160,18 +160,28 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         float near = 1.0 - smoothstep(0.6, 4.0, pixelM);
         float foamA = valueNoise((map + drift * 0.35) / vec2(7.0, 3.0));
         float foamB = valueNoise((map - drift * 0.22) / vec2(4.0, 9.0) + 31.0);
-        float foam = paintedStep(0.8, foamA * 0.55 + foamB * 0.45) * near;
+        // Foam and whitecaps come with the wind: a sheltered basin has none.
+        float windy = smoothstep(0.3, 0.9, frame.wind.w);
+        float foam = paintedStep(0.8, foamA * 0.55 + foamB * 0.45) * near * windy;
         // The surf: a white rim just inside the shore, breathing in and out.
         float reach = 0.5 + 0.08 * sin(seconds * 1.3 + dot(map, vec2(0.11, 0.07)));
         float surf = (1.0 - paintedStep(reach, wet)) * near;
-        float glint = paintedStep(0.93, hash12(floor(map / 0.8)) * (0.6 + 0.4 * sin(seconds * 3.0 + hash12(floor(map / 0.8) + 7.0) * 6.28)))
-            * (1.0 - smoothstep(0.1, 0.5, pixelM)) * paintedStep(0.9, wet);
+        // A cell's own value, so hard-edged: smoothed by its jump at the cell's
+        // edge, every cell drew an outline. Only where a cell is a few pixels
+        // across its narrower way: nearer (or at a slant, near) it is a white tile.
+        float pixelAcross = min(length(dFdx(map)), length(dFdy(map)));
+        float glint = step(0.93, hash12(floor(map / 0.8)) * (0.6 + 0.4 * sin(seconds * 3.0 + hash12(floor(map / 0.8) + 7.0) * 6.28)))
+            * smoothstep(0.15, 0.25, pixelAcross) * (1.0 - smoothstep(0.1, 0.5, pixelM)) * paintedStep(0.9, wet);
         // Wavelets: streaks across the line of sight, crests catching the sky,
         // troughs deeper, all drifting towards you; gone where they would
         // shrink below a pixel.
+        // Across the view's own line, not each pixel's: by that the
+        // pattern ran on along every ray from the eye, streaks fanning out
+        // from under the camera wherever the water was close.
         vec2 fromEye = map - frame.originEye.zw;
         float away = length(fromEye);
-        vec2 look = fromEye / max(away, 1e-3);
+        vec2 viewAhead = vec2(frame.cameraForward.x, -frame.cameraForward.z);
+        vec2 look = viewAhead / max(length(viewAhead), 1e-3);
         vec2 side = vec2(-look.y, look.x);
         vec2 waveAt = vec2(dot(map, side) / 14.0, dot(map, look) / 3.0) + vec2(seconds * 0.03, -seconds * 0.3);
         float wave = valueNoise(waveAt) * 0.6 + valueNoise(waveAt * vec2(2.1, 2.6) + 7.0) * 0.4;
@@ -188,7 +198,7 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         // strokes across the line of sight, drifting with the wind.
         float midRange = smoothstep(0.25, 0.7, pixelM) * (1.0 - smoothstep(1.4, 2.6, pixelM));
         vec2 capAt = vec2(dot(map + drift * 0.4, side) / 12.0, dot(map + drift * 0.4, look) / 5.0);
-        float cap = paintedStep(0.84, valueNoise(capAt + 53.0) * 0.7 + valueNoise(capAt * 3.1 + 11.0) * 0.3) * midRange;
+        float cap = paintedStep(0.84, valueNoise(capAt + 53.0) * 0.7 + valueNoise(capAt * 3.1 + 11.0) * 0.3) * midRange * windy;
         vec3 calm = mix(surface, vec3(0.97, 0.99, 1.0), max(max(max(foam * 0.85, surf), glint), cap * 0.8));
         calm = mix(calm, frame.skyHorizon.rgb, 0.25 * smoothstep(200.0, 3000.0, away));
         painted = mix(painted, calm, max(water, surf * paintedStep(0.12, wet)));

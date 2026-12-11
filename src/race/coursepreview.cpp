@@ -88,6 +88,30 @@ void CoursePreview::paintMap(QPainter &painter, const QRectF &area, const RaceCo
     painter.drawEllipse(start, 5, 5);
 }
 
+void CoursePreview::paintWater(QPainter &painter, const QRectF &area)
+{
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0x3f, 0x86, 0xd0));
+    painter.drawRoundedRect(area, 3, 3);
+    // Five lanes' buoy lines, the last eighth in red as on a regatta course.
+    constexpr int kLines = 4;
+    constexpr double kRedShare = 0.875;
+    const double dotM = std::max(1.5, area.height() / 18.0);
+    for (int line = 1; line <= kLines; ++line) {
+        const double y = area.top() + area.height() * line / (kLines + 1);
+        const int dots = static_cast<int>((area.width() - 2.0 * dotM) / (dotM * 3.0));
+        for (int dot = 0; dot <= dots; ++dot) {
+            const double x = area.left() + dotM + dot * dotM * 3.0;
+            const bool red = (x - area.left()) / area.width() > kRedShare;
+            painter.setBrush(red ? QColor(0xe0, 0x3a, 0x2c) : QColor(0xf4, 0xf2, 0xea));
+            painter.drawEllipse(QPointF(x, y), dotM / 2.0, dotM / 2.0);
+        }
+    }
+    painter.restore();
+}
+
 void CoursePreview::paintProfile(QPainter &painter, const QRectF &area, const RaceCourse &course) const
 {
     const double lapM = course.lapDistanceM();
@@ -103,6 +127,8 @@ void CoursePreview::paintProfile(QPainter &painter, const QRectF &area, const Ra
     auto toX = [&](double distance) { return plot.left() + plot.width() * std::clamp(distance / lapM, 0.0, 1.0); };
     auto toY = [&](double elevation) { return plot.bottom() - plot.height() * (elevation - low) / span; };
 
+    if (course.onWater())
+        paintWater(painter, QRectF(plot.left(), plot.bottom() - plot.height() * 0.45, plot.width(), plot.height() * 0.45));
     // The climbs, shaded behind the profile.
     for (const RaceCourse::NamedClimb &climb : m_climbs) {
         QColor shade = RaceColours::grade(climb.grade);
@@ -114,7 +140,7 @@ void CoursePreview::paintProfile(QPainter &painter, const QRectF &area, const Ra
     const double segmentM = std::max(40.0, lapM / kBands);
     painter.setPen(Qt::NoPen);
     painter.setRenderHint(QPainter::Antialiasing, false);
-    const int bands = static_cast<int>(std::ceil(lapM / segmentM));
+    const int bands = course.onWater() ? 0 : static_cast<int>(std::ceil(lapM / segmentM));
     for (int band = 0; band < bands; ++band) {
         const double from = band * segmentM;
         const double to = std::min(lapM, from + segmentM);

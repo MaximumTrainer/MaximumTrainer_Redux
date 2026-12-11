@@ -116,6 +116,9 @@ public:
     /// round them instead, so a pond or river never laps at the asphalt.
     /// Call before fitToRoad(), which bakes the colours again.
     void keepRoadDry(const QVector<QPointF> &road);
+    /// A course on water (rowing): the lake or river \a route runs on, all of
+    /// it that joins up, lies still at \a levelM, and its banks rise to it.
+    void stillWater(const QVector<QPointF> &route, double levelM);
     /// A church from the map is a plain block with its steeple at its middle:
     /// give it a pitched roof and stand the tower at the end of the nave
     /// nearest the \a road, as a church's front faces the street.
