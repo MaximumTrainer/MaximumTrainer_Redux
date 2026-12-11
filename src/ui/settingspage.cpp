@@ -144,7 +144,8 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     addGroupTitle(tr("YOU"));
     addSection(Section::Profile, QStringLiteral(":/image/icon/user"), tr("Profile"), {profilePage});
     addSection(Section::Accounts, QStringLiteral(":/image/icon/intervals"), tr("Accounts"),
-               {intervalsPage, stravaPage, createConcept2Group(), createAccountPage()});
+               {createAccountPage(), intervalsPage, stravaPage, createConcept2Group()});
+    refreshConcept2Group();   // addSection shows every group
     addGroupTitle(tr("RIDE"));
     addSection(Section::Ride, QStringLiteral(":/image/icon/workoutMan"), tr("Start && alerts"),
                {ride.at(DialogConfig::GeneralPage), createSensorAlertsGroup()});
@@ -377,13 +378,16 @@ void SettingsPage::showSection(Section section)
 
 QWidget *SettingsPage::createAccountPage()
 {
-    auto *page = new QWidget();
+    auto *page = new QGroupBox(tr("MaximumTrainer"));
     auto *layout = new QHBoxLayout(page);
-    m_logoutButton = new QPushButton(tr("Log Out"), page);
+    m_signInStatus = new QLabel(page);
+    m_signInStatus->setObjectName(QStringLiteral("settingsSignInStatus"));
+    m_logoutButton = new QPushButton(page);
     m_logoutButton->setObjectName(QStringLiteral("settingsLogout"));
     connect(m_logoutButton, &QPushButton::clicked, this, &SettingsPage::logoutRequested);
-    layout->addWidget(m_logoutButton);
+    layout->addWidget(m_signInStatus);
     layout->addStretch(1);
+    layout->addWidget(m_logoutButton);
     return page;
 }
 
@@ -698,11 +702,12 @@ void SettingsPage::updateIntervalsAvailability()
     const bool signedIn = !account->intervals_icu_access_token.isEmpty();
     QString reason;
     if (!signedIn)
-        reason = tr("Intervals.icu features need you to sign in with Intervals.icu. "
-                    "Choose Log Out below to return to the sign-in screen.");
+        reason = tr("Sign in with Intervals.icu (above) to use these features.");
     else if (!m_networkOnline)
         reason = tr("Intervals.icu is not available while offline. "
                     "Please check your internet connection.");
+    m_signInStatus->setText(signedIn ? tr("Signed in with Intervals.icu.") : tr("Working offline."));
+    m_logoutButton->setText(signedIn ? tr("Log Out") : tr("Sign In"));
     ui->checkBox_intervalsAutoUpload->setEnabled(reason.isEmpty());
     ui->label_intervalsSignIn->setText(reason);
     ui->label_intervalsSignIn->setVisible(!reason.isEmpty());

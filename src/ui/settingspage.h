@@ -111,6 +111,7 @@ private:
     Ui::SettingsPage *ui;
     DialogConfig *m_rideConfig = nullptr;   // owns the ride pages' controls
     QtMediaPlayer *m_radioPlayer = nullptr;
+    QLabel *m_signInStatus = nullptr;
     QPushButton *m_logoutButton = nullptr;
     QGroupBox *m_concept2Group = nullptr;
     QLabel *m_concept2Status = nullptr;
