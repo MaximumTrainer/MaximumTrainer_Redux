@@ -595,6 +595,39 @@ void latticeTower(Builder &shapes, float heightM)
     }
 }
 
+// The Tom Simpson memorial below the Ventoux's summit: a rounded granite
+// stele on a dark plinth, up two pale steps, with the bottles and caps
+// riders leave on them. Its face (+z) to the road.
+void memorial(Builder &shapes)
+{
+    const QColor steps(0xc9, 0xc4, 0xb8);
+    const QColor plinth(0x8f, 0x8c, 0x88);
+    const QColor granite(0xab, 0xa9, 0xa4);
+    // The lower step reaches down into the slope it is built on.
+    shapes.box({0, -1.4f, 0.3f}, {3.6f, 1.68f, 2.6f}, steps);
+    shapes.box({0, 0.28f, 0.1f}, {3.0f, 0.28f, 1.9f}, steps);
+    shapes.box({0, 0.56f, -0.25f}, {2.0f, 0.45f, 0.62f}, plinth);
+    constexpr float kSteleBaseM = 1.01f;
+    constexpr float kSteleSidesM = 1.0f;
+    constexpr float kRoundM = 0.75f;
+    shapes.box({0, kSteleBaseM, -0.25f}, {2.0f * kRoundM, kSteleSidesM, 0.36f}, granite);
+    shapes.tube({0, kSteleBaseM + kSteleSidesM, -0.43f}, {0, kSteleBaseM + kSteleSidesM, -0.07f}, kRoundM, kRoundM, granite, 16);
+    // The carved panel with the words, and the bronze plaque on it.
+    shapes.box({0, 1.25f, -0.07f}, {1.1f, 1.05f, 0.02f}, QColor(0x8e, 0x8c, 0x8a));
+    shapes.box({0.42f, 1.55f, -0.06f}, {0.18f, 0.12f, 0.02f}, QColor(0xc8, 0xa2, 0x4a));
+    // Bottles and a cap left on the steps.
+    const std::array<QColor, 5> bottles{QColor(0xd8, 0x3a, 0x2c), QColor(0xf0, 0xc8, 0x30), QColor(0xf2, 0xf2, 0xee),
+                                        QColor(0x3a, 0x6c, 0xc8), QColor(0xe0, 0x6a, 0x20)};
+    constexpr std::array<float, 5> kBottleAt{-1.25f, -0.95f, -0.62f, 0.7f, 1.1f};
+    for (std::size_t index = 0; index < bottles.size(); ++index) {
+        const float z = index % 2 == 0 ? 0.25f : 0.55f;
+        shapes.tube({kBottleAt.at(index), 0.56f, z}, {kBottleAt.at(index), 0.78f, z}, 0.037f, 0.034f, bottles.at(index), 8);
+    }
+    shapes.box({0.2f, 0.56f, 0.45f}, {0.2f, 0.07f, 0.17f}, QColor(0xf4, 0xf0, 0xe6));
+    shapes.box({-0.82f, 0.56f, -0.05f}, {0.36f, 0.2f, 0.28f}, QColor(0xe2, 0xde, 0xd4), 0.4f);
+    shapes.box({0.95f, 0.28f, 0.95f}, {0.24f, 0.13f, 0.2f}, QColor(0xdc, 0xd8, 0xce), -0.3f);
+}
+
 void castle(Builder &shapes, float heightM)
 {
     const QColor stone(0x9a, 0x92, 0x84);
@@ -644,6 +677,8 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         latticeTower(shapes, height);
     else if (kind == QLatin1String("castle"))
         castle(shapes, height);
+    else if (kind == QLatin1String("memorial"))
+        memorial(shapes);
     return shapes.vertices;
 }
 
@@ -740,6 +775,13 @@ QVector<Vertex> prop(int kind)
     if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
+    } else if (kind == 15) {
+        // A snow pole, 4 m: yellow banded black, to find the road under the snow.
+        constexpr int kBands = 10;
+        constexpr float kBandM = 0.4f;
+        for (int band = 0; band < kBands; ++band)
+            shapes.box({0, static_cast<float>(band) * kBandM, 0}, {0.09f, kBandM, 0.09f},
+                       band % 2 == 0 ? QColor(0xf2, 0xc2, 0x2e) : QColor(0x22, 0x21, 0x1f));
     } else if (kind == 1) {
         const QColor iron(0x2e, 0x31, 0x36);
         shapes.tube({0, 0, 0}, {0, 4.25f, 0}, 0.09f, 0.06f, iron, 8);

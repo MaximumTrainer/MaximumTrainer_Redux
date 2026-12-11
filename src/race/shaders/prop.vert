@@ -22,12 +22,12 @@ void main()
     // bale, 4 and 5 café tables, 6 a boat (seen from further: out on open water),
     // 7 and 8 boulders (white limestone, grey rock), 9 and 10 outcrops (the same),
     // 11 a length of vine row, 12 and 13 stones in the grass (grey, limestone),
-    // 14 a fallen log by its stump. Its fraction, if any, the way it faces.
+    // 14 a fallen log by its stump, 15 a snow pole. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : kind > 13.5 ? 0.35 : kind > 1.5 ? 0.5 : 1.0;
+    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : kind > 13.5 && kind < 14.5 ? 0.35 : kind > 1.5 && kind < 14.5 ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
@@ -39,7 +39,7 @@ void main()
     mat2 turn = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw));
     // Never thinner than a pixel and a bit, so far posts do not flicker away.
     float thinnest = kind > 0.5 ? 0.15 : 0.1;
-    float widen = kind > 1.5 ? 1.0 : max(1.0, 1.2 * max(distance, 1.0) * frame.props.y / thinnest);
+    float widen = kind > 1.5 && kind < 14.5 ? 1.0 : max(1.0, 1.2 * max(distance, 1.0) * frame.props.y / thinnest);
     vec2 across = turn * position.xz * widen;
     vec2 flatNormal = turn * normal.xz;
     float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);

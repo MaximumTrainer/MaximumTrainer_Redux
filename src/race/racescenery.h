@@ -161,6 +161,8 @@ public:
     /// (\a right false) or the right.
     Barrier barrierAt(double lapDistanceM, bool right) const;
     const QVector<Lamp> &lamps() const { return m_lamps; }
+    /// Where along the course snow poles line the road (from, to); none if from > to.
+    std::pair<double, double> snowPolesM() const { return m_snowPolesM; }
     const QVector<MappedTree> &mappedTrees() const { return m_mappedTrees; }
     double highestM() const { return m_highestM; }
     /// Where a height grid's samples are: sample (col, row) sits at
@@ -251,6 +253,7 @@ private:
     QVector<quint8> m_barriers;   // left, right per road point
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;
+    std::pair<double, double> m_snowPolesM{1.0, 0.0};
     QVector<MappedTree> m_mappedTrees;
     QVector<std::pair<QPointF, int>> m_shops;   // where the map has a shop, and its kind
     QVector<quint32> m_coarseColours;

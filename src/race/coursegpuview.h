@@ -213,7 +213,7 @@ private:
     QVector<PropCell> m_propCells;   // by kind, then by square of the map: runs of the prop buffer
     /// Draws the props near enough to \a eyeMap to show within \a rangeM (each kind its share of it).
     void drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap, float rangeM) const;
-    std::array<TreeKindDraw, 15> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs
+    std::array<TreeKindDraw, 16> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
