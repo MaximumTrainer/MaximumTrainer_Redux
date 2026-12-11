@@ -6,6 +6,7 @@ layout(location = 0) out vec2 vUv;
 layout(location = 1) out float vDistance;
 layout(location = 2) out float vFront;
 layout(location = 3) out vec4 vSunMap;
+layout(location = 4) out float vSunSide;   // its front towards the sun (+) or away (-); 0 lying flat
 #include "frame.glsl"
 #include "shadowspace.glsl"
 void main()
@@ -14,6 +15,12 @@ void main()
     vec2 eye = vec2(frame.originEye.z - frame.originEye.x, -(frame.originEye.w - frame.originEye.y));
     vFront = dot(front, eye - position.xz);
     vUv = uv;
-    vSunMap = sunMapPoint(position, 0.05);
     vDistance = length(position.xz - eye);
+    // A sign is a thin sheet that casts its own shadow: read the shadow a
+    // little off its sunny side, or with the sun low across it, it shades
+    // itself in stripes. Its other side is in its own shade (panel.frag).
+    vec3 facing = length(front) > 0.0 ? normalize(vec3(front.x, 0.0, front.y)) : vec3(0.0);
+    vSunSide = dot(facing, frame.sun.xyz);
+    vec3 sunward = facing * (vSunSide >= 0.0 ? 1.0 : -1.0);
+    vSunMap = sunMapPoint(position + sunward * (0.1 + 0.004 * vDistance), 0.05);
 }
