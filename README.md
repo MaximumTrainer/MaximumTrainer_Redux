@@ -77,11 +77,11 @@ For everything about **using** the app — pairing sensors, finding / importing 
 
 | Workout in progress |
 |---------------------|
-| ![Workout in progress on Alpe d'Huez - the interval card and live metrics over the course, riding through the meadows at hairpin 14 with the valley behind](docs/assets/screenshots/screenshot_workout_alpe.png) |
+| ![Workout in progress on the Central Park loop on a rainy day - the interval card and live metrics over the course, the wet road reflecting the park](docs/assets/screenshots/screenshot_workout_rain.png) |
 
-| Courses - ride real roads like Milan-San Remo, Alpe d'Huez or Mont-Royal against bots |
-|---------------------------------------------------------------------------|
-| ![Course in progress - the start of Milan-San Remo in the bunch between the fans, with the live metrics and gear, the standings, and the map and profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| Courses - ride real roads like Alpe d'Huez and Mont-Royal |
+|-----------------------------------------------------------|
+| ![Course in progress - riding in the bunch on Mont-Royal between the fans, with the live metrics and gear, the standings, and the map and profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 

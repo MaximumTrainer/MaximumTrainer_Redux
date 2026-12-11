@@ -65,13 +65,13 @@ for src in "$SHOTS"/out/*.png; do
   fi
 done
 
-# A course ride, the whole window at 1280x720: the start of Milan-San Remo,
-# in the bunch between the fans; shots 5 s apart, the one 16 s in kept (the
+# A course ride, the whole window at 1280x720: in the bunch on Mont-Royal
+# between the fans, everyone pedaling; the app's own window grab 15 s in (the
 # course takes about 12 s to load on a software renderer).
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
   MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_SIZE=1280x720 \
-    "${RUN[@]}" --ride-course milan-sanremo "$SHOTS/race" 20
-  cp "$SHOTS/race/screen-04.png" "$DEST/screenshot_course_race.png"
+    "${RUN[@]}" --ride-course mont-royal "$SHOTS/race" 50
+  cp "$SHOTS/race/ride-03.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
@@ -88,14 +88,14 @@ if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
   updated=$((updated + 1))
 fi
 
-# A workout on Alpe d'Huez, the whole window at 1280x720: warped 50 s up the
-# climb to the meadows at hairpin 14 (5 km), then real speed, the shot 75 s in.
-if [[ -f "$DEST/screenshot_workout_alpe.png" ]]; then
-  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_WORKOUT=1 MT_COURSE_CHECK_SIZE=1280x720 \
-    MT_COURSE_CHECK_WARP=6 MT_COURSE_CHECK_WARP_FOR=50 \
-    "${RUN[@]}" --ride-course alpe-dhuez "$SHOTS/alpe" 75
-  cp "$SHOTS/alpe/screen-16.png" "$DEST/screenshot_workout_alpe.png"
-  echo "  updated screenshot_workout_alpe.png"
+# A workout on the Central Park loop in the rain, the whole window at
+# 1280x720: the wet road reflecting the park, the app's own window grab.
+if [[ -f "$DEST/screenshot_workout_rain.png" ]]; then
+  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_RACE_WEATHER=rain MT_COURSE_CHECK_WORKOUT=1 MT_COURSE_CHECK_SIZE=1280x720 \
+    MT_COURSE_CHECK_WARP=4 MT_COURSE_CHECK_WARP_FOR=30 \
+    "${RUN[@]}" --ride-course central-park "$SHOTS/rain" 70
+  cp "$SHOTS/rain/ride-08.png" "$DEST/screenshot_workout_rain.png"
+  echo "  updated screenshot_workout_rain.png"
   updated=$((updated + 1))
 fi
 
