@@ -1649,9 +1649,10 @@ namespace {
 // headscarf or hair. \a cheer, 0 to 1, raises the arms over the head to wave
 // (the flag with them) as riders go by.
 enum class FanDetail { Near, Middle, Far };
-// Body (cached), Arms (moving), All (a still fan, cached whole), Eyes (a
-// near fan's eyes, which blink and look about: drawn every frame).
-enum class FanPart { Body, Arms, All, Eyes };
+// Body (cached), Arms (moving), All (a still fan, cached whole), Head (a
+// near fan's head, which turns to watch the riders and whose eyes blink and
+// look about: drawn every frame; further off the head is kept in the body).
+enum class FanPart { Body, Arms, All, Head };
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
                     double timeSec, FanDetail detail, FanPart part, const QVector3D &lookAt = QVector3D())
 {
@@ -1705,60 +1706,79 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const double headUp = shape.shoulderUp + shape.headR * 0.95;
     const QVector3D head = at(0.01, 0, headUp);
     const bool body = part == FanPart::Body || part == FanPart::All;
+    // A near fan's head turns to the riders while cheering, else looks one
+    // way or the other now and then; the eyes get there first and take
+    // what the head's turn leaves.
+    double headYaw = 0.0;
+    double gazeAcross = 0.0;
+    double gazeUp = 0.0;
+    double shut = 0.0;
+    if (part == FanPart::Head) {
+        constexpr double kHeadReach = 1.0;   // rad, about 57 degrees
+        constexpr double kGazeReach = 0.11;  // the pupil's travel, in head radii
+        double wantedYaw = 0.0;
+        if (cheer > 0.0 && !lookAt.isNull()) {
+            const QVector3D toward = lookAt - head;
+            wantedYaw = std::atan2(static_cast<double>(QVector3D::dotProduct(toward, side)),
+                                   static_cast<double>(QVector3D::dotProduct(toward, facing)));
+            headYaw = std::clamp(wantedYaw * 0.85, -kHeadReach, kHeadReach);
+            gazeUp = std::clamp(static_cast<double>(toward.normalized().y()) * 0.1, -0.05, 0.05);
+        } else {
+            const double glanceEvery = 2.0 + 2.0 * scatter(seed, 42);
+            const double glanceAt = timeSec / glanceEvery + scatter(seed, 43);
+            const auto glance = static_cast<qint64>(std::floor(glanceAt));
+            auto glanceYaw = [&](qint64 which) {
+                const double roll = scatter(seed * 131 + which, 44);
+                return roll < 0.35 ? -0.7 : roll < 0.7 ? 0.7 : 0.0;
+            };
+            wantedYaw = glanceYaw(glance);
+            // The head follows the eyes round over half a second.
+            const double turnSec = (glanceAt - static_cast<double>(glance)) * glanceEvery;
+            const double eased = std::clamp((turnSec - 0.12) / 0.5, 0.0, 1.0);
+            const double smooth = eased * eased * (3.0 - 2.0 * eased);
+            headYaw = glanceYaw(glance - 1) + (wantedYaw - glanceYaw(glance - 1)) * smooth;
+            gazeUp = (scatter(seed * 131 + glance, 45) - 0.5) * 0.06;
+        }
+        gazeAcross = std::clamp((wantedYaw - headYaw) * 0.35 + (wantedYaw > 0.0 ? 0.05 : wantedYaw < 0.0 ? -0.05 : 0.0),
+                                -kGazeReach, kGazeReach);
+        // A blink every 1.5 to 3.5 s, about a sixth of a second long.
+        const double blinkEvery = 1.5 + 2.0 * scatter(seed, 40);
+        const double sinceBlink = std::fmod(timeSec + blinkEvery * scatter(seed, 41), blinkEvery);
+        constexpr double kBlinkSec = 0.16;
+        shut = sinceBlink < kBlinkSec ? 1.0 - std::abs(sinceBlink / kBlinkSec * 2.0 - 1.0) : 0.0;
+    }
+    const QVector3D headFacing = (facing * static_cast<float>(std::cos(headYaw)) + side * static_cast<float>(std::sin(headYaw))).normalized();
+    const QVector3D headSide = QVector3D::crossProduct(headFacing, up).normalized();
     // The eyes, cartoon style: big and tall, set into the face, dark pupils
     // with a glint. Near ones (part Eyes) blink now and then and look about,
     // or at the riders going by; further off they are kept still in the body.
-    auto drawEyes = [&](double gazeAcross, double gazeUp, double shut) {
+    // \a lookAcross moves the pupils towards the head's side (its right).
+    auto drawEyes = [&](double lookAcross, double lookUp, double lidShut) {
         const auto headR = static_cast<float>(shape.headR);
         const QColor white(0xfa, 0xf8, 0xf2);
-        const double open = std::clamp(1.0 - shut, 0.0, 1.0);
+        const double open = std::clamp(1.0 - lidShut, 0.0, 1.0);
         for (const float eye : {-1.0f, 1.0f}) {
-            const QVector3D onFace = head + facing * headR + side * (eye * headR * 0.3f) + up * (headR * 0.1f);
+            const QVector3D onFace = head + headFacing * headR + headSide * (eye * headR * 0.31f) + up * (headR * 0.1f);
             const QVector3D normal = (onFace - head).normalized();
             const QVector3D across = QVector3D::crossProduct(up, normal).normalized();
             const QVector3D at = head + normal * (headR * 0.93f);
-            constexpr double kWide = 0.22;
-            constexpr double kTall = 0.31;
+            constexpr double kWide = 0.25;
+            constexpr double kTall = 0.33;
             if (open < 0.2) {   // shut: a lid line
-                mesh.tube(at + normal * (headR * 0.07f) - across * (headR * 0.17f), at + normal * (headR * 0.07f) + across * (headR * 0.17f),
+                mesh.tube(at + normal * (headR * 0.07f) - across * (headR * 0.2f), at + normal * (headR * 0.07f) + across * (headR * 0.2f),
                           headR * 0.035, headR * 0.035, QColor(0x24, 0x1c, 0x18), 3);
                 continue;
             }
             mesh.lens(at, normal, across, shape.headR * kWide, shape.headR * kTall * open, shape.headR * 0.07, white);
             const QVector3D pupil = at + normal * (headR * 0.025f)
-                + across * static_cast<float>(gazeAcross * shape.headR) + up * static_cast<float>(gazeUp * shape.headR * open);
-            mesh.lens(pupil, normal, across, shape.headR * 0.15, shape.headR * 0.21 * open, shape.headR * 0.07,
+                + headSide * static_cast<float>(lookAcross * shape.headR) + up * static_cast<float>(lookUp * shape.headR * open);
+            mesh.lens(pupil, normal, across, shape.headR * 0.12, shape.headR * 0.18 * open, shape.headR * 0.07,
                       QColor(0x1e, 0x18, 0x16), 10);
             if (near)
                 mesh.lens(pupil + normal * (headR * 0.02f) + across * (eye * headR * 0.05f) + up * (headR * 0.09f * static_cast<float>(open)),
                           normal, across, shape.headR * 0.05, shape.headR * 0.055, shape.headR * 0.07, white, 6);
         }
     };
-    if (part == FanPart::Eyes) {
-        // A blink every 2.5 to 6 s, a fifth of a second long.
-        const double blinkEvery = 2.5 + 3.5 * scatter(seed, 40);
-        const double sinceBlink = std::fmod(timeSec + blinkEvery * scatter(seed, 41), blinkEvery);
-        constexpr double kBlinkSec = 0.18;
-        const double shut = sinceBlink < kBlinkSec ? 1.0 - std::abs(sinceBlink / kBlinkSec * 2.0 - 1.0) : 0.0;
-        // Cheering, they watch the riders; otherwise a glance one way or the
-        // other every second or two.
-        double gazeAcross = 0.0;
-        double gazeUp = 0.0;
-        constexpr double kGazeReach = 0.065;
-        if (cheer > 0.0 && !lookAt.isNull()) {
-            const QVector3D toward = (lookAt - head).normalized();
-            gazeAcross = std::clamp(static_cast<double>(QVector3D::dotProduct(toward, side)) * 0.12, -kGazeReach, kGazeReach);
-            gazeUp = std::clamp(static_cast<double>(toward.y()) * 0.08, -0.04, 0.04);
-        } else {
-            const double glanceEvery = 1.2 + 1.6 * scatter(seed, 42);
-            const auto glance = static_cast<qint64>(std::floor(timeSec / glanceEvery + scatter(seed, 43)));
-            const double roll = scatter(seed * 131 + glance, 44);
-            gazeAcross = roll < 0.35 ? -kGazeReach : roll < 0.7 ? kGazeReach : 0.0;
-            gazeUp = (scatter(seed * 131 + glance, 45) - 0.5) * 0.05;
-        }
-        drawEyes(gazeAcross, gazeUp, shut);
-        return;
-    }
     if (body) {
         // Legs and shoes; a dress hides all but the shins.
         if (far) {
@@ -1815,6 +1835,10 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
                       QColor(0x3a, 0x2a, 0x1e), sides + 2);
+    }
+    // Near by, the head is drawn every frame (part Head), turned; further off
+    // it is part of the body.
+    if (near ? part == FanPart::Head : body) {
         // The head: big, a touch egg-shaped. Its ink line thinner than usual,
         // so it stays under the hair or hat over it.
         const float inkM = mesh.inkWidth();
@@ -1835,54 +1859,53 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         const QColor crown = cap || beanie || scarf ? kShirts.at(pick(6, kShirts.size())) : hair;
         if (far) {
             if (!bald)
-                mesh.tube(head + up * (headR * 0.1f) - facing * (headR * 0.15f), head + up * (headR * 1.08f) - facing * (headR * 0.15f),
+                mesh.tube(head + up * (headR * 0.1f) - headFacing * (headR * 0.15f), head + up * (headR * 1.08f) - headFacing * (headR * 0.15f),
                           shape.headR * 1.05, shape.headR * 0.45, crown, 3);
         } else if (cap) {
-            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.07, crown, up, 0.66, true);
-            const QVector3D brim = head + up * (headR * 0.42f) + facing * (headR * 0.95f);
+            mesh.ball(head + up * (headR * 0.3f) - headFacing * (headR * 0.04f), shape.headR * 1.07, crown, up, 0.66, true);
+            const QVector3D brim = head + up * (headR * 0.42f) + headFacing * (headR * 0.95f);
             mesh.ball(brim, shape.headR * 0.62, crown, up, 0.12, false);
         } else if (beanie) {
-            mesh.ball(head + up * (headR * 0.3f) - facing * (headR * 0.04f), shape.headR * 1.08, crown, up, 0.76, true);
+            mesh.ball(head + up * (headR * 0.3f) - headFacing * (headR * 0.04f), shape.headR * 1.08, crown, up, 0.76, true);
             mesh.ball(head + up * (headR * 1.12f), shape.headR * 0.28, QColor(0xf4, 0xf0, 0xe4), up, 1.0, false);
         } else if (scarf) {
-            mesh.ball(head + up * (headR * 0.14f) - facing * (headR * 0.14f), shape.headR * 1.09, crown, up, 0.92, true);
-            mesh.ball(head - facing * (headR * 1.0f) - up * (headR * 0.35f), shape.headR * 0.3, crown, up, 1.0, false);
+            mesh.ball(head + up * (headR * 0.14f) - headFacing * (headR * 0.14f), shape.headR * 1.09, crown, up, 0.92, true);
+            mesh.ball(head - headFacing * (headR * 1.0f) - up * (headR * 0.35f), shape.headR * 0.3, crown, up, 1.0, false);
         } else if (!bald) {
-            mesh.ball(head + up * (headR * 0.12f) - facing * (headR * 0.13f), shape.headR * 1.07, hair, up, 0.93, true);
+            mesh.ball(head + up * (headR * 0.12f) - headFacing * (headR * 0.13f), shape.headR * 1.07, hair, up, 0.93, true);
             if (dress || (child && scatter(seed, 25) < 0.5))   // a bun
-                mesh.ball(head + up * (headR * 0.95f) - facing * (headR * 0.55f), shape.headR * 0.4, hair, up, 1.0, false);
+                mesh.ball(head + up * (headR * 0.95f) - headFacing * (headR * 0.55f), shape.headR * 0.4, hair, up, 1.0, false);
         } else {
             for (const int ear : {-1, 1})   // a fringe of hair over the ears
-                mesh.ball(head + side * (static_cast<float>(ear) * headR * 0.82f) - facing * (headR * 0.25f), shape.headR * 0.38, hair,
+                mesh.ball(head + headSide * (static_cast<float>(ear) * headR * 0.82f) - headFacing * (headR * 0.25f), shape.headR * 0.38, hair,
                           up, 1.0, false);
         }
         // The face, towards the road: big round eyes, brows, a nose, a mouth;
         // too small for an ink line.
         if (!far) {
             mesh.setInkWidth(0.0f);
-            const QVector3D front = head + facing * (headR * 0.9f);
-            if (!near)
-                drawEyes(0.0, 0.0, 0.0);
+            const QVector3D front = head + headFacing * (headR * 0.9f);
+            drawEyes(gazeAcross, gazeUp, shut);
             const float browUp = cheer > 0.0 ? 0.5f : 0.45f;
             for (const float eye : {-1.0f, 1.0f})
                 if (!cap && !beanie)
-                    mesh.tube(front + side * (eye * headR * 0.16f) + up * (headR * (browUp + 0.03f)) - facing * (headR * 0.06f),
-                              front + side * (eye * headR * 0.5f) + up * (headR * browUp) - facing * (headR * 0.16f),
+                    mesh.tube(front + headSide * (eye * headR * 0.16f) + up * (headR * (browUp + 0.03f)) - headFacing * (headR * 0.06f),
+                              front + headSide * (eye * headR * 0.5f) + up * (headR * browUp) - headFacing * (headR * 0.16f),
                               0.011, 0.009, build == Build::Stout ? hair.darker(130) : ink, 3);
             const bool bigNose = !child && scatter(seed, 26) < 0.55;
-            mesh.ball(front - up * (headR * 0.12f) + facing * (headR * 0.06f), shape.headR * (bigNose ? 0.22 : 0.13), skin.darker(108),
+            mesh.ball(front - up * (headR * 0.12f) + headFacing * (headR * 0.06f), shape.headR * (bigNose ? 0.22 : 0.13), skin.darker(108),
                           up, 1.0, false);
             if (!child && !dress && scatter(seed, 27) < 0.25)   // a moustache
-                mesh.tube(front - up * (headR * 0.3f) - side * (headR * 0.28f), front - up * (headR * 0.3f) + side * (headR * 0.28f),
+                mesh.tube(front - up * (headR * 0.3f) - headSide * (headR * 0.28f), front - up * (headR * 0.3f) + headSide * (headR * 0.28f),
                           0.02, 0.02, hair.darker(120), 4);
             const float smile = cheer > 0.0 ? headR * 0.1f : headR * 0.03f;
-            const QVector3D mouth = front - up * (headR * 0.45f) - facing * (headR * 0.08f);
-            mesh.tube(mouth - side * (headR * 0.18f) + up * smile, mouth, 0.008, 0.009, QColor(0x8a, 0x3a, 0x34), 3);
-            mesh.tube(mouth, mouth + side * (headR * 0.18f) + up * smile, 0.009, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
+            const QVector3D mouth = front - up * (headR * 0.45f) - headFacing * (headR * 0.08f);
+            mesh.tube(mouth - headSide * (headR * 0.18f) + up * smile, mouth, 0.008, 0.009, QColor(0x8a, 0x3a, 0x34), 3);
+            mesh.tube(mouth, mouth + headSide * (headR * 0.18f) + up * smile, 0.009, 0.008, QColor(0x8a, 0x3a, 0x34), 3);
             mesh.setInkWidth(inkM);
         }
     }
-    if (part == FanPart::Body)
+    if (part == FanPart::Body || part == FanPart::Head)
         return;
     // Waving: arms up and swaying, each fan in their own time; otherwise
     // clapping now and then, or hands on the hips or at the sides.
@@ -4625,7 +4648,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         fans.inkFaces(cached->ink, -fixedSpot);
                         if (!still)
                             buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
-                        buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Eyes, eye);
+                        buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Head, eye);
                     } else {
                         fans.ink(eye, 0.0f);
                         const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
