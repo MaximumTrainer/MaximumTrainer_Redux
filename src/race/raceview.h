@@ -313,6 +313,8 @@ public:
         float slopeEast, slopeNorth;
     };
     const QVector<GpuAnimal> &gpuAnimals() const;
+    /// Where the roadside fans placed so far stand: map metres east, north, and their feet's elevation (metres).
+    QVector<QVector3D> fanFeet() const;
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
