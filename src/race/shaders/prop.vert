@@ -21,12 +21,14 @@ void main()
     // The whole number is the kind: 0 a post, 1 a lamp, 2 a fence, 3 a hay
     // bale, 4 and 5 café tables, 6 a boat (seen from further: out on open water),
     // 7 and 8 boulders (white limestone, grey rock), 9 and 10 outcrops (the same),
-    // 11 a length of vine row. Its fraction, if any, the way it faces.
+    // 11 a length of vine row, 12 and 13 stones in the grass (grey, limestone),
+    // 14 a fallen log by its stump. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    if (distance > (kind > 5.5 && kind < 10.5 ? 2.0 : kind > 1.5 ? 0.5 : 1.0) * frame.props.x) {
+    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : kind > 13.5 ? 0.35 : kind > 1.5 ? 0.5 : 1.0;
+    if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;

@@ -96,6 +96,13 @@ constexpr float kLampShadowHalfDeg = 70.0f;
 // Sun lower than this casts shadows as long as from this high (RaceView draws the same).
 constexpr float kLowestShadowSunDeg = 12.0f;
 constexpr float kPropRangeM = 600.0f;
+// The squares of the map props are drawn by: only those near enough to show.
+constexpr double kPropCellM = 100.0;
+// How far each kind of prop shows, as a share of the pass's range (prop.vert).
+float propReach(int kind)
+{
+    return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind == 14 ? 0.35f : kind > 1 ? 0.5f : 1.0f;
+}
 
 // The four sides of the view (clip space's w ± x, w ± y), as planes in the
 // world: a box wholly behind one of them is out of sight.
@@ -153,6 +160,39 @@ CourseGpuView::~CourseGpuView()
 {
     if (m_prepared.isValid())
         m_prepared.waitForFinished();
+}
+
+void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap, float rangeM) const
+{
+    // A cell is drawn if any of it may be in reach: its middle within reach and half its diagonal.
+    const double halfDiagonalM = kPropCellM * M_SQRT1_2;
+    qsizetype cell = 0;
+    while (cell < m_propCells.size()) {
+        const PropCell &first = m_propCells.at(cell);
+        const double reachM = rangeM * propReach(first.kind) + halfDiagonalM;
+        auto inReach = [&](const PropCell &each) {
+            const QPointF away = each.middle - eyeMap;
+            return QPointF::dotProduct(away, away) <= reachM * reachM;
+        };
+        if (!inReach(first)) {
+            ++cell;
+            continue;
+        }
+        // Neighbouring cells in the buffer that are also in reach: one draw.
+        quint32 count = first.count;
+        qsizetype next = cell + 1;
+        while (next < m_propCells.size() && m_propCells.at(next).kind == first.kind && inReach(m_propCells.at(next))) {
+            count += m_propCells.at(next).count;
+            ++next;
+        }
+        const TreeKindDraw &draw = m_propKinds.at(static_cast<std::size_t>(first.kind));
+        const QRhiCommandBuffer::VertexInput props[] = {
+            {m_propShapes.get(), draw.firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
+            {m_propInstances.get(), first.first * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
+        commands->setVertexInput(0, 2, props);
+        commands->draw(draw.vertexCount, count);
+        cell = next;
+    }
 }
 
 QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
@@ -859,8 +899,27 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         uploads->uploadStaticBuffer(m_landmarkVertices.get(), landmarks.constData());
 
     QVector<RaceView::GpuProp> props = m_view->gpuProps();
-    std::stable_sort(props.begin(), props.end(),
-                     [](const RaceView::GpuProp &a, const RaceView::GpuProp &b) { return a.kind < b.kind; });
+    // By kind, then by the square of the map each stands in, so each frame
+    // draws only the squares near enough to show (drawProps()).
+    auto cellOf = [](const RaceView::GpuProp &prop) {
+        return std::make_pair(static_cast<int>(std::floor(prop.eastM / kPropCellM)),
+                              static_cast<int>(std::floor(prop.northM / kPropCellM)));
+    };
+    std::stable_sort(props.begin(), props.end(), [&](const RaceView::GpuProp &a, const RaceView::GpuProp &b) {
+        const int kindA = static_cast<int>(a.kind);
+        const int kindB = static_cast<int>(b.kind);
+        return kindA != kindB ? kindA < kindB : cellOf(a) < cellOf(b);
+    });
+    m_propCells.clear();
+    for (qsizetype index = 0; index < props.size(); ++index) {
+        const RaceView::GpuProp &prop = props.at(index);
+        const int kind = static_cast<int>(prop.kind);
+        const auto cell = cellOf(prop);
+        if (m_propCells.isEmpty() || m_propCells.constLast().kind != kind || m_propCells.constLast().cell != cell)
+            m_propCells.append({kind, cell, QPointF((cell.first + 0.5) * kPropCellM, (cell.second + 0.5) * kPropCellM),
+                                static_cast<quint32>(index), 0});
+        ++m_propCells.last().count;
+    }
     m_propCount = static_cast<quint32>(props.size());
     m_lamps.clear();
     for (const RaceView::GpuProp &prop : std::as_const(props))
@@ -2127,15 +2186,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             }
             if (m_propCount > 0) {
                 use(m_sunProps);
-                for (const TreeKindDraw &draw : m_propKinds) {
-                    if (draw.instanceCount == 0)
-                        continue;
-                    const QRhiCommandBuffer::VertexInput props[] = {
-                        {m_propShapes.get(), draw.firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
-                        {m_propInstances.get(), draw.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
-                    commands->setVertexInput(0, 2, props);
-                    commands->draw(draw.vertexCount, draw.instanceCount);
-                }
+                drawProps(commands, frame.eyeMap, sunUniforms.at(at).props[0]);
             }
             if (!pickedTrees.isEmpty()) {
                 use(m_sunTrees);
@@ -2262,15 +2313,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         if (m_propCount > 0) {
             commands->setGraphicsPipeline(m_mirrorPropPipeline.get());
             commands->setShaderResources();
-            for (const TreeKindDraw &draw : m_propKinds) {
-                if (draw.instanceCount == 0)
-                    continue;
-                const QRhiCommandBuffer::VertexInput props[] = {
-                    {m_propShapes.get(), draw.firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
-                    {m_propInstances.get(), draw.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
-                commands->setVertexInput(0, 2, props);
-                commands->draw(draw.vertexCount, draw.instanceCount);
-            }
+            drawProps(commands, frame.eyeMap, kPropRangeM);
         }
         if (!pickedTrees.isEmpty()) {
             commands->setGraphicsPipeline(m_mirrorTreePipeline.get());
@@ -2338,15 +2381,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (m_propCount > 0) {
         commands->setGraphicsPipeline(m_propPipeline.get());
         commands->setShaderResources();
-        for (const TreeKindDraw &draw : m_propKinds) {
-            if (draw.instanceCount == 0)
-                continue;
-            const QRhiCommandBuffer::VertexInput props[] = {
-                {m_propShapes.get(), draw.firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
-                {m_propInstances.get(), draw.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
-            commands->setVertexInput(0, 2, props);
-            commands->draw(draw.vertexCount, draw.instanceCount);
-        }
+        drawProps(commands, frame.eyeMap, kPropRangeM);
     }
     if (!pickedTrees.isEmpty()) {
         commands->setGraphicsPipeline(m_treePipeline.get());

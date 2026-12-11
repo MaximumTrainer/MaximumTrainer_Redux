@@ -2686,6 +2686,61 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                            : land->heightAt(stoneMap);
             m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
         }
+    // Small stones in the grass beside the road, the odd few on the verge:
+    // limestone in Provence, grey elsewhere; none on a city's paving or in a mown park.
+    constexpr double kStoneSlotM = 6.0;
+    const auto firstStone = static_cast<qint64>(std::ceil(fromDistance / kStoneSlotM));
+    const auto lastStone = static_cast<qint64>(toDistance / kStoneSlotM);
+    for (qint64 slot = firstStone; slot <= lastStone; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double distance = (static_cast<double>(slot) + scatter(key, 101)) * kStoneSlotM;
+            const double lateral = side * (kRoadHalfWidthM + 1.0 + 9.0 * std::pow(scatter(key, 102), 1.4));
+            const QPointF stoneMap = mapPoint(distance, lateral);
+            const Cover under = land->coverAt(stoneMap);
+            double chance = 0.0;
+            switch (under) {
+            case Cover::Meadow: case Cover::Unknown: case Cover::Scrub: case Cover::Farmland: case Cover::Vineyard: chance = 0.4; break;
+            case Cover::Forest: case Cover::Conifer: chance = 0.5; break;
+            case Cover::Rock: case Cover::Limestone: chance = 0.7; break;
+            default: break;
+            }
+            if (scatter(key, 103) >= chance || !clearOfRoad(onFirstLap(distance, stoneMap), kRoadHalfWidthM + 0.6)
+                || land->nearBuilding(stoneMap, 2.0))
+                continue;
+            const float kind = limestoneCountry || under == Cover::Limestone ? 13.0f : 12.0f;
+            const bool onVerge = std::abs(lateral) < kRealVergeWidthM;
+            const double groundM = onVerge ? standOnVerge(roadElevation(distance), std::abs(lateral) - kRoadHalfWidthM,
+                                                          [&](double outM) { return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM))); })
+                                           : land->heightAt(stoneMap);
+            m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM), kind});
+        }
+    // Now and then a fallen trunk by its stump on the forest floor, back from the road.
+    constexpr double kLogSlotM = 35.0;
+    const auto firstLog = static_cast<qint64>(std::ceil(fromDistance / kLogSlotM));
+    const auto lastLog = static_cast<qint64>(toDistance / kLogSlotM);
+    for (qint64 slot = firstLog; slot <= lastLog; ++slot)
+        for (const int side : {-1, 1}) {
+            const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+            const double distance = (static_cast<double>(slot) + scatter(key, 111)) * kLogSlotM;
+            const double lateral = side * (kRoadHalfWidthM + 4.0 + 18.0 * scatter(key, 112));
+            const QPointF logMap = mapPoint(distance, lateral);
+            const Cover under = land->coverAt(logMap);
+            if ((under != Cover::Forest && under != Cover::Conifer) || scatter(key, 113) > 0.35
+                || !clearOfRoad(onFirstLap(distance, logMap), kRoadHalfWidthM + 3.5) || land->nearBuilding(logMap, 5.0))
+                continue;
+            // It lies along the slope's level, both ends on the ground.
+            constexpr double kHalfLogM = 1.6;
+            const double yaw = scatter(key, 114) * 2.0 * M_PI;
+            const QPointF along(std::cos(yaw) * kHalfLogM, -std::sin(yaw) * kHalfLogM);
+            const double startM = land->heightAt(logMap - along);
+            const double endM = land->heightAt(logMap + along);
+            if (std::abs(endM - startM) > 1.2)
+                continue;
+            m_gpuProps.append({static_cast<float>(logMap.x()), static_cast<float>(logMap.y()),
+                               static_cast<float>((startM + endM) / 2.0), facing(14, yaw),
+                               static_cast<float>((endM - startM) / (2.0 * kHalfLogM))});
+        }
     // Outcrops further up and down the bare slopes, so the scree breaks up
     // when seen from across a valley; each on the lowest ground under it.
     constexpr double kOutcropSlotM = 40.0;

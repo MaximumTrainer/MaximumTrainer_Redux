@@ -777,6 +777,23 @@ QVector<Vertex> prop(int kind)
             shapes.box({kAt.at(plant), 0.48f, 0}, {1.15f, kTall.at(plant), 0.55f}, leaves);
             shapes.box({kAt.at(plant), 0.48f + kTall.at(plant), 0}, {0.95f, 0.16f, 0.38f}, sunlit);
         }
+    } else if (kind == 12 || kind == 13) {
+        // A few stones in the grass, half sunk: grey (12) or pale limestone (13).
+        const QColor stone = kind == 13 ? QColor(0xae, 0xa7, 0x96) : QColor(0x86, 0x83, 0x7c);
+        boulder(shapes, {0, 0.04f, 0}, {0.42f, 0.24f, 0.34f}, stone, 23);
+        boulder(shapes, {0.6f, 0.0f, 0.28f}, {0.22f, 0.14f, 0.19f}, stone.darker(108), 29);
+        boulder(shapes, {-0.45f, 0.0f, -0.4f}, {0.17f, 0.11f, 0.15f}, stone.lighter(104), 31);
+    } else if (kind == 14) {
+        // A fallen trunk on the forest floor, moss along its top, and the
+        // stump it broke from.
+        const QColor bark(0x5e, 0x4a, 0x37);
+        const QColor wood(0xb8, 0x9a, 0x6e);
+        const QColor moss(0x5f, 0x7a, 0x34);
+        shapes.tube({-1.6f, 0.2f, 0}, {1.5f, 0.16f, 0.1f}, 0.2f, 0.16f, bark, 8);
+        shapes.tube({1.5f, 0.16f, 0.1f}, {1.53f, 0.16f, 0.1f}, 0.15f, 0.15f, wood, 8);
+        shapes.box({-0.4f, 0.36f, 0.02f}, {1.4f, 0.05f, 0.16f}, moss);
+        shapes.tube({-2.1f, 0.0f, -0.35f}, {-2.1f, 0.38f, -0.35f}, 0.26f, 0.22f, bark, 8);
+        shapes.tube({-2.1f, 0.38f, -0.35f}, {-2.1f, 0.4f, -0.35f}, 0.21f, 0.21f, wood, 8);
     } else if (kind == 7 || kind == 8) {
         // A boulder fallen from the slope above with a couple of smaller
         // stones by it: white limestone (7, the Ventoux) or grey rock (8, the Alps).
