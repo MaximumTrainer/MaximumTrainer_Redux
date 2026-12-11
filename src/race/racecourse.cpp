@@ -33,6 +33,8 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     course.m_id = object.value(QStringLiteral("id")).toString();
     course.m_name = object.value(QStringLiteral("name")).toString();
     course.m_place = object.value(QStringLiteral("place")).toString();
+    if (object.value(QStringLiteral("sport")).toString() == QLatin1String("rowing"))
+        course.m_sport = Sport::Rowing;
     course.m_attribution = object.value(QStringLiteral("attribution")).toString();
     course.m_laps = std::max(1, object.value(QStringLiteral("laps")).toInt(1));
     course.m_loop = object.value(QStringLiteral("loop")).toBool(false);
@@ -108,10 +110,23 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         }
         surroundings->shapeChurches(road);
         surroundings->hideSharedWalls();
-        surroundings->placeShopfronts(road);
-        surroundings->keepRoadDry(road);
-        surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
-        surroundings->benchRoad(road, roadHeights);
+        if (course.onWater()) {
+            // The boats sit on the water as the scenery has it: the course
+            // takes its level, rather than the land being shaped to a road.
+            std::vector<double> levels;
+            for (qsizetype index = 0; index < road.size(); index += 25)
+                levels.push_back(surroundings->heightAt(road.at(index)));
+            const auto middle = levels.begin() + static_cast<std::ptrdiff_t>(levels.size() / 2);
+            std::nth_element(levels.begin(), middle, levels.end());
+            surroundings->stillWater(road, *middle);
+            for (Point &point : course.m_points)
+                point.elevationM = *middle;
+        } else {
+            surroundings->placeShopfronts(road);
+            surroundings->keepRoadDry(road);
+            surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
+            surroundings->benchRoad(road, roadHeights);
+        }
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }
     QVector<ClimbName> names;

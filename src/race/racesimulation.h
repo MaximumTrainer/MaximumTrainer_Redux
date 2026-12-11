@@ -32,6 +32,17 @@ public:
     {
         return (slot % kGridAcross - (kGridAcross - 1) / 2.0) * kGridLaneM;
     }
+    /// On water every boat starts on the line in a lane of its own: yours
+    /// in the middle (slot 0), the others either side, out to kMaxLanes.
+    static constexpr int kMaxLanes = 7;
+    static constexpr double kLaneWidthM = 12.5;
+    static double laneLateralM(int slot)
+    {
+        const int out = (slot + 1) / 2;
+        return (slot % 2 == 1 ? 1.0 : -1.0) * out * kLaneWidthM;
+    }
+    /// The most bots a course takes: on water one a lane.
+    static int maxBots(const RaceCourse &course) { return course.onWater() ? kMaxLanes - 1 : RaceBot::kMaxBots; }
     /// Riders keep to the road between -kRoadHalfWidthM and +kRoadHalfWidthM.
     static constexpr double kRoadHalfWidthM = 2.5;
 
@@ -173,6 +184,8 @@ private:
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
     static double laneOf(int riderIndex);
+    double startDistanceM(int slot) const;
+    double startLateralM(int slot) const;
     double groupLaneOf(int riderIndex) const;
     std::optional<double> groupCentreFor(int riderIndex) const;
     QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it

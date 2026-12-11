@@ -9,6 +9,8 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -145,7 +147,7 @@ private slots:
 
     void bundledCoursesAreInTheApp()
     {
-        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
+        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "montreal-olympic-basin"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
     }
 
@@ -775,6 +777,41 @@ private slots:
         QVERIFY(list->currentItem()->text(1).startsWith(QStringLiteral("Mont-Royal")));
         if (const QByteArray shot = qgetenv("MT_COURSES_PAGE_SHOT"); !shot.isEmpty())
             page.grab().save(QString::fromLocal8Bit(shot));
+    }
+
+    // Rowing mode lists only the courses on water, cycling only the roads;
+    // each keeps its own field, on water at most a boat a lane.
+    void coursesPage_listsTheCoursesOfTheSport()
+    {
+        CoursesPage page;
+        page.resize(1100, 760);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto *list = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"));
+        auto *boats = page.findChild<QSpinBox *>(QStringLiteral("coursesBotCount"));
+        QVERIFY(list && boats);
+        auto shown = [list]() {
+            QStringList names;
+            for (int row = 0; row < list->topLevelItemCount(); ++row)
+                if (!list->topLevelItem(row)->isHidden())
+                    names << list->topLevelItem(row)->text(1);
+            return names;
+        };
+        QVERIFY(!shown().contains(QStringLiteral("Olympic Basin")));
+        QVERIFY(shown().size() >= 6);
+        const int cyclingBots = boats->value();
+        page.setSport(RaceCourse::Sport::Rowing);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Olympic Basin")});
+        QCOMPARE(list->currentItem()->text(1), QStringLiteral("Olympic Basin"));
+        QCOMPARE(boats->maximum(), RaceSimulation::kMaxLanes - 1);
+        QVERIFY(boats->value() <= boats->maximum());
+        // The search finds rowing courses only while rowing.
+        page.findChild<QLineEdit *>(QStringLiteral("coursesSearch"))->setText(QStringLiteral("Ventoux"));
+        QVERIFY(shown().isEmpty());
+        page.findChild<QLineEdit *>(QStringLiteral("coursesSearch"))->clear();
+        page.setSport(RaceCourse::Sport::Cycling);
+        QVERIFY(!shown().contains(QStringLiteral("Olympic Basin")));
+        QCOMPARE(boats->value(), cyclingBots);
     }
 
     // A loop's laps picked in its row: its length follows, the choice is

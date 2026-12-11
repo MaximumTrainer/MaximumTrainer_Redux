@@ -234,6 +234,17 @@ COURSES = {
             {"kind": "chalet", "lat": 44.15246, "lon": 5.31903, "height": 12, "replaces": 16},
         ],
     },
+    # A rowing course: the course runs on water, so nothing stands on it
+    # (no barriers, lamps or shopfronts); Montreal's towers across the river.
+    "montreal-olympic-basin": {
+        "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],
+        "rule": city_rule, "horizon_rule": city_horizon_rule,
+        "margin_m": 6000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 400, "tall_buildings_m": 5000, "tall_min_m": 60,
+        "style": "montreal", "place_signs": False, "guard_rails": False,
+        "water": True,
+        "landmarks": [],
+    },
 }
 
 TERRAIN_ATTRIBUTION = ("Terrain: AWS Terrain Tiles (SRTM by NASA, EU-DEM by Copernicus, USGS 3DEP, "
@@ -1239,10 +1250,13 @@ def build(course_id, spec):
     landmarks += churches(route_geo, proj, route_xy)
     make_room(landmarks, footprints)
     print(f"[{course_id}] road furniture")
-    sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
+    if spec.get("water"):
+        sides, lamps = np.zeros((len(points), 2), dtype=np.uint8), []
+    else:
+        sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
     trees = mapped_trees(route_geo, proj, route_xy)
     print(f"   {len(trees)} mapped trees")
-    shops = shopfronts(route_geo, proj)
+    shops = [] if spec.get("water") else shopfronts(route_geo, proj)
 
     course["scenery"] = {
         "terrain": {"x0": x0, "y0": y0, "step": step, "cols": cols, "rows": rows,

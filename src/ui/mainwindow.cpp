@@ -272,6 +272,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->stackedWidget_menu->addWidget(m_achievementsPage);   // page 4, after the .ui pages
     m_coursesPage = new CoursesPage(ui->stackedWidget_menu);
     m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg, account->userCda);
+    m_coursesPage->setSport(account->rowing_mode ? RaceCourse::Sport::Rowing : RaceCourse::Sport::Cycling);
     ui->stackedWidget_menu->addWidget(m_coursesPage);     // page 5
     connect(m_coursesPage, &CoursesPage::rideRequested, this, &MainWindow::rideCourse);
 
@@ -361,6 +362,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         if (auto *sw = qobject_cast<SensorsWidget*>(ui->sensorsWidget))
             sw->refreshRowingMode();
         ui->tab_workout1->setRowingMode(account->rowing_mode);
+        if (m_coursesPage)
+            m_coursesPage->setSport(account->rowing_mode ? RaceCourse::Sport::Rowing : RaceCourse::Sport::Cycling);
     });
 
 

@@ -147,6 +147,21 @@ COURSES = {
         "router": "car",
         "waypoints": [(44.12380, 5.17970), (44.17410, 5.27880)],
     },
+    # A rowing course: the lane down the middle of the water, level.
+    "montreal-olympic-basin": {
+        "name": "Olympic Basin",
+        "place": "Île Notre-Dame, Montréal, Canada",
+        "sport": "rowing",
+        "laps": 1,
+        "loop": False,
+        "router": "water",
+        "water_level_m": 7.0,
+        "regions": ["https://download.bbbike.org/osm/bbbike/Montreal/Montreal.osm.pbf"],
+        "dem": "srtm30m",
+        # The 1976 Olympic regatta course: 2000 m from the south end of the
+        # basin to the finish by the grandstands, down the middle between its banks.
+        "waypoints": [(45.498581, -73.520810), (45.507517, -73.523510), (45.516176, -73.526131)],
+    },
 }
 
 
@@ -294,7 +309,9 @@ def limit_grades(distances, elevations_m):
 
 def build(course_id, spec):
     print(f"[{course_id}] routing {len(spec['waypoints'])} waypoints")
-    if spec["router"] == "osm":
+    if spec["router"] == "water":   # on water the course is the line between the waypoints
+        route = list(spec["waypoints"])
+    elif spec["router"] == "osm":
         import osm_local
         cache = Path(__file__).resolve().parent / ".cache"
         route = prune_detours(osm_local.road_route(cache, spec["regions"], spec["waypoints"]))
@@ -303,9 +320,12 @@ def build(course_id, spec):
     if spec["loop"]:
         route = close_loop_seam(route)
     samples = resample(route, STEP_M)
-    print(f"[{course_id}] {samples[-1][0] / 1000:.2f} km, {len(samples)} samples; fetching elevation")
     dem = spec.get("dem", "eudem25m")
-    raw = elevations(samples, dem)
+    if "water_level_m" in spec:   # still water is level: no elevation to look up
+        raw = [spec["water_level_m"]] * len(samples)
+    else:
+        print(f"[{course_id}] {samples[-1][0] / 1000:.2f} km, {len(samples)} samples; fetching elevation")
+        raw = elevations(samples, dem)
     known = [e for e in raw if not math.isnan(e)]
     raw = [e if not math.isnan(e) else known[0] for e in raw]
     distances = [s[0] for s in samples]
@@ -323,6 +343,7 @@ def build(course_id, spec):
         "id": course_id,
         "name": spec["name"],
         "place": spec["place"],
+        **({"sport": spec["sport"]} if "sport" in spec else {}),
         "laps": spec["laps"],
         "loop": spec["loop"],
         "attribution": f"Map data © OpenStreetMap contributors (ODbL). Elevation: {DEMS[dem]}.",

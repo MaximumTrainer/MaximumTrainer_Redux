@@ -1829,7 +1829,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         uniforms.birdGround.fill(static_cast<float>(frame.originElevationM));
     }
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
-    uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(), 1.0f};
+    uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(),
+                     static_cast<float>(frame.windStrength)};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);
         uniforms.clouds.at(cloud) = {box.x(), box.y(), box.z(), box.w()};

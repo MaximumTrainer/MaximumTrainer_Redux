@@ -21,6 +21,8 @@ public:
     /// A course that is not a loop is drawn with its road running on
     /// straight back from the start line this far, level: the grid lines up there.
     static constexpr double kRoadBehindStartM = 120.0;
+    /// What the course is raced in: a road ridden on a bike, or water rowed in a boat.
+    enum class Sport { Cycling, Rowing };
     struct Point {
         double distanceM = 0.0;   // along one lap
         double latitude = 0.0;
@@ -53,6 +55,9 @@ public:
     QString name() const { return m_name; }
     QString place() const { return m_place; }
     QString attribution() const { return m_attribution; }
+    /// From the course file's "sport" ("rowing"); cycling when it has none.
+    Sport sport() const { return m_sport; }
+    bool onWater() const { return m_sport == Sport::Rowing; }
     int laps() const { return m_laps; }
     bool isLoop() const { return m_loop; }
     /// A point-to-point road made a loop by endless(): up, then back down.
@@ -109,6 +114,7 @@ private:
     QString m_name;
     QString m_place;
     QString m_attribution;
+    Sport m_sport = Sport::Cycling;
     int m_laps = 1;
     bool m_loop = false;
     bool m_upAndBack = false;   // endless() made a point-to-point road a loop
