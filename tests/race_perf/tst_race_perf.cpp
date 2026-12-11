@@ -282,6 +282,7 @@ private slots:
                 continue;
             nextFrameM = race.you().distanceM + kFrameEveryM;
             const RaceView::GpuFrame frame = view.gpuFrame(QSizeF(1280, 720));
+            view.buildGpuScene(QSizeF(1280, 720));   // places the fans along the road ahead
             for (qsizetype index = 0; index + 2 < frame.road.size(); index += 3) {
                 std::array<QVector3D, 3> corner;
                 for (int c = 0; c < 3; ++c) {
@@ -372,6 +373,12 @@ private slots:
             check(QStringLiteral("tuft"), {grass.at(index).eastM, grass.at(index).northM}, grass.at(index).elevationM, 0.3, 0.25, kHiddenIsFine);
         for (const RaceView::GpuProp &prop : view.gpuProps())
             check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2, 0.25, kHiddenIsFine);
+        // A fan's feet within a shoe's sole of the ground under them.
+        // A fan's feet on the ground under them. The road's frames are
+        // gathered from many spots, the highest kept, so only a fan sunk
+        // deeper than that spread is out of place.
+        for (const QVector3D &feet : view.fanFeet())
+            check(QStringLiteral("fan"), {feet.x(), feet.y()}, feet.z(), 0.15, 0.25, 0.6);
         for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
             check(QStringLiteral("animal"), {animal.eastM, animal.northM}, animal.elevationM, 0.0, 0.3, 0.5);
         // Nor any tuft on a face the ground's shading draws as rock: its

@@ -4421,19 +4421,38 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (spot.there) {
                             const bool onPavement = outM <= kRoadHalfWidthM + pavementWidthBeside(spot.along, side);
                             // On the verge's bank, which falls (or rises) to the ground beside the road.
-                            const double roadM = course.elevationAt(std::clamp(spot.along, firstDistance, lastDistance));
-                            // Past the verge as drawn (cut short on a bend's inside), on the ground.
-                            auto groundOut = [&](double beyondM) {
-                                return land->heightAt(mapPoint(spot.along, side * (kRoadHalfWidthM + beyondM)));
+                            // The verge is drawn straight between its 2 m slices: stood on
+                            // as drawn, between the heights at the slices either side.
+                            auto standAt = [&](double along, double outM) {
+                                const double sliceRoadM = course.elevationAt(std::clamp(along, firstDistance, lastDistance));
+                                auto groundBeside = [&](double beyondM) {
+                                    return land->heightAt(mapPoint(along, side * (kRoadHalfWidthM + beyondM)));
+                                };
+                                return (outM > drawnVergeReachM(along, side)
+                                            ? groundBeside(outM - kRoadHalfWidthM)
+                                            : standOnVerge(sliceRoadM, outM - kRoadHalfWidthM, groundBeside,
+                                                           land->benched(mapPoint(along, side * (kRoadHalfWidthM + kOntoBenchM)))))
+                                    - sliceRoadM;
                             };
-                            const double standM = !land || onPavement ? 0.0
-                                : outM > drawnVergeReachM(spot.along, side)
-                                ? groundOut(outM - kRoadHalfWidthM) - roadM
-                                : standOnVerge(roadM, outM - kRoadHalfWidthM, groundOut,
-                                               land->benched(mapPoint(spot.along, side * (kRoadHalfWidthM + kOntoBenchM)))) - roadM;
-                            // Nobody stands up a steep bank.
+                            constexpr double kSliceM = 2.0;
+                            auto drawnStand = [&](double along, double outM) {
+                                const double sliceBefore = std::floor(along / kSliceM) * kSliceM;
+                                const double share = (along - sliceBefore) / kSliceM;
+                                return (1.0 - share) * standAt(sliceBefore, outM) + share * standAt(sliceBefore + kSliceM, outM);
+                            };
+                            // On the lowest of what is under the feet, not over a fold.
+                            constexpr double kFootM = 0.15;
+                            double standM = 0.0;
+                            if (land && !onPavement) {
+                                standM = drawnStand(spot.along, outM);
+                                for (const double alongStep : {-kFootM, kFootM})
+                                    standM = std::min(standM, drawnStand(spot.along + alongStep, outM));
+                                for (const double outStep : {-kFootM, kFootM})
+                                    standM = std::min(standM, drawnStand(spot.along, outM + outStep));
+                            }
+                            // Nobody stands up a steep bank, nor past the road's end.
                             constexpr double kSteepestStandM = 0.5;
-                            spot.there = std::abs(standM) <= kSteepestStandM;
+                            spot.there = std::abs(standM) <= kSteepestStandM && spot.along + kSliceM <= lastDistance;
                             const QVector3D feet = world(spot.along, side * outM,
                                                          onPavement ? kKerbM : 0.02 + standM * kElevationScale);
                             // Facing the road, turned a little towards riders coming up.
@@ -5066,4 +5085,13 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     }
     painter.restore();
     paintOverview(painter, area);
+}
+
+QVector<QVector3D> RaceView::fanFeet() const
+{
+    QVector<QVector3D> feet;
+    for (const FanSpot &spot : std::as_const(m_fanSpots))
+        if (spot.there)
+            feet.append(QVector3D(spot.feet.x(), -spot.feet.z(), spot.feet.y() / static_cast<float>(kElevationScale)));
+    return feet;
 }
