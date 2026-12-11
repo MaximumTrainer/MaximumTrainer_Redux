@@ -2422,6 +2422,64 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         return true;
     };
+    // Another leg of the road (not the stretch either side of \a lapDistance)
+    // within \a reachM of \a point and over a metre above or below \a roadM:
+    // inside a hairpin, where one leg's bank falls to the other and neither
+    // verge is the ground drawn there.
+    auto nearOtherLeg = [&](const QPointF &point, double lapDistance, double reachM, double roadM) {
+        constexpr double kSameLegM = 60.0;
+        constexpr double kOtherLevelM = 1.0;
+        const QVector<RaceCourse::Point> &points = course.points();
+        const auto x0 = static_cast<qint64>(std::floor((point.x() - reachM) / kCellM));
+        const auto x1 = static_cast<qint64>(std::floor((point.x() + reachM) / kCellM));
+        const auto y0 = static_cast<qint64>(std::floor((point.y() - reachM) / kCellM));
+        const auto y1 = static_cast<qint64>(std::floor((point.y() + reachM) / kCellM));
+        for (qint64 x = x0; x <= x1; ++x)
+            for (qint64 y = y0; y <= y1; ++y) {
+                const auto found = cells.constFind(cellKey(x, y));
+                if (found == cells.cend())
+                    continue;
+                for (const int index : *found) {
+                    const double apartM = std::abs(points.at(index).distanceM - lapDistance);
+                    if (std::min(apartM, lapLength - apartM) < kSameLegM
+                        || std::abs(points.at(index).elevationM - roadM) < kOtherLevelM)
+                        continue;
+                    const QPointF a = m_projected.at(index - 1);
+                    const QPointF ab = m_projected.at(index) - a;
+                    const double lengthSq = ab.x() * ab.x() + ab.y() * ab.y();
+                    const double t = lengthSq > 0.0
+                        ? std::clamp(((point.x() - a.x()) * ab.x() + (point.y() - a.y()) * ab.y()) / lengthSq, 0.0, 1.0)
+                        : 0.0;
+                    const QPointF nearest = a + ab * t;
+                    if (std::hypot(point.x() - nearest.x(), point.y() - nearest.y()) < reachM)
+                        return true;
+                }
+            }
+        return false;
+    };
+    // Where each road sign's posts stand (as the signs are drawn): grass
+    // round them would hide the panel.
+    QVector<QPointF> signFeet;
+    {
+        gpuLandmarks();
+        const QVector<RaceScenery::Surroundings::Landmark> &landmarks = land->landmarks();
+        for (qsizetype markIndex = 0; markIndex < landmarks.size() && markIndex < m_landmarkRoadAt.size(); ++markIndex) {
+            const RaceScenery::Surroundings::Landmark &mark = landmarks.at(markIndex);
+            if (mark.kind != QLatin1String("hairpin") && mark.kind != QLatin1String("placesign"))
+                continue;
+            const QPointF ahead = m_landmarkRoadAhead.at(markIndex);
+            const QPointF roadPoint = project(m_landmarkRoadAt.at(markIndex));
+            const QPointF roadRight(ahead.y(), -ahead.x());
+            const double side = QPointF::dotProduct(mark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
+            signFeet.append(roadPoint + roadRight * (side * (kRoadHalfWidthM + 1.0)));
+        }
+    }
+    constexpr double kClearOfSignM = 2.5;
+    auto nearSignPosts = [&](const QPointF &point) {
+        return std::any_of(signFeet.cbegin(), signFeet.cend(), [&](const QPointF &foot) {
+            return std::hypot(point.x() - foot.x(), point.y() - foot.y()) < kClearOfSignM;
+        });
+    };
 
     // A hairpin's sign stands clear: no tree round it to hide it.
     QVector<QPointF> signs;
@@ -2698,7 +2756,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double steepness = std::hypot(slope.x(), slope.y());
             // Nor where the verge's bank and the ground part (a road on a wall over a drop).
             constexpr double kVergeOffGroundM = 0.4;
-            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM)
+            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM
+                || nearSignPosts(onFirstLap(distance, stoneMap))
+                || (onVerge && nearOtherLeg(onFirstLap(distance, stoneMap), std::fmod(distance, lapLength), kRoadHalfWidthM + kVergeBankMaxM,
+                                            course.elevationAt(std::clamp(distance, firstDistance, lastDistance)))))
                 continue;
             // Laid along the slope (sheared up it), so no side hangs in the air.
             m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM),
@@ -2736,7 +2797,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double steepness = std::hypot(slope.x(), slope.y());
             // Nor where the verge's bank and the ground part (a road on a wall over a drop).
             constexpr double kVergeOffGroundM = 0.4;
-            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM)
+            if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM
+                || nearSignPosts(onFirstLap(distance, stoneMap))
+                || (onVerge && nearOtherLeg(onFirstLap(distance, stoneMap), std::fmod(distance, lapLength), kRoadHalfWidthM + kVergeBankMaxM,
+                                            course.elevationAt(std::clamp(distance, firstDistance, lastDistance)))))
                 continue;
             // Laid along the slope (sheared up it), so no side hangs in the air.
             m_gpuProps.append({static_cast<float>(stoneMap.x()), static_cast<float>(stoneMap.y()), static_cast<float>(groundM),
@@ -3074,6 +3138,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     });
                 };
                 const double elevationM = onVerge ? vergeAt(std::abs(lateral) - kRoadHalfWidthM) : groundM;
+                if (nearSignPosts(onFirstLap(distance, tuftMap))
+                    || (onVerge && nearOtherLeg(onFirstLap(distance, tuftMap), std::fmod(distance, lapLength), kRoadHalfWidthM + kVergeBankMaxM, roadM)))
+                    continue;
                 // Nor up the verge's own bank where it is drawn too steep to hold soil.
                 double bankSlope = 0.0;
                 if (onVerge) {
@@ -3120,11 +3187,29 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                                  static_cast<float>(scatter(key, 71) * 100.0), packColour(wing)});
                     }
                 }
-                // Its foot is flat: sunk by the slope across it, so its downhill side stays in the ground.
-                constexpr double kTuftFootM = 0.25;
-                const QPointF slope = groundSlope(*land, tuftMap);
+                // Its foot is flat: sunk to the lowest ground drawn under it,
+                // so no side of it hangs in the air, wherever the ground folds
+                // (a hairpin's inside, a bank's lip); where that is too far
+                // down for its blades to cover, none.
+                constexpr double kTuftFootM = 0.6;   // the foot's reach, widened with distance, with a margin
+                constexpr double kDeepestSinkM = 0.2;
+                const QPointF along = heading(std::clamp(distance, firstDistance, lastDistance));
+                const QPointF right(along.y(), -along.x());
+                double lowestM = elevationM;
+                for (const QPointF &step : kAround) {
+                    const QPointF offset = step * kTuftFootM;
+                    const QPointF underMap = tuftMap + offset;
+                    const double underLateral = lateral + QPointF::dotProduct(offset, right);
+                    const double outM = underLateral * side - kRoadHalfWidthM;
+                    const double underM = outM <= 0.0 ? roadM
+                        : outM <= kRealVergeWidthM - kRoadHalfWidthM ? vergeAt(outM)
+                                                                     : land->heightAt(underMap);
+                    lowestM = std::min(lowestM, underM);
+                }
+                if (elevationM - lowestM > kDeepestSinkM)
+                    continue;
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
-                                   static_cast<float>(elevationM - kTuftFootM * std::max(bankSlope, std::hypot(slope.x(), slope.y()))),
+                                   static_cast<float>(lowestM),
                                    static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
             }
     }
