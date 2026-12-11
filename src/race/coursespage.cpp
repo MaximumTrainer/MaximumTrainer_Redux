@@ -12,6 +12,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QSettings>
@@ -27,9 +28,12 @@
 #include <QButtonGroup>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include "setting_keys.h"
+#include "startbutton.h"
 
 #include <algorithm>
 #include <array>
@@ -68,9 +72,9 @@ QColor gradeColor(double grade)
 }
 
 /// One lap's elevation profile, coloured by gradient, for the course list.
-QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
+QPixmap profileThumbnail(const RaceCourse &course, QSize size, qreal devicePixelRatio)
 {
-    QPixmap pixmap(kProfileThumb * devicePixelRatio);
+    QPixmap pixmap(size * devicePixelRatio);
     pixmap.setDevicePixelRatio(devicePixelRatio);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
@@ -82,7 +86,7 @@ QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
         high = std::max(high, point.elevationM);
     }
     if (course.onWater()) {
-        CoursePreview::paintWater(painter, QRectF(QPointF(0, kProfileThumb.height() * 0.4), QSizeF(kProfileThumb.width(), kProfileThumb.height() * 0.6 - 2)));
+        CoursePreview::paintWater(painter, QRectF(QPointF(0, size.height() * 0.4), QSizeF(size.width(), size.height() * 0.6 - 2)));
         return pixmap;
     }
     const double span = std::max(60.0, high - low);
@@ -93,8 +97,8 @@ QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
         const double to = lap * (band + 1) / kBands;
         const double fromElevation = course.elevationAt(from);
         const double toElevation = course.elevationAt(to);
-        const double w = kProfileThumb.width();
-        const double h = kProfileThumb.height() - 2;
+        const double w = size.width();
+        const double h = size.height() - 2;
         QPolygonF shape;
         shape << QPointF(w * band / kBands, h)
               << QPointF(w * band / kBands, h - h * (fromElevation - low) / span)
@@ -106,6 +110,32 @@ QPixmap profileThumbnail(const RaceCourse &course, qreal devicePixelRatio)
     }
     return pixmap;
 }
+
+/// Draws each course's profile across its cell, however wide the column is.
+class ProfileDelegate : public QStyledItemDelegate
+{
+public:
+    ProfileDelegate(const QVector<RaceCourse> &courses, QObject *parent) : QStyledItemDelegate(parent), m_courses(courses) {}
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyledItemDelegate::paint(painter, option, index);
+        const int course = index.data(kCourseIndexRole).toInt();
+        if (course < 0 || course >= m_courses.size())
+            return;
+        const QRect cell = option.rect.adjusted(6, 0, -6, 0);
+        const QSize size(std::max(1, cell.width()), kProfileThumb.height());
+        const qreal ratio = option.widget ? option.widget->devicePixelRatioF() : 1.0;
+        const quint64 key = (static_cast<quint64>(course) << 32) | static_cast<quint32>(size.width());
+        auto cached = m_thumbnails.constFind(key);
+        if (cached == m_thumbnails.cend())
+            cached = m_thumbnails.insert(key, profileThumbnail(m_courses.at(course), size, ratio));
+        painter->drawPixmap(cell.left(), cell.top() + (cell.height() - size.height()) / 2, *cached);
+    }
+
+private:
+    const QVector<RaceCourse> &m_courses;
+    mutable QHash<quint64, QPixmap> m_thumbnails;
+};
 
 // The weather buttons' pictures, drawn so they look the same on every
 // system: a die for random, a sun, a cloud, a cloud with rain.
@@ -281,7 +311,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_courseList->setAccessibleName(tr("Courses"));
     m_courseList->setRootIsDecorated(false);
     m_courseList->setUniformRowHeights(true);
-    m_courseList->setIconSize(kProfileThumb);
+    m_courseList->setItemDelegateForColumn(ProfileColumn, new ProfileDelegate(m_courses, m_courseList));
     m_courseList->setHeaderLabels({tr("Profile"), tr("Course"), tr("Laps"), tr("Length (km)"), tr("Climbing (m)"),
                                    tr("Est. time"), tr("Your best"), tr("Where")});
     // The laps last picked for each loop.
@@ -296,7 +326,6 @@ CoursesPage::CoursesPage(QWidget *parent)
             m_courses[index] = m_courses.at(index).withLaps(pickedLaps.value(m_courses.at(index).id()));
         const RaceCourse &course = m_courses.at(index);
         auto *item = new CourseItem(m_courseList);
-        item->setIcon(ProfileColumn, QIcon(profileThumbnail(course, devicePixelRatioF())));
         item->setData(ProfileColumn, kCourseIndexRole, index);
         item->setText(NameColumn, course.name());
         item->setText(PlaceColumn, course.place());
@@ -335,7 +364,10 @@ CoursesPage::CoursesPage(QWidget *parent)
     header->setSectionResizeMode(NameColumn, QHeaderView::Interactive);
     header->resizeSection(NameColumn, header->sectionSize(NameColumn) + 24);
     header->setSectionResizeMode(LapsColumn, QHeaderView::ResizeToContents);
-    header->setSectionResizeMode(PlaceColumn, QHeaderView::Stretch);
+    m_courseList->resizeColumnToContents(PlaceColumn);
+    header->setSectionResizeMode(PlaceColumn, QHeaderView::Interactive);
+    constexpr int kWidestPlace = 280;
+    header->resizeSection(PlaceColumn, std::min(kWidestPlace, header->sectionSize(PlaceColumn) + 16));
     header->setSectionResizeMode(LengthColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(ClimbColumn, QHeaderView::ResizeToContents);
     header->setSectionResizeMode(TimeColumn, QHeaderView::ResizeToContents);
@@ -462,7 +494,24 @@ CoursesPage::CoursesPage(QWidget *parent)
     layout->addLayout(botsBoxRow);
     auto *weatherForm = new QFormLayout();
     weatherForm->addRow(tr("Weather"), weatherRow);
-    layout->addLayout(weatherForm);
+    // The bottom row: the weather, and the button that starts the picked course.
+    auto *bottomRow = new QHBoxLayout();
+    bottomRow->addLayout(weatherForm);
+    bottomRow->addStretch(1);
+    m_start = makeStartButton(tr("Start course"), this);
+    m_start->setObjectName(QStringLiteral("coursesStart"));
+    m_start->setToolTip(tr("Start the selected course (or double-click it)"));
+    bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
+    layout->addLayout(bottomRow);
+    connect(m_start, &QPushButton::clicked, this, [this]() {
+        if (QTreeWidgetItem *item = m_courseList->currentItem(); item && !item->isHidden())
+            startCourse(item);
+    });
+    connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+        m_start->setEnabled(item && !item->isHidden());
+    });
+    m_start->setEnabled(m_courseList->currentItem() != nullptr);
+    showWorkoutChoice();
     // Keep the range the right way round as either end is edited.
     connect(m_minWattsPerKg, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         if (m_maxWattsPerKg->value() < value) m_maxWattsPerKg->setValue(value);
@@ -472,23 +521,50 @@ CoursesPage::CoursesPage(QWidget *parent)
     });
 
     connect(m_search, &QLineEdit::textChanged, this, [this]() { filterCourses(); });
-    // Double-click or Enter starts the course.
-    connect(m_courseList, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
-        const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
-        if (row < 0 || row >= m_courses.size())
-            return;
-        const RaceBot::FieldSettings bots = fieldSettings();
-        QSettings settings;
-        AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
-        AppSettings::write(settings, m_sport == RaceCourse::Sport::Rowing ? SettingKeys::Courses::BoatsOnWater : SettingKeys::Courses::Bots,
-                           m_botCount->value());
-        AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
-        AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
-        AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
-        AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
-        emit rideRequested(m_courses.at(row), bots);
+    // Double-click or Enter starts the course, as the Start button does.
+    connect(m_courseList, &QTreeWidget::itemActivated, this, &CoursesPage::startCourse);
+    m_courseList->viewport()->installEventFilter(this);
+    connect(header, &QHeaderView::sectionResized, this, [this](int column) {
+        if (!m_fittingColumns && column != ProfileColumn)
+            fitProfileColumn();
     });
     filterCourses();
+}
+
+void CoursesPage::startCourse(QTreeWidgetItem *item)
+{
+    const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
+    if (row < 0 || row >= m_courses.size())
+        return;
+    const RaceBot::FieldSettings bots = fieldSettings();
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
+    AppSettings::write(settings, m_sport == RaceCourse::Sport::Rowing ? SettingKeys::Courses::BoatsOnWater : SettingKeys::Courses::Bots,
+                       m_botCount->value());
+    AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
+    AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
+    AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
+    AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
+    emit rideRequested(m_courses.at(row), bots);
+}
+
+bool CoursesPage::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_courseList->viewport() && event->type() == QEvent::Resize)
+        fitProfileColumn();
+    return QWidget::eventFilter(watched, event);
+}
+
+void CoursesPage::fitProfileColumn()
+{
+    QHeaderView *header = m_courseList->header();
+    int othersWidth = 0;
+    for (int column = 0; column < header->count(); ++column)
+        if (column != ProfileColumn && !header->isSectionHidden(column))
+            othersWidth += header->sectionSize(column);
+    m_fittingColumns = true;
+    header->resizeSection(ProfileColumn, std::max(kProfileThumb.width() + 12, m_courseList->viewport()->width() - othersWidth));
+    m_fittingColumns = false;
 }
 
 void CoursesPage::setSport(RaceCourse::Sport sport)
@@ -669,7 +745,9 @@ void CoursesPage::showWorkoutChoice()
     m_clearWorkout->setVisible(workout);
     if (m_botsFollowWorkout)
         m_botsFollowWorkout->setVisible(workout);
-    m_workoutNote->setText(workout ? tr("ERG follows the workout. Double-click a course to start.") : QString());
+    m_workoutNote->setText(workout ? tr("ERG follows the workout.") : QString());
+    if (m_start)
+        m_start->setText(workout ? tr("Start workout on course") : tr("Start course"));
 }
 
 

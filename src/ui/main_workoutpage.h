@@ -34,6 +34,7 @@ public:
     void parseUserWorkouts();
 
     void paintEvent(QPaintEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 
 
@@ -103,10 +104,15 @@ private slots:
 
 
 private:
+    /// Share the list's free width between the graph and the name.
+    void fitGraphAndNameColumns();
+    int m_nameWidth = 280;          // the name column's width, as the user last dragged it
+    bool m_fittingColumns = false;
     /// When each workout was last ridden, from the History folder's file names.
     void refreshLastRidden();
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
+    class QPushButton *m_startWorkout = nullptr;
     QString nameFilter;
     QString planFilter;
     QString creatorFilter;
