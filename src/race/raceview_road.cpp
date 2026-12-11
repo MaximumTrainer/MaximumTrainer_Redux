@@ -4421,7 +4421,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (spot.there) {
                             const bool onPavement = outM <= kRoadHalfWidthM + pavementWidthBeside(spot.along, side);
                             // On the verge's bank, which falls (or rises) to the ground beside the road.
-                            const double roadM = course.elevationAt(std::clamp(spot.along, firstDistance, lastDistance));
                             // The verge is drawn straight between its 2 m slices: stood on
                             // as drawn, between the heights at the slices either side.
                             auto standAt = [&](double along, double outM) {
