@@ -2030,7 +2030,6 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         road.append(project(10.0 * static_cast<double>(sample)));
     m_landmarkRoadAhead.clear();
     m_landmarkRoadAt.clear();
-    m_landmarkFacing.clear();
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
         qsizetype nearest = 0;
         double nearestM = std::numeric_limits<double>::max();
@@ -2047,15 +2046,6 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double length = std::hypot(ahead.x(), ahead.y());
         m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
         m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
-        // A hairpin's sign faces the riders coming up to it, turned to where
-        // they first see it, on the leg before the bend (the road just before
-        // the apex is already turning, up to side-on in a long bend).
-        constexpr qsizetype kSeenFromSamples = 6;   // 10 m apart
-        const QPointF approach = road.size() > 1 ? mark.position - road.at(std::max<qsizetype>(nearest - kSeenFromSamples, 0))
-                                               : QPointF(0, 1);
-        const double approachLength = std::hypot(approach.x(), approach.y());
-        m_landmarkFacing.append(mark.kind == QLatin1String("hairpin") && approachLength > 0.0 ? approach / approachLength
-                                                                                              : m_landmarkRoadAhead.constLast());
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
@@ -3077,11 +3067,23 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 // On the verge's bank near the road, else on the ground itself.
                 const double groundM = land->heightAt(tuftMap);
                 const double roadM = course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
-                const double elevationM = std::abs(lateral) <= kRealVergeWidthM
-                    ? standOnVerge(roadM, std::abs(lateral) - kRoadHalfWidthM, [&](double outM) {
-                          return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM)));
-                      })
-                    : groundM;
+                const bool onVerge = std::abs(lateral) <= kRealVergeWidthM;
+                auto vergeAt = [&](double outM) {
+                    return standOnVerge(roadM, outM, [&](double groundOutM) {
+                        return land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + groundOutM)));
+                    });
+                };
+                const double elevationM = onVerge ? vergeAt(std::abs(lateral) - kRoadHalfWidthM) : groundM;
+                // Nor up the verge's own bank where it is drawn too steep to hold soil.
+                double bankSlope = 0.0;
+                if (onVerge) {
+                    constexpr double kBankProbeM = 0.5;
+                    const double outM = std::abs(lateral) - kRoadHalfWidthM;
+                    bankSlope = std::abs(vergeAt(outM + kBankProbeM) - vergeAt(std::max(0.0, outM - kBankProbeM)))
+                        / (outM + kBankProbeM - std::max(0.0, outM - kBankProbeM));
+                    if (bankSlope > kSteepestTuft)
+                        continue;
+                }
                 // A verge lies between the road and the ground; one over both
                 // is the bank's slope run up a cut's wall behind it, where the
                 // wall is drawn instead.
@@ -3122,7 +3124,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kTuftFootM = 0.25;
                 const QPointF slope = groundSlope(*land, tuftMap);
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
-                                   static_cast<float>(elevationM - kTuftFootM * std::hypot(slope.x(), slope.y())),
+                                   static_cast<float>(elevationM - kTuftFootM * std::max(bankSlope, std::hypot(slope.x(), slope.y()))),
                                    static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
             }
     }
@@ -3976,7 +3978,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
                 - QPointF::dotProduct(offsetFromEye, offsetFromEye) / (2.0 * kEarthRadiusM);
             QVector3D foot = toWorld(roadside, roadsideRise);
-            const QPointF facing = m_landmarkFacing.at(markIndex);
+            // Square to the road beside it, facing the riders coming up.
+            const QPointF facing = ahead;
             const QVector3D across(static_cast<float>(facing.y()), 0.0f, static_cast<float>(facing.x()));
             const QVector3D upward(0, 1, 0);
             const bool hairpin = landmark.kind == QLatin1String("hairpin");

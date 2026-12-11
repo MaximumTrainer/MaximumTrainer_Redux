@@ -444,7 +444,6 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
-    mutable QVector<QPointF> m_landmarkFacing;      // the way a sign's riders come: the leg up to a hairpin
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
     bool m_courseLoading = false;

@@ -267,6 +267,13 @@ private slots:
         QVector<QPointF> route;
         for (const RaceCourse::Point &point : course->points())
             route.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0));
+        // The road drawn on behind the start line has its verge too.
+        if (route.size() > 1) {
+            const QPointF ahead = route.at(1) - route.at(0);
+            const double length = std::hypot(ahead.x(), ahead.y());
+            if (length > 0.0)
+                route.prepend(route.constFirst() - ahead / length * RaceCourse::kRoadBehindStartM);
+        }
         constexpr double kToleranceM = 0.3;
         constexpr double kClearOfVergeM = 20.0;
         QStringList wrong;

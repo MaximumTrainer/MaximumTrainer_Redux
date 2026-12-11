@@ -36,7 +36,8 @@ void main()
     mat2 turn = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw));
     // Never thinner than about a pixel, so far blades do not flicker.
     float widen = max(1.0, 1.1 * max(distance, 1.0) * frame.props.y / 0.05);
-    vec2 across = turn * position.xz * min(widen, 3.0);
+    // The blades widen, the foot barely: spread wide it hangs off a slope.
+    vec2 across = turn * position.xz * mix(min(widen, 1.4), min(widen, 3.0), position.y);
     float tall = grass.w * shown * position.y;
     // The wind: slow waves rolling across the field, and each tuft's own flutter.
     vec2 windWay = frame.wind.yz;
