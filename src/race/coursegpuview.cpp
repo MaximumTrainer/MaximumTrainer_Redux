@@ -31,7 +31,6 @@ constexpr float kNearM = 1.0f;
 // The near plane comes in to this when a rider is closer than kNearM to the lens.
 constexpr float kNearestM = 0.15f;
 constexpr float kFarM = 70000.0f;
-constexpr float kFovDeg = 60.0f;
 constexpr float kElevationScale = 1.5f;
 constexpr float kEarthRadiusM = 6371000.0f;
 constexpr float kHazeM = 1300.0f;
@@ -1739,7 +1738,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         }
     nearM = std::clamp(nearM * 0.8f, kNearestM, kNearM);
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
-    projection.perspective(kFovDeg, static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height())),
+    projection.perspective(static_cast<float>(frame.fovDeg), static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height())),
                            nearM, kFarM);
     QMatrix4x4 screen = m_rhi->clipSpaceCorrMatrix();
     screen.ortho(0.0f, 1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
@@ -1773,14 +1772,14 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     right.normalize();
     uniforms.cameraRight = {right.x(), right.y(), right.z(), kTreeRangeM};
     const int heightPx = renderTarget()->pixelSize().height();
-    const float pixelM = heightPx > 0 ? 2.0f * std::tan(qDegreesToRadians(kFovDeg) / 2.0f) / static_cast<float>(heightPx) : 0.0f;
+    const float pixelM = heightPx > 0 ? 2.0f * std::tan(qDegreesToRadians(static_cast<float>(frame.fovDeg)) / 2.0f) / static_cast<float>(heightPx) : 0.0f;
     uniforms.props = {kPropRangeM, pixelM, 0.0f, 0.0f};
     uniforms.tint = rgb(frame.tint);
     QVector3D up(frame.view(1, 0), frame.view(1, 1), frame.view(1, 2));
     QVector3D forward(-frame.view(2, 0), -frame.view(2, 1), -frame.view(2, 2));
     up.normalize();
     forward.normalize();
-    uniforms.cameraUp = {up.x(), up.y(), up.z(), std::tan(qDegreesToRadians(kFovDeg) / 2.0f)};
+    uniforms.cameraUp = {up.x(), up.y(), up.z(), std::tan(qDegreesToRadians(static_cast<float>(frame.fovDeg)) / 2.0f)};
     uniforms.cameraForward = {forward.x(), forward.y(), forward.z(),
                               static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height()))};
     uniforms.sun = {frame.toSun.x(), frame.toSun.y(), frame.toSun.z(), frame.sunUp ? 1.0f : 0.0f};
