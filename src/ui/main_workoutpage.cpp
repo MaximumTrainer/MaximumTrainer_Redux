@@ -177,12 +177,20 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         workoutHeader->resizeSection(column, qMax(workoutHeader->sectionSize(column),
                                                   headerMetrics.horizontalAdvance(title) + 16));
     }
-    // The graph leads the row, as the profile does in the Courses list; the
-    // name takes the remaining width.
+    // The graph leads the row, as the profile does in the Courses list, and
+    // takes the width left over: a wide name column left a gap after the names.
     workoutHeader->moveSection(delegateRowHover::kGraphColumn, 0);
     workoutHeader->setSectionResizeMode(delegateRowHover::kGraphColumn, QHeaderView::Fixed);
-    workoutHeader->resizeSection(delegateRowHover::kGraphColumn, 220);
-    workoutHeader->setSectionResizeMode(0, QHeaderView::Stretch);
+    workoutHeader->setStretchLastSection(false);
+    ui->tableView_workout->viewport()->installEventFilter(this);
+    connect(workoutHeader, &QHeaderView::sectionResized, this, [this](int column, int, int newSize) {
+        if (m_fittingColumns || column == delegateRowHover::kGraphColumn)
+            return;
+        if (column == 0)
+            m_nameWidth = newSize;
+        fitGraphAndNameColumns();
+    });
+    fitGraphAndNameColumns();
     ui->tableView_workout->setSelectionMode(QAbstractItemView::ExtendedSelection);
     ui->tableView_workout->setSelectionBehavior(QAbstractItemView::SelectRows);
 
@@ -731,4 +739,30 @@ QList<Workout> Main_WorkoutPage::allWorkouts() const {
     for (int row = 0; row < tableModel->rowCount(QModelIndex()); ++row)
         workouts.append(tableModel->getWorkoutAtRow(tableModel->index(row, 0)));
     return workouts;
+}
+
+bool Main_WorkoutPage::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == ui->tableView_workout->viewport() && event->type() == QEvent::Resize)
+        fitGraphAndNameColumns();
+    return QWidget::eventFilter(watched, event);
+}
+
+void Main_WorkoutPage::fitGraphAndNameColumns()
+{
+    // The graph never gets narrower than 220 px: in a narrow window the name
+    // gives way first.
+    constexpr int kShortestName = 160;
+    constexpr int kNarrowestGraph = 220;
+    QHeaderView *header = ui->tableView_workout->horizontalHeader();
+    int othersWidth = 0;
+    for (int column = 0; column < header->count(); ++column)
+        if (column != delegateRowHover::kGraphColumn && column != 0 && !header->isSectionHidden(column))
+            othersWidth += header->sectionSize(column);
+    const int freeWidth = ui->tableView_workout->viewport()->width() - othersWidth;
+    const int nameWidth = std::clamp(freeWidth - kNarrowestGraph, kShortestName, std::max(kShortestName, m_nameWidth));
+    m_fittingColumns = true;
+    header->resizeSection(0, nameWidth);
+    header->resizeSection(delegateRowHover::kGraphColumn, std::max(kNarrowestGraph, freeWidth - nameWidth));
+    m_fittingColumns = false;
 }
