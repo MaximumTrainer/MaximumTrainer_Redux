@@ -51,7 +51,10 @@ void main()
         // Cracks: thin dark lines wandering across the older stretches. Far
         // off a crack is thinner than a pixel: drawn a pixel wide and paler
         // instead, so it shows down the road, not only under the wheels.
-        float crackShown = 1.0 - smoothstep(0.08, 0.35, pixelM);
+        // Faded by the pixel's area, not its long side, which on a road seen
+        // edge-on grows fast: by that the cracks came in 10 m ahead.
+        float pixelArea = sqrt(length(dFdx(vMap)) * length(dFdy(vMap)));
+        float crackShown = 1.0 - smoothstep(0.12, 0.6, pixelArea);
         if (crackShown > 0.0) {
             vec2 warped = vMap + 1.4 * (vec2(valueNoise(vMap / 1.7 + 3.0), valueNoise(vMap / 1.7 + 9.0)) - 0.5)
                 + 0.22 * (vec2(valueNoise(vMap / 0.23 + 5.0), valueNoise(vMap / 0.23 + 15.0)) - 0.5);
