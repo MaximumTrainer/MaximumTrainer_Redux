@@ -760,6 +760,23 @@ QVector<Vertex> prop(int kind)
         shapes.tube({-0.6f, 0.68f, 0}, {0.6f, 0.68f, 0}, 0.68f, 0.68f, straw, 12);
         shapes.tube({0.6f, 0.68f, 0}, {0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
         shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
+    } else if (kind == 11) {
+        // A 4 m length of a vine row along x: a stake at one end, the wire,
+        // the trained vines a leafy hedge on short trunks, a rounder top.
+        const QColor stake(0x7a, 0x62, 0x46);
+        const QColor leaves(0x5c, 0x7d, 0x2e);
+        const QColor sunlit(0x74, 0x95, 0x38);
+        const QColor trunk(0x5a, 0x48, 0x34);
+        shapes.box({-2.0f, 0, 0}, {0.07f, 1.45f, 0.07f}, stake);
+        shapes.box({0, 1.05f, 0}, {4.0f, 0.02f, 0.02f}, QColor(0x8c, 0x8c, 0x88));
+        // Three plants, each its own clump on a gnarled trunk, light showing between.
+        constexpr std::array<float, 3> kAt{-1.3f, 0.05f, 1.35f};
+        constexpr std::array<float, 3> kTall{0.62f, 0.7f, 0.58f};
+        for (std::size_t plant = 0; plant < kAt.size(); ++plant) {
+            shapes.box({kAt.at(plant), 0, 0}, {0.1f, 0.5f, 0.1f}, trunk);
+            shapes.box({kAt.at(plant), 0.48f, 0}, {1.15f, kTall.at(plant), 0.55f}, leaves);
+            shapes.box({kAt.at(plant), 0.48f + kTall.at(plant), 0}, {0.95f, 0.16f, 0.38f}, sunlit);
+        }
     } else if (kind == 7 || kind == 8) {
         // A boulder fallen from the slope above with a couple of smaller
         // stones by it: white limestone (7, the Ventoux) or grey rock (8, the Alps).
