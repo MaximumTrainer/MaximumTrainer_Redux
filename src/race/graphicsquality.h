@@ -44,7 +44,9 @@ double targetFps(double screenHz);
 bool holdsFrameRate(double framesPerSecond, double targetFps);
 /// The level to pick from the rates measured, best level first: the best one
 /// that holds \a targetFps, or that a lower level would hardly speed up (then
-/// the processor sets the pace, and drawing less would only look worse).
+/// the processor sets the pace, and drawing less would only look worse). When
+/// none holds it, a ride draws 30 a second: the best level that holds 30 with
+/// room to spare.
 Level suggest(const QVector<QPair<Level, double>> &framesPerSecond, double targetFps);
 
 } // namespace GraphicsQuality

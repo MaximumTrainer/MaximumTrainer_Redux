@@ -638,6 +638,11 @@ void RaceSimulation::step(double dtSec)
         m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
         if (m_tuckingIn.at(index) && heldBehind < 0)
             nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
+        // Stopped and not pedalling, you have a foot down: a start or a stop
+        // on a slope does not roll you off down it.
+        constexpr double kFootDownMps = 0.5;
+        if (rider.isYou && watts <= 0.0 && rider.speedMps < kFootDownMps && nextSpeed < kFootDownMps)
+            nextSpeed = 0.0;
         const double pushedW = m_course.onWater()
             ? RowingPhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, dtSec)
             : RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade, rider.draftReduction, dtSec);

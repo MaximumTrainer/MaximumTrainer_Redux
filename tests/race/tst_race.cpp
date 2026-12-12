@@ -95,6 +95,11 @@ private slots:
         QCOMPARE(GraphicsQuality::suggest({{Level::High, 30.0}, {Level::Medium, 31.0}, {Level::Low, 33.0}}, 45.0), Level::High);
         QCOMPARE(GraphicsQuality::suggest({{Level::High, 20.0}, {Level::Medium, 34.0}, {Level::Low, 38.0}}, 45.0), Level::Medium);
         QCOMPARE(GraphicsQuality::suggest({{Level::High, 12.0}, {Level::Medium, 20.0}, {Level::Low, 34.0}}, 45.0), Level::Low);
+        // None holds 45: all ride at 30, so the best that holds 30 (an RTX 2070
+        // held back by the processor, 12 Dec).
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 33.0}, {Level::Medium, 39.7}, {Level::Low, 38.3}}, 45.0), Level::High);
+        // One that does hold 45 still wins: 60 frames a second in the ride.
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 33.0}, {Level::Medium, 40.0}, {Level::Low, 80.0}}, 45.0), Level::Low);
         QCOMPARE(GraphicsQuality::suggest({{Level::High, 22.0}, {Level::Medium, 48.0}}, 45.0), Level::Medium);
     }
 
@@ -105,6 +110,7 @@ private slots:
     void climbs_areFoundOncePerLapAndNamed();
     void endless_loopAddsLapsAndClimbsUpAndBack();
     void endless_ridingOnTurnsStraightRound();
+    void start_noPowerStaysOnTheLineDownhill();
     void finish_aBotThatFinishesFirstRidesOnBackDown();
     void rideSummary_survivesASaveAndSitsBesideTheRide();
     void climbs_aLongSteadyClimbIsMarkedFootToTop();
@@ -267,6 +273,34 @@ void TstRace::endless_loopAddsLapsAndClimbsUpAndBack()
     // Only the way up is a climb, once a lap, with its name.
     QCOMPARE(upAndBack.climbs().size(), upAndBack.laps());
     QCOMPARE(upAndBack.climbs().constFirst().name, alpe.climbs().constFirst().name);
+}
+
+// Milan-San Remo and Ventoux start on a descent: without pedalling you stay
+// on the line (a foot down), not rolling off down it; moving, you coast on.
+void TstRace::start_noPowerStaysOnTheLineDownhill()
+{
+    const RaceCourse milan = loadCourse(QStringLiteral("milan-sanremo"));
+    QVERIFY(milan.gradeAt(0.0) < -0.01);
+    RaceSimulation race(milan, QStringLiteral("You"), 73, RaceSimulation::kBotBikeMassKg, 0.30);
+    for (const RaceBot &bot : RaceBot::field(RaceBot::FieldSettings{}, 42))
+        race.addBot(bot);
+    race.lineUp(0);
+    const double startM = race.you().distanceM;
+    for (int step = 0; step < 15 * 30; ++step) {
+        race.setYourPower(0.0);
+        race.step(1.0 / 30.0);
+    }
+    QCOMPARE(race.you().speedMps, 0.0);
+    QCOMPARE(race.you().distanceM, startM);
+    for (int step = 0; step < 10 * 30; ++step) {
+        race.setYourPower(200.0);
+        race.step(1.0 / 30.0);
+    }
+    const double movingMps = race.you().speedMps;
+    QVERIFY(movingMps > 5.0);
+    race.setYourPower(0.0);
+    race.step(1.0 / 30.0);
+    QVERIFY(race.you().speedMps > 0.9 * movingMps);
 }
 
 // Past the end of a point-to-point road the way on is straight back down:

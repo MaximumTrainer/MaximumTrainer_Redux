@@ -93,8 +93,11 @@ Level suggest(const QVector<QPair<Level, double>> &framesPerSecond, double targe
     double best = 0.0;
     for (const auto &run : framesPerSecond)
         best = std::max(best, run.second);
+    constexpr double kRideFps = 30.0;
+    constexpr double kRideHeadroom = 1.1;
     for (const auto &[level, rate] : framesPerSecond)
-        if (holdsFrameRate(rate, targetFps) || rate * kWorthwhileGain >= best)
+        if (holdsFrameRate(rate, targetFps) || rate * kWorthwhileGain >= best
+            || (!holdsFrameRate(best, targetFps) && rate >= kRideFps * kRideHeadroom))
             return level;
     return framesPerSecond.last().first;
 }
