@@ -1,4 +1,5 @@
-const float kDetailM = 260.0;   // the near shape this close
+const float kDetailM = 260.0;    // the near shape this close (gpushapes.h kDetailTreeM)
+const float kDistantM = 900.0;   // the distant one past this (kDistantTreeM)
 
 float hash(vec2 point)
 {
@@ -9,11 +10,16 @@ void main()
 {
     vec2 fromEye = tree.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    bool nearShape = colour.a > 0.5;
+    // Alpha 1 the near shape, 0 the far one, a half the distant one (palms
+    // keep their far shape all the way).
+    bool nearShape = colour.a > 0.75;
 #ifdef OUTLINE
     if (!nearShape || distance > kOutlineM) {
 #else
-    if (distance > frame.cameraRight.w || nearShape != (distance < kDetailM)) {
+    int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
+    bool keepsFar = abs(picture - 8.0) < 0.5;
+    int wanted = distance < kDetailM ? 0 : (distance < kDistantM || keepsFar) ? 1 : 2;
+    if (distance > frame.cameraRight.w || shape != wanted) {
 #endif
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);

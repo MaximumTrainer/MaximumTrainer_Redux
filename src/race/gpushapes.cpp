@@ -1437,9 +1437,43 @@ QVector<Vertex> tree(int kind, bool near)
                   QVector3D(0.3f, 0.36f, 0.3f), 61);
         break;
     }
-    // The alpha byte says which: the shader shows the near shape close up, the other far away.
+    // The alpha byte says which: the shader shows the near shape close up, the far one further off.
     for (Vertex &vertex : shapes.vertices)
         vertex.rgba = (vertex.rgba & 0x00ffffffu) | (near ? 0xff000000u : 0u);
+    return shapes.vertices;
+}
+
+QVector<Vertex> distantTree(int kind)
+{
+    Builder shapes;
+    auto trunk = [&](float topM, const QColor &bark) { shapes.tube({0, 0, 0}, {0, topM, 0}, 0.03f, 0.022f, bark, 3); };
+    auto roundCrown = [&](const QColor &bark, const QColor &leaves, float trunkTop, const QVector3D &centre, const QVector3D &radii) {
+        trunk(trunkTop, bark);
+        shapes.ball(centre, radii * 1.08f, leaves, 3, 5);
+    };
+    auto cone = [&](const QColor &needles, float slim) {
+        trunk(0.2f, QColor(0x5b, 0x40, 0x2c));
+        shapes.tube({0, 0.12f, 0}, {0, 0.98f, 0}, slim * 0.34f, 0.004f, needles, 5);
+    };
+    switch (kind) {
+    case 0: roundCrown(QColor(0x5a, 0x45, 0x33), QColor(0x3d, 0x7a, 0x2a), 0.42f, {0, 0.64f, 0}, {0.32f, 0.3f, 0.32f}); break;
+    case 1: roundCrown(QColor(0x4f, 0x3d, 0x2e), QColor(0x2e, 0x6b, 0x2c), 0.4f, {0, 0.66f, 0}, {0.3f, 0.32f, 0.3f}); break;
+    case 2: roundCrown(QColor(0xb8, 0xae, 0x8c), QColor(0x7f, 0x95, 0x3a), 0.5f, {0, 0.7f, 0}, {0.34f, 0.27f, 0.34f}); break;
+    case 3: cone(QColor(0x2c, 0x66, 0x44), 1.0f); break;
+    case 4: cone(QColor(0x33, 0x6e, 0x3e), 0.85f); break;
+    case 5: roundCrown(QColor(0x6b, 0x5d, 0x4f), QColor(0x6f, 0x7a, 0x55), 0.4f, {0.02f, 0.64f, 0}, {0.34f, 0.24f, 0.34f}); break;
+    case 6:   // a stone pine: the bare trunk, the flat umbrella
+        trunk(0.84f, QColor(0x7a, 0x52, 0x36));
+        shapes.ball({0, 0.9f, 0}, {0.36f, 0.1f, 0.36f}, QColor(0x2f, 0x55, 0x2a), 2, 6);
+        break;
+    case 7: shapes.ball({0, 0.5f, 0}, {0.09f, 0.48f, 0.09f}, QColor(0x2c, 0x5a, 0x2e), 3, 4); break;
+    case 8: return {};   // palms are few: they keep their far shape
+    case 9: roundCrown(QColor(0xe6, 0xe2, 0xd6), QColor(0x84, 0xa6, 0x48), 0.5f, {0, 0.68f, 0}, {0.22f, 0.3f, 0.22f}); break;
+    case 10: cone(QColor(0x7d, 0x9c, 0x3e), 0.72f); break;
+    default: roundCrown(QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0}, {0.3f, 0.36f, 0.3f}); break;
+    }
+    for (Vertex &vertex : shapes.vertices)
+        vertex.rgba = (vertex.rgba & 0x00ffffffu) | 0x80000000u;
     return shapes.vertices;
 }
 

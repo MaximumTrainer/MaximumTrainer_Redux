@@ -2833,6 +2833,157 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
+    // The woods back from the road: forests and parks filled as densely as
+    // the real ones (Central Park has some 18,000 trees), thinning out to
+    // the ground's painted canopy far off.
+    if (!m_projected.isEmpty()) {
+        constexpr double kWoodsCellM = 20.0;
+        constexpr double kFullWoodsM = 250.0;
+        constexpr double kWoodsEndM = 900.0;
+        double minEast = m_projected.constFirst().x(), maxEast = minEast;
+        double minNorth = m_projected.constFirst().y(), maxNorth = minNorth;
+        for (const QPointF &point : std::as_const(m_projected)) {
+            minEast = std::min(minEast, point.x());
+            maxEast = std::max(maxEast, point.x());
+            minNorth = std::min(minNorth, point.y());
+            maxNorth = std::max(maxNorth, point.y());
+        }
+        minEast -= kWoodsEndM;
+        minNorth -= kWoodsEndM;
+        const auto columns = static_cast<qsizetype>(std::ceil((maxEast + kWoodsEndM - minEast) / kWoodsCellM));
+        const auto rows = static_cast<qsizetype>(std::ceil((maxNorth + kWoodsEndM - minNorth) / kWoodsCellM));
+        // How far each cell is from the road: the road's cells, then a chamfer
+        // pass each way.
+        QVector<float> fromRoadM(columns * rows, std::numeric_limits<float>::max());
+        for (qsizetype index = 1; index < m_projected.size(); ++index) {
+            const QPointF a = m_projected.at(index - 1);
+            const QPointF b = m_projected.at(index);
+            const int steps = std::max(1, static_cast<int>(std::ceil(QLineF(a, b).length() / 5.0)));
+            for (int step = 0; step <= steps; ++step) {
+                const QPointF at = a + (b - a) * (static_cast<double>(step) / steps);
+                const auto column = static_cast<qsizetype>((at.x() - minEast) / kWoodsCellM);
+                const auto row = static_cast<qsizetype>((at.y() - minNorth) / kWoodsCellM);
+                if (column >= 0 && column < columns && row >= 0 && row < rows)
+                    fromRoadM[row * columns + column] = 0.0f;
+            }
+        }
+        constexpr auto kSideM = static_cast<float>(kWoodsCellM);
+        const auto kCornerM = static_cast<float>(kWoodsCellM * M_SQRT2);
+        for (qsizetype row = 0; row < rows; ++row)
+            for (qsizetype column = 0; column < columns; ++column) {
+                float &here = fromRoadM[row * columns + column];
+                if (column > 0)
+                    here = std::min(here, fromRoadM.at(row * columns + column - 1) + kSideM);
+                if (row > 0) {
+                    here = std::min(here, fromRoadM.at((row - 1) * columns + column) + kSideM);
+                    if (column > 0)
+                        here = std::min(here, fromRoadM.at((row - 1) * columns + column - 1) + kCornerM);
+                    if (column + 1 < columns)
+                        here = std::min(here, fromRoadM.at((row - 1) * columns + column + 1) + kCornerM);
+                }
+            }
+        for (qsizetype row = rows - 1; row >= 0; --row)
+            for (qsizetype column = columns - 1; column >= 0; --column) {
+                float &here = fromRoadM[row * columns + column];
+                if (column + 1 < columns)
+                    here = std::min(here, fromRoadM.at(row * columns + column + 1) + kSideM);
+                if (row + 1 < rows) {
+                    here = std::min(here, fromRoadM.at((row + 1) * columns + column) + kSideM);
+                    if (column + 1 < columns)
+                        here = std::min(here, fromRoadM.at((row + 1) * columns + column + 1) + kCornerM);
+                    if (column > 0)
+                        here = std::min(here, fromRoadM.at((row + 1) * columns + column - 1) + kCornerM);
+                }
+            }
+        // A park's trees stand in groves and lines, its lawns open: a soft
+        // noise 60 m across picks where.
+        constexpr double kGroveM = 60.0;
+        auto groves = [&](const QPointF &point) {
+            const double x = point.x() / kGroveM;
+            const double y = point.y() / kGroveM;
+            const auto x0 = static_cast<qint64>(std::floor(x));
+            const auto y0 = static_cast<qint64>(std::floor(y));
+            const double fx = x - static_cast<double>(x0);
+            const double fy = y - static_cast<double>(y0);
+            auto corner = [](qint64 cx, qint64 cy) { return scatter(cx * 92821 + cy * 68917, 120); };
+            const double sx = fx * fx * (3.0 - 2.0 * fx);
+            const double sy = fy * fy * (3.0 - 2.0 * fy);
+            const double south = corner(x0, y0) + (corner(x0 + 1, y0) - corner(x0, y0)) * sx;
+            const double north = corner(x0, y0 + 1) + (corner(x0 + 1, y0 + 1) - corner(x0, y0 + 1)) * sx;
+            return south + (north - south) * sy;
+        };
+        QVector<QPointF> clearings;
+        for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
+            if (mark.kind != QLatin1String("hairpin") && mark.kind != QLatin1String("placesign"))
+                clearings.append(mark.position);
+        auto inClearing = [&clearings](const QPointF &point) {
+            constexpr double kClearingM = 25.0;
+            return std::any_of(clearings.cbegin(), clearings.cend(),
+                               [&](const QPointF &mark) { return QLineF(mark, point).length() < kClearingM; });
+        };
+        for (qsizetype row = 0; row < rows; ++row)
+            for (qsizetype column = 0; column < columns; ++column) {
+                const double roadM = fromRoadM.at(row * columns + column);
+                if (roadM >= kWoodsEndM)
+                    continue;
+                const QPointF corner(minEast + static_cast<double>(column) * kWoodsCellM, minNorth + static_cast<double>(row) * kWoodsCellM);
+                const Cover cover = land->coverAt(corner + QPointF(kWoodsCellM / 2.0, kWoodsCellM / 2.0));
+                const bool forest = cover == Cover::Forest || cover == Cover::Conifer;
+                double spacingM = 0.0;
+                double keep = 0.0;
+                if (forest) {
+                    spacingM = 6.5;
+                    keep = 0.85;
+                } else if (cover == Cover::Park) {
+                    spacingM = 8.0;
+                } else if (cover == Cover::Scrub) {
+                    spacingM = 10.0;
+                    keep = 0.3;
+                } else {
+                    continue;
+                }
+                // Out past the near woods fewer but bigger trees, as a canopy reads from afar.
+                const double near = roadM <= kFullWoodsM ? 1.0 : 1.0 - (roadM - kFullWoodsM) / (kWoodsEndM - kFullWoodsM);
+                const double grown = 1.0 + 0.5 * (1.0 - near);
+                const auto across = static_cast<int>(std::lround(kWoodsCellM / spacingM));
+                const double subM = kWoodsCellM / across;
+                for (int i = 0; i < across; ++i)
+                    for (int j = 0; j < across; ++j) {
+                        const qint64 key = ((static_cast<qint64>(column) * 7919 + static_cast<qint64>(row)) * 131 + i) * 131 + j;
+                        const QPointF treeMap = corner + QPointF((i + 0.15 + 0.7 * scatter(key, 121)) * subM, (j + 0.15 + 0.7 * scatter(key, 122)) * subM);
+                        double chance = keep;
+                        if (cover == Cover::Park) {
+                            const double grove = groves(treeMap);
+                            chance = grove > 0.55 ? 0.85 : grove > 0.42 ? 0.3 : 0.04;
+                        }
+                        chance *= near * near * (2.0 - near) / (grown * grown);
+                        if (scatter(key, 123) > chance || land->coverAt(treeMap) != cover)
+                            continue;
+                        if (roadM < 80.0 && !clearOfRoad(treeMap, kTreeClearanceM + 1.0))
+                            continue;
+                        if (land->nearBuilding(treeMap, 3.5) || nearSign(treeMap) || inClearing(treeMap) || land->nearMappedTree(treeMap, 5.0))
+                            continue;
+                        constexpr double kSteepestWoods = 0.9;
+                        constexpr double kProbeM = 3.0;
+                        const double riseEast = land->heightAt(treeMap + QPointF(kProbeM, 0.0)) - land->heightAt(treeMap - QPointF(kProbeM, 0.0));
+                        const double riseNorth = land->heightAt(treeMap + QPointF(0.0, kProbeM)) - land->heightAt(treeMap - QPointF(0.0, kProbeM));
+                        if (std::hypot(riseEast, riseNorth) / (2.0 * kProbeM) > kSteepestWoods)
+                            continue;
+                        const double elevationM = land->heightAt(treeMap);
+                        const TreeKind kind = treesFor(cover, elevationM);
+                        const bool conifer = scatter(key, 124) < kind.coniferShare;
+                        const TreePicture picture = localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126));
+                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown;
+                        if (roadM < 80.0) {
+                            if (crowded(treeMap, crownM(picture, heightM)))
+                                continue;
+                            standing(treeMap, crownM(picture, heightM));
+                        }
+                        m_gpuTrees.append({static_cast<float>(treeMap.x()), static_cast<float>(treeMap.y()), static_cast<float>(elevationM),
+                                           static_cast<float>(heightM), static_cast<float>(picture)});
+                    }
+            }
+    }
     // The lie of the ground round each tree, for the shade under it to follow.
     for (GpuTree &tree : m_gpuTrees) {
         constexpr double kStepM = 3.0;

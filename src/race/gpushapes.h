@@ -47,6 +47,13 @@ private:
 /// The tree of \a kind (RaceView's tree pictures, in order) one metre tall,
 /// standing on the origin: detailed when \a near, else a few shapes.
 QVector<Vertex> tree(int kind, bool near);
+/// The same tree seen from far off (past kDistantTreeM): one simple crown
+/// in its colours and proportions; empty for a kind that keeps its far shape.
+QVector<Vertex> distantTree(int kind);
+/// As treebody.glsl: the near shape within kDetailTreeM, the far one out to
+/// kDistantTreeM, the distant one beyond.
+constexpr double kDetailTreeM = 260.0;
+constexpr double kDistantTreeM = 900.0;
 
 /// A landmark of \a kind (RaceScenery's: steeple, eiffel, mast, ...) \a heightM
 /// tall where it has a height of its own, in its own metres: its foot at the

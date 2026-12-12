@@ -150,33 +150,36 @@ private:
     QElapsedTimer m_windClock;
     std::array<float, 4> m_birds{};   // frame.glsl birds
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
-    std::unique_ptr<QRhiBuffer> m_treeInstances;   // sorted by kind
+    std::unique_ptr<QRhiBuffer> m_treeInstances;   // every tree, by kind then block
     struct TreeKindDraw {
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
     };
     std::array<TreeKindDraw, GpuShapes::kTreeKinds> m_treeKinds{};
-    // Each frame only the trees in view go to the card, near ones with their
-    // near shape, far ones with their far one; and those that may shade the
-    // sun's shadow map, for its pass. One buffer: near, far, then the sun's.
-    QVector<RaceView::GpuTree> m_trees;   // every tree, sorted by kind
+    // Every tree is on the card once (m_treeInstances), by kind and then by
+    // 128 m block; each frame the blocks in view are picked with the shapes
+    // their distances span (near, far, distant: treebody.glsl shows the
+    // right one for each tree).
+    QVector<RaceView::GpuTree> m_trees;
     struct TreeShapes {
-        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0;   // vertices
+        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0;   // vertices, in that order
     };
     std::array<TreeShapes, GpuShapes::kTreeKinds> m_treeShapeRanges{};
-    struct TreeRun {
-        quint32 first = 0, count = 0;   // instances in m_visibleTrees
+    struct TreeBlock {
+        quint32 kind = 0, first = 0, count = 0;
+        float minEastM = 0, maxEastM = 0, minNorthM = 0, maxNorthM = 0, lowM = 0, highM = 0, tallestM = 0;
     };
-    std::array<TreeRun, GpuShapes::kTreeKinds> m_nearTrees{}, m_farTrees{};
-    std::array<std::array<TreeRun, GpuShapes::kTreeKinds>, kSunCascades> m_sunTreeRuns{};
-    quint32 m_nearTreeTotal = 0;
-    std::unique_ptr<QRhiBuffer> m_visibleTrees;
-    quint32 m_visibleTreeCapacity = 0;
-    /// Picks this frame's trees into \a picked, filling the runs above:
-    /// those \a viewProjection sees, and those each of the first
-    /// \a sunCascades of \a sunViewProjections sees.
+    QVector<TreeBlock> m_treeBlocks;
+    enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4 };
+    struct TreeRun {
+        quint32 kind = 0, first = 0, count = 0;   // instances in m_treeInstances
+        quint8 shapes = 0;                        // TreeShape bits, always a run of them
+    };
+    QVector<TreeRun> m_viewTreeRuns;
+    std::array<QVector<TreeRun>, kSunCascades> m_sunTreeRuns;
+    /// Picks this frame's tree blocks: those \a viewProjection sees, and
+    /// those each of the first \a sunCascades of \a sunViewProjections sees.
     void pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
-                   const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades,
-                   QVector<RaceView::GpuTree> &picked);
+                   const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades);
     // A soft dark disc on the ground under each nearby tree, multiplied in.
     std::unique_ptr<QRhiGraphicsPipeline> m_treeShadowPipeline;
     std::unique_ptr<QRhiBuffer> m_treeShadowDisc;
