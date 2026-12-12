@@ -1947,6 +1947,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const RaceView::GpuFrame frame = m_view->gpuFrame(size());
     // The riders, signs and banners for this very camera.
     m_view->buildGpuScene(size());
+    const double sceneMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
     const auto riderParts = m_view->gpuRiderParts();
     qsizetype riderVertices = 0;
     for (const QVector<RaceView::GpuVertex> *part : riderParts)
@@ -2707,5 +2708,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     }
 
     m_recordMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
+    m_sceneMs = m_sceneMs * 0.98 + sceneMs * 0.02;
+    m_handOverMs = m_handOverMs * 0.98 + (m_recordMs - sceneMs) * 0.02;
     m_drawMs = commands->lastCompletedGpuTime() * 1000.0;
 }

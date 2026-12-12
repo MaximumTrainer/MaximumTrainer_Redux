@@ -38,6 +38,9 @@ public:
 
     /// The last frame: CPU time spent recording it, GPU time drawing it (0 when the API cannot tell).
     double recordMs() const { return m_recordMs; }
+    /// Of it, building the road, riders and crowd; the rest is handing the frame to the driver. Averaged.
+    double sceneMs() const { return m_sceneMs; }
+    double handOverMs() const { return m_handOverMs; }
     double drawMs() const { return m_drawMs; }
     /// Frames drawn so far.
     quint64 frames() const { return m_frames; }
@@ -298,6 +301,8 @@ private:
     quint32 m_roadCapacity = 0;   // vertices
     QRhiResourceUpdateBatch *m_pendingUploads = nullptr;   // the static meshes, sent with the next frame
     double m_recordMs = 0.0;
+    double m_sceneMs = 0.0;
+    double m_handOverMs = 0.0;
     double m_drawMs = 0.0;
     GraphicsQuality::Budget m_budget;
     bool m_levelGuessed = false;   // nothing saved: guess from the card once it is known
