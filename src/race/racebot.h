@@ -16,6 +16,8 @@ public:
 
     QString name() const { return m_name; }
     double wattsPerKg() const { return m_wattsPerKg; }
+    /// The body it is drawn with, from its name.
+    bool isWoman() const;
     double massKg() const { return m_massKg; }   // rider only; the race adds the bike
 
     /// Power for the next \a dtSec on a road of \a grade, \a metresToFinish

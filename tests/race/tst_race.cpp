@@ -484,6 +484,9 @@ void TstRace::customField_followsCountAndRange()
         QVERIFY(bot.wattsPerKg() != RaceBot::kPaceWattsPerKg);
         QVERIFY(bot.wattsPerKg() >= 2.0 && bot.wattsPerKg() <= 4.0);
     }
+    // Every name is one bot's here: half of them women's.
+    const QVector<RaceBot> everyone = RaceBot::field({RaceBot::kMaxBots, 1.0, 3.0}, 4);
+    QCOMPARE(std::count_if(everyone.cbegin(), everyone.cend(), [](const RaceBot &bot) { return bot.isWoman(); }), 25);
     QCOMPARE(RaceBot::field({0, 2.0, 4.0}, 4).size(), 0);
     QCOMPARE(RaceBot::field({500, 2.0, 4.0}, 4).size(), RaceBot::kMaxBots);
 }

@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QRadioButton>
 #include "graphicssettings.h"
+#include "ridersettings.h"
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QToolButton>
@@ -553,6 +554,28 @@ private slots:
             QVERIFY(page.findChild<QToolButton *>(QStringLiteral("coursesWeather_fair"))->isChecked());
         }
         QSettings().remove(QStringLiteral("courses/weather"));
+    }
+
+    // Settings > Courses > Your rider: a man until picked otherwise, kept at once.
+    void riderSettings_pickIsKept()
+    {
+        QSettings().remove(QStringLiteral("courses/avatar"));
+        {
+            RiderSettings box;
+            auto *man = box.findChild<QToolButton *>(QStringLiteral("avatar_man"));
+            auto *woman = box.findChild<QToolButton *>(QStringLiteral("avatar_woman"));
+            QVERIFY(man && woman);
+            QVERIFY(man->isChecked() && !woman->isChecked());
+            QVERIFY(RiderSettings::portrait(false, 88, 1.0).toImage() != RiderSettings::portrait(true, 88, 1.0).toImage());
+            woman->click();
+            QVERIFY(!man->isChecked());
+            QCOMPARE(QSettings().value(QStringLiteral("courses/avatar")).toString(), QStringLiteral("woman"));
+        }
+        {
+            RiderSettings box;
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_woman"))->isChecked());
+        }
+        QSettings().remove(QStringLiteral("courses/avatar"));
     }
 
     // Settings > Courses > Graphics: a pick is kept at once and shown again.

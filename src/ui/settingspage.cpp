@@ -2,6 +2,7 @@
 
 #include "coursespage.h"
 #include "graphicssettings.h"
+#include "ridersettings.h"
 #include "raceview.h"
 #include <QAbstractSpinBox>
 #include <QLocale>
@@ -161,7 +162,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
                {titled(tr("Video"), ride.at(DialogConfig::VideoPage)),
                 titled(tr("Radio stations"), ride.at(DialogConfig::RadioPage))}, true);
     if (RaceView::gpuWanted())
-        addSection(Section::Courses, CoursesPage::tabIcon(), tr("Courses"), {new GraphicsSettings()});
+        addSection(Section::Courses, CoursesPage::tabIcon(), tr("Courses"), {new RiderSettings(), new GraphicsSettings()});
     addGroupTitle(tr("APP"));
     addSection(Section::General, QIcon(QStringLiteral(":/image/icon/general")), tr("General"), {generalPage});
     addSection(Section::Logs, QIcon(QStringLiteral(":/image/icon/gear")), tr("Files && logs"), {createFoldersGroup(), createLoggingPage()});

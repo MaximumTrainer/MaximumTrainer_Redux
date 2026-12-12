@@ -162,6 +162,7 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
 {
     setObjectName(QStringLiteral("raceView"));
     m_weatherChoice = AppSettings::read(QSettings(), SettingKeys::Courses::Weather);
+    m_avatarWoman = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar) == QLatin1String("woman");
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
     setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves

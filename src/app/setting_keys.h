@@ -227,6 +227,8 @@ inline constexpr SettingKey<bool>   Rival         {"courses/rival",           fa
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 /// The course view's graphics: low, medium or high; empty until first guessed from the card.
 inline const SettingKey<QString> Graphics {"courses/graphics", QString()};
+/// Your rider's body on a course: man or woman.
+inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses

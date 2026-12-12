@@ -120,6 +120,7 @@ void RaceSimulation::addBot(const RaceBot &bot)
     Rider rider;
     rider.name = bot.name();
     rider.isRival = bot.isRival();
+    rider.woman = bot.isWoman();
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
     rider.massKg = bot.massKg() + (m_course.onWater() ? RowingPhysics::kSingleScullKg : you().massKg - you().riderKg);

@@ -1,5 +1,6 @@
 #include "racebot.h"
 
+#include <QSet>
 #include <QCoreApplication>
 
 #include <algorithm>
@@ -79,6 +80,17 @@ RaceBot::FieldSettings RaceBot::fieldFor(const QString &kind, double yourWattsPe
     return field;
 }
 
+bool RaceBot::isWoman() const
+{
+    static const QSet<QString> kWomen{
+        QStringLiteral("Ana"), QStringLiteral("Carla"), QStringLiteral("Fatou"), QStringLiteral("Hana"), QStringLiteral("Jade"),
+        QStringLiteral("Lena"), QStringLiteral("Nora"), QStringLiteral("Pia"), QStringLiteral("Sara"), QStringLiteral("Uma"),
+        QStringLiteral("Yara"), QStringLiteral("Zoe"), QStringLiteral("Bea"), QStringLiteral("Chloe"), QStringLiteral("Emma"),
+        QStringLiteral("Greta"), QStringLiteral("Ines"), QStringLiteral("Kira"), QStringLiteral("Maya"), QStringLiteral("Olga"),
+        QStringLiteral("Rosa"), QStringLiteral("Tara"), QStringLiteral("Vera"), QStringLiteral("Yuki"), QStringLiteral("Zara")};
+    return kWomen.contains(m_name);
+}
+
 QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, double riderKg)
 {
     QRandomGenerator random(seed);
@@ -88,7 +100,7 @@ QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, dou
     const double high = std::max(settings.minWattsPerKg, settings.maxWattsPerKg);
 
     // Real first names, shuffled, so the standings read like a bunch of people.
-    static const char *const kNames[] = {
+    static const char *const kNames[] = {   // isWoman() knows which are women
         "Ana", "Ben", "Carla", "Dev", "Elio", "Fatou", "Gus", "Hana", "Ivo", "Jade", "Kenji", "Lena",
         "Milo", "Nora", "Omar", "Pia", "Quinn", "Rui", "Sara", "Tom", "Uma", "Vic", "Wen", "Xavi",
         "Yara", "Zoe", "Amir", "Bea", "Chloe", "Dario", "Emma", "Finn", "Greta", "Hugo", "Ines",
