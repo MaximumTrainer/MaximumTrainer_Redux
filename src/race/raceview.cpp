@@ -997,6 +997,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     // What you follow second by second, each value in its own fixed cell so a
     // changing number never pushes the others around.
     const QRectF card = nowCardRect(mapArea);
+    m_metricCard = card;
     QColor fill = palette().color(QPalette::Base);
     fill.setAlpha(165);   // see-through: riders under the card stay visible
     painter.setPen(QPen(palette().color(QPalette::Mid), 1));
@@ -1007,6 +1008,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     struct Cell { QString label; QString value; QString unit; QColor colour; QString sub; QColor subColour; };
     const QColor text = palette().color(QPalette::Text);
     auto orDash = [](int value) { return value > 0 ? QString::number(value) : QStringLiteral("-"); };
+    // Not pedalling reads 0; a dash is for no sensor.
+    const QString cadence = m_cadenceReadMs > 0 ? QString::number(std::max(0, m_cadenceRpm)) : orDash(m_cadenceRpm);
     // W/kg sits under the power, in the power cell.
     // In a workout the trainer holds the target: it goes under the power.
     // The workout card shows the target when there is one.
@@ -1022,8 +1025,8 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
     const Cell cells[] = {
         {tr("POWER"), QString::number(qRound(you.powerW)), tr("W"), text,
          powerSub, sprinting(0) ? kSprint : text},
-        rowing ? Cell{tr("STROKE RATE"), orDash(m_cadenceRpm), tr("spm"), text, QString(), text}
-               : Cell{tr("CADENCE"), orDash(m_cadenceRpm), tr("rpm"), text, QString(), text},
+        rowing ? Cell{tr("STROKE RATE"), cadence, tr("spm"), text, QString(), text}
+               : Cell{tr("CADENCE"), cadence, tr("rpm"), text, QString(), text},
         {tr("HEART RATE"), orDash(m_heartRateBpm), tr("bpm"), text, QString(), text},
         rowing ? Cell{tr("PACE"), pace, tr("/500m"), text, QString(), text}
                : Cell{tr("SPEED"), QString::number(you.speedMps * 3.6, 'f', 1), tr("km/h"), text, QString(), text},
@@ -1424,25 +1427,26 @@ void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double 
         return;
     // A padlock left of "POWER", as the zone pill sits right of it: closed
     // and lit when the trainer holds the watts, open when it follows the road.
-    constexpr double kLock = 20.0;
-    m_wattsLockRect = QRectF(powerBox.center().x() - labelWidth / 2 - 6 - kLock, powerBox.top() - 2, kLock, kLock);
+    constexpr double kLock = 28.0;
+    m_wattsLockRect = QRectF(powerBox.center().x() - labelWidth / 2 - 8 - kLock, powerBox.top() - 5, kLock, kLock);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor ink(0x1d, 0x1d, 0x1d);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_wattsLockOn ? kProgress : palette().color(QPalette::Mid));
-    painter.drawRoundedRect(m_wattsLockRect, 5, 5);
-    const QRectF body(m_wattsLockRect.left() + 5, m_wattsLockRect.top() + 9, 10, 7.5);
+    const QColor unlocked(0xe6, 0xea, 0xf0);
+    painter.setBrush(m_wattsLockOn ? kProgress : unlocked);
+    painter.drawRoundedRect(m_wattsLockRect, 7, 7);
+    const QRectF body(m_wattsLockRect.left() + 7, m_wattsLockRect.top() + 13.5, 14, 10);
     painter.setBrush(ink);
-    painter.drawRoundedRect(body, 1.5, 1.5);
-    painter.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
+    painter.drawRoundedRect(body, 2, 2);
+    painter.setPen(QPen(ink, 2.5, Qt::SolidLine, Qt::RoundCap));
     painter.setBrush(Qt::NoBrush);
-    const QRectF shackle(body.left() + 1.8, body.top() - 6.5, body.width() - 3.6, 11);
+    const QRectF shackle(body.left() + 2.5, body.top() - 8, body.width() - 5, 14);
     if (m_wattsLockOn) {
         painter.drawArc(shackle, 0, 180 * 16);
     } else {
         // Open: the shackle lifted and swung off its right post.
-        painter.drawArc(shackle.translated(0, -2.5), 30 * 16, 150 * 16);
+        painter.drawArc(shackle.translated(0, -1.5), 30 * 16, 150 * 16);
     }
     painter.restore();
     if (!m_wattsLockOn)

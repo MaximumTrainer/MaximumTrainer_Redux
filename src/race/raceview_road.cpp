@@ -361,9 +361,9 @@ struct DayLight {
     double sunElevationDeg;
 };
 
-// Long summer days, so early and late riders see the sun: up at 5:15, down
+// Long summer days, so early and late riders see the sun: up at 5:00, down
 // at 20:00, the sky's colours keyed to each.
-constexpr double kSunriseHour = 5.25;
+constexpr double kSunriseHour = 5.0;
 constexpr double kSunsetHour = 20.0;
 
 DayLight dayLightAt(double hour)
@@ -1846,10 +1846,26 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         const bool braces = !far && !dress && !vest && outfit < 0.6;
         if (vest) {
             const QColor vestColour = kVests.at(pick(24, kVests.size()));
-            for (const int half : {-1, 1}) {
-                const double across = half * shape.chestR * 0.55;
-                mesh.tube(at(0.0, across, shape.hipUp + 0.02), at(0.0, across, shape.shoulderUp - 0.04), shape.hipR * 0.62,
-                          shape.chestR * 0.62, vestColour, sides);
+            // A shell round the body, open down the front to show the shirt.
+            constexpr double kOpenHalf = 0.5;   // rad either side of the front
+            constexpr double kThickM = 0.016;
+            const std::array<std::pair<double, double>, 4> rows = {{{shape.hipUp + 0.03, shape.hipR + kThickM},
+                                                                    {middleUp, shape.chestR * belly + kThickM},
+                                                                    {shape.shoulderUp - 0.05, shape.chestR + kThickM},
+                                                                    {shape.shoulderUp + 0.025, shape.chestR * 0.5 + kThickM}}};
+            const int pieces = near ? 10 : 7;
+            auto rim = [&](const std::pair<double, double> &row, int piece) {
+                const double angle = kOpenHalf + (2.0 * M_PI - 2.0 * kOpenHalf) * piece / pieces;
+                return at(std::cos(angle) * row.second, std::sin(angle) * row.second, row.first);
+            };
+            for (std::size_t row = 0; row + 1 < rows.size(); ++row) {
+                const QVector3D inside = at(0, 0, (rows.at(row).first + rows.at(row + 1).first) / 2.0);
+                for (int piece = 0; piece < pieces; ++piece) {
+                    const QVector3D a = rim(rows.at(row), piece), b = rim(rows.at(row), piece + 1);
+                    const QVector3D c = rim(rows.at(row + 1), piece + 1), d = rim(rows.at(row + 1), piece);
+                    mesh.triangle(a, b, c, inside, vestColour);
+                    mesh.triangle(a, c, d, inside, vestColour);
+                }
             }
         } else if (braces) {
             for (const int half : {-1, 1}) {

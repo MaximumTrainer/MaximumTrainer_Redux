@@ -389,6 +389,16 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
 
     // In-workout "Achievement unlocked" banner (queues several unlocks).
     m_achievementToast = new AchievementToast(this);
+    m_achievementToast->setAnchor([this]() {
+        // On a course, under the metric card rather than over it.
+        constexpr int kUnderTheCardPx = 10;
+        constexpr int kUnderTheTopBarPx = 48;
+        if (m_raceView && m_raceView->isVisible() && !m_raceView->metricCardRect().isEmpty()) {
+            const QRectF card = m_raceView->metricCardRect();
+            return m_raceView->mapTo(this, QPointF(card.center().x(), card.bottom() + kUnderTheCardPx)).toPoint();
+        }
+        return QPoint(width() / 2, kUnderTheTopBarPx);
+    });
     connect(m_achievementToast, &AchievementToast::shown, this, [this]() {
         if (account->enable_sound && account->sound_achievement)
             soundPlayer->playSoundAchievement();

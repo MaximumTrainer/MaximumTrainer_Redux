@@ -106,6 +106,8 @@ public:
     /// control), on (the trainer holds \a watts) or off (it follows the road).
     void setWattsLock(bool offered, bool on, int watts);
     bool wattsLockOn() const { return m_wattsLockOn; }
+    /// The metric card in the top middle, as last drawn (empty before).
+    QRectF metricCardRect() const { return m_metricCard; }
     /// Where the lock and its - / + buttons are drawn, empty when not shown.
     QRectF wattsLockRect() const { return m_wattsLockRect; }
     QRectF wattsLockMinusRect() const { return m_wattsLockMinusRect; }
@@ -597,6 +599,7 @@ private:
     bool m_wattsLockOffered = false;
     bool m_wattsLockOn = false;
     int m_wattsLockWatts = 0;
+    mutable QRectF m_metricCard;
     mutable QRectF m_wattsLockRect;
     mutable QRectF m_wattsLockMinusRect;
     mutable QRectF m_wattsLockPlusRect;
