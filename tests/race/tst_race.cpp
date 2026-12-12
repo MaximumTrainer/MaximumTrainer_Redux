@@ -104,9 +104,7 @@ private slots:
     void flatCourse_staysFlat();
     void climbs_areFoundOncePerLapAndNamed();
     void endless_loopAddsLapsAndClimbsUpAndBack();
-    void endless_turnsRoundALoopNotOnTheSpot();
-    void endless_theTurnKeepsClearOfHouses_data();
-    void endless_theTurnKeepsClearOfHouses();
+    void endless_ridingOnTurnsStraightRound();
     void finish_aBotThatFinishesFirstRidesOnBackDown();
     void rideSummary_survivesASaveAndSitsBesideTheRide();
     void climbs_aLongSteadyClimbIsMarkedFootToTop();
@@ -251,117 +249,56 @@ void TstRace::endless_loopAddsLapsAndClimbsUpAndBack()
     const double upM = alpe.lapDistanceM();
     const RaceCourse upAndBack = alpe.endless(100000.0);
     QVERIFY(upAndBack.isLoop());
-    const double turnM = alpe.turnLengthM();
-    QVERIFY(qAbs(upAndBack.lapDistanceM() - (2.0 * upM + turnM)) < 1.0);
+    QVERIFY(qAbs(upAndBack.lapDistanceM() - 2.0 * upM) < 1.0);
     QVERIFY(upAndBack.totalDistanceM() >= 100000.0);
-    // At the top, round the turning loop, then the same road on the way down.
+    // At the top, then the same road on the way down.
     QVERIFY(qAbs(upAndBack.elevationAt(upM) - alpe.elevationAt(upM)) < 0.5);
     for (double fromTopM : {500.0, 4000.0, 10000.0}) {
-        const RaceCourse::Point down = upAndBack.pointAt(upM + turnM + fromTopM);
+        const RaceCourse::Point down = upAndBack.pointAt(upM + fromTopM);
         const RaceCourse::Point up = alpe.pointAt(upM - fromTopM);
         QVERIFY(qAbs(down.latitude - up.latitude) < 1e-6);
         QVERIFY(qAbs(down.longitude - up.longitude) < 1e-6);
-        QVERIFY(upAndBack.gradeAt(upM + turnM + fromTopM) < 0.0);
+        QVERIFY(upAndBack.gradeAt(upM + fromTopM) < 0.0);
     }
     // Back at the foot the next lap starts where the last one ended.
-    const RaceCourse::Point end = upAndBack.pointAt(2.0 * upM + turnM - 1.0);
-    const RaceCourse::Point start = upAndBack.pointAt(2.0 * upM + turnM + 1.0);
+    const RaceCourse::Point end = upAndBack.pointAt(2.0 * upM - 1.0);
+    const RaceCourse::Point start = upAndBack.pointAt(2.0 * upM + 1.0);
     QVERIFY(qAbs(end.latitude - start.latitude) < 1e-4 && qAbs(end.longitude - start.longitude) < 1e-4);
     // Only the way up is a climb, once a lap, with its name.
     QCOMPARE(upAndBack.climbs().size(), upAndBack.laps());
     QCOMPARE(upAndBack.climbs().constFirst().name, alpe.climbs().constFirst().name);
 }
 
-// Riding on past the top, the road sweeps round a turning loop: no point
-// where it doubles straight back (you and the camera would spin on the spot;
-// a loop swung off to one side, clear of a house, joins at an angle).
-void TstRace::endless_turnsRoundALoopNotOnTheSpot()
+// Past the end of a point-to-point road the way on is straight back down:
+// a race distance folds onto the road, and riding on starts you down it.
+void TstRace::endless_ridingOnTurnsStraightRound()
 {
     const RaceCourse alpe = loadCourse(QStringLiteral("alpe-dhuez"));
     const double upM = alpe.lapDistanceM();
-    const double turnM = alpe.turnLengthM();
-    QVERIFY2(turnM > 20.0 && turnM < 80.0, qPrintable(QString::number(turnM)));
     const RaceCourse upAndBack = alpe.endless(100000.0);
-    const RaceCourse::Point top = upAndBack.pointAt(upM);
-    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(top.latitude));
-    auto onMap = [&](double distanceM) {
-        const RaceCourse::Point point = upAndBack.pointAt(distanceM);
-        return QPointF((point.longitude - top.longitude) * lonScale, (point.latitude - top.latitude) * 110540.0);
-    };
-    constexpr double kStepM = 2.0;
-    double sharpestDeg = 0.0;
-    // The loop and where it joins the road (the road's own corners aside).
-    for (double at = upM; at <= upM + turnM + 0.01; at += kStepM) {
-        const QPointF a = onMap(at - kStepM);
-        const QPointF b = onMap(at);
-        const QPointF c = onMap(at + kStepM);
-        const QPointF in = b - a;
-        const QPointF out = c - b;
-        QVERIFY2(std::hypot(out.x(), out.y()) < kStepM * 1.05, qPrintable(QStringLiteral("a jump at %1 m").arg(at - upM)));
-        const double turn = std::atan2(in.x() * out.y() - in.y() * out.x(), in.x() * out.x() + in.y() * out.y());
-        sharpestDeg = std::max(sharpestDeg, std::abs(qRadiansToDegrees(turn)));
-    }
-    QVERIFY2(sharpestDeg < 120.0, qPrintable(QStringLiteral("turns %1 degrees in 2 m").arg(sharpestDeg)));
-    // Back on the line and level with it, then down the road.
-    const QPointF back = onMap(upM + turnM);
-    QVERIFY(std::hypot(back.x(), back.y()) < 0.5);
-    QVERIFY(qAbs(upAndBack.elevationAt(upM + turnM / 2.0) - top.elevationM) < 0.5);
-
-    const RaceCourse::RoadPlace turning = upAndBack.placeOnRoad(upM + 10.0);
-    QVERIFY(turning.turning);
-    const RaceCourse::RoadPlace down = upAndBack.placeOnRoad(upM + turnM + 500.0);
-    QVERIFY(down.downward && !down.turning);
-    QVERIFY(qAbs(down.alongM - (upM - 500.0)) < 0.01);
+    const RaceCourse::RoadPlace down = upAndBack.placeOnRoad(upM + 500.0);
+    QVERIFY(down.downward && qAbs(down.alongM - (upM - 500.0)) < 0.01);
     const RaceCourse::RoadPlace upAgain = upAndBack.placeOnRoad(upAndBack.lapDistanceM() + 100.0);
     QVERIFY(!upAgain.downward && qAbs(upAgain.alongM - 100.0) < 0.01);
-    // The road as it is ridden in the race knows the same way on.
-    const RaceCourse::RoadPlace pastLine = alpe.placeOnRoad(upM + turnM + 500.0);
+    const RaceCourse::RoadPlace pastLine = alpe.placeOnRoad(upM + 500.0);
     QVERIFY(pastLine.downward && qAbs(pastLine.alongM - (upM - 500.0)) < 0.01);
+
+    RaceSimulation race(alpe, QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    race.lineUp(0);
+    race.setYourPower(400.0);
+    while (!race.youFinished() && race.elapsedSec() < 4.0 * 3600.0)
+        race.step(1.0);
+    QVERIFY(race.youFinished());
+    race.rideOn(alpe.endless(100000.0));
+    QVERIFY(race.course().placeOnRoad(race.you().distanceM).downward);
+    QVERIFY(race.you().distanceM >= upM + 15.0);
 }
 
-void TstRace::endless_theTurnKeepsClearOfHouses_data()
-{
-    QTest::addColumn<QString>("courseId");
-    for (const QString &id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("milan-sanremo")})
-        QTest::newRow(qPrintable(id)) << id;
-}
 
-// The loop past the line runs in the open, not through a house.
-void TstRace::endless_theTurnKeepsClearOfHouses()
-{
-    QFETCH(QString, courseId);
-    const RaceCourse course = loadCourse(courseId);
-    QVERIFY(!course.isLoop());
-    const QVector<QPointF> turn = course.turnOnMap();
-    QVERIFY(turn.size() > 8);
-    QVERIFY(course.surroundings());
-    double clearM = std::numeric_limits<double>::max();
-    for (const RaceScenery::Surroundings::Building &building : course.surroundings()->buildings()) {
-        for (const QPointF &point : turn) {
-            bool inside = building.footprint.size() >= 3;   // convex, anticlockwise: left of every wall
-            for (qsizetype corner = 0; corner < building.footprint.size(); ++corner) {
-                const QPointF from = building.footprint.at(corner);
-                const QPointF wall = building.footprint.at((corner + 1) % building.footprint.size()) - from;
-                const QPointF to = point - from;
-                inside = inside && wall.x() * to.y() - wall.y() * to.x() > 0.0;
-            }
-            QVERIFY2(!inside, qPrintable(courseId));
-            for (qsizetype corner = 0; corner < building.footprint.size(); ++corner) {
-                const QPointF from = building.footprint.at(corner);
-                const QPointF to = building.footprint.at((corner + 1) % building.footprint.size());
-                const QPointF along = to - from;
-                const double t = std::clamp(QPointF::dotProduct(point - from, along) / QPointF::dotProduct(along, along), 0.0, 1.0);
-                const QPointF gap = point - (from + along * t);
-                clearM = std::min(clearM, std::hypot(gap.x(), gap.y()));
-            }
-        }
-    }
-    qInfo() << courseId << "turn" << course.turnLengthM() << "m, clear of houses by" << clearM << "m";
-    QVERIFY2(clearM >= 3.0, qPrintable(QStringLiteral("%1: %2 m from a house").arg(courseId).arg(clearM)));
-}
+
 
 // A bot that wins on a point-to-point road does not wait at the line: it
-// rides on, round the turn and back down, and its result stands.
+// turns and rides back down, and its result stands.
 void TstRace::finish_aBotThatFinishesFirstRidesOnBackDown()
 {
     const QByteArray json = R"({"id": "test-hill", "name": "Test hill", "place": "A -> B", "loop": false,
@@ -386,7 +323,7 @@ void TstRace::finish_aBotThatFinishesFirstRidesOnBackDown()
     for (int tick = 0; tick < 4 * 30; ++tick)
         race.step(0.25);
     const double botM = race.riders().at(1).distanceM;
-    QVERIFY2(botM > finishM + course->turnLengthM() + 50.0, qPrintable(QString::number(botM - finishM)));
+    QVERIFY2(botM > finishM + 50.0, qPrintable(QString::number(botM - finishM)));
     QVERIFY(course->placeOnRoad(botM).downward);
     QCOMPARE(*race.resultSec(1), resultSec);
 }

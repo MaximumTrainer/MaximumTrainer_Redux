@@ -356,6 +356,7 @@ void RaceView::rideOn()
     m_climbResult.reset();
     m_climbSplits.clear();
     m_displayOrder.clear();
+    m_cameraRaceSec = -1.0;   // turned round at once: the camera cuts, it does not swing round
     setWorkoutMode(true);
 }
 
@@ -1613,18 +1614,22 @@ void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double 
     m_wattsLockPlusRect = QRectF(label.right(), top, kButton, kButton);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     constexpr qint64 kFlashMs = 200;
-    auto drawButton = [&](const QRectF &button, const QString &sign, int direction) {
+    // Light chips like the lock, the sign drawn bold in dark ink.
+    auto drawButton = [&](const QRectF &button, int direction) {
         const bool lit = m_wattsLockHeldDirection == direction
             || (direction == m_wattsLockFlashDirection && now - m_wattsLockNudgeAtMs < kFlashMs);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
+        painter.setBrush(lit ? kProgress : QColor(0xe6, 0xea, 0xf0));
         painter.drawRoundedRect(button, 6, 6);
-        painter.setFont(targetFont);
-        painter.setPen(QColor(0x1d, 0x1d, 0x1d));
-        painter.drawText(button, Qt::AlignCenter, sign);
+        painter.setPen(QPen(QColor(0x1d, 0x1d, 0x1d), 3.0, Qt::SolidLine, Qt::RoundCap));
+        const QPointF centre = button.center();
+        constexpr double kArmPx = 6.0;
+        painter.drawLine(centre - QPointF(kArmPx, 0), centre + QPointF(kArmPx, 0));
+        if (direction > 0)
+            painter.drawLine(centre - QPointF(0, kArmPx), centre + QPointF(0, kArmPx));
     };
-    drawButton(m_wattsLockMinusRect, QStringLiteral("−"), -1);
-    drawButton(m_wattsLockPlusRect, QStringLiteral("+"), 1);
+    drawButton(m_wattsLockMinusRect, -1);
+    drawButton(m_wattsLockPlusRect, 1);
     painter.setFont(targetFont);
     painter.setPen(kProgress);
     painter.drawText(label, Qt::AlignCenter, target);
