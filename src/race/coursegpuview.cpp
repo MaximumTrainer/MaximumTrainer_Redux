@@ -2081,7 +2081,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             QMatrix4x4 lampView;
             lampView.lookAt(glass, glass - level, QVector3D(0.0f, 0.0f, -1.0f));
             QMatrix4x4 lampProjection = m_rhi->clipSpaceCorrMatrix();
-            lampProjection.perspective(2.0f * kLampShadowHalfDeg, 1.0f, 0.3f, 40.0f);
+            // From past the lamp's own housing (its plate under the glass is
+            // 0.35 m down), or that cast a square shadow round the post.
+            constexpr float kPastHousingM = 0.5f;
+            lampProjection.perspective(2.0f * kLampShadowHalfDeg, 1.0f, kPastHousingM, 40.0f);
             sunViewProjections.at(at) = lampProjection * lampView;
             const auto column = static_cast<float>(slot % 2);
             const auto row = static_cast<float>(slot >= 2 ? 1 : 0);
