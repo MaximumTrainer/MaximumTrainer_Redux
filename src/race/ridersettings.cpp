@@ -1,6 +1,5 @@
 #include "ridersettings.h"
 
-#include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -22,7 +21,7 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     constexpr int kPortraitPx = 88;
     const QString saved = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar);
     auto *row = new QHBoxLayout();
-    auto *group = new QButtonGroup(this);
+    m_bodies = new QButtonGroup(this);
     for (const bool woman : {false, true}) {
         const QString key = woman ? QStringLiteral("woman") : QStringLiteral("man");
         auto *button = new QToolButton(this);
@@ -37,7 +36,7 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
         button->setStyleSheet(QStringLiteral("QToolButton { border: 3px solid transparent; border-radius: 8px; padding: 6px; }"
                                              "QToolButton:hover { border-color: palette(mid); }"
                                              "QToolButton:checked { border-color: palette(highlight); }"));
-        group->addButton(button);
+        m_bodies->addButton(button);
         row->addWidget(button);
         connect(button, &QToolButton::toggled, this, [key](bool on) {
             QSettings settings;

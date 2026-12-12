@@ -1,6 +1,7 @@
 #ifndef RIDERSETTINGS_H
 #define RIDERSETTINGS_H
 
+#include <QButtonGroup>
 #include <QGroupBox>
 #include <QPixmap>
 
@@ -15,6 +16,9 @@ public:
 
     /// The rider's head and shoulders, as the button shows it.
     static QPixmap portrait(bool woman, int sizePx, qreal devicePixelRatio);
+
+private:
+    QButtonGroup *m_bodies = nullptr;
 };
 
 #endif // RIDERSETTINGS_H
