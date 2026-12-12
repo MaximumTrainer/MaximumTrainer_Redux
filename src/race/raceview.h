@@ -326,6 +326,8 @@ public:
     const QVector<GpuAnimal> &gpuAnimals() const;
     /// Where the roadside fans placed so far stand: map metres east, north, and their feet's elevation (metres).
     QVector<QVector3D> fanFeet() const;
+    QPointF project(double raceDistanceM) const;   // metres east/north of the start
+    QPointF projectExact(double raceDistanceM) const;   // the same, worked out rather than read from the table
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.
     double vergeRoomM(double distanceM, int side) const;
@@ -512,7 +514,8 @@ private:
     /// The elevation strip at the bottom of the course card.
     QRectF profileRect(const QRectF &mapArea) const;
 
-    QPointF project(double raceDistanceM) const;   // metres east/north of the start
+    QPointF routeAt(double raceDistanceM) const;        // the course's own line, before smoothing
+    void buildProjectTable();
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
     bool pavementBeside(double distance, int side) const;
     double pavementWidthBeside(double distance, int side) const;   // 0 where there is none
@@ -542,6 +545,8 @@ private:
     mutable bool m_youStanding = false;      // out of the saddle at a low cadence
     // The lap's route projected flat once (x east, y north, in metres).
     QVector<QPointF> m_projected;
+    QVector<QPointF> m_projectTable;   // project() every eighth of a metre from m_projectFromM
+    double m_projectFromM = 0.0;
     QRectF m_projectedBounds;
     double m_ftpWattsPerKg = 0.0;
     QString m_riderName;

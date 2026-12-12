@@ -248,6 +248,25 @@ private slots:
                                                      .arg(courseId).arg(ratio, 0, 'f', 2).arg(budget, 0, 'f', 2)));
     }
 
+    // The road's line read from its table is the line worked out, to a few
+    // millimetres (where a corner falls between two entries), along every
+    // course and its lead-in. The road and all beside it read the same table.
+    void projectTableMatchesTheLine_data() { standsOnTheGround_data(); }
+    void projectTableMatchesTheLine() {
+        QFETCH(QString, courseId);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        const RaceView view(&race);
+        const double lengthM = course->isLoop() ? course->lapDistanceM() * 2.0 : course->totalDistanceM();
+        double worstM = 0.0;
+        for (double distanceM = -RaceCourse::kRoadBehindStartM; distanceM < lengthM; distanceM += 0.37) {
+            const QPointF apart = view.project(distanceM) - view.projectExact(distanceM);
+            worstM = std::max(worstM, std::hypot(apart.x(), apart.y()));
+        }
+        QVERIFY2(worstM < 0.005, qPrintable(QStringLiteral("%1 m off the line").arg(worstM)));
+    }
+
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
         for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park"})

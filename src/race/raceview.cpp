@@ -179,6 +179,7 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
         m_projectedBounds = m_projectedBounds.isNull() ? QRectF(projected, QSizeF(0.001, 0.001))
                                                        : m_projectedBounds.united(QRectF(projected, QSizeF(0.001, 0.001)));
     }
+    buildProjectTable();
 }
 
 bool RaceView::gpuWanted()
@@ -361,7 +362,7 @@ QColor RaceView::gradeColor(double grade) const
     return RaceColours::grade(grade);
 }
 
-QPointF RaceView::project(double raceDistanceM) const
+QPointF RaceView::routeAt(double raceDistanceM) const
 {
     const RaceCourse &course = m_race->course();
     const RaceCourse::Point &origin = course.points().constFirst();
@@ -374,28 +375,78 @@ QPointF RaceView::project(double raceDistanceM) const
     // way) the road runs on straight back from the line.
     const bool leadIn = !course.isLoop() || course.isUpAndBack();
     constexpr double kLeadDirectionM = 30.0;
-    const QPointF leadDirection = onMap(course.pointAt(kLeadDirectionM));
-    const double leadLength = std::hypot(leadDirection.x(), leadDirection.y());
+    if (raceDistanceM < 0.0 && leadIn) {
+        const QPointF leadDirection = onMap(course.pointAt(kLeadDirectionM));
+        const double leadLength = std::hypot(leadDirection.x(), leadDirection.y());
+        return leadLength > 0.01 ? leadDirection * (raceDistanceM / leadLength) : QPointF();
+    }
     const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
-    auto onRoute = [&](double distance) {
-        if (distance < 0.0 && leadIn)
-            return leadLength > 0.01 ? leadDirection * (distance / leadLength) : QPointF();
-        return onMap(course.pointAt(std::min(distance, lastDistance)));
-    };
-    // The course is points every 20 m, so a turn is one sharp corner: the
-    // road is drawn on a line averaged over 28 m, which rounds a square
-    // corner into a curve like a real junction's. The lead-in is part of the
-    // same line, so nothing jumps at the start.
-    constexpr int kSmoothSteps = 7;
-    constexpr double kSmoothStepM = 2.0;
+    return onMap(course.pointAt(std::min(raceDistanceM, lastDistance)));
+}
+
+// The course is points every 20 m, so a turn is one sharp corner: the road is
+// drawn on a line averaged over 28 m, which rounds a square corner into a
+// curve like a real junction's. The lead-in is part of the same line, so
+// nothing jumps at the start.
+constexpr int kSmoothSteps = 7;
+constexpr double kSmoothStepM = 2.0;
+// project() is read millions of times while the scenery is set out: kept in a
+// table every eighth of a metre (a whole number of them a smoothing step, so each
+// entry is the exact line), read between entries in a straight line.
+constexpr double kProjectStepM = 0.125;
+constexpr auto kProjectCellsAStep = static_cast<qsizetype>(kSmoothStepM / kProjectStepM);
+
+QPointF RaceView::projectExact(double raceDistanceM) const
+{
     QPointF sum;
     double weights = 0.0;
     for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
         const double weight = kSmoothSteps + 1 - std::abs(step);
-        sum += onRoute(raceDistanceM + step * kSmoothStepM) * weight;
+        sum += routeAt(raceDistanceM + step * kSmoothStepM) * weight;
         weights += weight;
     }
     return sum / weights;
+}
+
+void RaceView::buildProjectTable()
+{
+    const RaceCourse &course = m_race->course();
+    constexpr double kMarginM = 40.0;
+    m_projectFromM = -RaceCourse::kRoadBehindStartM - kMarginM;
+    const double toM = (course.isLoop() ? course.lapDistanceM() : course.totalDistanceM()) + kMarginM;
+    const auto cells = static_cast<qsizetype>(std::ceil((toM - m_projectFromM) / kProjectStepM)) + 1;
+    const qsizetype reach = kSmoothSteps * kProjectCellsAStep;
+    QVector<QPointF> route(cells + 2 * reach);
+    for (qsizetype cell = 0; cell < route.size(); ++cell)
+        route[cell] = routeAt(m_projectFromM + static_cast<double>(cell - reach) * kProjectStepM);
+    m_projectTable.resize(cells);
+    for (qsizetype cell = 0; cell < cells; ++cell) {
+        QPointF sum;
+        double weights = 0.0;
+        for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
+            const double weight = kSmoothSteps + 1 - std::abs(step);
+            sum += route.at(cell + reach + step * kProjectCellsAStep) * weight;
+            weights += weight;
+        }
+        m_projectTable[cell] = sum / weights;
+    }
+}
+
+QPointF RaceView::project(double raceDistanceM) const
+{
+    const RaceCourse &course = m_race->course();
+    double distanceM = raceDistanceM;
+    // A loop's line is the same every lap (but an up-and-back's lead-in).
+    if (course.isLoop() && !course.isUpAndBack() && distanceM >= course.lapDistanceM())
+        distanceM = std::fmod(distanceM, course.lapDistanceM());
+    const double cell = (distanceM - m_projectFromM) / kProjectStepM;
+    if (cell >= 0.0 && cell < static_cast<double>(m_projectTable.size() - 1)) {
+        const auto first = static_cast<qsizetype>(cell);
+        const double t = cell - static_cast<double>(first);
+        const QPointF &a = m_projectTable.at(first);
+        return a + (m_projectTable.at(first + 1) - a) * t;
+    }
+    return projectExact(distanceM);
 }
 
 QPointF RaceView::routePoint(double raceDistanceM, const QRectF &area, const QRectF &bounds, double margin) const
