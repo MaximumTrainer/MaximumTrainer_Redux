@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QByteArray>
+#include <QPair>
 #include <QString>
+#include <QVector>
 #include <optional>
 
 /// How much the course view draws: High is the full look. Medium and Low draw
@@ -40,5 +42,9 @@ std::optional<Level> forcedLevel();
 double targetFps(double screenHz);
 /// Frames a second drawn nonstop at one level: does it hold \a targetFps?
 bool holdsFrameRate(double framesPerSecond, double targetFps);
+/// The level to pick from the rates measured, best level first: the best one
+/// that holds \a targetFps, or that a lower level would hardly speed up (then
+/// the processor sets the pace, and drawing less would only look worse).
+Level suggest(const QVector<QPair<Level, double>> &framesPerSecond, double targetFps);
 
 } // namespace GraphicsQuality

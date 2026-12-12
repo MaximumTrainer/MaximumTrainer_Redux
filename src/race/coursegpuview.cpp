@@ -1913,7 +1913,12 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
 void CourseGpuView::render(QRhiCommandBuffer *commands)
 {
     if (!m_skyPipeline && m_prepared.isValid() && m_prepared.isFinished()) {
+        QElapsedTimer ready;
+        ready.start();
         buildScene(m_prepared.takeResult());
+        // Near nothing: the window stands still meanwhile. Seconds mean a
+        // driver compiling shaders (Direct3D from source, without their bytecode).
+        qInfo().noquote() << QStringLiteral("Course scene and pipelines ready in %1 ms").arg(ready.elapsed());
         m_view->setCourseLoading(false);
     }
     if (!m_skyPipeline) {   // still loading, or given up on this card

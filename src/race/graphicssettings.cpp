@@ -99,7 +99,7 @@ QString GraphicsSettings::describe(const QVector<QPair<GraphicsQuality::Level, d
         return run.first == suggested && GraphicsQuality::holdsFrameRate(run.second, targetFps);
     });
     if (!held)
-        return tr("Best for this computer: Low. Closing other programs may help.");
+        return tr("Best for this computer: %1. Closing other programs may help.").arg(levelName(suggested));
     return tr("Best for this computer: %1. You can still pick another.").arg(levelName(suggested));
 }
 

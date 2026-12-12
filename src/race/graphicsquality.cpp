@@ -46,6 +46,10 @@ Level guess(Device device, const QByteArray &deviceName)
         return Level::Low;
     if (device == Device::Discrete)
         return Level::High;
+    // Direct3D does not say which kind of card it is: the gaming cards by name.
+    for (const char *gaming : {"rtx", "gtx 1", "titan", "radeon rx 5", "radeon rx 6", "radeon rx 7", "radeon rx 9", "radeon pro w"})
+        if (name.contains(gaming))
+            return Level::High;
     // Integrated graphics from 2023 on draws the full look at 1080p; older
     // Intel HD/UHD parts do not, and Iris Xe sits between.
     for (const char *recent : {"780m", "760m", "880m", "890m", "8060s", "8050s", "arc", "apple m"})
@@ -79,6 +83,20 @@ double targetFps(double screenHz)
 bool holdsFrameRate(double framesPerSecond, double targetFps)
 {
     return framesPerSecond >= targetFps;
+}
+
+Level suggest(const QVector<QPair<Level, double>> &framesPerSecond, double targetFps)
+{
+    if (framesPerSecond.isEmpty())
+        return Level::Low;
+    constexpr double kWorthwhileGain = 1.2;
+    double best = 0.0;
+    for (const auto &run : framesPerSecond)
+        best = std::max(best, run.second);
+    for (const auto &[level, rate] : framesPerSecond)
+        if (holdsFrameRate(rate, targetFps) || rate * kWorthwhileGain >= best)
+            return level;
+    return framesPerSecond.last().first;
 }
 
 } // namespace GraphicsQuality
