@@ -1913,7 +1913,12 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
 void CourseGpuView::render(QRhiCommandBuffer *commands)
 {
     if (!m_skyPipeline && m_prepared.isValid() && m_prepared.isFinished()) {
+        QElapsedTimer ready;
+        ready.start();
         buildScene(m_prepared.takeResult());
+        // Near nothing: the window stands still meanwhile. Seconds mean a
+        // driver compiling shaders (Direct3D from source, without their bytecode).
+        qInfo().noquote() << QStringLiteral("Course scene and pipelines ready in %1 ms").arg(ready.elapsed());
         m_view->setCourseLoading(false);
     }
     if (!m_skyPipeline) {   // still loading, or given up on this card
@@ -1942,6 +1947,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const RaceView::GpuFrame frame = m_view->gpuFrame(size());
     // The riders, signs and banners for this very camera.
     m_view->buildGpuScene(size());
+    const double sceneMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
     const auto riderParts = m_view->gpuRiderParts();
     qsizetype riderVertices = 0;
     for (const QVector<RaceView::GpuVertex> *part : riderParts)
@@ -2702,5 +2708,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     }
 
     m_recordMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
+    m_sceneMs = m_sceneMs * 0.98 + sceneMs * 0.02;
+    m_handOverMs = m_handOverMs * 0.98 + (m_recordMs - sceneMs) * 0.02;
     m_drawMs = commands->lastCompletedGpuTime() * 1000.0;
 }

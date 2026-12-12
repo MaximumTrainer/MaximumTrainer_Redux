@@ -47,7 +47,6 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
     const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/milan-sanremo.json"));
     if (!course || !RaceView::gpuWanted())
         return result;
-    bool found = false;
     for (const GraphicsQuality::Level level :
          {GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low}) {
         if (starting)
@@ -105,14 +104,17 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
             return result;
         }
         result.runs.append({level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuDrawMs()});
-        // The best level that holds it; Low when none does.
-        if (GraphicsQuality::holdsFrameRate(framesPerSecond, result.targetFps) && !found) {
-            found = true;
-            result.suggested = level;
-            if (!everyLevel)
-                break;
-        }
+        if (!everyLevel && GraphicsQuality::holdsFrameRate(framesPerSecond, result.targetFps))
+            break;
     }
+    QVector<QPair<GraphicsQuality::Level, double>> rates;
+    for (const Run &run : std::as_const(result.runs)) {
+        rates.append({run.level, run.framesPerSecond});
+        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor), target %5 fps")
+                                 .arg(GraphicsQuality::key(run.level)).arg(run.framesPerSecond, 0, 'f', 1).arg(run.paintMs, 0, 'f', 1)
+                                 .arg(run.recordMs, 0, 'f', 1).arg(result.targetFps, 0, 'f', 0);
+    }
+    result.suggested = GraphicsQuality::suggest(rates, result.targetFps);
     return result;
 }
 

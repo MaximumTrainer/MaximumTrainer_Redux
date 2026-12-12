@@ -388,6 +388,8 @@ public:
     void leaveGpu(const QString &why);
     /// The GPU view's last frame: CPU time to record it, GPU time to draw it (0 when unknown).
     double gpuRecordMs() const;
+    double gpuSceneMs() const;
+    double gpuHandOverMs() const;
     /// Frames the GPU view has drawn so far.
     quint64 gpuFrames() const;
     double gpuDrawMs() const;

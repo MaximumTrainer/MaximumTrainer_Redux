@@ -476,6 +476,24 @@ quint64 RaceView::gpuFrames() const
     return 0;
 }
 
+double RaceView::gpuSceneMs() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->sceneMs();
+#endif
+    return 0.0;
+}
+
+double RaceView::gpuHandOverMs() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return gpu->handOverMs();
+#endif
+    return 0.0;
+}
+
 double RaceView::gpuRecordMs() const
 {
 #ifdef MT_COURSE_GPU
@@ -519,8 +537,8 @@ void RaceView::paintTimed(QPaintDevice *device)
                                  .arg(m_paintTotalMs / m_paintFrames, 0, 'f', 1).arg(m_paintWorstMs, 0, 'f', 1)
                                  .arg(width()).arg(height());
         if (m_gpuView)
-            qInfo().noquote() << QStringLiteral("Course view on the GPU: %1 ms to record, %2 ms to draw")
-                                     .arg(gpuRecordMs(), 0, 'f', 2).arg(gpuDrawMs(), 0, 'f', 2);
+            qInfo().noquote() << QStringLiteral("Course view on the GPU: %1 ms to build the scene, %2 ms to hand it over")
+                                     .arg(gpuSceneMs(), 0, 'f', 2).arg(gpuHandOverMs(), 0, 'f', 2);
         m_paintStatsSinceMs = nowMs;
         m_paintFrames = 0;
         m_paintTotalMs = 0.0;

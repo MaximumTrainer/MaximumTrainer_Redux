@@ -75,6 +75,11 @@ private slots:
         QCOMPARE(GraphicsQuality::guess(Device::Unknown, "llvmpipe (LLVM 19)"), Level::Low);
         QCOMPARE(GraphicsQuality::guess(Device::Discrete, "NVIDIA GeForce GTX 1650"), Level::High);
         QCOMPARE(GraphicsQuality::guess(Device::Integrated, "AMD Radeon 780M (radeonsi, gfx1103)"), Level::High);
+        // Direct3D names the card but not its kind.
+        QCOMPARE(GraphicsQuality::guess(Device::Unknown, "NVIDIA GeForce RTX 2070"), Level::High);
+        QCOMPARE(GraphicsQuality::guess(Device::Unknown, "AMD Radeon RX 6600"), Level::High);
+        QCOMPARE(GraphicsQuality::guess(Device::Unknown, "AMD Radeon(TM) RX Vega 11 Graphics"), Level::Medium);
+        QCOMPARE(GraphicsQuality::guess(Device::Unknown, "Intel(R) UHD Graphics 620"), Level::Low);
         QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Apple M2"), Level::High);
         QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Intel(R) UHD Graphics 620"), Level::Low);
         QCOMPARE(GraphicsQuality::guess(Device::Integrated, "Intel(R) Iris(R) Xe Graphics"), Level::Medium);
@@ -84,6 +89,11 @@ private slots:
         QCOMPARE(GraphicsQuality::targetFps(30.0), 22.5);
         QVERIFY(GraphicsQuality::holdsFrameRate(50.8, 45.0));
         QVERIFY(!GraphicsQuality::holdsFrameRate(40.0, 45.0));
+        // The processor sets the pace: less graphics would not be faster.
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 30.0}, {Level::Medium, 31.0}, {Level::Low, 33.0}}, 45.0), Level::High);
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 20.0}, {Level::Medium, 34.0}, {Level::Low, 38.0}}, 45.0), Level::Medium);
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 12.0}, {Level::Medium, 20.0}, {Level::Low, 34.0}}, 45.0), Level::Low);
+        QCOMPARE(GraphicsQuality::suggest({{Level::High, 22.0}, {Level::Medium, 48.0}}, 45.0), Level::Medium);
     }
 
     void bundledCourses_loadWithSaneShape_data();

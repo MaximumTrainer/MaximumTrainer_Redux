@@ -4,11 +4,15 @@
 # WebGL (GLSL), Direct3D (HLSL) and Metal (MSL). The .qsb files are committed,
 # so building the app needs no shader tools; rerun this after editing a shader.
 #
-#   scripts/bake-course-shaders.sh [path/to/qsb]
+#   scripts/bake-course-shaders.sh [path/to/qsb] [extra qsb options]
+#
+# The Windows build bakes them again with --fxc: Direct3D bytecode in place of
+# the HLSL, which took its driver half a minute to compile at every course load.
 #
 # qsb comes with Qt Shader Tools (Ubuntu: qt6-shader-baker).
 set -euo pipefail
 qsb=${1:-$(command -v qsb || echo /usr/lib/qt6/bin/qsb)}
+options=("${@:2}")
 dir=$(cd "$(dirname "$0")/../src/race/shaders" && pwd)
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
@@ -25,5 +29,5 @@ for shader in "$dir"/*.vert "$dir"/*.frag; do
             close(file)
         }
         BEGIN { put(ARGV[1], 0); exit }' "$shader" > "$work/$name"
-    "$qsb" --glsl "300 es,120,150" --hlsl 50 --msl 12 -o "$dir/$name.qsb" "$work/$name"
+    "$qsb" --glsl "300 es,120,150" --hlsl 50 --msl 12 ${options[@]+"${options[@]}"} -o "$dir/$name.qsb" "$work/$name"
 done

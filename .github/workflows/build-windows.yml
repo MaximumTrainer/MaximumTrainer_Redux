@@ -53,7 +53,7 @@ jobs:
         # #959); use git master until a fixed release ships.
         aqtversion: ' @ git+https://github.com/miurahr/aqtinstall.git@master'
         arch: win64_msvc2022_64
-        modules: 'qtwebengine qtconnectivity qtwebchannel qtpositioning qtmultimedia qtwebsockets'
+        modules: 'qtwebengine qtconnectivity qtwebchannel qtpositioning qtmultimedia qtwebsockets qtshadertools'
         dir: ${{ env.QT_HOME }}
         cache: true
         cache-key-prefix: qt-win
@@ -198,6 +198,22 @@ jobs:
           "-DQWT_INSTALL=$qwtInstallDirFwd" -DMT_WERROR=ON -DMT_REQUIRE_COURSE_GPU=ON `
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
       shell: powershell
+
+    - name: Compile the course shaders for Direct3D
+      # Without their bytecode the app compiles the HLSL at every course load,
+      # on the window's thread: half a minute of "Not Responding".
+      shell: bash
+      run: |
+        command -v fxc
+        qsb="$(cygpath -u "$QTDIR")/bin/qsb.exe"
+        time bash scripts/bake-course-shaders.sh "$qsb" --fxc
+        for pack in src/race/shaders/*.qsb; do
+          "$qsb" -d "$pack" > pack.txt
+          if ! grep -q "DXBC" pack.txt || grep -q "Shader .*HLSL" pack.txt; then
+            echo "::error::$pack has no Direct3D bytecode"; grep "Shader " pack.txt; exit 1
+          fi
+        done
+        rm pack.txt
 
     - name: Build app and test suites
       run: |
