@@ -111,10 +111,9 @@ private:
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
     class QPushButton *m_startWorkout = nullptr;
-    /// Show the match count, the empty-list hint and Reset only while a filter is on.
+    /// Show the empty-list hint and Reset only while a filter is on.
     void updateFilterState();
     QString searchFilter;
-    QLabel *m_matchCount = nullptr;
     QLabel *m_noMatch = nullptr;
 
 

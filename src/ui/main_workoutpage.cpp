@@ -128,10 +128,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         m_favouritesOnly = new QCheckBox(tr("Favourites only"), this);
         m_favouritesOnly->setObjectName(QStringLiteral("checkBox_filter_favourites"));
         m_favouritesOnly->setToolTip(tr("Star a workout from its right-click menu"));
-        m_matchCount = new QLabel(this);
-        m_matchCount->setObjectName(QStringLiteral("label_filter_matches"));
-        m_matchCount->setEnabled(false);
-        // Every filter on one row: search, length, the two ticks, then the count and Reset.
+        // Every filter on one row: search, length, the two ticks, then Reset.
         auto *grid = ui->gridLayout_workout_filter;
         for (QWidget *widget : {static_cast<QWidget *>(ui->lineEdit_filter_search), static_cast<QWidget *>(ui->checkBox),
                                 static_cast<QWidget *>(ui->label_planGuide), static_cast<QWidget *>(ui->pushButton_filter_clear)})
@@ -142,7 +139,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         row->addWidget(m_lengthFilter);
         row->addWidget(m_favouritesOnly);
         row->addWidget(ui->checkBox);
-        row->addWidget(m_matchCount);
         row->addWidget(ui->pushButton_filter_clear);
         row->addWidget(ui->label_planGuide);
         grid->addLayout(row, 0, 0);
@@ -573,12 +569,10 @@ void Main_WorkoutPage::loadFilterFields() {
 
 void Main_WorkoutPage::updateFilterState()
 {
-    if (!m_matchCount)
+    if (!m_lengthFilter || !m_favouritesOnly)
         return;
     const bool filtered = !searchFilter.trimmed().isEmpty() || m_lengthFilter->currentIndex() > 0 || m_favouritesOnly->isChecked();
     const int shown = proxyModel->rowCount();
-    const QString count = shown == 1 ? tr("1 workout") : tr("%1 workouts").arg(shown);
-    m_matchCount->setText(filtered ? tr("%1 found").arg(count) : count);
     ui->pushButton_filter_clear->setEnabled(filtered);
     if (!m_noMatch) {
         m_noMatch = new QLabel(ui->tableView_workout->viewport());
