@@ -483,26 +483,119 @@ void mast(Builder &shapes, float heightM)
     }
 }
 
-void cross(Builder &shapes, float heightM)
+// A four-legged steel lattice from \a lowHalf at \a lowY to \a highHalf at
+// \a highY, braced crosswise panel by panel, painted in seven bands that
+// alternate between \a even and \a odd (pass the same twice for one colour).
+void latticeSection(Builder &shapes, float lowY, float lowHalf, float highY, float highHalf, float legRadiusM, const QColor &even,
+                    const QColor &odd)
 {
-    const QColor steel(0x8c, 0x90, 0x94);
-    block(shapes, 0, 0, 2.2f, 2.2f, 0, heightM, steel);
-    shapes.box({0, heightM * 0.78f - 1.8f, 0}, {heightM * 0.34f, 1.8f, 2.2f}, steel);
+    constexpr float kPanelM = 2.2f;
+    const std::array<std::array<float, 2>, 4> corners{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+    const int panels = std::max(1, static_cast<int>(std::lround((highY - lowY) / kPanelM)));
+    const float braceM = legRadiusM * 0.45f;
+    for (int panel = 0; panel < panels; ++panel) {
+        constexpr int kBands = 7;
+        const QColor &colour = (panel * kBands / panels) % 2 ? odd : even;
+        const float from = static_cast<float>(panel) / static_cast<float>(panels);
+        const float to = static_cast<float>(panel + 1) / static_cast<float>(panels);
+        const float y0 = lowY + (highY - lowY) * from, y1 = lowY + (highY - lowY) * to;
+        const float h0 = lowHalf + (highHalf - lowHalf) * from, h1 = lowHalf + (highHalf - lowHalf) * to;
+        // On a slope the ground falls away under one side: the legs run on
+        // down into their footings, the braces stay clear of the ground.
+        const bool onTheGround = panel == 0 && lowY <= 0.0f;
+        const float legFromY = onTheGround ? -kFootingM : y0;
+        const float legFromHalf = onTheGround ? h0 + (h0 - h1) * (y0 - legFromY) / (y1 - y0) : h0;
+        for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+            const auto &[ax, az] = corners.at(corner);
+            const auto &[bx, bz] = corners.at((corner + 1) % corners.size());
+            shapes.tube({ax * legFromHalf, legFromY, az * legFromHalf}, {ax * h1, y1, az * h1}, legRadiusM, legRadiusM, colour, 4);
+            const float braceFromY = onTheGround ? y0 + 0.3f : y0;
+            shapes.tube({ax * h0, braceFromY, az * h0}, {bx * h1, y1, bz * h1}, braceM, braceM, colour, 3);
+            shapes.tube({bx * h0, braceFromY, bz * h0}, {ax * h1, y1, az * h1}, braceM, braceM, colour, 3);
+            shapes.tube({ax * h1, y1, az * h1}, {bx * h1, y1, bz * h1}, braceM * 1.2f, braceM * 1.2f, colour, 3);
+        }
+    }
 }
 
+// The cross on Mount Royal: a white steel lattice, its shaft rising from a
+// four-legged base splayed over the ground, the arms a lattice too.
+void cross(Builder &shapes, float heightM)
+{
+    const QColor steel(0xe2, 0xe4, 0xe6);
+    const QColor brace(0xc6, 0xc9, 0xcc);
+    constexpr float kHalf = 0.9f;
+    constexpr float kBaseTop = 9.0f;
+    constexpr float kBaseHalf = 3.4f;
+    constexpr float kPanelM = 2.2f;
+    const std::array<std::array<float, 2>, 4> kCorners{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+    latticeSection(shapes, 0, kBaseHalf, kBaseTop, kHalf, 0.12f, steel, steel);
+    latticeSection(shapes, kBaseTop, kHalf, heightM, kHalf, 0.12f, steel, steel);
+    // The arms, a lattice beam across the shaft.
+    const float armY = heightM * 0.74f;
+    const float armHalf = heightM * 0.19f;
+    constexpr float kArmHalf = 1.25f;
+    for (const float y : {armY - kArmHalf, armY + kArmHalf})
+        for (const float z : {-kHalf, kHalf})
+            shapes.tube({-armHalf, y, z}, {armHalf, y, z}, 0.12f, 0.12f, steel, 4);
+    const int panels = static_cast<int>(std::lround(2.0f * armHalf / kPanelM));
+    for (int panel = 0; panel <= panels; ++panel) {
+        const float x = -armHalf + 2.0f * armHalf * static_cast<float>(panel) / static_cast<float>(panels);
+        for (const float z : {-kHalf, kHalf})
+            shapes.tube({x, armY - kArmHalf, z}, {x, armY + kArmHalf, z}, 0.06f, 0.06f, steel, 3);
+        shapes.tube({x, armY + kArmHalf, -kHalf}, {x, armY + kArmHalf, kHalf}, 0.06f, 0.06f, steel, 3);
+        shapes.tube({x, armY - kArmHalf, -kHalf}, {x, armY - kArmHalf, kHalf}, 0.06f, 0.06f, steel, 3);
+        if (panel < panels) {
+            const float next = -armHalf + 2.0f * armHalf * static_cast<float>(panel + 1) / static_cast<float>(panels);
+            for (const float z : {-kHalf, kHalf})
+                shapes.tube({x, armY - kArmHalf, z}, {next, armY + kArmHalf, z}, 0.05f, 0.05f, brace, 3);
+        }
+    }
+    // The low fence round its foot.
+    constexpr float kFenceHalf = 5.5f;
+    for (std::size_t corner = 0; corner < kCorners.size(); ++corner) {
+        const auto &[ax, az] = kCorners.at(corner);
+        const auto &[bx, bz] = kCorners.at((corner + 1) % kCorners.size());
+        shapes.tube({ax * kFenceHalf, 1.6f, az * kFenceHalf}, {bx * kFenceHalf, 1.6f, bz * kFenceHalf}, 0.05f, 0.05f, brace, 3);
+        for (int post = 0; post < 6; ++post) {
+            const float t = static_cast<float>(post) / 6.0f;
+            const QVector3D at(kFenceHalf * (ax + (bx - ax) * t), 0, kFenceHalf * (az + (bz - az) * t));
+            shapes.tube(at - QVector3D(0, kFootingM, 0), at + QVector3D(0, 1.6f, 0), 0.05f, 0.05f, brace, 3);
+        }
+    }
+}
+
+// Bethesda Fountain: the wide pool with its low stone rim, the two bronze basins the water falls from, and the Angel of the
+// Waters on top, wings raised.
 void fountain(Builder &shapes)
 {
-    const QColor stone(0xc9, 0xbf, 0xa8);
-    const QColor water(0x5e, 0x8f, 0xb4);
-    const QColor bronze(0x4f, 0x6e, 0x5c);
-    shapes.tube({0, -1.0f, 0}, {0, 0.9f, 0}, 14.0f, 14.0f, stone, 24);
-    shapes.tube({0, -1.0f, 0}, {0, 0.95f, 0}, 13.3f, 13.3f, water, 24);
-    shapes.box({0, 0.9f, 0}, {1.6f, 5.2f, 1.6f}, stone);
-    shapes.tube({0, 3.0f, 0}, {0, 3.4f, 0}, 3.2f, 3.2f, stone, 14);
-    shapes.ball({0, 2.4f, 0}, {3.0f, 0.9f, 3.0f}, QColor(0xe4, 0xee, 0xf4), 4, 12);   // the water falling
-    shapes.ball({0, 7.0f, 0}, {0.6f, 1.2f, 0.6f}, bronze, 4, 8);   // the angel
-    shapes.leaf({-1.8f, 7.8f, 0}, {0, 7.0f, 0}, {0, 7.6f, -0.3f}, {-1.4f, 8.4f, -0.2f}, bronze);
-    shapes.leaf({1.8f, 7.8f, 0}, {0, 7.0f, 0}, {0, 7.6f, -0.3f}, {1.4f, 8.4f, -0.2f}, bronze);
+    const QColor stone(0xd2, 0xc6, 0xae);
+    const QColor water(0x5a, 0x86, 0xa6);
+    const QColor bronze(0x45, 0x5e, 0x50);
+    const QColor foam(0x9c, 0xc0, 0xd8);
+    // The low stone rim, and the water filling it just over its top.
+    shapes.tube({0, -kFootingM, 0}, {0, 0.75f, 0}, 14.4f, 14.4f, stone, 40);
+    shapes.tube({0, 0.0f, 0}, {0, 0.77f, 0}, 13.5f, 13.5f, water, 40);
+    // The pedestal and its lower basin, the water spilling all round.
+    shapes.tube({0, 0.77f, 0}, {0, 2.2f, 0}, 2.0f, 1.4f, stone, 12);
+    shapes.tube({0, 2.2f, 0}, {0, 3.0f, 0}, 1.0f, 4.0f, bronze, 16);
+    shapes.tube({0, 3.0f, 0}, {0, 3.15f, 0}, 4.0f, 4.0f, bronze.lighter(115), 16);
+    shapes.tube({0, 0.77f, 0}, {0, 3.0f, 0}, 4.3f, 4.05f, foam, 16);
+    // The column with its figures, the upper basin and its curtain.
+    shapes.tube({0, 3.0f, 0}, {0, 5.4f, 0}, 0.7f, 0.6f, bronze, 8);
+    for (int figure = 0; figure < 4; ++figure) {
+        const float around = static_cast<float>(figure) * static_cast<float>(M_PI) / 2.0f + static_cast<float>(M_PI) / 4.0f;
+        shapes.ball({0.9f * std::cos(around), 4.0f, 0.9f * std::sin(around)}, {0.35f, 0.6f, 0.35f}, bronze, 3, 6);
+    }
+    shapes.tube({0, 5.4f, 0}, {0, 6.0f, 0}, 0.6f, 2.2f, bronze, 12);
+    // The angel: robes, a raised arm, a head, the wings spread up and back.
+    const QVector3D feet(0, 6.0f, 0);
+    shapes.tube(feet, feet + QVector3D(0, 1.7f, 0), 0.55f, 0.3f, bronze, 8);
+    shapes.ball(feet + QVector3D(0, 2.0f, 0), {0.26f, 0.3f, 0.26f}, bronze, 3, 8);
+    shapes.tube(feet + QVector3D(0.25f, 1.5f, 0.1f), feet + QVector3D(0.75f, 2.5f, 0.35f), 0.08f, 0.07f, bronze, 4);
+    shapes.leaf(feet + QVector3D(-0.2f, 1.6f, -0.2f), feet + QVector3D(-1.9f, 3.0f, -0.6f), feet + QVector3D(-1.2f, 1.2f, -0.5f),
+                feet + QVector3D(-0.6f, 2.6f, -0.4f), bronze);
+    shapes.leaf(feet + QVector3D(0.2f, 1.6f, -0.2f), feet + QVector3D(1.9f, 3.0f, -0.6f), feet + QVector3D(1.2f, 1.2f, -0.5f),
+                feet + QVector3D(0.6f, 2.6f, -0.4f), bronze);
 }
 
 void bowBridge(Builder &shapes)
@@ -715,22 +808,18 @@ void latticeTower(Builder &shapes, float heightM)
 {
     const QColor red(0xc8, 0x3a, 0x2c);
     const QColor white(0xec, 0xec, 0xe8);
+    const QColor grey(0x8a, 0x8e, 0x94);
+    // A tapering red and white steel lattice up to the platform, then a
+    // slimmer lattice mast with the aerials round its top.
     const float platformM = heightM * 0.68f;
-    constexpr int kBands = 7;
-    for (int band = 0; band < kBands; ++band)
-        block(shapes, 0, 0, 3.2f, 3.2f, platformM * static_cast<float>(band) / kBands,
-              platformM * static_cast<float>(band + 1) / kBands, band % 2 ? white : red);
-    shapes.box({0, platformM, 0}, {6.8f, 1.4f, 6.8f}, red);
-    struct Arm {
-        float x, z, topShare;
-    };
-    for (const Arm &arm : {Arm{-2.6f, 0, 0.86f}, Arm{-0.9f, -2.2f, 0.94f}, Arm{0, 0, 1.0f}, Arm{1.6f, 1.8f, 0.9f}, Arm{2.6f, -0.6f, 0.83f}}) {
-        const float from = platformM + 1.4f;
-        const float span = heightM * arm.topShare - from;
-        for (int band = 0; band < 4; ++band)
-            shapes.box({arm.x, from + span * static_cast<float>(band) / 4.0f, arm.z}, {0.5f, span / 4.0f, 0.5f},
-                       band % 2 ? white : red);
-        shapes.box({arm.x, from + span * 0.5f, arm.z}, {1.2f, span * 0.2f, 1.2f}, QColor(0x8a, 0x8e, 0x94));
+    latticeSection(shapes, 0, 7.0f, platformM, 1.8f, 0.22f, red, white);
+    shapes.box({0, platformM, 0}, {6.4f, 1.0f, 6.4f}, red);
+    latticeSection(shapes, platformM + 1.0f, 1.2f, heightM * 0.96f, 0.7f, 0.12f, white, red);
+    shapes.tube({0, heightM * 0.96f, 0}, {0, heightM, 0}, 0.15f, 0.08f, red, 4);
+    for (int aerial = 0; aerial < 6; ++aerial) {
+        const float around = static_cast<float>(aerial) * static_cast<float>(M_PI) / 3.0f;
+        const float y = platformM + 3.0f + static_cast<float>(aerial % 3) * 3.5f;
+        shapes.box({1.5f * std::cos(around), y, 1.5f * std::sin(around)}, {0.5f, 2.6f, 0.5f}, grey, -around);
     }
 }
 
@@ -857,8 +946,8 @@ void lighthouse(Builder &shapes, float heightM)
 // block at one end, a few small windows. Its long face (+z) to the road.
 void watchtower(Builder &shapes, float heightM)
 {
-    const QColor stone(0xa6, 0x9b, 0x85);
-    const QColor weathered(0x8f, 0x86, 0x72);
+    const QColor stone(0x9c, 0x8f, 0x78);
+    const QColor weathered(0x80, 0x76, 0x64);
     const QColor slot(0x3a, 0x34, 0x2c);
     constexpr float kWidth = 18.0f;
     constexpr float kDepth = 14.0f;
@@ -866,12 +955,16 @@ void watchtower(Builder &shapes, float heightM)
     const float course = heightM * 0.36f;
     batteredBlock(shapes, 0, 0, kWidth, kDepth, kWidth - kBatter, kDepth - kBatter, -kFootingM, course, stone);
     shapes.box({0, course, 0}, {kWidth - kBatter + 0.5f, 0.35f, kDepth - kBatter + 0.5f}, weathered);
-    const float main = heightM * 0.78f;
+    const float main = heightM * 0.62f;
     shapes.box({0, course, 0}, {kWidth - kBatter, main - course, kDepth - kBatter}, stone);
     // The taller block at the west end, darker with weather.
     const float tallX = -(kWidth - kBatter) / 2.0f + 3.2f;
     shapes.box({tallX, main, 0}, {6.4f, heightM - main, kDepth - kBatter}, weathered);
     shapes.box({tallX, main, 0}, {6.45f, 0.4f, kDepth - kBatter + 0.05f}, stone);
+    // Courses of rougher stone across the walls.
+    for (int band = 1; band < 6; ++band)
+        shapes.box({0, course + static_cast<float>(band) * (main - course) / 6.0f, 0}, {kWidth - kBatter + 0.06f, 0.18f, kDepth - kBatter + 0.06f},
+                   weathered);
     // Small windows and loopholes.
     const float face = (kDepth - kBatter) / 2.0f + 0.02f;
     for (const float x : {-2.0f, 4.5f})
@@ -955,9 +1048,9 @@ void mountainChurch(Builder &shapes, float heightM, bool rendered)
 // to the road.
 void villa(Builder &shapes, float heightM)
 {
-    const QColor wall(0xf1, 0xda, 0xa8);
-    const QColor trim(0xf6, 0xec, 0xd8);
-    const QColor plinth(0xd9, 0xc3, 0x9c);
+    const QColor wall(0xf0, 0xc8, 0xae);
+    const QColor trim(0xf6, 0xea, 0xdc);
+    const QColor plinth(0xd8, 0xb8, 0x9c);
     const QColor shutter(0xd8, 0xa8, 0x3a);
     const QColor slate(0x8c, 0x96, 0x9e);
     const QColor dark(0x3a, 0x3e, 0x42);
