@@ -325,10 +325,13 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
     const auto water = static_cast<quint8>(Cover::Water);
     if (std::find(cover.cbegin(), cover.cend(), water) == cover.cend())
         return;
-    constexpr double kTileM = 320.0;             // a river keeps its fall over this, a pond is smaller
+    constexpr double kLongestTileM = 320.0;      // water is level over this, or over less where it falls...
+    constexpr double kShortestTileM = 60.0;
+    constexpr double kFallPerTileM = 1.5;        // ...this much along it
     constexpr float kHillside = 0.06f;           // the ground's slope under most of it: a lake's is under 0.055
     constexpr float kOffLevelM = 3.0f;           // on a hillside, ground this far from the water's level is dry
     constexpr double kSteepestFall = 0.03;       // of a river
+    constexpr float kTallestDamM = 3.0f;         // of the bank raised to hold it
     constexpr float kLipM = 0.2f;                // the bank over the water
     constexpr float kTallestCutM = 4.0f;         // of the bank down to it
     auto at = [&grid](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
@@ -352,8 +355,6 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
         return std::hypot(across(std::max(0, col - 1), row, std::min(grid.cols - 1, col + 1), row),
                           across(col, std::max(0, row - 1), col, std::min(grid.rows - 1, row + 1)));
     };
-    const int tileCells = std::max(1, static_cast<int>(std::lround(kTileM / grid.step)));
-    const int tileCols = grid.cols / tileCells + 1;
     QVector<bool> seen(cover.size(), false);
     QVector<qsizetype> dry;
     for (qsizetype start = 0; start < cover.size(); ++start) {
@@ -382,22 +383,34 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
             return *low;
         };
         int minCol = grid.cols, maxCol = 0, minRow = grid.rows, maxRow = 0;
+        std::vector<float> all;
+        all.reserve(body.size());
         for (const qsizetype cell : body) {
             const int col = static_cast<int>(cell % grid.cols);
             const int row = static_cast<int>(cell / grid.cols);
-            tiles[row / tileCells * tileCols + col / tileCells].ground.push_back(ground.at(cell));
+            all.push_back(ground.at(cell));
             minCol = std::min(minCol, col);
             maxCol = std::max(maxCol, col);
             minRow = std::min(minRow, row);
             maxRow = std::max(maxRow, row);
         }
+        auto shareOf = [&all](double share) {
+            const auto nth = all.begin() + static_cast<std::ptrdiff_t>(share * static_cast<double>(all.size() - 1));
+            std::nth_element(all.begin(), nth, all.end());
+            return static_cast<double>(*nth);
+        };
+        const int extentCells = std::max(maxCol - minCol, maxRow - minRow) + 1;
+        const double fall = (shareOf(0.9) - shareOf(0.1)) / (0.8 * extentCells * grid.step);
+        const double tileM = std::clamp(kFallPerTileM / std::max(fall, 1e-6), kShortestTileM, kLongestTileM);
+        const int tileCells = std::max(1, static_cast<int>(std::lround(tileM / grid.step)));
+        const int tileCols = grid.cols / tileCells + 1;
+        for (const qsizetype cell : body)
+            tiles[static_cast<int>(cell / grid.cols) / tileCells * tileCols + static_cast<int>(cell % grid.cols) / tileCells]
+                .ground.push_back(ground.at(cell));
         for (auto &[index, tile] : tiles)
             tile.level = levelOf(tile.ground);
         std::vector<float> level(body.size());
-        if (std::max(maxCol - minCol, maxRow - minRow) < 2 * tileCells) {
-            std::vector<float> all;
-            for (const qsizetype cell : body)
-                all.push_back(ground.at(cell));
+        if (extentCells <= 2 * tileCells) {
             std::fill(level.begin(), level.end(), levelOf(all));
         } else {
             // Blended between the tiles' middles, each weighing as much water as it holds.
@@ -447,10 +460,35 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
         if (steep)
             dry.append(cell);
     }
-    for (const qsizetype cell : std::as_const(dry)) {
-        cover[cell] = static_cast<quint8>(Cover::Meadow);
-        heights[cell] = ground.at(cell);
-    }
+    auto dryUp = [&]() {
+        for (const qsizetype cell : std::as_const(dry)) {
+            cover[cell] = static_cast<quint8>(Cover::Meadow);
+            heights[cell] = ground.at(cell);
+        }
+        dry.clear();
+    };
+    dryUp();
+    auto eachAround = [&](qsizetype cell, const auto &visit) {
+        const int col = static_cast<int>(cell % grid.cols);
+        const int row = static_cast<int>(cell / grid.cols);
+        for (int nearRow = std::max(0, row - 1); nearRow <= std::min(grid.rows - 1, row + 1); ++nearRow)
+            for (int nearCol = std::max(0, col - 1); nearCol <= std::min(grid.cols - 1, col + 1); ++nearCol)
+                visit(at(nearCol, nearRow));
+    };
+    // Ground falling well away beside it would not hold it. Drying a cell
+    // bares the next one, up to where the ground does.
+    do {
+        dryUp();
+        for (qsizetype cell = 0; cell < cover.size(); ++cell) {
+            bool spills = false;
+            if (cover.at(cell) == water)
+                eachAround(cell, [&](qsizetype around) {
+                    spills = spills || (cover.at(around) != water && heights.at(cell) - ground.at(around) > kTallestDamM);
+                });
+            if (spills)
+                dry.append(cell);
+        }
+    } while (!dry.isEmpty());
     // The bank's first cell stands just over the water: lower, it would leave
     // a dip the water should have filled; higher, the water's own edge, half
     // a cell out, would climb it.
@@ -459,12 +497,10 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
         if (cover.at(cell) == water)
             continue;
         float beside = -std::numeric_limits<float>::infinity();
-        const int col = static_cast<int>(cell % grid.cols);
-        const int row = static_cast<int>(cell / grid.cols);
-        for (int nearRow = std::max(0, row - 1); nearRow <= std::min(grid.rows - 1, row + 1); ++nearRow)
-            for (int nearCol = std::max(0, col - 1); nearCol <= std::min(grid.cols - 1, col + 1); ++nearCol)
-                if (cover.at(at(nearCol, nearRow)) == water)
-                    beside = std::max(beside, levelled.at(at(nearCol, nearRow)));
+        eachAround(cell, [&](qsizetype around) {
+            if (cover.at(around) == water)
+                beside = std::max(beside, levelled.at(around));
+        });
         if (std::isfinite(beside))
             heights[cell] = std::max(beside + kLipM, levelled.at(cell) - kTallestCutM);
     }

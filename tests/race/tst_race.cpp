@@ -12,6 +12,7 @@
 #include "racesimulation.h"
 #include "rowingphysics.h"
 #include "raceghost.h"
+#include "climbsplits.h"
 #include "courserecords.h"
 #include "courseridesummary.h"
 #include "virtual_gear.h"
@@ -193,6 +194,8 @@ private slots:
     void gears_climbingMakesTheSameGearHarder();
     void rowing_paceMatchesAConcept2Monitor();
     void rowing_basinIsFlatWaterWideEnoughForTheLanes();
+    void climbSplits_cutsAKilometreAtATime();
+    void climbSplits_timesEachKilometreAgainstYourBest();
     void surroundings_waterLiesLevelOnEveryCourse_data();
     void surroundings_waterLiesLevelOnEveryCourse();
     void rowing_boatsKeepTheirLanesWithNoDraft();
@@ -1441,6 +1444,57 @@ void TstRace::surroundings_alpeSeesTheEcrinsOnItsHorizon()
     // Under the terrain the far ground keeps below it.
     const QPointF start(0.0, 0.0);
     QVERIFY(land->horizonHeightAt(start) < land->heightAt(start) - 10.0);
+}
+
+void TstRace::climbSplits_cutsAKilometreAtATime()
+{
+    // A short last bit joins the kilometre before it.
+    QCOMPARE(ClimbSplits::boundaries(3200.0), QVector<double>({0.0, 1000.0, 2000.0, 3200.0}));
+    QCOMPARE(ClimbSplits::boundaries(3400.0), QVector<double>({0.0, 1000.0, 2000.0, 3000.0, 3400.0}));
+    // When a ride at 4 m/s passed a point, and its top after the last whole second.
+    const QVector<float> track{0.0f, 4.0f, 8.0f, 12.0f};
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 6.0).value(), 1.5);
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 13.0).value(), 3.25);
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 14.0).value(), 3.5);
+}
+
+void TstRace::climbSplits_timesEachKilometreAgainstYourBest()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    QVERIFY(!course.climbs().isEmpty());
+    const RaceCourse::NamedClimb climb = course.climbs().constFirst();
+    // A best at an even 4 m/s: 250 s for each whole kilometre.
+    CourseRecords records;
+    CourseRecords::Climb best;
+    best.lengthM = climb.lengthM;
+    best.seconds = climb.lengthM / 4.0;
+    for (double atM = 0.0; atM < climb.lengthM; atM += 4.0)
+        best.track.append(static_cast<float>(atM));
+    records.offerClimb(climb.key, best);
+
+    RaceSimulation race(course, QStringLiteral("You"), 75.0, 8.0, 0.30);
+    ClimbSplits splits;
+    constexpr int kBpm = 150;
+    constexpr double kFtpWatts = 250.0;
+    while (!race.youFinished() && race.climbEfforts().isEmpty()) {
+        race.setYourPower(kFtpWatts);
+        race.step(0.5);
+        splits.step(race, &records, kBpm);
+    }
+    QCOMPARE(race.climbEfforts().size(), 1);
+    QCOMPARE(splits.splits().size(), ClimbSplits::boundaries(climb.lengthM).size() - 1);
+    QCOMPARE(splits.current(), -1);
+    double sumSec = 0.0;
+    for (const ClimbSplits::Split &split : splits.splits()) {
+        QVERIFY(split.done);
+        QCOMPARE(split.averageBpm(), kBpm);
+        QVERIFY2(std::abs(split.averageWatts() - kFtpWatts) < 5.0, qPrintable(QString::number(split.averageWatts())));
+        QVERIFY(split.bestSeconds);
+        QVERIFY(std::abs(*split.bestSeconds - (split.toM - split.fromM) / 4.0) < 0.1);
+        sumSec += split.seconds;
+    }
+    // The kilometres add up to the climb's own time.
+    QVERIFY2(std::abs(sumSec - race.climbEfforts().constFirst().seconds) < 0.1, qPrintable(QString::number(sumSec)));
 }
 
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()

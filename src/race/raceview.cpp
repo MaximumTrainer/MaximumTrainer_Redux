@@ -50,6 +50,9 @@ constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kProfileHeight = 78.0;
+constexpr double kSplitsHeadPx = 15.0;   // the climb table: its titles, a kilometre, and what is under the last
+constexpr double kSplitRowPx = 20.0;
+constexpr double kSplitsFootPx = 6.0;
 constexpr double kProfileMinSegmentM = 100.0;
 constexpr double kProfileBands = 80.0;
 constexpr double kMetresPerDegreeLat = 110540.0;
@@ -343,6 +346,7 @@ void RaceView::rideOn()
 {
     m_finishPreviousBest.reset();
     m_climbResult.reset();
+    m_climbSplits.clear();
     m_displayOrder.clear();
     setWorkoutMode(true);
 }
@@ -860,9 +864,10 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
 {
     // The climb you are on, timed from its foot, against your best up it;
     // then for a while after the top, how that went.
-    constexpr qint64 kResultShownMs = 12000;
+    constexpr qint64 kResultShownMs = 20000;
     const double above = m_workoutMode && m_workout ? workoutCardRect(mapArea).bottom() : profileRect(mapArea).bottom();
-    const QRectF card(mapArea.left() + 12, above + 10, 260, 66);
+    constexpr double kHeadHeight = 66.0;
+    QRectF card(mapArea.left() + 12, above + 10, 260, kHeadHeight);
     if (card.bottom() > mapArea.bottom() - 8)
         return;
     const QVector<RaceCourse::NamedClimb> &climbs = m_race->course().climbs();
@@ -871,6 +876,15 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
         && QDateTime::currentMSecsSinceEpoch() - m_climbResult->shownAtMs < kResultShownMs;
     if (!on && !showResult)
         return;
+
+    // On a long climb, every kilometre under it (a workout's card has that room).
+    constexpr int kFewestRows = 3;
+    const double roomForRows = mapArea.bottom() - 8 - card.bottom() - kSplitsHeadPx - kSplitsFootPx;
+    const int rows = m_workoutMode ? 0 : std::min(static_cast<int>(m_climbSplits.splits().size()), static_cast<int>(roomForRows / kSplitRowPx));
+    const bool splitsShown = rows >= kFewestRows || (rows > 0 && rows == m_climbSplits.splits().size());
+    const QRectF table(card.left(), card.bottom(), card.width(), kSplitsHeadPx + rows * kSplitRowPx + kSplitsFootPx);
+    if (splitsShown)
+        card.setBottom(table.bottom());
 
     QColor fill = palette().color(QPalette::Base);
     fill.setAlpha(240);
@@ -907,7 +921,7 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
         } else if (const auto best = m_records ? m_records->climbOn(climb.key, climb.lengthM) : std::nullopt) {
             verdict = tr("best %1").arg(clockText(best->seconds));
         }
-        const QRectF bar(card.left() + 12, card.bottom() - 7, card.width() - 24, 3);
+        const QRectF bar(card.left() + 12, card.top() + kHeadHeight - 7, card.width() - 24, 3);
         painter.setPen(Qt::NoPen);
         painter.setBrush(palette().color(QPalette::Mid));
         painter.drawRect(bar);
@@ -942,6 +956,129 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     painter.setFont(verdictColour == palette().color(QPalette::PlaceholderText) ? font() : title);
     painter.setPen(verdictColour);
     painter.drawText(timeRow, Qt::AlignRight | Qt::AlignVCenter, verdict);
+    if (splitsShown)
+        paintClimbSplits(painter, table, rows);
+}
+
+void RaceView::paintClimbSplits(QPainter &painter, const QRectF &table, int rows) const
+{
+    const QVector<ClimbSplits::Split> &splits = m_climbSplits.splits();
+    const int current = m_climbSplits.current();
+    const double runningSec = current >= 0 ? splits.at(current).seconds : 0.0;
+    const double share = current >= 0 && m_race->onClimb()
+        ? std::clamp((m_race->you().distanceM - m_race->course().climbs().at(m_race->onClimb()->climb).startM - splits.at(current).fromM)
+                         / (splits.at(current).toM - splits.at(current).fromM), 0.0, 1.0)
+        : 0.0;
+    const QString shown = QStringLiteral("%1|%2|%3|%4|%5|%6").arg(splits.constFirst().toM).arg(splits.size()).arg(current)
+                              .arg(static_cast<int>(runningSec)).arg(rows).arg(table.width());
+    const qreal ratio = devicePixelRatioF();
+    if (shown != m_climbSplitsShown || !qFuzzyCompare(m_climbSplitsPicture.devicePixelRatio(), ratio)) {
+        m_climbSplitsShown = shown;
+        m_climbSplitsPicture = QPixmap((table.size() * ratio).toSize());
+        m_climbSplitsPicture.setDevicePixelRatio(ratio);
+        m_climbSplitsPicture.fill(Qt::transparent);
+        QPainter picture(&m_climbSplitsPicture);
+        picture.setRenderHint(QPainter::Antialiasing);
+        const QColor text = palette().color(QPalette::Text);
+        const QColor quiet = palette().color(QPalette::PlaceholderText);
+        QFont small = font();
+        small.setPointSizeF(font().pointSizeF() * 0.88);
+        QFont strong = small;
+        strong.setBold(true);
+        QFont tiny = font();
+        tiny.setPointSizeF(font().pointSizeF() * 0.72);
+
+        // Left edge and width of each column.
+        struct Column {
+            double left, width;
+        };
+        constexpr Column kNumber{10, 20}, kGrade{35, 44}, kTime{83, 42}, kAgainst{127, 42}, kWatts{171, 40}, kPulse{213, 37};
+        auto cell = [](const Column &column, double top, double height) { return QRectF(column.left, top, column.width, height); };
+        const bool anyBest = std::any_of(splits.cbegin(), splits.cend(), [](const auto &split) { return split.bestSeconds.has_value(); });
+        const bool anyPulse = std::any_of(splits.cbegin(), splits.cend(), [](const auto &split) { return split.averageBpm() > 0; });
+        picture.setFont(tiny);
+        picture.setPen(quiet);
+        picture.drawText(cell(kNumber, 0, kSplitsHeadPx), Qt::AlignCenter, tr("KM"));
+        picture.drawText(cell(kGrade, 0, kSplitsHeadPx), Qt::AlignCenter, tr("GRADE"));
+        picture.drawText(cell(kTime, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("TIME"));
+        if (anyBest)
+            picture.drawText(cell(kAgainst, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("BEST"));
+        picture.drawText(cell(kWatts, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("WATTS"));
+        if (anyPulse)
+            picture.drawText(cell(kPulse, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("BPM"));
+
+        // Not all of them fit: the one ridden with two behind it, the rest ahead.
+        const int count = static_cast<int>(splits.size());
+        const int at = current >= 0 ? current : count - 1;
+        const int first = std::clamp(at - 2, 0, count - rows);
+        for (int row = 0; row < rows; ++row) {
+            const int index = first + row;
+            const ClimbSplits::Split &split = splits.at(index);
+            const double top = kSplitsHeadPx + row * kSplitRowPx;
+            const bool riding = index == current;
+            if (riding) {
+                QColor band = text;
+                band.setAlpha(28);
+                picture.setPen(Qt::NoPen);
+                picture.setBrush(band);
+                picture.drawRoundedRect(QRectF(5, top + 0.5, table.width() - 10, kSplitRowPx - 1), 4, 4);
+            }
+            // Its number; a check in its place once ridden.
+            const QRectF number = cell(kNumber, top, kSplitRowPx);
+            if (split.done) {
+                picture.setPen(Qt::NoPen);
+                picture.setBrush(kProgress);
+                picture.drawEllipse(number.center(), 7.0, 7.0);
+                picture.setBrush(Qt::NoBrush);
+                picture.setPen(QPen(QColor(0x12, 0x18, 0x22), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                const QPointF middle = number.center();
+                picture.drawPolyline(QPolygonF({middle + QPointF(-3.2, 0.2), middle + QPointF(-0.9, 2.6), middle + QPointF(3.4, -2.4)}));
+            } else {
+                picture.setFont(riding ? strong : small);
+                picture.setPen(riding ? text : quiet);
+                picture.drawText(number, Qt::AlignCenter, QString::number(index + 1));
+            }
+            const QRectF pill = cell(kGrade, top, kSplitRowPx).adjusted(0, 3, 0, -3);
+            QColor steep = gradeColor(split.grade);
+            if (!split.done && !riding)
+                steep.setAlpha(190);
+            picture.setPen(Qt::NoPen);
+            picture.setBrush(steep);
+            picture.drawRoundedRect(pill, 4, 4);
+            picture.setFont(strong);
+            picture.setPen(QColor(0x12, 0x18, 0x22));
+            picture.drawText(pill, Qt::AlignCenter, tr("%1 %").arg(100.0 * split.grade, 0, 'f', 1));
+
+            const bool ridden = split.done || riding;
+            if (ridden) {
+                picture.setFont(strong);
+                picture.setPen(text);
+                picture.drawText(cell(kTime, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, clockText(split.seconds));
+                picture.setFont(small);
+                picture.drawText(cell(kWatts, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, QString::number(split.averageWatts()));
+                if (split.averageBpm() > 0)
+                    picture.drawText(cell(kPulse, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, QString::number(split.averageBpm()));
+            }
+            if (split.bestSeconds) {
+                // Ridden: how far off it; still to come: the time to beat.
+                const double off = split.seconds - *split.bestSeconds;
+                picture.setFont(split.done ? strong : small);
+                picture.setPen(!split.done ? quiet : off > 0.5 ? kSprint : kDraft);
+                picture.drawText(cell(kAgainst, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter,
+                                 split.done ? QStringLiteral("%1%2").arg(off < -0.5 ? QStringLiteral("-") : QStringLiteral("+"), clockText(std::abs(off)))
+                                            : clockText(*split.bestSeconds));
+            }
+        }
+    }
+    painter.drawPixmap(table.topLeft(), m_climbSplitsPicture);
+    if (current >= 0) {
+        // How far through the kilometre, under its row.
+        const int count = static_cast<int>(splits.size());
+        const int row = current - std::clamp(current - 2, 0, count - rows);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(kProgress);
+        painter.drawRect(QRectF(table.left() + 8, table.top() + kSplitsHeadPx + (row + 1) * kSplitRowPx - 2.0, (table.width() - 16) * share, 2.0));
+    }
 }
 
 QRectF RaceView::nowCardRect(const QRectF &mapArea) const
@@ -1319,6 +1456,8 @@ void RaceView::addRideTime(double seconds)
     const int zone = currentZone();
     if (zone >= 0 && zone < m_zoneSeconds.size())
         m_zoneSeconds[zone] += seconds;
+    if (!m_workoutMode)
+        m_climbSplits.step(*m_race, m_records, m_heartRateBpm);
 }
 
 void RaceView::noteCadenceReading()
