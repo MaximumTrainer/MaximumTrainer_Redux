@@ -713,9 +713,9 @@ private slots:
         delete dialog;
     }
 
-    // Past the finish of a point-to-point road, "Keep riding" turns you round
-    // a turning loop: you roll back the way you came, still recording, and
-    // End ride saves it all.
+    // Past the finish of a point-to-point road, "Keep riding" turns you round:
+    // you roll back the way you came, still recording, and End ride saves it
+    // all.
     void courseFinish_everyoneRidesOnAndTurnsRound()
     {
         m_account->start_trigger = 3;
@@ -752,14 +752,14 @@ private slots:
         QVERIFY(summaryTab && summaryTab->isVisible());
         const double finishM = dialog->race()->finishLineM();
         clock.restart();
-        const double backM = finishM + course->turnLengthM() + 30.0;
-        while (dialog->race()->you().distanceM < backM && clock.elapsed() < 30000) {
+        while (dialog->race()->you().distanceM < finishM + 60.0 && clock.elapsed() < 30000) {
             dialog->PowerDataReceived(1, 900);
             QTest::qWait(100);
         }
         const double rodeOnM = dialog->race()->you().distanceM;
-        QVERIFY2(rodeOnM >= backM, qPrintable(QString::number(rodeOnM - finishM)));
-        // Back down the street, south of the line and downhill.
+        QVERIFY2(rodeOnM >= finishM + 60.0, qPrintable(QString::number(rodeOnM - finishM)));
+        // Straight round onto the way down (past the turn at once): back down
+        // the street, south of the line and downhill.
         QVERIFY(dialog->race()->course().pointAt(rodeOnM).latitude < course->points().constLast().latitude - 0.0002);
         QVERIFY(dialog->race()->course().gradeAt(rodeOnM) < 0.0);
         QVERIFY(fitReady.isEmpty());
