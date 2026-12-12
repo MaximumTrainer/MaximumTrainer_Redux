@@ -8,7 +8,7 @@ layout(std140, binding = 0) uniform Frame {
     vec4 skyHorizon;
     vec4 skyBand;          // the horizon and the top of the view, as screen fractions
     vec4 cameraRight;      // across the view, level (xyz); how far trees are drawn (w)
-    vec4 props;            // how far posts and lamps are drawn, metres a pixel spans 1 m away
+    vec4 props;            // how far posts and lamps are drawn, metres a pixel spans 1 m away, how near a tree has its near shape
     vec4 tint;             // the whole view is multiplied by it: dawn, dusk, night
     vec4 cameraUp;         // the camera's up (xyz), tan of half the view's height (w)
     vec4 cameraForward;    // where it looks (xyz), the view's width over its height (w)

@@ -3,6 +3,7 @@
 #include "setting_keys.h"
 
 #include <cstdint>
+#include <limits>
 #include "gpushapes.h"
 
 #include "courseterrainmesh.h"
@@ -90,6 +91,9 @@ qint64 waterCellKey(double eastM, double northM)
 // at least this far along the sun's rays either side of a cascade's middle cast.
 constexpr std::array<float, 4> kCascadeFarM = {22.0f, 75.0f, 500.0f, 4000.0f};
 constexpr float kCascadeDepthM = 400.0f;
+// From this cascade on a texel is half a metre or more: trees cast with their
+// far shape, whose shadow looks the same there at a fraction of the triangles.
+constexpr std::size_t kPlainTreeCascade = 2;
 // A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
 constexpr float kLampHeadM = 4.55f;
 constexpr float kLampShadowHalfDeg = 70.0f;
@@ -1135,8 +1139,27 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                 const int red = qRed(rgb);
                 const int green = qGreen(rgb);
                 const int blue = qBlue(rgb);
-                if (blue - std::max(red, green) > 12)
-                    m_waterCells.insert(waterCellKey(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step));
+                if (blue - std::max(red, green) <= 12)
+                    continue;
+                const QPointF middle(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step);
+                const double elevationM = land->heightAt(middle);
+                // Out to the next cell's middle, as far as the ground's colour blends.
+                const double reachM = 1.5 * grid.step;
+                constexpr double kShoreRiseM = 3.0;
+                const WaterExtent here{middle.x() - reachM, middle.x() + reachM, middle.y() - reachM, middle.y() + reachM,
+                                       elevationM - kShoreRiseM, elevationM + kShoreRiseM};
+                const qint64 key = waterCellKey(middle.x(), middle.y());
+                const auto known = m_waterCells.find(key);
+                if (known == m_waterCells.end()) {
+                    m_waterCells.insert(key, here);
+                    continue;
+                }
+                known->minEastM = std::min(known->minEastM, here.minEastM);
+                known->maxEastM = std::max(known->maxEastM, here.maxEastM);
+                known->minNorthM = std::min(known->minNorthM, here.minNorthM);
+                known->maxNorthM = std::max(known->maxNorthM, here.maxNorthM);
+                known->minElevationM = std::min(known->minElevationM, here.minElevationM);
+                known->maxElevationM = std::max(known->maxElevationM, here.maxElevationM);
             }
     }
     m_coverTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, cover.size()));
@@ -1699,7 +1722,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 }
 
 void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
-                              const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades)
+                              const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades, float sunHeight)
 {
     // The last cascade reaches far for the mountains' shadows; a tree's out
     // there is under its texel.
@@ -1748,16 +1771,29 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
         // every pass, so every pass needs only the ones a block's trees show.
         constexpr int kPalm = 8;
         const bool keepsFar = block.kind == kPalm;
-        quint8 shape = 0;
-        if (nearM < GpuShapes::kDetailTreeM)
-            shape |= NearShape;
-        if (farM >= GpuShapes::kDetailTreeM && (nearM < GpuShapes::kDistantTreeM || keepsFar))
-            shape |= FarShape;
-        if (farM >= GpuShapes::kDistantTreeM && !keepsFar)
-            shape |= DistantShape;
-        for (std::size_t cascade = 0; cascade < sunSides.size(); ++cascade)
+        auto shapesShown = [&](double detailM) {
+            quint8 shapes = 0;
+            if (nearM < detailM)
+                shapes |= NearShape;
+            if (farM >= detailM && (nearM < GpuShapes::kDistantTreeM || keepsFar))
+                shapes |= FarShape;
+            if (farM >= GpuShapes::kDistantTreeM && !keepsFar)
+                shapes |= DistantShape;
+            return shapes;
+        };
+        const quint8 shape = shapesShown(GpuShapes::kDetailTreeM);
+        const quint8 plainShape = shapesShown(0.0);
+        // Each cascade lights only what is past the one before (shadow.glsl blends
+        // them over its last tenth): a shadow that ends nearer is not in it.
+        constexpr double kDownhillM = 40.0;   // how far below the tree its shadow may land
+        const double shadowEndsM = sunHeight > 0.0f ? farM + crownM + (1.2 * block.tallestM + kDownhillM) / sunHeight
+                                                    : std::numeric_limits<double>::max();
+        for (std::size_t cascade = 0; cascade < sunSides.size(); ++cascade) {
+            if (cascade > 0 && shadowEndsM < 0.9 * kCascadeFarM.at(cascade - 1))
+                continue;
             if ((cascade + 1 < kSunCascades || nearM < kFarCasterM) && nearM < kTreeShadowM && sunSides.at(cascade).sees(low, high))
-                add(m_sunTreeRuns.at(cascade), block, shape);
+                add(m_sunTreeRuns.at(cascade), block, sunHeight > 0.0f && cascade >= kPlainTreeCascade ? plainShape : shape);
+        }
         if (sides.sees(low, high))
             add(m_viewTreeRuns, block, shape);
     }
@@ -1800,22 +1836,29 @@ QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::Gp
 
 // Open water within a kilometre of the eye and not behind it: then the
 // mirror is drawn for it to reflect.
-bool CourseGpuView::waterAhead(const RaceView::GpuFrame &frame) const
+bool CourseGpuView::waterInView(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection) const
 {
     if (m_waterCells.isEmpty())
         return false;
     constexpr int kReachCells = 10;
+    const ViewSides sides(viewProjection);
     const QPointF eye = frame.eyeMap;
-    const QVector3D forward(-frame.view(2, 0), 0.0f, -frame.view(2, 2));
+    const QPointF origin = frame.originMap;
+    // As terrain.vert lifts the ground; its drop with the Earth's curve is under 20 cm this near.
+    constexpr float kCurveDropM = 0.2f;
+    auto up = [&](double elevationM) { return static_cast<float>((elevationM - frame.originElevationM) * kElevationScale); };
     const auto eyeEast = static_cast<qint64>(std::floor(eye.x() / kWaterCellM));
     const auto eyeNorth = static_cast<qint64>(std::floor(eye.y() / kWaterCellM));
     for (qint64 east = eyeEast - kReachCells; east <= eyeEast + kReachCells; ++east)
         for (qint64 north = eyeNorth - kReachCells; north <= eyeNorth + kReachCells; ++north) {
-            if (!m_waterCells.contains(east * kWaterCellsAcross + north))
+            const auto water = m_waterCells.constFind(east * kWaterCellsAcross + north);
+            if (water == m_waterCells.constEnd())
                 continue;
-            const double towardsEast = (static_cast<double>(east) + 0.5) * kWaterCellM - eye.x();
-            const double towardsNorth = (static_cast<double>(north) + 0.5) * kWaterCellM - eye.y();
-            if (towardsEast * forward.x() - towardsNorth * forward.z() > -kWaterCellM)
+            const QVector3D low(static_cast<float>(water->minEastM - origin.x()), up(water->minElevationM) - kCurveDropM,
+                                static_cast<float>(origin.y() - water->maxNorthM));
+            const QVector3D high(static_cast<float>(water->maxEastM - origin.x()), up(water->maxElevationM),
+                                 static_cast<float>(origin.y() - water->minNorthM));
+            if (sides.sees(low, high))
                 return true;
         }
     return false;
@@ -1942,7 +1985,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.weather = {frame.weather.x(), frame.weather.y(), frame.weather.z(), frame.weather.w()};
     // A projected y to a texture's v (the backends disagree on which way is up).
     const float mirrorFlip = m_rhi->isYUpInNDC() == m_rhi->isYUpInFramebuffer() ? 1.0f : -1.0f;
-    const bool mirrorOn = frame.weather.x() > 0.0f || waterAhead(frame);
+    const bool mirrorOn = frame.weather.x() > 0.0f || waterInView(frame, projection * frame.view);
     uniforms.mirror = {mirrorOn ? 1.0f : 0.0f, nearM, kFarM, mirrorFlip};
     const QVector3D eyeWorld = frame.view.inverted().map(QVector3D());
     uniforms.eyeWorld = {eyeWorld.x(), eyeWorld.y(), eyeWorld.z(), 0.0f};
@@ -1955,7 +1998,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     uniforms.cameraRight = {right.x(), right.y(), right.z(), kTreeRangeM};
     const int heightPx = pixels.height();
     const float pixelM = heightPx > 0 ? 2.0f * std::tan(qDegreesToRadians(static_cast<float>(frame.fovDeg)) / 2.0f) / static_cast<float>(heightPx) : 0.0f;
-    uniforms.props = {kPropRangeM, pixelM, 0.0f, 0.0f};
+    uniforms.props = {kPropRangeM, pixelM, static_cast<float>(GpuShapes::kDetailTreeM), 0.0f};
     uniforms.tint = rgb(frame.tint);
     QVector3D up(frame.view(1, 0), frame.view(1, 1), frame.view(1, 2));
     QVector3D forward(-frame.view(2, 0), -frame.view(2, 1), -frame.view(2, 2));
@@ -2093,6 +2136,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             fromSun.shadow[2] = 1.0f;
             fromSun.shadow[3] = m_rhi->isClipDepthZeroToOne() ? 0.0f : -1.0f;   // the near side's depth
             // Posts and lamps further off than the cascade reaches fold away.
+            if (cascade >= kPlainTreeCascade)
+                fromSun.props[2] = 0.0f;
             fromSun.props[0] = std::min(kPropRangeM, 1.2f * kCascadeFarM.at(cascade) + 40.0f);
         }
     }
@@ -2148,7 +2193,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
 
     QRhiResourceUpdateBatch *updates = m_pendingUploads ? m_pendingUploads : m_rhi->nextResourceUpdateBatch();
     m_pendingUploads = nullptr;
-    pickTrees(frame, projection * frame.view, sunViewProjections, shadowMaps);
+    pickTrees(frame, projection * frame.view, sunViewProjections, shadowMaps, sunShadows ? toSun.y() : 0.0f);
     const bool anyTrees = m_treeInstances != nullptr;
     // Each run of picked trees with its shapes; for the ink lines only the near one.
     auto drawTrees = [&](QRhiCommandBuffer *on, const QVector<TreeRun> &runs, bool inkOnly = false) {
@@ -2319,7 +2364,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 commands->setVertexInput(0, 1, &panelInput);
                 commands->draw(panelCasterCount);
             }
-            if (casterCount > 0) {
+            // A texel of the sun's last cascade is metres across: nobody shows in it.
+            if (casterCount > 0 && !(sunShadows && cascade + 1 == kSunCascades)) {
                 use(m_sunRiders);
                 const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
                 commands->setVertexInput(0, 1, &riderInput);

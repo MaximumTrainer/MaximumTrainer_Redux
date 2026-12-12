@@ -1,7 +1,6 @@
 #ifndef COURSEGPUVIEW_H
 #define COURSEGPUVIEW_H
 
-#include <QSet>
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QHash>
@@ -96,8 +95,13 @@ private:
     std::unique_ptr<QRhiSampler> m_coverSampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;        // the ground in the mirror and the shafts' mask
     std::unique_ptr<QRhiShaderResourceBindings> m_terrainLitBindings;     // and on screen: its water traces the mirror
-    QSet<qint64> m_waterCells;   // 100 m squares with open water along the road (the mirror is drawn near them)
-    bool waterAhead(const RaceView::GpuFrame &frame) const;
+    // Where the open water lies in a 100 m square along the road (map metres):
+    // the mirror is drawn only while some of it is in view.
+    struct WaterExtent {
+        double minEastM, maxEastM, minNorthM, maxNorthM, minElevationM, maxElevationM;
+    };
+    QHash<qint64, WaterExtent> m_waterCells;
+    bool waterInView(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection) const;
     // The sun's shadow atlas, drawn first each frame: the depth the sun sees
     // over each of four slices of the view (cascades), a square of it each.
     static constexpr int kSunCascades = 4;
@@ -179,7 +183,7 @@ private:
     /// Picks this frame's tree blocks: those \a viewProjection sees, and
     /// those each of the first \a sunCascades of \a sunViewProjections sees.
     void pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
-                   const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades);
+                   const std::array<QMatrix4x4, kSunCascades> &sunViewProjections, int sunCascades, float sunHeight);
     // A soft dark disc on the ground under each nearby tree, multiplied in.
     std::unique_ptr<QRhiGraphicsPipeline> m_treeShadowPipeline;
     std::unique_ptr<QRhiBuffer> m_treeShadowDisc;
