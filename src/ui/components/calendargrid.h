@@ -6,6 +6,9 @@
 #include <QString>
 #include <QVector>
 #include <QWidget>
+#include <optional>
+
+#include "workout.h"
 
 /// A week or a month of days as boxes, as in a desk calendar: each day lists
 /// what you rode (green) and what is planned (blue) as cards. A planned
@@ -24,6 +27,9 @@ public:
         QString eventId;      ///< a workout that can be downloaded; empty for others
         QString toolTip;
         bool dimmed = false;  ///< shown greyed (a workout Intervals.icu could not read)
+        std::optional<Workout> plan;  ///< a planned workout's steps, drawn as its profile
+        QVector<float> ridePowerFtp;  ///< a ride's power, evenly spaced, in fraction of FTP
+        bool hasGraph() const { return plan.has_value() || !ridePowerFtp.isEmpty(); }
     };
 
     explicit CalendarGrid(QWidget *parent = nullptr);
@@ -32,6 +38,8 @@ public:
     /// days outside \a month are greyed. No month: every day is in it.
     void setRange(const QDate &firstDay, int weeks, const QDate &month = QDate());
     void setEntries(const QVector<Entry> &entries);
+    /// The athlete's power zones (PowerZones::boundsPct) the graphs are coloured by.
+    void setZoneBounds(const QVector<int> &bounds) { m_zoneBounds = bounds; update(); }
     QDate firstDay() const { return m_firstDay; }
     int weeks() const { return m_weeks; }
 
@@ -72,6 +80,9 @@ private:
     int m_weeks = 1;
     QDate m_month;
     QVector<Entry> m_entries;
+    QVector<int> m_zoneBounds;
+    double cardHeight(const Entry &entry) const;
+    void paintGraph(QPainter &painter, const QRectF &area, const Entry &entry, bool dark) const;
     QVector<Card> m_cards;
     QSize m_laidOutFor;
     int m_selected = -1;   ///< index into m_entries

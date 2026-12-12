@@ -74,7 +74,8 @@ QNetworkReply *IntervalsIcuService::testConnection()
 QNetworkReply *IntervalsIcuService::fetchCalendar(const QDate &oldest,
                                                    const QDate &newest)
 {
-    const QString path = QString("/athlete/%1/events?oldest=%2&newest=%3")
+    // ext=zwo: each workout comes with its steps, drawn on its calendar card.
+    const QString path = QString("/athlete/%1/events?oldest=%2&newest=%3&ext=zwo")
                              .arg(m_athleteId,
                                   oldest.toString(Qt::ISODate),
                                   newest.toString(Qt::ISODate));
@@ -191,6 +192,7 @@ IntervalsIcuService::parseEvents(const QByteArray &data)
         ev.type        = obj["type"].toString();
         ev.duration_sec = obj["moving_time"].toInt(0);
         ev.description = obj["description"].toString();
+        ev.workoutZwo  = QByteArray::fromBase64(obj["workout_file_base64"].toString().toLatin1());
 
         // category distinguishes structured workouts ("WORKOUT") from notes,
         // races and other calendar entries. Workouts are downloadable via the

@@ -42,7 +42,8 @@ QNetworkReply* IntervalsIcuApi::getAthlete(const QString &athleteId, const QStri
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/v1/athlete/{id}/events?oldest=YYYY-MM-DD&newest=YYYY-MM-DD
 QNetworkReply* IntervalsIcuApi::getEvents(const QString &athleteId, const QString &apiKey,
-                                              const QDate &startDate, const QDate &endDate)
+                                              const QDate &startDate, const QDate &endDate,
+                                              const QString &ext)
 {
     QNetworkAccessManager *manager =
         qApp->property("NetworkManagerWS").value<QNetworkAccessManager*>();
@@ -56,6 +57,8 @@ QNetworkReply* IntervalsIcuApi::getEvents(const QString &athleteId, const QStrin
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("oldest"), startDate.toString(Qt::ISODate));
     query.addQueryItem(QStringLiteral("newest"), endDate.toString(Qt::ISODate));
+    if (!ext.isEmpty())
+        query.addQueryItem(QStringLiteral("ext"), ext);
     url.setQuery(query);
 
     return manager->get(buildRequest(url.toString(), apiKey));

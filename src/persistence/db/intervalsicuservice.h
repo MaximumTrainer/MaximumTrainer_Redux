@@ -38,6 +38,7 @@ public:
         int     duration_sec;   ///< moving_time in seconds (0 if unavailable)
         QString category;       ///< event category, e.g. "WORKOUT"
         QString description;
+        QByteArray workoutZwo;  ///< the workout's steps as a .zwo file; empty when it has none
 
         /// True when the event is a structured/planned workout that can be
         /// downloaded as a .zwo file via its event id. Workouts authored

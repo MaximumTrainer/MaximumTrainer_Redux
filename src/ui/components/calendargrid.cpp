@@ -7,6 +7,9 @@
 #include <QPainterPath>
 #include <QToolTip>
 
+#include "powerzones.h"
+#include "workoutprofile.h"
+
 #include <algorithm>
 
 namespace {
@@ -18,6 +21,8 @@ constexpr double kPadPx = 4.0;
 constexpr double kWeekCardPx = 46.0;
 constexpr double kMonthCardPx = 20.0;
 constexpr double kCardGapPx = 3.0;
+constexpr double kWeekGraphPx = 52.0;
+constexpr double kMonthGraphPx = 18.0;
 
 QString durationText(int seconds)
 {
@@ -52,6 +57,7 @@ CalendarGrid::CalendarGrid(QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("calendarGrid"));
+    m_zoneBounds = PowerZones::boundsPct({});
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
@@ -119,8 +125,6 @@ void CalendarGrid::layOut()
         return;
     m_laidOutFor = size();
     m_cards.clear();
-    const bool week = m_weeks == 1;
-    const double cardH = week ? kWeekCardPx : kMonthCardPx;
     for (int day = 0; day < kDays * m_weeks; ++day) {
         const QDate date = m_firstDay.addDays(day);
         QVector<int> onDay;
@@ -129,16 +133,55 @@ void CalendarGrid::layOut()
                 onDay.append(index);
         const QRectF box = dayBox(day);
         const double top = box.top() + kDateRowPx;
-        const int fits = std::max(0, static_cast<int>((box.bottom() - kPadPx - top + kCardGapPx) / (cardH + kCardGapPx)));
-        const bool overflow = static_cast<int>(onDay.size()) > fits;
-        const int shown = overflow ? std::max(0, fits - 1) : static_cast<int>(onDay.size());
-        for (int slot = 0; slot < shown; ++slot)
-            m_cards.append({onDay.at(slot), QRectF(box.left() + kPadPx, top + slot * (cardH + kCardGapPx),
-                                                   box.width() - 2 * kPadPx, cardH), 0, date});
-        if (overflow && fits > 0)
-            m_cards.append({-1, QRectF(box.left() + kPadPx, top + shown * (cardH + kCardGapPx), box.width() - 2 * kPadPx,
-                                       kMonthCardPx),
+        const double bottom = box.bottom() - kPadPx;
+        double y = top;
+        int shown = 0;
+        for (; shown < onDay.size(); ++shown) {
+            const double cardH = cardHeight(m_entries.at(onDay.at(shown)));
+            // The last card may use the room the "+N more" line would take.
+            const bool last = shown + 1 == onDay.size();
+            if (y + cardH > (last ? bottom : bottom - kMonthCardPx - kCardGapPx))
+                break;
+            m_cards.append({onDay.at(shown), QRectF(box.left() + kPadPx, y, box.width() - 2 * kPadPx, cardH), 0, date});
+            y += cardH + kCardGapPx;
+        }
+        if (shown < onDay.size() && y + kMonthCardPx <= bottom)
+            m_cards.append({-1, QRectF(box.left() + kPadPx, y, box.width() - 2 * kPadPx, kMonthCardPx),
                             static_cast<int>(onDay.size()) - shown, date});
+    }
+}
+
+double CalendarGrid::cardHeight(const Entry &entry) const
+{
+    const bool week = m_weeks == 1;
+    return (week ? kWeekCardPx : kMonthCardPx) + (entry.hasGraph() ? (week ? kWeekGraphPx : kMonthGraphPx) : 0.0);
+}
+
+void CalendarGrid::paintGraph(QPainter &painter, const QRectF &area, const Entry &entry, bool dark) const
+{
+    QPainterPath backdrop;
+    backdrop.addRoundedRect(area, 3, 3);
+    painter.fillPath(backdrop, dark ? QColor(0, 0, 0, 90) : QColor(255, 255, 255, 170));
+    const QRectF inner = area.adjusted(2, 2, -2, -1);
+    if (entry.plan) {
+        painter.save();
+        painter.setClipPath(backdrop);
+        WorkoutProfile::paint(&painter, inner, *entry.plan, m_zoneBounds);
+        painter.restore();
+        return;
+    }
+    const QVector<float> &power = entry.ridePowerFtp;
+    const double top = std::max(1.2, static_cast<double>(*std::max_element(power.cbegin(), power.cend())) * 1.05);
+    const double step = inner.width() / static_cast<double>(power.size());
+    painter.setPen(Qt::NoPen);
+    for (qsizetype index = 0; index < power.size(); ++index) {
+        const double share = std::clamp(static_cast<double>(power.at(index)) / top, 0.0, 1.0);
+        if (share <= 0.0)
+            continue;
+        const double left = inner.left() + static_cast<double>(index) * step;
+        const double height = std::max(1.0, share * inner.height());
+        painter.setBrush(PowerZones::color(PowerZones::zoneForPct(power.at(index) * 100.0, m_zoneBounds)));
+        painter.drawRect(QRectF(left, inner.bottom() - height, step + 0.5, height));
     }
 }
 
@@ -246,7 +289,12 @@ void CalendarGrid::paintEvent(QPaintEvent *)
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(shape);
         }
-        const QRectF inside = card.rect.adjusted(8, 2, -4, -2);
+        const double textH = week ? kWeekCardPx : kMonthCardPx;
+        const QRectF inside = QRectF(card.rect.left(), card.rect.top(), card.rect.width(), textH).adjusted(8, 2, -4, -2);
+        if (entry.hasGraph())
+            paintGraph(painter, QRectF(card.rect.left() + 7, card.rect.top() + textH - 2, card.rect.width() - 10,
+                                       card.rect.height() - textH - 1),
+                       entry, dark);
         const QString name = (entry.ridden ? QStringLiteral("✔ ") : QString()) + entry.name;
         painter.setPen(look.text);
         if (week) {

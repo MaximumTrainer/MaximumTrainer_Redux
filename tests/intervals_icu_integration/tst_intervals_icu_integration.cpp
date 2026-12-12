@@ -19,6 +19,7 @@
  * ──────────────────────────────────────────────────────────────────────────────
  * testGetAthlete    – GET /athlete/{id} → 200 OK, JSON "id" matches athleteId
  * testGetEvents     – GET /athlete/{id}/events?... → 200 OK, JSON array
+ * testEventsCarryWorkoutZwo – a WORKOUT event listed with ext=zwo comes with its .zwo
  * testGetWorkouts   – GET /athlete/{id}/workouts → 200 OK, JSON array
  * testBadApiKey     – GET /athlete/{id} with wrong key → HTTP 4xx (401 or 403)
  */
@@ -34,6 +35,7 @@
 #include <QDate>
 #include <QEventLoop>
 #include <QTimer>
+#include <QScopeGuard>
 
 #include "intervals_icu_api.h"
 
@@ -112,6 +114,46 @@ void TstIntervalsIcuIntegration::testGetEvents()
     QVERIFY2(doc.isArray(), "getEvents: response body is not a JSON array");
 
     reply->deleteLater();
+}
+
+void TstIntervalsIcuIntegration::testEventsCarryWorkoutZwo()
+{
+    // The calendar draws each planned workout from the .zwo the list attaches.
+    const QDate day = QDate::currentDate().addDays(20);
+    QJsonObject event;
+    event[QStringLiteral("category")] = QStringLiteral("WORKOUT");
+    event[QStringLiteral("type")] = QStringLiteral("Ride");
+    event[QStringLiteral("name")] = QStringLiteral("MT calendar graph check");
+    event[QStringLiteral("start_date_local")] = day.toString(Qt::ISODate) + QStringLiteral("T00:00:00");
+    event[QStringLiteral("description")] = QStringLiteral("- 10m 60%\n- 5m 100%\n- 5m 50%");
+    QNetworkReply *created = IntervalsIcuApi::createEvent(m_athleteId, m_apiKey, QJsonDocument(event).toJson());
+    QVERIFY(created);
+    QVERIFY(waitForReply(created));
+    QCOMPARE(created->error(), QNetworkReply::NoError);
+    const QString eventId = QString::number(QJsonDocument::fromJson(created->readAll()).object()
+                                                .value(QStringLiteral("id")).toVariant().toLongLong());
+    created->deleteLater();
+    QVERIFY(eventId != QStringLiteral("0"));
+    const auto removeEvent = qScopeGuard([&] {
+        QNetworkReply *removed = IntervalsIcuApi::deleteEvent(m_athleteId, eventId, m_apiKey);
+        if (removed) {
+            waitForReply(removed);
+            removed->deleteLater();
+        }
+    });
+
+    QNetworkReply *listed = IntervalsIcuApi::getEvents(m_athleteId, m_apiKey, day, day, QStringLiteral("zwo"));
+    QVERIFY(listed);
+    QVERIFY(waitForReply(listed));
+    QCOMPARE(listed->error(), QNetworkReply::NoError);
+    QByteArray zwo;
+    const QJsonArray events = QJsonDocument::fromJson(listed->readAll()).array();
+    listed->deleteLater();
+    for (const QJsonValue &value : events)
+        if (QString::number(value.toObject().value(QStringLiteral("id")).toVariant().toLongLong()) == eventId)
+            zwo = QByteArray::fromBase64(value.toObject().value(QStringLiteral("workout_file_base64")).toString().toLatin1());
+    QVERIFY2(zwo.contains("<workout_file"), zwo.left(200).constData());
+    QVERIFY2(zwo.count("Duration=") >= 3, zwo.constData());
 }
 
 void TstIntervalsIcuIntegration::testGetWorkouts()

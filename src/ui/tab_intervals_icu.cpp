@@ -1,5 +1,6 @@
 #include "tab_intervals_icu.h"
 
+#include <algorithm>
 #include <numeric>
 #include <utility>
 #include "ui_tab_intervals_icu.h"
@@ -12,6 +13,7 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 } // namespace
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QRegularExpression>
 #include <QButtonGroup>
@@ -28,6 +30,8 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include "calendargrid.h"
 #include "setting_keys.h"
 #include "fitactivityreader.h"
+#include "mmpcalculator.h"
+#include "powerzones.h"
 #include "util.h"
 #include "importerworkoutzwo.h"
 #include "logger.h"
@@ -597,10 +601,36 @@ void TabIntervalsIcu::populateTable(
     fillWeek();
 }
 
+QVector<float> TabIntervalsIcu::rideGraph(const QString &fitPath, int ftp)
+{
+    const QDateTime modified = QFileInfo(fitPath).lastModified();
+    RideGraph &cached = m_rideGraphs[fitPath];
+    if (cached.modified == modified && !cached.powerFtp.isEmpty())
+        return cached.powerFtp;
+    cached.modified = modified;
+    cached.powerFtp.clear();
+    const QVector<int> watts = MmpCalculator::readPowerSeries(fitPath);
+    if (watts.isEmpty() || ftp <= 0 || std::all_of(watts.cbegin(), watts.cend(), [](int w) { return w <= 0; }))
+        return {};
+    constexpr qsizetype kBars = 96;
+    const qsizetype bars = std::min(kBars, watts.size());
+    cached.powerFtp.resize(bars);
+    for (qsizetype bar = 0; bar < bars; ++bar) {
+        const qsizetype from = bar * watts.size() / bars;
+        const qsizetype to = std::max(from + 1, (bar + 1) * watts.size() / bars);
+        const double sum = std::accumulate(watts.cbegin() + from, watts.cbegin() + to, 0.0);
+        cached.powerFtp[bar] = static_cast<float>(sum / static_cast<double>(to - from) / ftp);
+    }
+    return cached.powerFtp;
+}
+
 void TabIntervalsIcu::fillWeek()
 {
     if (!m_grid)
         return;
+    const auto *account = qApp->property("Account").value<Account *>();
+    const int ftp = account ? account->FTP : 0;
+    m_grid->setZoneBounds(PowerZones::boundsPct(account ? account->power_zones_pct : QList<int>{}));
     QVector<CalendarGrid::Entry> entries;
     const QDate lastDay = m_rangeStart.addDays(rangeDays() - 1);
     QVector<QDateTime> startTimes;
@@ -618,6 +648,7 @@ void TabIntervalsIcu::fillWeek()
         entry.type = tr("Ridden");
         entry.durationSec = ride.durationSec;
         entry.ridden = true;
+        entry.ridePowerFtp = rideGraph(history.filePath(file), ftp);
         entries.append(entry);
         startTimes.append(ride.startTime);
     }
@@ -629,6 +660,11 @@ void TabIntervalsIcu::fillWeek()
             entry.type = ev.type;
             entry.durationSec = ev.duration_sec;
             entry.eventId = ev.isDownloadableWorkout() ? ev.id : QString();
+            if (!ev.workoutZwo.isEmpty()) {
+                const Workout steps = ImporterWorkoutZwo::importFromByteArray(ev.workoutZwo, ev.name);
+                if (steps.getNbInterval() > 0)
+                    entry.plan = steps;
+            }
             // Intervals.icu gives a workout it could not read (no steps) no duration.
             if (ev.isDownloadableWorkout() && ev.duration_sec <= 0) {
                 entry.dimmed = true;

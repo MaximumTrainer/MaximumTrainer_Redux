@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <QDate>
 #include <QDateTime>
+#include <QHash>
+#include <QVector>
 #include <QList>
 #include <QNetworkReply>
 
@@ -94,6 +96,10 @@ private:
     void populateTable(const QList<IntervalsIcuService::CalendarEvent> &events);
     /// The shown days: your rides from History, then what Intervals.icu plans.
     void fillWeek();
+    /// A ride's power for its calendar card, by FIT path, kept while the file is unchanged.
+    struct RideGraph { QDateTime modified; QVector<float> powerFtp; };
+    QHash<QString, RideGraph> m_rideGraphs;
+    QVector<float> rideGraph(const QString &fitPath, int ftp);
     QList<IntervalsIcuService::CalendarEvent> m_events;   ///< Intervals.icu's, for m_eventsStart
     QDate m_eventsStart;
     void setStatus(const QString &msg);
