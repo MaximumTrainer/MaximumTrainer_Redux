@@ -401,23 +401,73 @@ void steeple(Builder &shapes, float heightM)
     shapes.pyramid({0, towerTop, 0}, 6.6f, 6.6f, heightM - towerTop, slate);
 }
 
+// The Eiffel Tower on its real profile: four legs splayed over a 125 m
+// square and curving in, the great arch on each face under the first floor,
+// the legs still apart up to the second, then the lattice shaft braced
+// crosswise on every face up to the top and its antenna. Bronze paint.
 void eiffel(Builder &shapes, float heightM)
 {
     const float scale = heightM / 330.0f;
-    const QColor iron(0x5e, 0x50, 0x44);
-    // Four legs leaning in to the first floor, the great arches between them.
-    for (const float x : {-1.0f, 1.0f})
-        for (const float z : {-1.0f, 1.0f})
-            shapes.tube(QVector3D(x * 50, -kFootingM, z * 50) * QVector3D(scale, 1, scale),
-                        QVector3D(x * 33, 57, z * 33) * scale, 8.0f * scale, 6.0f * scale, iron, 4);
-    shapes.box(QVector3D(0, 55, 0) * scale, QVector3D(86, 5, 86) * scale, iron);
-    struct Section {
-        float from, to, fromHalf, toHalf;
-    };
-    for (const Section &section : {Section{60, 115, 38, 20}, Section{115, 120, 22, 22}, Section{120, 200, 15, 7},
-                                   Section{200, 278, 7, 4}, Section{278, 286, 5, 5}, Section{286, 330, 2.2f, 0.5f}})
-        shapes.tube(QVector3D(0, section.from, 0) * scale, QVector3D(0, section.to, 0) * scale,
-                    section.fromHalf * 1.41f * scale, section.toHalf * 1.41f * scale, iron, 4);
+    const QColor iron(0x86, 0x66, 0x4e);
+    const QColor light(0xa4, 0x82, 0x66);
+    const QColor shade(0x5e, 0x48, 0x3a);
+    struct Level { float y, half, leg; };
+    const std::array<Level, 10> kProfile{{
+        {-kFootingM, 64.0f, 24.0f}, {30.0f, 50.0f, 19.0f}, {57.0f, 38.0f, 14.0f}, {86.0f, 29.0f, 11.0f}, {115.0f, 21.0f, 8.0f},
+        {160.0f, 13.5f, 5.0f}, {200.0f, 9.5f, 3.6f}, {240.0f, 6.8f, 2.8f}, {262.0f, 5.6f, 2.4f}, {276.0f, 4.8f, 2.2f},
+    }};
+    auto at = [scale](float x, float y, float z) { return QVector3D(x, y, z) * scale; };
+    const std::array<std::array<float, 2>, 4> kCorners{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+    for (std::size_t level = 0; level + 1 < kProfile.size(); ++level) {
+        const Level &low = kProfile.at(level);
+        const Level &high = kProfile.at(level + 1);
+        for (const auto &[x, z] : kCorners) {
+            const float lowIn = low.half - low.leg * 0.5f;
+            const float highIn = high.half - high.leg * 0.5f;
+            shapes.tube(at(x * lowIn, low.y, z * lowIn), at(x * highIn, high.y, z * highIn), low.leg * 0.5f * scale, high.leg * 0.5f * scale, iron, 4);
+        }
+        // Crosswise bracing on each face from the first floor up.
+        if (low.y < 57.0f)
+            continue;
+        for (std::size_t corner = 0; corner < kCorners.size(); ++corner) {
+            const auto &[ax, az] = kCorners.at(corner);
+            const auto &[bx, bz] = kCorners.at((corner + 1) % kCorners.size());
+            const float lowIn = low.half - low.leg * 0.5f;
+            const float highIn = high.half - high.leg * 0.5f;
+            const float brace = std::max(0.5f, low.leg * 0.14f) * scale;
+            shapes.tube(at(ax * lowIn, low.y, az * lowIn), at(bx * highIn, high.y, bz * highIn), brace, brace, shade, 3);
+            shapes.tube(at(bx * lowIn, low.y, bz * lowIn), at(ax * highIn, high.y, az * highIn), brace, brace, shade, 3);
+        }
+    }
+    // The great arch on each face, springing from the legs under the first floor.
+    constexpr int kArchPieces = 12;
+    for (int face = 0; face < 4; ++face) {
+        const float yaw = static_cast<float>(face) * static_cast<float>(M_PI) / 2.0f;
+        const QVector3D along(std::cos(yaw), 0, std::sin(yaw));
+        const QVector3D out(-std::sin(yaw), 0, std::cos(yaw));
+        auto archAt = [&](int piece) {
+            const float angle = static_cast<float>(M_PI) * static_cast<float>(piece) / kArchPieces;
+            return (along * (36.0f * std::cos(angle)) + QVector3D(0, 14.0f + 26.0f * std::sin(angle), 0) + out * (46.0f - 5.0f * std::sin(angle))) * scale;
+        };
+        for (int piece = 0; piece < kArchPieces; ++piece)
+            shapes.tube(archAt(piece), archAt(piece + 1), 2.6f * scale, 2.6f * scale, iron, 4);
+        // The lattice band over the arch, up to the first floor.
+        for (int piece = 1; piece < kArchPieces; ++piece) {
+            const QVector3D under = archAt(piece);
+            const QVector3D top = along * QVector3D::dotProduct(under, along) + out * (39.0f * scale) + QVector3D(0, 54.0f * scale, 0);
+            shapes.tube(archAt(piece), top, 0.8f * scale, 0.8f * scale, shade, 3);
+        }
+    }
+    // The floors: the first wide and deep with its gallery, the second, the top.
+    shapes.box(at(0, 54.0f, 0), at(80.0f, 4.0f, 80.0f), iron);
+    shapes.box(at(0, 58.0f, 0), at(78.0f, 3.0f, 78.0f), light);
+    shapes.box(at(0, 61.0f, 0), at(76.0f, 1.0f, 76.0f), shade);
+    shapes.box(at(0, 113.5f, 0), at(46.0f, 3.0f, 46.0f), iron);
+    shapes.box(at(0, 116.5f, 0), at(44.0f, 1.5f, 44.0f), light);
+    shapes.box(at(0, 274.0f, 0), at(12.0f, 6.0f, 12.0f), light);
+    shapes.box(at(0, 280.0f, 0), at(9.0f, 7.0f, 9.0f), iron);
+    shapes.pyramid(at(0, 287.0f, 0), 9.0f * scale, 9.0f * scale, 3.0f * scale, iron);
+    shapes.tube(at(0, 289.0f, 0), at(0, 330.0f, 0), 1.2f * scale, 0.35f * scale, shade, 4);
 }
 
 void mast(Builder &shapes, float heightM)
@@ -544,39 +594,121 @@ void chalet(Builder &shapes)
     shapes.box({0, 3.3f, 8.4f}, {45.0f, 0.3f, 1.6f}, QColor(0x70, 0x74, 0x7a));
 }
 
+// Saint Joseph's Oratory as seen from below its stairs (+z): the crypt's
+// long base with its rounded ends and arched windows, the basilica set back
+// on its terrace with a portico of six columns, the great half-round window
+// under the pediment and a tower each side with a copper spire, then the
+// drum and its balustrade, the tall ribbed green dome and the lantern.
 void oratory(Builder &shapes)
 {
-    const QColor stone(0xc8, 0xc4, 0xb8);
-    const QColor shade(0xa8, 0xa4, 0x98);
-    const QColor copper(0x6f, 0xa8, 0x8e);
-    block(shapes, 0, 0, 96.0f, 30.0f, 0, 12.0f, stone);   // the long base, arched windows along it
-    for (int arch = 0; arch < 16; ++arch) {
-        const float x = -45.0f + static_cast<float>(arch) * 6.0f;
-        if (std::abs(x) >= 16.0f)
-            shapes.box({x, 3.0f, 15.02f}, {2.4f, 5.6f, 0.1f}, shade);
+    const QColor stone(0xd6, 0xd0, 0xc2);
+    const QColor shade(0xb0, 0xaa, 0x9c);
+    const QColor copper(0x78, 0xab, 0x92);
+    const QColor rib(0x9c, 0xc6, 0xae);
+    const QColor rust(0x84, 0x48, 0x34);
+    const QColor dark(0x3a, 0x34, 0x30);
+    const QColor frame(0x6c, 0x3a, 0x2c);
+    // The crypt: a long base, round at both ends, five arched windows and a door.
+    constexpr float kCryptTop = 12.0f;
+    constexpr float kCryptFront = 18.0f;
+    block(shapes, 0, 4.0f, 70.0f, 28.0f, 0, kCryptTop, stone);
+    for (const float x : {-35.0f, 35.0f})
+        shapes.tube({x, -kFootingM, 4.0f}, {x, kCryptTop, 4.0f}, 14.0f, 14.0f, stone, 16);
+    shapes.box({0, kCryptTop - 0.6f, 4.0f}, {98.0f, 0.6f, 29.0f}, shade);   // the terrace's edge
+    for (int window = -2; window <= 2; ++window) {
+        const float x = static_cast<float>(window) * 7.0f;
+        const QVector3D at(x, 2.0f, kCryptFront + 0.05f);
+        shapes.box(at, {4.0f, 5.0f, 0.2f}, frame);
+        shapes.box(at + QVector3D(0, 0.4f, 0.05f), {3.2f, 4.4f, 0.2f}, window == 0 ? frame.darker(130) : dark);
+        shapes.tube(at + QVector3D(0, 5.0f, 0), at + QVector3D(0, 5.0f, 0.3f), 2.0f, 2.0f, frame, 10);
     }
-    block(shapes, 0, -8.0f, 64.0f, 40.0f, 12.0f, 32.0f, stone);   // the body
-    for (int column = 0; column < 8; ++column)
-        shapes.tube({-14.0f + static_cast<float>(column) * 4.0f, 12.0f, 13.5f},
-                    {-14.0f + static_cast<float>(column) * 4.0f, 38.0f, 13.5f}, 0.8f, 0.8f, stone, 8);
-    shapes.box({0, 38.0f, 12.5f}, {34.0f, 4.0f, 4.0f}, stone);
-    shapes.gable({0, 42.0f, 12.5f}, 4.0f, 35.0f, 8.0f, stone, static_cast<float>(M_PI) / 2.0f);   // the pediment
-    // The drum ringed with columns, the green dome and its lantern.
-    shapes.tube({0, 32.0f, -8.0f}, {0, 54.0f, -8.0f}, 20.0f, 20.0f, stone, 24);
-    for (int column = 0; column < 20; ++column) {
-        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(column) / 20.0f;
-        const QVector3D at(20.4f * std::cos(around), 0, -8.0f + 20.4f * std::sin(around));
-        shapes.tube(at + QVector3D(0, 35.0f, 0), at + QVector3D(0, 52.0f, 0), 0.6f, 0.6f, shade, 4);
+    // The stairs up the middle.
+    for (int step = 0; step < 6; ++step)
+        shapes.box({0, -kFootingM, kCryptFront + 2.0f + static_cast<float>(step) * 2.0f}, {8.0f, kFootingM + 1.6f * static_cast<float>(5 - step), 2.0f}, shade);
+
+    // The basilica on the terrace, its lower wings either side.
+    constexpr float kBodyTop = 40.0f;
+    constexpr float kFacade = 8.0f;
+    block(shapes, 0, -14.0f, 46.0f, 44.0f, kCryptTop, kBodyTop, stone);
+    for (const float x : {-34.0f, 34.0f}) {
+        block(shapes, x, -10.0f, 22.0f, 34.0f, kCryptTop, 30.0f, stone);
+        shapes.box({x, 30.0f, -10.0f}, {23.0f, 1.2f, 35.0f}, QColor(0x5a, 0x5e, 0x62));
+        for (const float dx : {-6.0f, 0.0f, 6.0f})
+            shapes.box({x + dx, 20.0f, 7.05f}, {1.6f, 2.6f, 0.2f}, dark);
     }
-    shapes.dome({0, 54.0f, -8.0f}, {21.0f, 30.0f, 21.0f}, copper, 7, 24);
-    shapes.tube({0, 82.0f, -8.0f}, {0, 89.0f, -8.0f}, 2.5f, 2.5f, copper, 10);
-    shapes.ball({0, 90.0f, -8.0f}, {2.8f, 1.6f, 2.8f}, copper, 4, 10);
-    shapes.tube({0, 90.0f, -8.0f}, {0, 97.0f, -8.0f}, 0.3f, 0.3f, copper, 4);
-    shapes.box({0, 94.2f, -8.0f}, {3.6f, 0.6f, 0.6f}, copper);
-    for (const float x : {-25.0f, 25.0f}) {   // the two turrets
-        shapes.box({x, 32.0f, 5.0f}, {4.4f, 10.0f, 4.4f}, stone);
-        shapes.dome({x, 42.0f, 5.0f}, {2.4f, 2.6f, 2.4f}, copper, 3, 10);
+    // The portico: six columns, the entablature, the wall up to the pediment.
+    for (int column = 0; column < 6; ++column) {
+        const float x = -9.0f + static_cast<float>(column) * 3.6f;
+        shapes.tube({x, kCryptTop, kFacade + 3.0f}, {x, 28.0f, kFacade + 3.0f}, 0.75f, 0.7f, stone, 8);
     }
+    shapes.box({0, 28.0f, kFacade + 1.5f}, {22.0f, 3.0f, 4.0f}, stone);
+    shapes.box({0, kCryptTop, kFacade + 0.6f}, {19.0f, 15.0f, 0.2f}, dark);   // the doors in the portico's shade
+    block(shapes, 0, kFacade - 2.0f, 26.0f, 5.0f, kCryptTop, 50.0f, stone);
+    // The great half-round window, its tracery, the arch round it.
+    const QVector3D window(0, 33.5f, kFacade + 0.55f);
+    shapes.tube(window, window + QVector3D(0, 0, 0.2f), 9.0f, 9.0f, shade, 16);
+    shapes.tube(window + QVector3D(0, 0, 0.1f), window + QVector3D(0, 0, 0.3f), 7.8f, 7.8f, dark, 16);
+    shapes.box(window - QVector3D(0, 9.5f, -0.1f), {20.0f, 9.5f, 0.6f}, stone);   // hides the circle's lower half
+    for (const float x : {-2.6f, 2.6f})
+        shapes.box(window + QVector3D(x, 0, 0.35f), {0.5f, 7.6f, 0.2f}, stone);
+    shapes.box(window + QVector3D(0, 3.9f, 0.35f), {15.0f, 0.5f, 0.2f}, stone);
+    // The pediment over it: a cornice, the triangle and its sloping roof.
+    constexpr float kFront = kFacade + 0.6f;
+    constexpr float kBack = kFacade - 4.5f;
+    shapes.box({0, 49.4f, kFacade - 1.9f}, {28.0f, 1.0f, 5.4f}, shade);
+    const QVector3D left(-14.0f, 50.4f, kFront), right(14.0f, 50.4f, kFront), apex(0, 56.0f, kFront);
+    shapes.quad(left, right, apex, apex, stone);
+    shapes.quad(apex, right, right + QVector3D(0, 0, 0.3f), apex + QVector3D(0, 0, 0.3f), shade);
+    shapes.quad(left, apex, apex + QVector3D(0, 0, 0.3f), left + QVector3D(0, 0, 0.3f), shade);
+    const QVector3D back(0, 0, kBack - kFront);
+    shapes.quad(apex, apex + back, right + back, right, shade);
+    shapes.quad(left, left + back, apex + back, apex, shade);
+    // A tower each side, a copper spire on each.
+    for (const float x : {-17.0f, 17.0f}) {
+        block(shapes, x, kFacade - 1.0f, 8.0f, 8.0f, kCryptTop, 50.0f, stone);
+        for (const float y : {22.0f, 36.0f, 44.0f})
+            shapes.box({x, y, kFacade + 3.05f}, {1.4f, 2.6f, 0.2f}, dark);
+        shapes.box({x, 50.0f, kFacade - 1.0f}, {9.0f, 1.0f, 9.0f}, shade);
+        shapes.tube({x, 51.0f, kFacade - 1.0f}, {x, 61.0f, kFacade - 1.0f}, 4.6f, 0.4f, rust, 8);
+    }
+
+    // The drum with its pilasters and balustrade, the dome and its ribs.
+    const QVector3D drum(0, kBodyTop + 9.0f, -16.0f);
+    shapes.tube(drum, drum + QVector3D(0, 16.0f, 0), 19.0f, 19.0f, stone, 32);
+    for (int pilaster = 0; pilaster < 16; ++pilaster) {
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(pilaster) / 16.0f;
+        const QVector3D at = drum + QVector3D(19.3f * std::cos(around), 0, 19.3f * std::sin(around));
+        shapes.tube(at, at + QVector3D(0, 14.0f, 0), 0.7f, 0.7f, shade, 4);
+    }
+    shapes.tube(drum + QVector3D(0, 14.0f, 0), drum + QVector3D(0, 15.0f, 0), 20.0f, 20.0f, shade, 32);
+    shapes.tube(drum + QVector3D(0, 15.0f, 0), drum + QVector3D(0, 17.5f, 0), 19.6f, 19.6f, stone, 32);   // the balustrade
+    const QVector3D domeFoot = drum + QVector3D(0, 17.5f, 0);
+    constexpr float kDomeR = 18.5f;
+    constexpr float kDomeH = 27.0f;
+    shapes.dome(domeFoot, {kDomeR, kDomeH, kDomeR}, copper, 8, 32);
+    constexpr int kRibs = 8;
+    constexpr int kRibPieces = 8;
+    for (int ribIndex = 0; ribIndex < kRibs; ++ribIndex) {
+        const float around = 2.0f * static_cast<float>(M_PI) * (static_cast<float>(ribIndex) + 0.5f) / kRibs;
+        auto onDome = [&](int piece) {
+            const float up = static_cast<float>(M_PI) / 2.0f * static_cast<float>(piece) / kRibPieces;
+            const float out = (kDomeR + 0.15f) * std::cos(up);
+            return domeFoot + QVector3D(out * std::cos(around), (kDomeH + 0.15f) * std::sin(up), out * std::sin(around));
+        };
+        for (int piece = 0; piece < kRibPieces - 1; ++piece)
+            shapes.tube(onDome(piece), onDome(piece + 1), 0.45f, 0.45f, rib, 4);
+    }
+    // The lantern: a green drum ringed with openings, its brown cap and the cross.
+    const QVector3D lantern = domeFoot + QVector3D(0, kDomeH - 1.0f, 0);
+    shapes.tube(lantern, lantern + QVector3D(0, 5.0f, 0), 3.2f, 3.2f, copper, 12);
+    for (int opening = 0; opening < 6; ++opening) {
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(opening) / 6.0f;
+        shapes.box(lantern + QVector3D(3.2f * std::cos(around), 1.4f, 3.2f * std::sin(around)), {0.9f, 2.2f, 0.9f}, dark);
+    }
+    shapes.tube(lantern + QVector3D(0, 5.0f, 0), lantern + QVector3D(0, 5.6f, 0), 3.8f, 3.8f, shade, 12);
+    shapes.tube(lantern + QVector3D(0, 5.6f, 0), lantern + QVector3D(0, 11.0f, 0), 3.6f, 0.3f, rust, 12);
+    shapes.tube(lantern + QVector3D(0, 11.0f, 0), lantern + QVector3D(0, 16.0f, 0), 0.25f, 0.25f, dark, 4);
+    shapes.box(lantern + QVector3D(0, 14.2f, 0), {2.6f, 0.4f, 0.4f}, dark);
 }
 
 void latticeTower(Builder &shapes, float heightM)
@@ -955,23 +1087,141 @@ void cathedral(Builder &shapes, float heightM)
     shapes.box(foot + QVector3D(0, domeAt + 4.6f, 0), {0.8f, 0.07f, 0.07f}, dark);
 }
 
+// Belvedere Castle on Vista Rock, as seen across Turtle Pond (south, +z):
+// a slim round turret with a slate cone and the flag at the west end, the
+// square tower with a wooden kiosk on its roof, a lower block, a wall along
+// the rock, and the open loggia and little octagonal tower at the east end.
+// Grey schist dressed with granite, all crenellated.
 void castle(Builder &shapes, float heightM)
 {
-    const QColor stone(0x9a, 0x92, 0x84);
-    block(shapes, -3.0f, -2.0f, 18.0f, 10.0f, 0, 7.0f, stone);
-    block(shapes, 0, 0, 7.0f, 7.0f, 0, heightM, stone);
-    // Battlements round the top of the tower.
-    for (int side = 0; side < 4; ++side) {
-        const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
-        for (int merlon = 0; merlon < 3; ++merlon) {
-            const float along = -2.6f + static_cast<float>(merlon) * 2.6f;
-            const QVector3D at(along * std::cos(angle) + 3.0f * std::sin(angle), heightM,
-                               -along * std::sin(angle) + 3.0f * std::cos(angle));
-            shapes.box(at, {1.2f, 1.0f, 1.2f}, stone, angle);
-        }
+    const QColor schist(0x8a, 0x8d, 0x92);
+    const QColor granite(0xa9, 0xab, 0xad);
+    const QColor rock(0x5f, 0x5a, 0x56);
+    const QColor slate(0x47, 0x4b, 0x55);
+    const QColor wood(0xd9, 0xcf, 0xb4);
+    const QColor trim(0x7c, 0x5c, 0x44);
+    const QColor dark(0x2c, 0x2e, 0x33);
+    constexpr float kRockTop = 5.0f;
+    const float scale = heightM / 20.0f;
+    // Vista Rock: humps of bare schist under it all, cracked into slabs
+    // leaning every way, darker where they face down.
+    struct Hump { float x, z, radius, top, lean; int sides; };
+    const std::array<Hump, 11> kHumps{{
+        {-17.0f, 1.0f, 8.0f, kRockTop + 0.4f, 0.4f, 5}, {-9.0f, 3.0f, 7.5f, kRockTop, -0.3f, 6},
+        {-2.0f, 2.5f, 7.0f, kRockTop - 0.2f, 0.5f, 5},  {6.0f, 3.5f, 7.0f, kRockTop - 0.5f, -0.6f, 5},
+        {13.0f, 3.0f, 6.5f, kRockTop - 0.3f, 0.3f, 6},  {20.0f, 2.0f, 7.5f, kRockTop, -0.2f, 5},
+        {28.0f, 1.0f, 5.5f, kRockTop - 0.3f, 0.6f, 5},  {1.0f, 9.0f, 5.0f, kRockTop - 2.2f, 0.9f, 4},
+        {11.0f, 9.5f, 5.5f, kRockTop - 2.8f, -0.8f, 4}, {20.0f, 8.5f, 4.5f, kRockTop - 2.0f, 0.4f, 5},
+        {-13.0f, 8.0f, 4.0f, kRockTop - 3.2f, -0.5f, 4},
+    }};
+    for (const Hump &hump : kHumps) {
+        const QVector3D foot(hump.x, -kFootingM, hump.z);
+        const QVector3D crown(hump.x + hump.lean, hump.top, hump.z + 0.6f * hump.lean);
+        shapes.tube(foot, crown, hump.radius, hump.radius * 0.55f, rock, hump.sides);
+        shapes.tube(crown, crown + QVector3D(0.3f * hump.lean, 0.6f, 0), hump.radius * 0.55f, hump.radius * 0.25f, rock.lighter(108), hump.sides);
     }
-    shapes.tube({0, heightM, 0}, {0, heightM + 6.0f, 0}, 0.1f, 0.1f, QColor(0x40, 0x40, 0x40), 4);
-    shapes.box({1.25f, heightM + 4.6f, 0}, {2.4f, 1.4f, 0.08f}, QColor(0x3a, 0x5a, 0x9c));
+    auto battlements = [&](float x, float z, float width, float depth, float top) {
+        constexpr float kMerlonM = 0.9f;
+        for (const float side : {-1.0f, 1.0f}) {
+            const int acrossWidth = static_cast<int>((width - kMerlonM) / (2.0f * kMerlonM));
+            for (int merlon = 0; merlon <= acrossWidth; ++merlon)
+                shapes.box({x - width / 2.0f + kMerlonM / 2.0f + static_cast<float>(merlon) * 2.0f * kMerlonM, top, z + side * (depth / 2.0f - 0.3f)},
+                           {kMerlonM, 0.9f, 0.6f}, schist);
+            const int acrossDepth = static_cast<int>((depth - kMerlonM) / (2.0f * kMerlonM));
+            for (int merlon = 0; merlon <= acrossDepth; ++merlon)
+                shapes.box({x + side * (width / 2.0f - 0.3f), top, z - depth / 2.0f + kMerlonM / 2.0f + static_cast<float>(merlon) * 2.0f * kMerlonM},
+                           {0.6f, 0.9f, kMerlonM}, schist);
+        }
+        shapes.box({x, top - 0.35f, z}, {width + 0.3f, 0.35f, depth + 0.3f}, granite);   // the coping
+    };
+    // A round-headed window on the south face (z), or the east one (x).
+    auto window = [&](float x, float y, float z, bool east) {
+        const QVector3D at(x, y, z);
+        const QVector3D size = east ? QVector3D(0.15f, 1.5f, 0.9f) : QVector3D(0.9f, 1.5f, 0.15f);
+        shapes.box(at - QVector3D(0, 0.1f, 0), size + QVector3D(east ? 0.0f : 0.35f, 0.3f, east ? 0.35f : 0.0f), granite);
+        shapes.box(at, size + (east ? QVector3D(0.05f, 0, 0) : QVector3D(0, 0, 0.05f)), dark);
+        const QVector3D arch = at + QVector3D(0, 1.5f, 0);
+        const QVector3D out = east ? QVector3D(0.1f, 0, 0) : QVector3D(0, 0, 0.1f);
+        shapes.tube(arch, arch + out, 0.45f, 0.45f, dark, 8);
+    };
+
+    // Courses of darker stone banding a wall's faces.
+    auto courses = [&](float x, float z, float width, float depth, float bottom, float top) {
+        const int bands = static_cast<int>((top - 0.8f - bottom - 1.1f) / 1.4f);
+        for (int band = 0; band <= bands; ++band)
+            shapes.box({x, bottom + 1.1f + static_cast<float>(band) * 1.4f, z}, {width + 0.06f, 0.14f, depth + 0.06f}, schist.darker(118));
+    };
+    // The square tower.
+    const float towerTop = kRockTop + 11.5f * scale;
+    block(shapes, -14.0f, 0.0f, 8.0f, 8.0f, 0, towerTop, schist);
+    courses(-14.0f, 0.0f, 8.0f, 8.0f, kRockTop, towerTop);
+    battlements(-14.0f, 0.0f, 8.0f, 8.0f, towerTop);
+    for (const float y : {kRockTop + 2.5f, kRockTop + 7.0f})
+        for (const float x : {-15.6f, -12.4f})
+            window(x, y, 4.0f, false);
+    window(-10.0f, kRockTop + 7.0f, 0.0f, true);
+    // Its kiosk: four posts and a pointed roof, at the north-east corner.
+    const QVector3D kiosk(-12.2f, towerTop, -2.0f);
+    for (const float dx : {-1.3f, 1.3f})
+        for (const float dz : {-1.3f, 1.3f})
+            shapes.tube(kiosk + QVector3D(dx, 0, dz), kiosk + QVector3D(dx, 2.2f, dz), 0.1f, 0.1f, trim, 4);
+    shapes.pyramid(kiosk + QVector3D(0, 2.2f, 0), 3.6f, 3.6f, 1.4f, slate, static_cast<float>(M_PI) / 4.0f);
+
+    // The turret at the south-west corner: taller and slimmer, a slate cone, the flag.
+    const QVector3D turret(-18.6f, 0.0f, 3.2f);
+    const float turretTop = kRockTop + 16.5f * scale;
+    shapes.tube(turret + QVector3D(0, -kFootingM, 0), turret + QVector3D(0, turretTop, 0), 2.2f, 2.2f, schist, 12);
+    shapes.tube(turret + QVector3D(0, turretTop, 0), turret + QVector3D(0, turretTop + 0.5f, 0), 2.6f, 2.6f, granite, 12);
+    shapes.tube(turret + QVector3D(0, turretTop + 0.5f, 0), turret + QVector3D(0, turretTop + 6.0f * scale, 0), 2.6f, 0.15f, slate, 12);
+    for (const float y : {kRockTop + 6.0f, kRockTop + 11.0f})
+        shapes.box(turret + QVector3D(0.6f, y, 2.1f), {0.5f, 1.2f, 0.2f}, dark, 0.3f);
+    const QVector3D flagFoot = turret + QVector3D(0, turretTop + 5.8f * scale, 0);
+    shapes.tube(flagFoot, flagFoot + QVector3D(0, 3.2f, 0), 0.05f, 0.05f, dark, 4);
+    shapes.box(flagFoot + QVector3D(0.75f, 2.2f, 0), {1.5f, 0.9f, 0.05f}, QColor(0xb0, 0x34, 0x3a));
+    shapes.box(flagFoot + QVector3D(0.35f, 2.65f, 0.01f), {0.7f, 0.45f, 0.05f}, QColor(0x2e, 0x3e, 0x7a));
+
+    // The lower block east of the tower: three arched windows to the pond.
+    const float blockTop = kRockTop + 7.5f * scale;
+    block(shapes, -5.0f, 1.0f, 10.0f, 7.0f, 0, blockTop, schist);
+    courses(-5.0f, 1.0f, 10.0f, 7.0f, kRockTop, blockTop);
+    battlements(-5.0f, 1.0f, 10.0f, 7.0f, blockTop);
+    for (const float x : {-8.0f, -5.0f, -2.0f})
+        window(x, kRockTop + 3.5f, 4.5f, false);
+    shapes.box({-5.0f, kRockTop - 0.2f, 4.6f}, {10.4f, 0.5f, 0.3f}, granite);   // a string course
+
+    // The wall along the rock to the east, a terrace behind it.
+    const float wallTop = kRockTop + 3.2f * scale;
+    block(shapes, 9.0f, 2.0f, 18.0f, 6.0f, 0, wallTop, schist);
+    courses(9.0f, 2.0f, 18.0f, 6.0f, kRockTop - 1.5f, wallTop);
+    shapes.box({9.0f, wallTop - 0.3f, 2.0f}, {18.3f, 0.3f, 6.3f}, granite);
+    for (int merlon = 0; merlon < 10; ++merlon)
+        shapes.box({0.6f + static_cast<float>(merlon) * 1.8f, wallTop, 4.75f}, {0.9f, 0.7f, 0.5f}, schist);
+
+    // The loggia: an open wooden pavilion on the terrace, a hipped slate
+    // roof striped in red, and its octagonal tower beside it.
+    const float floor = wallTop;
+    block(shapes, 21.5f, 1.5f, 11.0f, 8.0f, 0, floor, schist);
+    for (int post = 0; post < 5; ++post)
+        for (const float z : {-1.8f, 4.8f})
+            shapes.tube({17.0f + static_cast<float>(post) * 2.25f, floor, z}, {17.0f + static_cast<float>(post) * 2.25f, floor + 3.0f, z}, 0.13f, 0.13f, wood, 6);
+    for (const float z : {-1.8f, 4.8f}) {
+        shapes.box({21.5f, floor + 2.6f, z}, {9.4f, 0.4f, 0.25f}, wood);
+        shapes.box({21.5f, floor + 0.9f, z}, {9.4f, 0.12f, 0.12f}, trim);   // the rail
+    }
+    shapes.box({21.5f, floor + 3.0f, 1.5f}, {10.4f, 0.3f, 7.6f}, trim);
+    shapes.pyramid({21.5f, floor + 3.3f, 1.5f}, 10.6f, 7.8f, 1.2f, QColor(0x8c, 0x4c, 0x40));
+    shapes.pyramid({21.5f, floor + 3.65f, 1.5f}, 9.6f, 6.9f, 1.95f, slate);
+    const QVector3D octagon(28.6f, floor, 0.5f);
+    shapes.tube(octagon + QVector3D(0, -kFootingM - floor, 0), octagon + QVector3D(0, 3.5f, 0), 2.0f, 2.0f, schist, 8);
+    for (int post = 0; post < 8; ++post) {
+        const float around = static_cast<float>(post) * static_cast<float>(M_PI) / 4.0f + static_cast<float>(M_PI) / 8.0f;
+        const QVector3D foot = octagon + QVector3D(1.6f * std::cos(around), 3.5f, 1.6f * std::sin(around));
+        shapes.tube(foot, foot + QVector3D(0, 2.6f, 0), 0.1f, 0.1f, wood, 4);
+    }
+    shapes.tube(octagon + QVector3D(0, 6.1f, 0), octagon + QVector3D(0, 6.5f, 0), 2.2f, 2.2f, trim, 8);
+    shapes.tube(octagon + QVector3D(0, 6.5f, 0), octagon + QVector3D(0, 8.0f, 0), 2.2f, 1.1f, QColor(0x8c, 0x4c, 0x40), 8);
+    shapes.tube(octagon + QVector3D(0, 8.0f, 0), octagon + QVector3D(0, 9.4f, 0), 1.1f, 1.1f, wood, 8);
+    shapes.tube(octagon + QVector3D(0, 9.4f, 0), octagon + QVector3D(0, 11.4f, 0), 1.4f, 0.05f, slate, 8);
 }
 
 } // namespace
