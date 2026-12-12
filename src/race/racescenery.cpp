@@ -326,9 +326,8 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
     if (std::find(cover.cbegin(), cover.cend(), water) == cover.cend())
         return;
     constexpr double kTileM = 320.0;             // a river keeps its fall over this, a pond is smaller
-    constexpr float kOffLevelM = 3.0f;           // ground this far from the water's level...
-    constexpr double kMostlyLevelShare = 0.8;    // ...is a hillside, unless the body is level but for its shores
-    constexpr float kLevelM = 1.5f;
+    constexpr float kHillside = 0.06f;           // the ground's slope under most of it: a lake's is under 0.055
+    constexpr float kOffLevelM = 3.0f;           // on a hillside, ground this far from the water's level is dry
     constexpr double kSteepestFall = 0.03;       // of a river
     constexpr float kLipM = 0.2f;                // the bank over the water
     constexpr float kTallestCutM = 4.0f;         // of the bank down to it
@@ -343,6 +342,16 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
     };
 
     const QVector<float> ground = heights;
+    auto slopeAt = [&](qsizetype cell) {
+        const int col = static_cast<int>(cell % grid.cols);
+        const int row = static_cast<int>(cell / grid.cols);
+        auto across = [&](int lowCol, int lowRow, int highCol, int highRow) {
+            const int apart = std::max(1, highCol - lowCol + highRow - lowRow);
+            return (ground.at(at(highCol, highRow)) - ground.at(at(lowCol, lowRow))) / static_cast<float>(apart * grid.step);
+        };
+        return std::hypot(across(std::max(0, col - 1), row, std::min(grid.cols - 1, col + 1), row),
+                          across(col, std::max(0, row - 1), col, std::min(grid.rows - 1, row + 1)));
+    };
     const int tileCells = std::max(1, static_cast<int>(std::lround(kTileM / grid.step)));
     const int tileCols = grid.cols / tileCells + 1;
     QVector<bool> seen(cover.size(), false);
@@ -414,13 +423,16 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
                 level[index] = weight > 1e-9 ? static_cast<float>(sum / weight) : ground.at(body.at(index));
             }
         }
-        std::size_t cellsOnLevel = 0;
-        for (std::size_t index = 0; index < body.size(); ++index)
-            cellsOnLevel += std::abs(ground.at(body.at(index)) - level.at(index)) <= kLevelM;
-        const bool mostlyLevel = static_cast<double>(cellsOnLevel) >= kMostlyLevelShare * static_cast<double>(body.size());
+        std::vector<float> slopes;
+        slopes.reserve(body.size());
+        for (const qsizetype cell : body)
+            slopes.push_back(slopeAt(cell));
+        const auto middle = slopes.begin() + static_cast<std::ptrdiff_t>(slopes.size() / 2);
+        std::nth_element(slopes.begin(), middle, slopes.end());
+        const bool onHillside = *middle > kHillside;
         for (std::size_t index = 0; index < body.size(); ++index) {
             const qsizetype cell = body.at(index);
-            if (!mostlyLevel && std::abs(ground.at(cell) - level.at(index)) > kOffLevelM)
+            if (onHillside && std::abs(ground.at(cell) - level.at(index)) > kOffLevelM)
                 dry.append(cell);
             heights[cell] = level.at(index);
         }
