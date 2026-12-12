@@ -84,6 +84,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_roadsideHeights = readHeights(roadside.value(QStringLiteral("heights")), *roadsideGrid, 0.5);
     if (result.m_roadsideHeights.isEmpty())
         return std::nullopt;
+    wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
     constexpr int kWaterReachCells = 2;   // 40 m on the 20 m grid
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid, kWaterReachCells);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
@@ -292,6 +293,31 @@ QVector<float> Surroundings::readHeights(const QJsonValue &packed, const Grid &g
         }
     }
     return heights;
+}
+
+// The fine grid loses a narrows thinner than about two of its cells, so a
+// bridge over one stood on grass: the cells along a bridge's span and
+// either side of it are water, and levelWater() sets them to the lake.
+void Surroundings::wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> &cover, const Grid &grid)
+{
+    constexpr double kWaterAlongM = 14.5;
+    constexpr double kWaterBesideM = 18.0;
+    const double bearing = qDegreesToRadians(kBowBridgeBearingDeg);
+    const QPointF along(std::sin(bearing), std::cos(bearing));
+    for (const auto &value : landmarks) {
+        const QJsonObject object = value.toObject();
+        if (object.value(QStringLiteral("kind")).toString() != QLatin1String("bowbridge"))
+            continue;
+        const QPointF middle(object.value(QStringLiteral("x")).toDouble(), object.value(QStringLiteral("y")).toDouble());
+        for (int row = 0; row < grid.rows; ++row)
+            for (int col = 0; col < grid.cols; ++col) {
+                const QPointF offset = QPointF(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step) - middle;
+                const double alongM = offset.x() * along.x() + offset.y() * along.y();
+                const double besideM = offset.x() * along.y() - offset.y() * along.x();
+                if (std::abs(alongM) < kWaterAlongM && std::abs(besideM) < kWaterBesideM)
+                    cover[static_cast<qsizetype>(row) * grid.cols + col] = static_cast<quint8>(Cover::Water);
+            }
+    }
 }
 
 void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach)
