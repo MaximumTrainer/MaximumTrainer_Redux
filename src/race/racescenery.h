@@ -2,6 +2,7 @@
 #define RACESCENERY_H
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QRectF>
 #include <QPoint>
@@ -105,6 +106,10 @@ public:
     /// \a road is the centre line every couple of metres, \a roadHeightsM
     /// its heights. Call after fitToRoad().
     void benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    /// Bow Bridge crosses the Lake's narrows on this bearing (degrees east
+    /// of north): its shape spans it, and the water runs on under it.
+    static constexpr double kBowBridgeBearingDeg = -31.0;
+    static constexpr double kBowBridgeHalfSpanM = 22.0;
     static constexpr double kBenchStepM = 5.0;
     static constexpr int kBenchTileCells = 32;   // 160 m: eight of the fine grid's cells
     /// The (col, row) of every bench tile; each spans kBenchTileCells cells.
@@ -221,6 +226,7 @@ private:
     /// elevation data smooths its valley into the hillside). Where it would
     /// still step down a slope, no water could hold: dry ground there. A bank
     /// lower than the water beside it is raised to it.
+    static void wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> &cover, const Grid &grid);
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach);
     void bakeColours();
     /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.

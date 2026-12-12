@@ -2258,8 +2258,10 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
-        // Its front (+z) turned to the road; across it, the right of someone facing it.
-        QPointF front = road.isEmpty() ? QPointF(0, -1) : road.at(nearest) - mark.position;
+        // Its front (+z) turned to the road; across it, the right of someone
+        // facing it. One modelled on its real bearing keeps it: +z south.
+        const bool keepsBearing = mark.kind == QLatin1String("bowbridge") || mark.kind == QLatin1String("castle");
+        QPointF front = road.isEmpty() || keepsBearing ? QPointF(0, -1) : road.at(nearest) - mark.position;
         const double frontLength = std::hypot(front.x(), front.y());
         front = frontLength > 0.5 ? front / frontLength : QPointF(0, -1);
         const QPointF side(-front.y(), front.x());

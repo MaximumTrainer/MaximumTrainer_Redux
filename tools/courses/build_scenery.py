@@ -170,7 +170,7 @@ COURSES = {
         "style": "newyork", "place_signs": False, "guard_rails": False,
         "landmarks": [
             {"kind": "fountain", "lat": 40.77406, "lon": -73.97087, "height": 8},    # Bethesda Fountain
-            {"kind": "bowbridge", "lat": 40.77577, "lon": -73.97188, "height": 4},   # Bow Bridge
+            {"kind": "bowbridge", "lat": 40.77577, "lon": -73.97175, "height": 4},   # Bow Bridge, mid-span
             {"kind": "castle", "lat": 40.77943, "lon": -73.96913, "height": 20},     # Belvedere Castle
         ],
     },

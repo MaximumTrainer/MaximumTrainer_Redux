@@ -1,5 +1,7 @@
 #include "gpushapes.h"
 
+#include "racescenery.h"
+
 #include <array>
 
 #include <QtMath>
@@ -456,20 +458,25 @@ void fountain(Builder &shapes)
 void bowBridge(Builder &shapes)
 {
     const QColor iron(0xe8, 0xe0, 0xcc);
-    constexpr float kHalfSpan = 13.5f;
-    constexpr int kPieces = 14;
-    auto deckAt = [](float x) { return 2.5f * (1.0f - (x / kHalfSpan) * (x / kHalfSpan)); };
+    constexpr auto kHalfSpan = static_cast<float>(RaceScenery::Surroundings::kBowBridgeHalfSpanM);
+    constexpr int kPieces = 16;
+    // Shapes run x east, z south: along the span and across it.
+    const float bearing = qDegreesToRadians(static_cast<float>(RaceScenery::Surroundings::kBowBridgeBearingDeg));
+    const QVector3D along(std::sin(bearing), 0.0f, -std::cos(bearing));
+    const QVector3D across(-along.z(), 0.0f, along.x());
+    auto at = [&](float x, float y, float z) { return along * x + QVector3D(0.0f, y, 0.0f) + across * z; };
+    auto deckAt = [](float x) { return 3.0f * (1.0f - (x / kHalfSpan) * (x / kHalfSpan)); };
     for (int piece = 0; piece < kPieces; ++piece) {
         const float x0 = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(piece) / kPieces;
         const float x1 = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(piece + 1) / kPieces;
         const float y0 = deckAt(x0), y1 = deckAt(x1);
         // The deck, its underside and its edges.
-        shapes.quad({x0, y0, 1.6f}, {x1, y1, 1.6f}, {x1, y1, -1.6f}, {x0, y0, -1.6f}, iron);
-        shapes.quad({x0, y0 - 0.6f, -1.6f}, {x1, y1 - 0.6f, -1.6f}, {x1, y1 - 0.6f, 1.6f}, {x0, y0 - 0.6f, 1.6f}, iron.darker(115));
+        shapes.quad(at(x0, y0, 1.6f), at(x1, y1, 1.6f), at(x1, y1, -1.6f), at(x0, y0, -1.6f), iron);
+        shapes.quad(at(x0, y0 - 0.6f, -1.6f), at(x1, y1 - 0.6f, -1.6f), at(x1, y1 - 0.6f, 1.6f), at(x0, y0 - 0.6f, 1.6f), iron.darker(115));
         for (const float z : {-1.6f, 1.6f}) {
-            shapes.quad({x0, y0 - 0.6f, z}, {x1, y1 - 0.6f, z}, {x1, y1, z}, {x0, y0, z}, iron);
-            shapes.tube({x0, y0 + 1.0f, z}, {x1, y1 + 1.0f, z}, 0.07f, 0.07f, iron, 4);   // the rail
-            shapes.tube({x0, y0, z}, {x0, y0 + 1.0f, z}, 0.04f, 0.04f, iron, 3);
+            shapes.quad(at(x0, y0 - 0.6f, z), at(x1, y1 - 0.6f, z), at(x1, y1, z), at(x0, y0, z), iron);
+            shapes.tube(at(x0, y0 + 1.0f, z), at(x1, y1 + 1.0f, z), 0.07f, 0.07f, iron, 4);   // the rail
+            shapes.tube(at(x0, y0, z), at(x0, y0 + 1.0f, z), 0.04f, 0.04f, iron, 3);
         }
     }
 }
