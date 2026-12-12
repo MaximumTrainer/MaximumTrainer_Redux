@@ -230,7 +230,7 @@ QVector<QPointF> teardrop(double radiusM, double aheadM, bool turnLeft, double s
     const QPointF centre(0.0, aheadM);
     auto onCircle = [&](double angle) { return centre + QPointF(std::cos(angle), std::sin(angle)) * radiusM; };
     QVector<QPointF> points;
-    auto lineTo = [&](const QPointF &from, const QPointF &to) {
+    auto lineTo = [&](QPointF from, QPointF to) {   // by value: from may be points.last(), which appending moves
         const double lengthM = std::hypot(to.x() - from.x(), to.y() - from.y());
         const int steps = std::max(1, static_cast<int>(std::ceil(lengthM / kStepM)));
         for (int step = 1; step <= steps; ++step)
