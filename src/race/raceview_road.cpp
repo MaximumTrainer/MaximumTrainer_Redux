@@ -1022,16 +1022,16 @@ QColor riderHair(const RiderLook &look)
 
 // A ponytail out from under a helmet or a cap and lying along the back
 // (\a downBack), \a swing across as the body moves: tied close to the head,
-// full in the middle, thin at its end.
+// full in the middle, thin at its end, short of the race number.
 template <typename Mesh>
 void buildPonytail(Mesh &mesh, const QVector3D &head, const QVector3D &back, const QVector3D &up, const QVector3D &downBack,
                    const QVector3D &across, double swing, const QColor &hair, bool near)
 {
     const int sides = near ? 8 : 4;
     const QVector3D tie = head + back * 0.145f - up * 0.03f;
-    const QVector3D full = tie + (back + downBack).normalized() * 0.075f + across * static_cast<float>(0.4 * swing);
-    const QVector3D low = full + downBack * 0.08f + across * static_cast<float>(0.7 * swing);
-    const QVector3D end = low + downBack * 0.06f + across * static_cast<float>(swing);
+    const QVector3D full = tie + (back + downBack).normalized() * 0.06f + across * static_cast<float>(0.3 * swing);
+    const QVector3D low = full + downBack * 0.05f + back * 0.012f + across * static_cast<float>(0.6 * swing);
+    const QVector3D end = low + downBack * 0.035f + back * 0.008f + across * static_cast<float>(swing);
     mesh.tube(head + back * 0.08f - up * 0.03f, tie, 0.055, 0.032, hair, sides);
     if (near)
         mesh.ball(tie, 0.034, hair.darker(170), up, 1.0, false);   // the hair tie
@@ -1430,7 +1430,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, helmet, bodyUp, 0.8, false);
     if (look.woman && !far) {
         // Swaying once a turn of the pedals, more out of the saddle.
-        const double swing = (0.012 + 0.03 * standingShare) * std::cos(look.pedalPhase);
+        const double swing = (0.006 + 0.016 * standingShare) * std::cos(look.pedalPhase);
         buildPonytail(mesh, head, -forward, bodyUp, (hipCentre - shoulderCentre).normalized(), bodyAcross, swing, riderHair(look), near);
     }
 

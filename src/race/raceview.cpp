@@ -1001,7 +1001,8 @@ void RaceView::paintClimbSplits(QPainter &painter, const QRectF &table, int rows
         struct Column {
             double left, width;
         };
-        constexpr Column kNumber{10, 20}, kGrade{35, 44}, kTime{83, 42}, kAgainst{127, 42}, kWatts{171, 40}, kPulse{213, 37};
+        constexpr Column kNumber{8, 18}, kGrade{29, 42}, kTime{73, 40}, kAgainst{115, 40}, kWatts{157, 30}, kWkg{189, 30},
+            kPulse{221, 29};
         auto cell = [](const Column &column, double top, double height) { return QRectF(column.left, top, column.width, height); };
         const bool anyBest = std::any_of(splits.cbegin(), splits.cend(), [](const auto &split) { return split.bestSeconds.has_value(); });
         const bool anyPulse = std::any_of(splits.cbegin(), splits.cend(), [](const auto &split) { return split.averageBpm() > 0; });
@@ -1012,7 +1013,10 @@ void RaceView::paintClimbSplits(QPainter &painter, const QRectF &table, int rows
         picture.drawText(cell(kTime, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("TIME"));
         if (anyBest)
             picture.drawText(cell(kAgainst, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("BEST"));
-        picture.drawText(cell(kWatts, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("WATTS"));
+        // Headers wider than their narrow columns run on to the left.
+        auto head = [&](const Column &column) { return cell(column, 0, kSplitsHeadPx).adjusted(-12, 0, 0, 0); };
+        picture.drawText(head(kWatts), Qt::AlignRight | Qt::AlignVCenter, tr("WATTS"));
+        picture.drawText(head(kWkg), Qt::AlignRight | Qt::AlignVCenter, tr("W/KG"));
         if (anyPulse)
             picture.drawText(cell(kPulse, 0, kSplitsHeadPx), Qt::AlignRight | Qt::AlignVCenter, tr("BPM"));
 
@@ -1065,6 +1069,10 @@ void RaceView::paintClimbSplits(QPainter &painter, const QRectF &table, int rows
                 picture.drawText(cell(kTime, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, clockText(split.seconds));
                 picture.setFont(small);
                 picture.drawText(cell(kWatts, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, QString::number(split.averageWatts()));
+                const double riderKg = m_race->you().riderKg;
+                if (riderKg > 0.0)
+                    picture.drawText(cell(kWkg, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter,
+                                     QString::number(split.averageWatts() / riderKg, 'f', 1));
                 if (split.averageBpm() > 0)
                     picture.drawText(cell(kPulse, top, kSplitRowPx), Qt::AlignRight | Qt::AlignVCenter, QString::number(split.averageBpm()));
             }

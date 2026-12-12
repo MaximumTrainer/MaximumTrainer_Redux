@@ -14,7 +14,7 @@
 RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), parent)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *intro = new QLabel(tr("How you look on a course. Applies from your next ride."), this);
+    auto *intro = new QLabel(tr("How you look on a course."), this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
@@ -110,9 +110,20 @@ QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
     painter.drawPath(face);
     painter.setBrush(Qt::NoBrush);
     painter.drawArc(QRectF(44, 52, 12, 8), 200 * 16, 140 * 16);   // the smile
-    // Wrap sunglasses, then the helmet low over the brow with its vents.
-    painter.setBrush(QColor(0x1a, 0x1c, 0x22));
-    painter.drawRoundedRect(QRectF(34, 40, 32, 9), 4, 4);
+    // Eyes under the brows, then the helmet over the brow with its vents.
+    for (const double centre : {42.0, 58.0}) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.drawEllipse(QPointF(centre, 45.5), 4.2, 3.2);
+        painter.setBrush(QColor(0x3a, 0x2a, 0x1e));
+        painter.drawEllipse(QPointF(centre, 45.8), 2.3, 2.5);
+        painter.setBrush(Qt::white);
+        painter.drawEllipse(QPointF(centre + 0.8, 45.0), 0.7, 0.7);
+        painter.setPen(QPen(hair.darker(120), 1.8, Qt::SolidLine, Qt::RoundCap));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(QPointF(centre - 4.0, 40.6), QPointF(centre + 4.0, 40.0 + (centre < 50.0 ? 0.0 : 0.6)));
+    }
+    painter.setPen(ink);
     QPainterPath helmet(QPointF(29, 39));
     helmet.cubicTo(QPointF(28, 16), QPointF(40, 11), QPointF(50, 11));
     helmet.cubicTo(QPointF(60, 11), QPointF(72, 16), QPointF(71, 39));

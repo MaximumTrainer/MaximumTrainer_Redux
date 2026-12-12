@@ -648,6 +648,19 @@ void Util::parseJsonIntervalsIcuAthlete(const QString &data)
     const int lthr = obj.value(QStringLiteral("lthr")).toInt(-1);
     if (lthr > 0)
         account->LTHR = lthr;
+
+    QSettings settings;
+    pickCourseRider(settings, obj.value(QStringLiteral("sex")).toString());
+}
+
+void Util::pickCourseRider(QSettings &settings, const QString &sex)
+{
+    if (settings.contains(SettingKeys::Courses::Avatar.pathString()))
+        return;
+    if (sex == QLatin1String("F"))
+        AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("woman"));
+    else if (sex == QLatin1String("M"))
+        AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("man"));
 }
 
 
