@@ -50,6 +50,7 @@ public:
         QString name;
         bool isYou = false;
         bool isRival = false;          // RaceBot::isRival()
+        bool woman = false;            // RaceBot::isWoman(): the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())
         double riderKg = 75.0;         // body weight, for W/kg
         double ftpWattsPerKg = 0.0;    // a bot's steady W/kg; yours comes from your profile
