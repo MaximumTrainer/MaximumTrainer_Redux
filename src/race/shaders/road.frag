@@ -40,15 +40,16 @@ void main()
         // round them (so they read as repairs, not as shade), and fine grain close by.
         float patchNoise = valueNoise(vMap / vec2(1.3, 2.9) + 1.7);
         float patchShown = 1.0 - smoothstep(0.4, 2.0, pixelM);
-        float mended = paintedStep(0.79, patchNoise) * patchShown;
-        float seam = (paintedStep(0.775, patchNoise) - paintedStep(0.79, patchNoise)) * patchShown;
+        float mended = paintedStep(0.83, patchNoise) * patchShown;
+        float seam = (paintedStep(0.815, patchNoise) - paintedStep(0.83, patchNoise)) * patchShown;
         float worn = paintedStep(0.66, valueNoise(vMap / 5.0 + 6.1)) * (1.0 - smoothstep(1.0, 4.0, pixelM));
         float grain = 0.5 * valueNoise(vMap / 0.21) + 0.5 * valueNoise(vMap / 0.09 + 4.4);
         float grainShown = 1.0 - smoothstep(0.03, 0.2, pixelM);
         colour = mix(colour, colour * vec3(0.87, 0.86, 0.85), mended);
         colour = mix(colour, colour * 1.14, 0.8 * seam);
         colour *= (1.0 + 0.04 * worn) * (1.0 + (grain - 0.5) * 0.12 * grainShown);
-        // Cracks: thin dark lines wandering across the older stretches. Far
+        // Cracks: thin dark lines wandering across the odd old stretch (a
+        // fifth of the road: a race's roads are kept smooth). Far
         // off a crack is thinner than a pixel: drawn a pixel wide and paler
         // instead, so it shows down the road, not only under the wheels.
         // Faded by the pixel's area, not its long side, which on a road seen
@@ -64,8 +65,8 @@ void main()
             float drawn = max(kCrackWidth, 0.6 * lineAPixel);
             float edge = max(0.6 * lineAPixel, 0.006);
             float crack = (1.0 - smoothstep(drawn - edge, drawn + edge, line)) * mix(1.0, kCrackWidth / drawn, 0.7)
-                * paintedStep(0.5, valueNoise(vMap / 6.0 + 55.0)) * (1.0 - mended);
-            colour = mix(colour, colour * 0.68, crack * crackShown);
+                * paintedStep(0.72, valueNoise(vMap / 9.0 + 55.0)) * (1.0 - mended);
+            colour = mix(colour, colour * 0.76, crack * crackShown);
         }
     } else if (max(colour.r, max(colour.g, colour.b)) > 0.75) {
         // Road paint (not the grey rails): worn through in places by the tyres.
