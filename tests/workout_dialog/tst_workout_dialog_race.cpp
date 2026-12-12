@@ -578,19 +578,17 @@ private slots:
         QSettings().remove(QStringLiteral("courses/graphics"));
     }
 
-    // Auto detect says what it measured and what it picked, and why.
+    // Auto detect says in a few plain words what it picked.
     void graphicsSettings_describesTheResult()
     {
         using GraphicsQuality::Level;
         const QString high = GraphicsSettings::describe({{Level::High, 52.4}}, Level::High, 45.0);
-        QVERIFY(high.contains(QStringLiteral("High 52 fps")));
-        QVERIFY(high.contains(QStringLiteral("High is recommended and now selected")));
+        QCOMPARE(high, QStringLiteral("Best for this computer: High. You can still pick another."));
         const QString medium = GraphicsSettings::describe({{Level::High, 38.0}, {Level::Medium, 47.0}}, Level::Medium, 45.0);
-        QVERIFY(medium.contains(QStringLiteral("High 38 fps, Medium 47 fps")));
-        QVERIFY(medium.contains(QStringLiteral("Medium is the best level")));
+        QVERIFY(medium.startsWith(QStringLiteral("Best for this computer: Medium.")));
         const QString none = GraphicsSettings::describe({{Level::High, 12.0}, {Level::Medium, 15.0}, {Level::Low, 20.0}}, Level::Low, 45.0);
-        QVERIFY(none.contains(QStringLiteral("Even Low")));
-        QVERIFY(!none.contains(QChar(0x2014)));   // no em-dashes
+        QVERIFY(none.contains(QStringLiteral("Closing other programs")));
+        QVERIFY(!none.contains(QStringLiteral("fps")));
     }
 
     void coursesPage_workoutBoxClearsAndPicksAgain()
