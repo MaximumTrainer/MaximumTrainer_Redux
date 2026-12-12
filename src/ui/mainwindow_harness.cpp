@@ -1,6 +1,8 @@
 // MainWindow's demo and test tooling: the --screenshots tour, the
 // --sensor-check BLE validation run and the demo workout view. Kept out
 // of mainwindow.cpp so product code and tooling don't interleave.
+#include "groupsimtest.h"
+#include <QPainter>
 #include "mainwindow.h"
 #include "clock.h"
 #include "setting_keys.h"
@@ -475,9 +477,21 @@ void MainWindow::screenshotNextStep()
         if (m_ssWorkoutDlg) {
             m_ssWorkoutDlg->raise();
             QCoreApplication::processEvents();
-            m_ssWorkoutDlg->grab().save(
-                m_ssOutputDir + QLatin1String("/screenshot_workout_running.png"), "PNG");
+            const QImage ride = m_ssWorkoutDlg->grab().toImage();
+            ride.save(m_ssOutputDir + QLatin1String("/screenshot_workout_running.png"), "PNG");
             qInfo() << "Screenshot: workout_running";
+            // The same ride with a group's riders column beside it, as a group ride shows.
+            const QImage riders = GroupSimTest::panelPreviewImage(7, ride.height() / static_cast<int>(ride.devicePixelRatio()));
+            QImage group(ride.width() + riders.width(), ride.height(), QImage::Format_ARGB32_Premultiplied);
+            group.fill(palette().color(QPalette::Window));
+            QPainter composer(&group);
+            composer.drawImage(0, 0, ride);
+            composer.drawImage(ride.width(), 0, riders);
+            composer.end();
+            group.save(m_ssOutputDir + QLatin1String("/screenshot_group_workout.png"), "PNG");
+            group.copy(group.width() - 770, 0, 770, group.height())
+                .save(m_ssOutputDir + QLatin1String("/screenshot_group_ride_column.png"), "PNG");
+            qInfo() << "Screenshot: group_workout";
         }
         break;
 

@@ -204,7 +204,7 @@
    <item>
     <widget class="QLabel" name="label_status">
      <property name="text">
-      <string>Configure your Intervals.icu credentials in Preferences → Cloud Sync.</string>
+      <string>Sign in with Intervals.icu in Settings → Accounts.</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

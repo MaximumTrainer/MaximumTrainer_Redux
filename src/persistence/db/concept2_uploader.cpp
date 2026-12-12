@@ -70,7 +70,7 @@ void Concept2Uploader::upload(const QString &activityFilePath, const Concept2Res
         return;
     }
     if (!m_client->tokens().isLinked()) {
-        emit finished(Outcome::NotConnected, 0, tr("Connect your Concept2 Logbook in Preferences > Accounts."));
+        emit finished(Outcome::NotConnected, 0, tr("Connect your Concept2 Logbook in Settings → Accounts."));
         return;
     }
 
@@ -107,7 +107,7 @@ void Concept2Uploader::upload(const QString &activityFilePath, const Concept2Res
                 return;
             case 401:
                 emit finished(Outcome::NotConnected, 0,
-                              tr("Your Concept2 Logbook link has expired. Reconnect it in Preferences > Accounts."));
+                              tr("Your Concept2 Logbook link has expired. Reconnect it in Settings → Accounts."));
                 return;
             case 0:
                 emit finished(Outcome::NetworkError, 0,

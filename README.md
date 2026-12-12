@@ -1,12 +1,12 @@
 # MaximumTrainer
 
-An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park and Mont-Royal to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. No account or subscription needed.
+An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park, Mont-Royal and Longchamp in Paris to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. No account or subscription needed.
 
-> 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** — pairing sensors, finding & building workouts, training, group workouts, and more.
+> 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** - pairing sensors, finding & building workouts, training, group workouts, and more.
 
 ## Download
 
-Prebuilt binaries for each release live on the [**Releases**](https://github.com/MaximumTrainer/MaximumTrainer_Redux/releases) page — you don't need to build from source unless you want to. Grab the asset for your platform from the latest release:
+Prebuilt binaries for each release live on the [**Releases**](https://github.com/MaximumTrainer/MaximumTrainer_Redux/releases) page - you don't need to build from source unless you want to. Grab the asset for your platform from the latest release:
 
 | Platform | Asset | Notes |
 |----------|-------|-------|
@@ -55,25 +55,25 @@ Prefer to compile it yourself? See [Building](#building) below.
 
 ## Using MaximumTrainer
 
-For everything about **using** the app — pairing sensors, finding / importing / creating workouts, ERG vs Slope, the workout player (video · web), group workouts, activity uploads, and troubleshooting — see the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)**.
+For everything about **using** the app - pairing sensors, finding / importing / creating workouts, ERG vs Slope, the workout player (video · web), group workouts, activity uploads, and troubleshooting - see the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)**.
 
 > **No hardware?** Turn on **Devices → Simulated Sensors**: the simulator emits realistic drifting
-> power / HR / cadence (plus a 2nd power meter for dual recording), shifts gear and freewheels now and then, and responds to ERG commands, so you can exercise the full workout flow — handy for
-> development and CI — without any Bluetooth devices.
+> power / HR / cadence (plus a 2nd power meter for dual recording), shifts gear and freewheels now and then, and responds to ERG commands, so you can exercise the full workout flow - handy for
+> development and CI - without any Bluetooth devices.
 
 ## Screenshots
 
 | Workout library |
 |-----------------|
-| ![Main window — workout library with power graphs and metrics](docs/assets/screenshots/screenshot_main_window.png) |
+| ![Main window - workout library with power graphs and metrics](docs/assets/screenshots/screenshot_main_window.png) |
 
 | Workout editor |
 |----------------|
-| ![Workout editor — build custom intervals with Add / Repeat / Copy / Delete](docs/assets/screenshots/screenshot_workout_editor.png) |
+| ![Workout editor - build custom intervals with Add / Repeat / Copy / Delete](docs/assets/screenshots/screenshot_workout_editor.png) |
 
-| Devices — pairing & trainer config |
+| Devices - pairing & trainer config |
 |------------------------------------|
-| ![Devices tab — pair a sensor per role, toggle ERG control, or use simulated sensors](docs/assets/screenshots/screenshot_devices.png) |
+| ![Devices tab - pair a sensor per role, toggle ERG control, or use simulated sensors](docs/assets/screenshots/screenshot_devices.png) |
 
 | Workout in progress |
 |---------------------|
@@ -181,7 +181,7 @@ cmake --build build
 
 ## Testing
 
-MaximumTrainer has a multi-tier test suite covering BLE parsing, service APIs, UI flows, and integration scenarios — all run headlessly in CI without real hardware.
+MaximumTrainer has a multi-tier test suite covering BLE parsing, service APIs, UI flows, and integration scenarios - all run headlessly in CI without real hardware.
 
 ### Test tiers
 

@@ -329,8 +329,7 @@ void TabIntervalsIcu::onRefreshClicked()
 {
     auto *account = qApp->property("Account").value<Account *>();
     if (!account) {
-        setStatus(tr("Please configure Intervals.icu credentials in "
-                     "Preferences → Cloud Sync first."));
+        setStatus(tr("Sign in with Intervals.icu in Settings → Accounts first."));
         return;
     }
 
@@ -338,8 +337,7 @@ void TabIntervalsIcu::onRefreshClicked()
         (!account->intervals_icu_api_key.isEmpty() ||
          !account->intervals_icu_access_token.isEmpty());
     if (!hasCredentials) {
-        setStatus(tr("Please configure Intervals.icu credentials in "
-                     "Preferences → Cloud Sync first."));
+        setStatus(tr("Sign in with Intervals.icu in Settings → Accounts first."));
         return;
     }
 
@@ -715,8 +713,7 @@ void TabIntervalsIcu::startBatchSync(const QDate &from, const QDate &to)
 {
     auto *account = qApp->property("Account").value<Account *>();
     if (!account) {
-        emit syncFailed(tr("Intervals.icu credentials are not configured. "
-                           "Please set them in Preferences → Cloud Sync."));
+        emit syncFailed(tr("Not signed in to Intervals.icu. Sign in in Settings → Accounts."));
         return;
     }
 
@@ -724,8 +721,7 @@ void TabIntervalsIcu::startBatchSync(const QDate &from, const QDate &to)
         (!account->intervals_icu_api_key.isEmpty() ||
          !account->intervals_icu_access_token.isEmpty());
     if (!hasCredentials) {
-        emit syncFailed(tr("Intervals.icu credentials are not configured. "
-                           "Please set them in Preferences → Cloud Sync."));
+        emit syncFailed(tr("Not signed in to Intervals.icu. Sign in in Settings → Accounts."));
         return;
     }
 
