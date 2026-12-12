@@ -84,6 +84,10 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QJsonDocument>
+#include <QSettings>
+
+#include "app_settings.h"
+#include "setting_keys.h"
 #include <QJsonObject>
 #include <QEventLoop>
 #include <QCheckBox>
@@ -758,6 +762,26 @@ private slots:
         QCOMPARE(account->LTHR, 160);
 
         qDebug().noquote() << "[ParseSportSettings] PASS";
+    }
+
+    // The athlete's sex on Intervals.icu picks the rider on the courses, until
+    // one is picked in Settings.
+    void testParseAthleteSetsCourseRider()
+    {
+        QSettings settings;
+        settings.remove(SettingKeys::Courses::Avatar.pathString());
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "F"})"));
+        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
+        // Once set, a later login leaves it as it is.
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "M"})"));
+        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
+        // No sex given: nothing is chosen for the rider.
+        settings.remove(SettingKeys::Courses::Avatar.pathString());
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1"})"));
+        QVERIFY(!QSettings().contains(SettingKeys::Courses::Avatar.pathString()));
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "M"})"));
+        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("man"));
+        settings.remove(SettingKeys::Courses::Avatar.pathString());
     }
 
 
