@@ -50,7 +50,7 @@ QVector<Vertex> tree(int kind, bool near);
 /// The same tree seen from far off (past kDistantTreeM): one simple crown
 /// in its colours and proportions; empty for a kind that keeps its far shape.
 QVector<Vertex> distantTree(int kind);
-/// As treebody.glsl: the near shape within kDetailTreeM, the far one out to
+/// As treebody.glsl: the near shape within kDetailTreeM (frame.props.z), the far one out to
 /// kDistantTreeM, the distant one beyond.
 constexpr double kDetailTreeM = 260.0;
 constexpr double kDistantTreeM = 900.0;

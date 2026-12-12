@@ -1,4 +1,3 @@
-const float kDetailM = 260.0;    // the near shape this close (gpushapes.h kDetailTreeM)
 const float kDistantM = 900.0;   // the distant one past this (kDistantTreeM)
 
 float hash(vec2 point)
@@ -18,7 +17,7 @@ void main()
 #else
     int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
     bool keepsFar = abs(picture - 8.0) < 0.5;
-    int wanted = distance < kDetailM ? 0 : (distance < kDistantM || keepsFar) ? 1 : 2;
+    int wanted = distance < frame.props.z ? 0 : (distance < kDistantM || keepsFar) ? 1 : 2;
     if (distance > frame.cameraRight.w || shape != wanted) {
 #endif
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
