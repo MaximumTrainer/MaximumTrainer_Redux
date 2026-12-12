@@ -20,6 +20,8 @@
 #include <QVector4D>
 #include <array>
 
+#include "climbsplits.h"
+
 class CourseRecords;
 class Workout;
 class RaceSimulation;
@@ -106,6 +108,8 @@ public:
     /// control), on (the trainer holds \a watts) or off (it follows the road).
     void setWattsLock(bool offered, bool on, int watts);
     bool wattsLockOn() const { return m_wattsLockOn; }
+    /// The metric card in the top middle, as last drawn (empty before).
+    QRectF metricCardRect() const { return m_metricCard; }
     /// Where the lock and its - / + buttons are drawn, empty when not shown.
     QRectF wattsLockRect() const { return m_wattsLockRect; }
     QRectF wattsLockMinusRect() const { return m_wattsLockMinusRect; }
@@ -507,6 +511,8 @@ private:
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;
     void paintClimbCard(QPainter &painter, const QRectF &mapArea) const;
+    /// The climb's kilometres, \a rows of them, under the climb card's time.
+    void paintClimbSplits(QPainter &painter, const QRectF &table, int rows) const;
     /// The workout card under the map (or its one-line pill when hidden); its
     /// bottom, for the climb card under it.
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
@@ -597,6 +603,7 @@ private:
     bool m_wattsLockOffered = false;
     bool m_wattsLockOn = false;
     int m_wattsLockWatts = 0;
+    mutable QRectF m_metricCard;
     mutable QRectF m_wattsLockRect;
     mutable QRectF m_wattsLockMinusRect;
     mutable QRectF m_wattsLockPlusRect;
@@ -646,6 +653,9 @@ private:
         qint64 shownAtMs = 0;
     };
     std::optional<ClimbResult> m_climbResult;
+    ClimbSplits m_climbSplits;
+    mutable QPixmap m_climbSplitsPicture;   // painted anew each second, not each frame
+    mutable QString m_climbSplitsShown;     // what it shows
     bool m_finishCompared = false;
     std::optional<double> m_finishPreviousBest;
 };

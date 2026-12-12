@@ -361,9 +361,9 @@ struct DayLight {
     double sunElevationDeg;
 };
 
-// Long summer days, so early and late riders see the sun: up at 5:15, down
+// Long summer days, so early and late riders see the sun: up at 5:00, down
 // at 20:00, the sky's colours keyed to each.
-constexpr double kSunriseHour = 5.25;
+constexpr double kSunriseHour = 5.0;
 constexpr double kSunsetHour = 20.0;
 
 DayLight dayLightAt(double hour)
@@ -1117,6 +1117,9 @@ void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, co
         mesh.tube(onFace(from), onFace(to), 0.021, 0.021, lens, 5);
 }
 
+// How far each wheel's hub is from the middle of the bike.
+constexpr double kAxleM = 0.5;
+
 // The rider drawRider paints, as solid shapes for the graphics card: the same
 // skeleton, poses and pedalling, seen from any side and lit by the sun. A
 // ghost is a glow of light in its colour.
@@ -1201,10 +1204,9 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
 
     // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
     constexpr double kWheelR = 0.34;
-    constexpr double kHubM = 0.5;
     const int wheelSteps = near ? 16 : far ? 8 : 10;
     const QColor rim(0x6a, 0x6e, 0x76);
-    for (const double hub : {-kHubM, kHubM}) {
+    for (const double hub : {-kAxleM, kAxleM}) {
         auto onWheel = [&](double radius, int step) {
             const double angle = 2.0 * M_PI * step / wheelSteps;
             return at(hub + radius * std::cos(angle), 0.0, kWheelR + radius * std::sin(angle));
@@ -1221,7 +1223,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         mesh.tube(at(hub, -0.05, kWheelR), at(hub, 0.05, kWheelR), 0.02, 0.02, kTyre, 4);
     }
     if (near)   // the cassette, on the right of the back wheel: what you see of the drivetrain from behind
-        mesh.tube(at(-kHubM, 0.025, kWheelR), at(-kHubM, 0.06, kWheelR), 0.07, 0.045, QColor(0x9a, 0x9e, 0xa6), 10);
+        mesh.tube(at(-kAxleM, 0.025, kWheelR), at(-kAxleM, 0.06, kWheelR), 0.07, 0.045, QColor(0x9a, 0x9e, 0xa6), 10);
     // Frame, fork, seat post and saddle, bars.
     const RiderKit kit = riderKit(look);
     const QColor frame = kit.frame;
@@ -1232,8 +1234,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     constexpr double kBarM = 0.86;
     const QVector3D headTop = at(0.42, 0, kBarM - 0.03);
     for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
-             {at(-kHubM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
-             {bottomBracket, headTop}, {headTop, at(kHubM, 0, kWheelR)}, {at(-kHubM, 0, kWheelR), seatTop},
+             {at(-kAxleM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
+             {bottomBracket, headTop}, {headTop, at(kAxleM, 0, kWheelR)}, {at(-kAxleM, 0, kWheelR), seatTop},
              {headTop, at(0.48, 0, kBarM)}})
         mesh.tube(from, to, 0.02, 0.02, frame, sides);
     mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
@@ -1383,7 +1385,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         backOut = -backOut;
     marks.backOut = backOut;
     marks.backUp = backAlong;
-    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.17f;
+    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.12f;
     marks.headTop = head + bodyUp * 0.17f;
     return marks;
 }
@@ -1846,10 +1848,26 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         const bool braces = !far && !dress && !vest && outfit < 0.6;
         if (vest) {
             const QColor vestColour = kVests.at(pick(24, kVests.size()));
-            for (const int half : {-1, 1}) {
-                const double across = half * shape.chestR * 0.55;
-                mesh.tube(at(0.0, across, shape.hipUp + 0.02), at(0.0, across, shape.shoulderUp - 0.04), shape.hipR * 0.62,
-                          shape.chestR * 0.62, vestColour, sides);
+            // A shell round the body, open down the front to show the shirt.
+            constexpr double kOpenHalf = 0.5;   // rad either side of the front
+            constexpr double kThickM = 0.016;
+            const std::array<std::pair<double, double>, 4> rows = {{{shape.hipUp + 0.03, shape.hipR + kThickM},
+                                                                    {middleUp, shape.chestR * belly + kThickM},
+                                                                    {shape.shoulderUp - 0.05, shape.chestR + kThickM},
+                                                                    {shape.shoulderUp + 0.025, shape.chestR * 0.5 + kThickM}}};
+            const int pieces = near ? 10 : 7;
+            auto rim = [&](const std::pair<double, double> &row, int piece) {
+                const double angle = kOpenHalf + (2.0 * M_PI - 2.0 * kOpenHalf) * piece / pieces;
+                return at(std::cos(angle) * row.second, std::sin(angle) * row.second, row.first);
+            };
+            for (std::size_t row = 0; row + 1 < rows.size(); ++row) {
+                const QVector3D inside = at(0, 0, (rows.at(row).first + rows.at(row + 1).first) / 2.0);
+                for (int piece = 0; piece < pieces; ++piece) {
+                    const QVector3D a = rim(rows.at(row), piece), b = rim(rows.at(row), piece + 1);
+                    const QVector3D c = rim(rows.at(row + 1), piece + 1), d = rim(rows.at(row + 1), piece);
+                    mesh.triangle(a, b, c, inside, vestColour);
+                    mesh.triangle(a, c, d, inside, vestColour);
+                }
             }
         } else if (braces) {
             for (const int half : {-1, 1}) {
@@ -4302,6 +4320,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         // Guard rails, stone walls and fences along the edge, where the real road has them.
         constexpr double kBarrierRangeM = 220.0;
         if (land && far.distance - yourDistance < kBarrierRangeM) {
+            // What road.frag shades as a barrier rather than as paint on the road.
+            constexpr int kRailAlpha = 128;
+            constexpr int kStoneAlpha = 129;
             using Barrier = RaceScenery::Surroundings::Barrier;
             // A wall between two stations: from \a lateral, \a low to \a high metres up.
             auto face = [&](const Station &from, const Station &to, double lateral, double low, double high,
@@ -4372,21 +4393,20 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                     switch (barrier) {
                     case Barrier::GuardRail: {
                         // A galvanised W-beam on dark posts: the beam's face, a lit top lip and its shaded underside.
-                        const QColor steel(0xb4, 0xba, 0xbf);
-                        posts(from.distance, to.distance, 4.0, edge + out * 0.2, 0.06, 0.72, QColor(0x5a, 0x5e, 0x62), footM);
-                        face(from, to, edge, 0.5, 0.74, steel);
+                        const QColor steel(0xb4, 0xba, 0xbf, kRailAlpha);
+                        posts(from.distance, to.distance, 4.0, edge + out * 0.2, 0.06, 0.72, QColor(0x5a, 0x5e, 0x62, kRailAlpha), footM);
+                        face(from, to, edge, 0.66, 0.74, steel);
                         face(from, to, edge, 0.58, 0.66, steel.darker(118));   // the groove
+                        face(from, to, edge, 0.5, 0.58, steel);
                         face(from, to, edge, 0.45, 0.5, steel.darker(150));
                         flat(from, to, edge, edge + out * 0.12, 0.74, steel.lighter(118));
                         break;
                     }
                     case Barrier::StoneWall: {
                         // Dry stone: textured face, a lighter capping.
-                        QColor stone(0x9c, 0x92, 0x82);
-                        stone.setAlpha(253);
+                        const QColor stone(0x9c, 0x92, 0x82, kStoneAlpha);
                         face(from, to, edge, footM, 0.85, stone);
-                        QColor cap = QColor(0xb4, 0xab, 0x9b);
-                        cap.setAlpha(253);
+                        const QColor cap(0xb4, 0xab, 0x9b, kStoneAlpha);
                         flat(from, to, edge, edge + out * 0.45, 0.9, cap);
                         face(from, to, edge, 0.85, 0.9, cap.darker(110));
                         break;
@@ -4394,7 +4414,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                     case Barrier::Fence:
                     case Barrier::None: {
                         // A post-and-rail wooden fence.
-                        const QColor wood(0x7a, 0x62, 0x48);
+                        const QColor wood(0x7a, 0x62, 0x48, kRailAlpha);
                         posts(from.distance, to.distance, 2.5, edge, 0.06, 1.1, wood, footM);
                         face(from, to, edge - out * 0.07, 0.45, 0.57, wood.lighter(108));
                         face(from, to, edge - out * 0.07, 0.88, 1.0, wood.lighter(108));
@@ -5139,6 +5159,17 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double apartM = distanceM - yourDistance;
         return yourDistance + apartM - lapM * std::round(apartM / lapM);
     };
+    // How far along the course the road's cross-section through a point is, near \a from.
+    auto roadUnder = [&](const QPointF &point, double from) {
+        constexpr double kFurthestM = 5.0;
+        double at = from;
+        for (int step = 0; step < 6; ++step) {
+            const QPointF direction = heading(at);
+            const QPointF off = point - project(at);
+            at = std::clamp(at + off.x() * direction.x() + off.y() * direction.y(), from - kFurthestM, from + kFurthestM);
+        }
+        return at;
+    };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
         const double onRoadM = onThisRoad(rider.distanceM);
@@ -5147,13 +5178,17 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double distance = std::clamp(onRoadM, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
-        const QVector3D ground = toWorld(ground2d, height(distance));
+        // Each tyre on the road under it: round a hairpin the inside of the
+        // road climbs far faster than the line it is measured along.
+        const double frontM = height(roadUnder(ground2d + along * kAxleM, distance));
+        const double backM = height(roadUnder(ground2d - along * kAxleM, distance));
+        const QVector3D ground = toWorld(ground2d, (frontM + backM) / 2.0);
         const auto groundOnScreen = lens.project(ground);
         if (rider.isYou)
             m_yourGroundPx = groundOnScreen ? std::optional<QPointF>(groundOnScreen->first) : std::nullopt;
         if (!groundOnScreen)
             continue;
-        const double slope = (height(distance + 3.0) - height(distance - 3.0)) / 6.0;
+        const double slope = (frontM - backM) / (2.0 * kAxleM);
         const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
                                             static_cast<float>(-along.y())).normalized();
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));

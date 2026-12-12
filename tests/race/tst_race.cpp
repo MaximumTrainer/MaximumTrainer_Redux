@@ -1,3 +1,4 @@
+#include <QSet>
 #include <QtTest>
 #include <QMap>
 #include <QTemporaryDir>
@@ -11,6 +12,7 @@
 #include "racesimulation.h"
 #include "rowingphysics.h"
 #include "raceghost.h"
+#include "climbsplits.h"
 #include "courserecords.h"
 #include "courseridesummary.h"
 #include "virtual_gear.h"
@@ -192,6 +194,11 @@ private slots:
     void gears_climbingMakesTheSameGearHarder();
     void rowing_paceMatchesAConcept2Monitor();
     void rowing_basinIsFlatWaterWideEnoughForTheLanes();
+    void climbSplits_cutsAKilometreAtATime();
+    void climbSplits_timesEachKilometreAgainstYourBest();
+    void surroundings_waterLiesLevelOnEveryCourse_data();
+    void surroundings_waterLiesLevelOnEveryCourse();
+    void surroundings_aLakeKeepsItsWater();
     void rowing_boatsKeepTheirLanesWithNoDraft();
 };
 
@@ -1438,6 +1445,127 @@ void TstRace::surroundings_alpeSeesTheEcrinsOnItsHorizon()
     // Under the terrain the far ground keeps below it.
     const QPointF start(0.0, 0.0);
     QVERIFY(land->horizonHeightAt(start) < land->heightAt(start) - 10.0);
+}
+
+void TstRace::climbSplits_cutsAKilometreAtATime()
+{
+    // A short last bit joins the kilometre before it.
+    QCOMPARE(ClimbSplits::boundaries(3200.0), QVector<double>({0.0, 1000.0, 2000.0, 3200.0}));
+    QCOMPARE(ClimbSplits::boundaries(3400.0), QVector<double>({0.0, 1000.0, 2000.0, 3000.0, 3400.0}));
+    // When a ride at 4 m/s passed a point, and its top after the last whole second.
+    const QVector<float> track{0.0f, 4.0f, 8.0f, 12.0f};
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 6.0).value(), 1.5);
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 13.0).value(), 3.25);
+    QCOMPARE(ClimbSplits::secondsAt(track, 3.5, 14.0, 14.0).value(), 3.5);
+}
+
+void TstRace::climbSplits_timesEachKilometreAgainstYourBest()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("alpe-dhuez"));
+    QVERIFY(!course.climbs().isEmpty());
+    const RaceCourse::NamedClimb climb = course.climbs().constFirst();
+    // A best at an even 4 m/s: 250 s for each whole kilometre.
+    CourseRecords records;
+    CourseRecords::Climb best;
+    best.lengthM = climb.lengthM;
+    best.seconds = climb.lengthM / 4.0;
+    for (double atM = 0.0; atM < climb.lengthM; atM += 4.0)
+        best.track.append(static_cast<float>(atM));
+    records.offerClimb(climb.key, best);
+
+    RaceSimulation race(course, QStringLiteral("You"), 75.0, 8.0, 0.30);
+    ClimbSplits splits;
+    constexpr int kBpm = 150;
+    constexpr double kFtpWatts = 250.0;
+    while (!race.youFinished() && race.climbEfforts().isEmpty()) {
+        race.setYourPower(kFtpWatts);
+        race.step(0.5);
+        splits.step(race, &records, kBpm);
+    }
+    QCOMPARE(race.climbEfforts().size(), 1);
+    QCOMPARE(splits.splits().size(), ClimbSplits::boundaries(climb.lengthM).size() - 1);
+    QCOMPARE(splits.current(), -1);
+    double sumSec = 0.0;
+    for (const ClimbSplits::Split &split : splits.splits()) {
+        QVERIFY(split.done);
+        QCOMPARE(split.averageBpm(), kBpm);
+        QVERIFY2(std::abs(split.averageWatts() - kFtpWatts) < 5.0, qPrintable(QString::number(split.averageWatts())));
+        QVERIFY(split.bestSeconds);
+        QVERIFY(std::abs(*split.bestSeconds - (split.toM - split.fromM) / 4.0) < 0.1);
+        sumSec += split.seconds;
+    }
+    // The kilometres add up to the climb's own time.
+    QVERIFY2(std::abs(sumSec - race.climbEfforts().constFirst().seconds) < 0.1, qPrintable(QString::number(sumSec)));
+}
+
+// Levelling must not drain a real lake: the elevation data lifts the shores
+// of Central Park's by up to 9 m, yet its arm beside the road is water, and flat.
+void TstRace::surroundings_aLakeKeepsItsWater()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("central-park"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    const std::array<QPointF, 5> arm{{{210, 1350}, {190, 1310}, {170, 1270}, {130, 1210}, {90, 1170}}};
+    for (const QPointF &spot : arm) {
+        const QByteArray where = QStringLiteral("%1, %2").arg(spot.x()).arg(spot.y()).toUtf8();
+        QVERIFY2(land->coverAt(spot) == RaceScenery::Cover::Water, where.constData());
+        QVERIFY2(qAbs(land->heightAt(spot) - land->heightAt(arm.back())) < 0.5, where.constData());
+    }
+}
+
+void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()
+{
+    QTest::addColumn<QString>("courseId");
+    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+// No pond up a hillside, nor tipped by the road beside it: wherever there is
+// water for 20 m all round, its surface is as flat as a river's at most.
+void TstRace::surroundings_waterLiesLevelOnEveryCourse()
+{
+    QFETCH(QString, courseId);
+    const RaceCourse course = loadCourse(courseId);
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    constexpr double kReachM = 600.0;
+    constexpr double kProbeM = 20.0;
+    constexpr double kAroundM = 10.0;
+    constexpr double kClearM = 20.0;   // a cell of the ground: no bank in the slope measured
+    constexpr double kFlattest = 0.035;
+    QSet<std::pair<int, int>> probes;
+    for (const RaceCourse::Point &point : course.points()) {
+        const QPointF map((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+        for (double eastM = -kReachM; eastM <= kReachM; eastM += kProbeM)
+            for (double northM = -kReachM; northM <= kReachM; northM += kProbeM)
+                probes.insert({qRound((map.x() + eastM) / kProbeM), qRound((map.y() + northM) / kProbeM)});
+    }
+    int wet = 0;
+    int tipped = 0;
+    double worst = 0.0;
+    QPointF worstAt;
+    for (const auto &[col, row] : std::as_const(probes)) {
+        const QPointF at(col * kProbeM, row * kProbeM);
+        const QPointF east(kAroundM, 0.0);
+        const QPointF north(0.0, kAroundM);
+        bool inTheWater = true;
+        for (const double eastM : {-kClearM, 0.0, kClearM})
+            for (const double northM : {-kClearM, 0.0, kClearM})
+                inTheWater = inTheWater && land->coverAt(at + QPointF(eastM, northM)) == RaceScenery::Cover::Water;
+        if (!inTheWater)
+            continue;
+        ++wet;
+        const double slope = std::hypot(land->heightAt(at + east) - land->heightAt(at - east),
+                                        land->heightAt(at + north) - land->heightAt(at - north)) / (2.0 * kAroundM);
+        tipped += slope > kFlattest;
+        if (slope > worst) {
+            worst = slope;
+            worstAt = at;
+        }
+    }
+    QVERIFY2(tipped == 0, qPrintable(QStringLiteral("%1 of %2 wet spots, the worst %3 % at %4, %5 m").arg(tipped).arg(wet).arg(100.0 * worst, 0, 'f', 1).arg(worstAt.x()).arg(worstAt.y())));
 }
 
 void TstRace::surroundings_ventouxSummitIsBareLimestone()
