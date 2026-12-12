@@ -2566,6 +2566,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const QPointF along = heading(atM);
         const QPointF right(along.y(), -along.x());
         const QPointF centre = project(atM);
+        // Between two of the verge's 2 m slices its edge runs straight from
+        // one to the other: where their reach differs, the shorter is what is
+        // surely drawn there.
+        auto vergeBetweenSlicesM = [&](double reachedM) {
+            return std::min(drawnVergeReachM(reachedM - 1.0, side), drawnVergeReachM(reachedM + 1.0, side));
+        };
         double lowestM = 1e9;
         for (const QPointF &step : kAround) {
                 const QPointF foot = map + step * footM;
@@ -2578,7 +2584,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 double underM = land->heightAt(foot);
                 if (outM <= 0.0) {
                     underM = course.elevationAt(reachedM);
-                } else if (kRoadHalfWidthM + outM <= drawnVergeReachM(reachedM, side) - kVergeEdgeMarginM) {
+                } else if (kRoadHalfWidthM + outM <= vergeBetweenSlicesM(reachedM) - kVergeEdgeMarginM) {
                     const double bankM = drawnBeside(reachedM, side, outM);
                     if (bankM > land->heightAt(mapPoint(reachedM, side * (kRoadHalfWidthM + outM))) + 1e-3)
                         underM = std::max(underM, bankM);
