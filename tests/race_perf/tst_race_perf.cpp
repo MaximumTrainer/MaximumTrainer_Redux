@@ -400,6 +400,46 @@ private slots:
             check(QStringLiteral("fan"), {feet.x(), feet.y()}, feet.z(), 0.15, 0.25, 0.6);
         for (const RaceView::GpuAnimal &animal : view.gpuAnimals())
             check(QStringLiteral("animal"), {animal.eastM, animal.northM}, animal.elevationM, 0.0, 0.3, 0.5);
+        for (const RaceView::GpuGrass &bird : view.gpuGroundBirds())
+            check(QStringLiteral("ground bird"), {bird.eastM, bird.northM}, bird.elevationM, 0.1, 0.25, kHiddenIsFine);
+        // A wall's foot in the ground all along its bottom edge. Buildings
+        // and landmarks are drawn steeper than the map (kElevationScale).
+        constexpr double kDrawnSteeper = 1.5;
+        auto footInTheGround = [&](const QString &what, const QPointF &a, double aM, const QPointF &b, double bM) {
+            constexpr int kSteps = 8;
+            for (int step = 0; step <= kSteps; ++step) {
+                const double share = static_cast<double>(step) / kSteps;
+                const QPointF at = a + (b - a) * share;
+                if (land->coverAt(at) == RaceScenery::Cover::Water)
+                    continue;
+                const double footM = aM + (bM - aM) * share;
+                if (footM - drawnAt(at) > 0.1) {
+                    wrong(what, at, QStringLiteral("%1 m over").arg(footM - drawnAt(at), 0, 'f', 2));
+                    return;
+                }
+            }
+        };
+        const QVector<RaceView::GpuBuildingVertex> &walls = view.gpuBuildings();
+        for (qsizetype index = 0; index + 2 < walls.size(); index += 3)
+            for (int edge = 0; edge < 3; ++edge) {
+                const RaceView::GpuBuildingVertex &a = walls.at(index + edge);
+                const RaceView::GpuBuildingVertex &b = walls.at(index + (edge + 1) % 3);
+                if (a.upM >= 0.0f || b.upM >= 0.0f || a.windows < -0.5f)
+                    continue;
+                footInTheGround(QStringLiteral("building wall"), {a.eastM, a.northM}, a.baseM + (a.upM - 1.0) / kDrawnSteeper,
+                                {b.eastM, b.northM}, b.baseM + (b.upM - 1.0) / kDrawnSteeper);
+            }
+        const QVector<RaceView::GpuShapeVertex> &shapes = view.gpuLandmarks();
+        for (qsizetype index = 0; index + 2 < shapes.size(); index += 3)
+            for (int edge = 0; edge < 3; ++edge) {
+                const RaceView::GpuShapeVertex &a = shapes.at(index + edge);
+                const RaceView::GpuShapeVertex &b = shapes.at(index + (edge + 1) % 3);
+                // Only a wall's foot: a terrace stepped down a cliff stands on its walls.
+                if (a.upM > 0.05f || b.upM > 0.05f || a.ny > 0.5f)
+                    continue;
+                footInTheGround(QStringLiteral("landmark"), {a.eastM, a.northM}, a.baseM + a.upM / kDrawnSteeper,
+                                {b.eastM, b.northM}, b.baseM + b.upM / kDrawnSteeper);
+            }
         // Nor any tuft on a face the ground's shading draws as rock: its
         // slope taken as the shading takes it, across a bench cell.
         constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;
