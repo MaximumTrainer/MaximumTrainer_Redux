@@ -1686,12 +1686,15 @@ namespace {
 // headscarf or hair. \a cheer, 0 to 1, raises the arms over the head to wave
 // (the flag with them) as riders go by.
 enum class FanDetail { Near, Middle, Far };
-// Body (cached, the head with it), Arms (moving), All (a still fan, cached
-// whole). \a ridersFrom, a point up the road, is where the head is turned a
-// little and the eyes look: at the riders coming.
-enum class FanPart { Body, Arms, All };
+// Body (cached, the head and the whites of the eyes with it), Arms (moving),
+// All (a still fan, cached whole), Pupils (each frame). The eyes look at
+// \a lookAt (you, or for a fan too far off to see them move, up the road),
+// drawn with the body when it is given there. \a ridersFrom, a point up the
+// road, is where the head is turned a little, towards the riders coming.
+enum class FanPart { Body, Arms, All, Pupils };
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
-                    double timeSec, FanDetail detail, FanPart part, const QVector3D &ridersFrom = QVector3D())
+                    double timeSec, FanDetail detail, FanPart part, const QVector3D &ridersFrom = QVector3D(),
+                    const QVector3D &lookAt = QVector3D())
 {
     static const std::array<QColor, 10> kShirts{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x4a, 0x86, 0xe0),
                                                 QColor(0xf4, 0xf0, 0xe4), QColor(0x3e, 0x9a, 0x5c), QColor(0xe8, 0x7a, 0x2a),
@@ -1743,27 +1746,35 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const double headUp = shape.shoulderUp + shape.headR * 0.95;
     const QVector3D head = at(0.01, 0, headUp);
     const bool body = part == FanPart::Body || part == FanPart::All;
-    // The head turned a little towards the riders coming, each fan by
-    // their own amount, the eyes taking the rest of the way.
+    // The head turned a little towards the riders coming, each fan by their own amount.
     double headYaw = 0.0;
-    double gazeAcross = 0.0;
-    double gazeUp = 0.0;
-    if (body && !far && !ridersFrom.isNull()) {
+    if (!far && !ridersFrom.isNull()) {
         constexpr double kHeadReach = 0.35;  // rad, about 20 degrees
-        constexpr double kGazeReach = 0.11;  // the pupil's travel, in head radii
         const QVector3D toward = ridersFrom - head;
         const double ridersYaw = std::atan2(static_cast<double>(QVector3D::dotProduct(toward, side)),
                                             static_cast<double>(QVector3D::dotProduct(toward, facing)));
         headYaw = std::clamp(ridersYaw * (0.2 + 0.4 * scatter(seed, 42)), -kHeadReach, kHeadReach);
-        gazeAcross = std::clamp((ridersYaw - headYaw) * 0.25, -kGazeReach, kGazeReach);
-        gazeUp = (scatter(seed, 45) - 0.5) * 0.06;
     }
     const QVector3D headFacing = (facing * static_cast<float>(std::cos(headYaw)) + side * static_cast<float>(std::sin(headYaw))).normalized();
     const QVector3D headSide = QVector3D::crossProduct(headFacing, up).normalized();
+    // The eyes take the rest of the way to you, as far as they can turn.
+    double gazeAcross = 0.0;
+    double gazeUp = 0.0;
+    if (!lookAt.isNull()) {
+        constexpr double kGazeReach = 0.13;  // the pupil's travel, in head radii
+        const QVector3D toward = lookAt - head;
+        const double yaw = std::atan2(static_cast<double>(QVector3D::dotProduct(toward, headSide)),
+                                      static_cast<double>(QVector3D::dotProduct(toward, headFacing)));
+        const double flat = std::hypot(static_cast<double>(QVector3D::dotProduct(toward, headSide)),
+                                       static_cast<double>(QVector3D::dotProduct(toward, headFacing)));
+        const double pitch = std::atan2(static_cast<double>(toward.y()), std::max(flat, 0.1));
+        gazeAcross = std::clamp(yaw * 0.12, -kGazeReach, kGazeReach);
+        gazeUp = std::clamp(pitch * 0.12, -0.08, 0.08);
+    }
     // The eyes, cartoon style: big and tall, set into the face, dark pupils
     // with a glint. \a lookAcross moves the pupils towards the head's side
     // (its right), each across its own eye so both stay the same size.
-    auto drawEyes = [&](double lookAcross, double lookUp) {
+    auto drawEyes = [&](double lookAcross, double lookUp, bool whites, bool pupils) {
         const auto headR = static_cast<float>(shape.headR);
         const QColor white(0xfa, 0xf8, 0xf2);
         constexpr double open = 1.0;
@@ -1774,7 +1785,10 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const QVector3D at = head + normal * (headR * 0.93f);
             constexpr double kWide = 0.25;
             constexpr double kTall = 0.33;
-            mesh.lens(at, normal, across, shape.headR * kWide, shape.headR * kTall * open, shape.headR * 0.07, white);
+            if (whites)
+                mesh.lens(at, normal, across, shape.headR * kWide, shape.headR * kTall * open, shape.headR * 0.07, white);
+            if (!pupils)
+                continue;
             const QVector3D pupil = at + normal * (headR * 0.025f)
                 - across * static_cast<float>(lookAcross * shape.headR) + up * static_cast<float>(lookUp * shape.headR * open);
             mesh.lens(pupil, normal, across, shape.headR * 0.12, shape.headR * 0.18 * open, shape.headR * 0.07,
@@ -1784,6 +1798,13 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                           normal, across, shape.headR * 0.05, shape.headR * 0.055, shape.headR * 0.07, white, 6);
         }
     };
+    if (part == FanPart::Pupils) {
+        if (!far) {
+            mesh.setInkWidth(0.0f);
+            drawEyes(gazeAcross, gazeUp, false, true);
+        }
+        return;
+    }
     if (body) {
         // Legs and shoes; a dress hides all but the shins.
         if (far) {
@@ -1892,7 +1913,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (!far) {
             mesh.setInkWidth(0.0f);
             const QVector3D front = head + headFacing * (headR * 0.9f);
-            drawEyes(gazeAcross, gazeUp);
+            drawEyes(gazeAcross, gazeUp, true, !lookAt.isNull());
             const float browUp = cheer > 0.0 ? 0.5f : 0.45f;
             for (const float eye : {-1.0f, 1.0f})
                 if (!cap && !beanie)
@@ -4876,6 +4897,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     };
                     // Up the road at head height, where the riders come from.
                     const QVector3D ridersFrom = world(along - 25.0, 0.0, 1.5);
+                    // Your head: the world is laid out from your map point and your height.
+                    const QVector3D yourHead(0.0f, 1.4f, 0.0f);
+                    constexpr float kTrackingEyesM = 25.0f;
                     if (detail == FanDetail::Near) {
                         // Near ones are inked round as seen from here: the body is
                         // kept with the faces that may take ink, and only the ink is
@@ -4899,13 +4923,17 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             cached = m_fanNearBodies.insert(key, built);
                         }
                         copyMoved(cached->vertices);
+                        buildSpectator(fans, feet, facing, seed, 0.0, 0.0, detail, FanPart::Pupils, ridersFrom, yourHead);
                         fans.ink(eye, 0.018f * std::clamp((12.0f - fromEyeM) / 6.0f, 0.0f, 1.0f));
                         fans.inkFaces(cached->ink, -fixedSpot);
                         if (!still)
                             buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
                     } else {
                         fans.ink(eye, 0.0f);
-                        const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
+                        // Close enough to see the eyes move, they follow you each frame; further off they
+                        // are drawn with the body, looking up the road where you come from.
+                        const bool tracking = detail != FanDetail::Far && fromEyeM < kTrackingEyesM;
+                        const qint64 key = seed * 8 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0) + (tracking ? 4 : 0);
                         auto cached = m_fanBodies.constFind(key);
                         if (cached == m_fanBodies.constEnd()) {
                             if (m_fanBodies.size() > 20000)
@@ -4913,11 +4941,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             QVector<GpuVertex> built;
                             RiderMesh bodyMesh(built, 1.0);
                             buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body,
-                                           ridersFrom);
+                                           ridersFrom, tracking ? QVector3D() : ridersFrom);
                             movedToFixedSpot(built);
                             cached = m_fanBodies.insert(key, built);
                         }
                         copyMoved(*cached);
+                        if (tracking)
+                            buildSpectator(fans, feet, facing, seed, 0.0, 0.0, detail, FanPart::Pupils, ridersFrom, yourHead);
                         if (!still)
                             buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::Arms);
                     }
