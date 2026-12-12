@@ -25,8 +25,10 @@ public:
 
     /// Fetch calendar events for the given date range.
     /// GET /athlete/{id}/events?oldest=YYYY-MM-DD&newest=YYYY-MM-DD
+    /// \a ext (e.g. "zwo") adds each workout's file as workout_file_base64.
     static QNetworkReply* getEvents(const QString &athleteId, const QString &apiKey,
-                                    const QDate &startDate, const QDate &endDate);
+                                    const QDate &startDate, const QDate &endDate,
+                                    const QString &ext = QString());
 
     /// Fetch the athlete's workout library.
     /// GET /athlete/{id}/workouts

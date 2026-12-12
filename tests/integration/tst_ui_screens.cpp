@@ -1,3 +1,4 @@
+#include <cmath>
 /*
  * tst_ui_screens.cpp
  *
@@ -215,6 +216,71 @@ private slots:
     // The calendar: a week of day boxes with cards; a planned workout's card
     // is picked with a click and loaded with a double-click; ridden cards and
     // other events can't be picked. Saved as a picture of each view.
+    void calendarGrid_cardsShowTheWorkoutGraph()
+    {
+        const QDate monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());
+        auto step = [](int minutes, Interval::StepType type, double start, double end) {
+            return Interval(QTime(0, minutes, 0), QString(), type, start, end, 10, -1, Interval::NONE, -1, -1, 5,
+                            Interval::NONE, -1, -1, 0, false, 0, 0, 0);
+        };
+        QList<Interval> steps;
+        steps << step(10, Interval::PROGRESSIVE, 0.5, 0.75);
+        for (int rep = 0; rep < 4; ++rep)
+            steps << step(4, Interval::FLAT, 1.1, 1.1) << step(3, Interval::FLAT, 0.55, 0.55);
+        steps << step(8, Interval::FLAT, 0.5, 0.5);
+        const Workout plan(QString(), Workout::USER_MADE, steps, QStringLiteral("VO2 4x4"), QString(), QString(),
+                           QString(), Workout::T_INTERVAL);
+        QVector<CalendarGrid::Entry> entries;
+        CalendarGrid::Entry ridden;
+        ridden.date = monday;
+        ridden.name = QStringLiteral("Morning ride");
+        ridden.type = QStringLiteral("Ridden");
+        ridden.durationSec = 3600;
+        ridden.ridden = true;
+        for (int bar = 0; bar < 96; ++bar)
+            ridden.ridePowerFtp << static_cast<float>(0.6 + 0.35 * std::sin(bar / 6.0) + (bar % 17 == 0 ? 0.5 : 0.0));
+        entries << ridden;
+        CalendarGrid::Entry planned;
+        planned.date = monday.addDays(2);
+        planned.name = plan.getName();
+        planned.type = QStringLiteral("Ride");
+        planned.durationSec = 3600;
+        planned.eventId = QStringLiteral("42");
+        planned.plan = plan;
+        entries << planned;
+        CalendarGrid::Entry plain = planned;
+        plain.date = monday.addDays(3);
+        plain.plan.reset();
+        plain.eventId = QStringLiteral("43");
+        entries << plain;
+
+        CalendarGrid grid;
+        grid.resize(1120, 420);
+        grid.setRange(monday, 1);
+        grid.setEntries(entries);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        const QImage week = grid.grab().toImage();
+        if (const QByteArray out = qgetenv("MT_CALENDAR_SHOT"); !out.isEmpty())
+            week.save(QString::fromLocal8Bit(out) + QStringLiteral("-week.png"));
+        // A card with a graph is taller: below the plain card's foot the day is empty, the graph card is not.
+        const int cardFoot = 26 + 24 + 46 + 6;
+        auto filled = [&](int day, int y) { return week.pixelColor(day * grid.width() / 7 + 60, y) != week.pixelColor(day * grid.width() / 7 + 60, 400); };
+        QVERIFY(filled(2, cardFoot + 20));
+        QVERIFY(filled(0, cardFoot + 20));
+        QVERIFY(!filled(3, cardFoot + 20));
+        // A double-click on the graph opens the planned workout as on its name.
+        QSignalSpy opened(&grid, &CalendarGrid::activated);
+        QTest::mouseDClick(&grid, Qt::LeftButton, {}, QPoint(2 * grid.width() / 7 + 60, cardFoot + 20));
+        QCOMPARE(opened.size(), 1);
+
+        grid.setRange(monday, 5, monday);
+        grid.resize(1120, 640);
+        QTest::qWait(50);
+        if (const QByteArray out = qgetenv("MT_CALENDAR_SHOT"); !out.isEmpty())
+            grid.grab().save(QString::fromLocal8Bit(out) + QStringLiteral("-month.png"));
+    }
+
     void calendarGrid_weekAndMonthCardsPickAndOpen()
     {
         const QDate monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());

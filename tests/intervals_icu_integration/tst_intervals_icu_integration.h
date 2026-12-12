@@ -20,6 +20,7 @@ private slots:
     void cleanupTestCase();
     void testGetAthlete();
     void testGetEvents();
+    void testEventsCarryWorkoutZwo();
     void testGetWorkouts();
     void testBadApiKey();
 };
