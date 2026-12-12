@@ -87,6 +87,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+#include "live_service.h"
 #include "app_settings.h"
 #include "setting_keys.h"
 #include <QJsonObject>
@@ -874,6 +875,7 @@ private slots:
 
             saveScreenshot(window, screenshotName, m_outDir);
 
+            MT_SKIP_IF_SERVICE_DOWN(httpStatus);
             QVERIFY2(httpStatus == 200,
                      qPrintable(QString("Expected HTTP 200, got %1").arg(httpStatus)));
             QVERIFY2(!name.isEmpty(),
