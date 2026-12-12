@@ -58,7 +58,6 @@ public slots:
     void addWorkout(const Workout&);
     void overwriteWorkout(const Workout&);
     void updateTableViewMetrics();
-    void filterChanged(const QString& field, const QString& value);
     void filterChangedWorkoutType(bool includedWorkout);
 
     void setFilterPlanName(const QString& name);
@@ -113,10 +112,12 @@ private:
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
     class QPushButton *m_startWorkout = nullptr;
-    QString nameFilter;
-    QString planFilter;
-    QString creatorFilter;
+    /// Show the match count, the empty-list hint and Reset only while a filter is on.
+    void updateFilterState();
+    QString searchFilter;
     int typeFilter;
+    QLabel *m_matchCount = nullptr;
+    QLabel *m_noMatch = nullptr;
 
 
     Ui::Main_WorkoutPage *ui;

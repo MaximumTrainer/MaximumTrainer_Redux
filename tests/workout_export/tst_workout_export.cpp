@@ -113,6 +113,45 @@ private slots:
         QCOMPARE(proxy.index(0, 0).data().toString(), QStringLiteral("Long Endurance"));
     }
 
+    void listSearch_everyWordInAnyField()
+    {
+        QStandardItemModel source(0, 4);
+        auto add = [&source](const char *name, const char *plan, const char *creator, const char *description) {
+            const Workout workout(QString(), Workout::INCLUDED_WORKOUT, {power(30, "Steady", Interval::FLAT, 0.6, 0.6, 10)},
+                                  QString::fromUtf8(name), QString::fromUtf8(creator), QString::fromUtf8(description),
+                                  QString::fromUtf8(plan), Workout::T_ENDURANCE);
+            QList<QStandardItem *> row;
+            row << new QStandardItem(workout.getName()) << new QStandardItem(workout.getPlan())
+                << new QStandardItem(workout.getCreatedBy()) << new QStandardItem(workout.getTypeToString());
+            row.at(2)->setData(QVariant::fromValue(workout), Qt::UserRole);
+            source.appendRow(row);
+        };
+        add("Over-Unders", "FTP Builder", "Coach Léa", "Threshold blocks with surges");
+        add("Base Miles", "Base Build", "CI", "Long steady aerobic ride");
+        SortFilterProxyModel proxy;
+        proxy.setSourceModel(&source);
+        proxy.addFilterColumn(3);
+
+        auto names = [&proxy] {
+            QStringList shown;
+            for (int row = 0; row < proxy.rowCount(); ++row)
+                shown << proxy.index(row, 0).data().toString();
+            return shown;
+        };
+        proxy.setSearchText(QStringLiteral("ftp"));
+        QCOMPARE(names(), QStringList{QStringLiteral("Over-Unders")});
+        proxy.setSearchText(QStringLiteral("lea"));  // creator, accents ignored
+        QCOMPARE(names(), QStringList{QStringLiteral("Over-Unders")});
+        proxy.setSearchText(QStringLiteral("AEROBIC"));  // description
+        QCOMPARE(names(), QStringList{QStringLiteral("Base Miles")});
+        proxy.setSearchText(QStringLiteral("base endurance"));  // plan + type
+        QCOMPARE(names(), QStringList{QStringLiteral("Base Miles")});
+        proxy.setSearchText(QStringLiteral("base surges"));
+        QVERIFY(names().isEmpty());
+        proxy.setSearchText(QStringLiteral("  "));
+        QCOMPARE(proxy.rowCount(), 2);
+    }
+
     void steps_flatRampAndIntensity()
     {
         const auto steps = FitWorkoutWriter::buildSteps(sample(), 200, 170);
