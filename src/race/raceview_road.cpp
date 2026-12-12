@@ -2561,21 +2561,26 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     // Near where the verge ends over lower ground, its edge is drawn between
     // slices: there take the ground under it.
     constexpr double kVergeEdgeMarginM = 0.75;
-    auto lowestUnderFoot = [&](double distance, int side, const QPointF &map, double lateral, double footM) {
-        const QPointF along = heading(std::clamp(distance, firstDistance, lastDistance));
+    auto lowestUnderFoot = [&](double distance, int side, const QPointF &map, double footM) {
+        const double atM = std::clamp(distance, firstDistance, lastDistance);
+        const QPointF along = heading(atM);
         const QPointF right(along.y(), -along.x());
-        const double roadM = course.elevationAt(std::clamp(distance, firstDistance, lastDistance));
+        const QPointF centre = project(atM);
         double lowestM = 1e9;
         for (const QPointF &step : kAround) {
-                const QPointF offset = step * footM;
-                const double outM = (lateral + QPointF::dotProduct(offset, right)) * side - kRoadHalfWidthM;
+                const QPointF foot = map + step * footM;
+                const QPointF offset = foot - centre;
+                // The verge as drawn where the foot reaches, not where the
+                // middle is: its bank and reach change along the road.
+                const double reachedM = std::clamp(atM + QPointF::dotProduct(offset, along), firstDistance, lastDistance);
+                const double outM = QPointF::dotProduct(offset, right) * side - kRoadHalfWidthM;
                 // The ground right there; over it, the verge's bank where one is drawn.
-                double underM = land->heightAt(map + offset);
+                double underM = land->heightAt(foot);
                 if (outM <= 0.0) {
-                    underM = roadM;
-                } else if (kRoadHalfWidthM + outM <= drawnVergeReachM(distance, side) - kVergeEdgeMarginM) {
-                    const double bankM = drawnBeside(distance, side, outM);
-                    if (bankM > land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM))) + 1e-3)
+                    underM = course.elevationAt(reachedM);
+                } else if (kRoadHalfWidthM + outM <= drawnVergeReachM(reachedM, side) - kVergeEdgeMarginM) {
+                    const double bankM = drawnBeside(reachedM, side, outM);
+                    if (bankM > land->heightAt(mapPoint(reachedM, side * (kRoadHalfWidthM + outM))) + 1e-3)
                         underM = std::max(underM, bankM);
                 }
                 lowestM = std::min(lowestM, underM);
@@ -2857,7 +2862,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 constexpr double kPoleFootM = 0.2;
                 m_gpuProps.append({static_cast<float>(postMap.x()), static_cast<float>(postMap.y()),
-                                   static_cast<float>(lowestUnderFoot(distance, side, postMap, side * (kRoadHalfWidthM + outM), kPoleFootM)),
+                                   static_cast<float>(lowestUnderFoot(distance, side, postMap, kPoleFootM)),
                                    15.0f});
                 continue;
             }
@@ -2972,8 +2977,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             constexpr double kStoneFootM = 0.4;
             constexpr double kFoldM = 0.12;
             if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM
-                || groundM - std::min(lowestUnderFoot(distance, side, stoneMap, lateral, kStoneFootM / 2.0),
-                                      lowestUnderFoot(distance, side, stoneMap, lateral, kStoneFootM)) - steepness * kStoneFootM > kFoldM
+                || groundM - std::min(lowestUnderFoot(distance, side, stoneMap, kStoneFootM / 2.0),
+                                      lowestUnderFoot(distance, side, stoneMap, kStoneFootM)) - steepness * kStoneFootM > kFoldM
                 || nearSignPosts(onFirstLap(distance, stoneMap))
                 || (onVerge && nearOtherLeg(onFirstLap(distance, stoneMap), std::fmod(distance, lapLength), kRoadHalfWidthM + kVergeBankMaxM,
                                             course.elevationAt(std::clamp(distance, firstDistance, lastDistance)))))
@@ -3017,8 +3022,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             constexpr double kStoneFootM = 0.4;
             constexpr double kFoldM = 0.12;
             if (steepestNear(*land, stoneMap) > kSteepestScree || std::abs(groundM - land->heightAt(stoneMap)) > kVergeOffGroundM
-                || groundM - std::min(lowestUnderFoot(distance, side, stoneMap, lateral, kStoneFootM / 2.0),
-                                      lowestUnderFoot(distance, side, stoneMap, lateral, kStoneFootM)) - steepness * kStoneFootM > kFoldM
+                || groundM - std::min(lowestUnderFoot(distance, side, stoneMap, kStoneFootM / 2.0),
+                                      lowestUnderFoot(distance, side, stoneMap, kStoneFootM)) - steepness * kStoneFootM > kFoldM
                 || nearSignPosts(onFirstLap(distance, stoneMap))
                 || (onVerge && nearOtherLeg(onFirstLap(distance, stoneMap), std::fmod(distance, lapLength), kRoadHalfWidthM + kVergeBankMaxM,
                                             course.elevationAt(std::clamp(distance, firstDistance, lastDistance)))))
@@ -3412,13 +3417,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kTuftFootM = 0.3;    // the foot itself
                 constexpr double kTuftReachM = 0.6;   // the blades' reach, widened with distance
                 constexpr double kDeepestSinkM = 0.2;
-                const double lowestM = std::min(elevationM, lowestUnderFoot(distance, side, tuftMap, lateral, kTuftFootM));
+                const double lowestM = std::min(elevationM, lowestUnderFoot(distance, side, tuftMap, kTuftFootM));
                 // Down an even slope the blades lie along it; only where the
                 // ground falls away more than that is it a fold they hang over.
                 const QPointF slope = groundSlope(*land, tuftMap);
                 const double evenDropM = std::max(bankSlope, std::hypot(slope.x(), slope.y())) * kTuftReachM;
                 if (elevationM - lowestM > kDeepestSinkM
-                    || elevationM - lowestUnderFoot(distance, side, tuftMap, lateral, kTuftReachM) - evenDropM > kDeepestSinkM)
+                    || elevationM - lowestUnderFoot(distance, side, tuftMap, kTuftReachM) - evenDropM > kDeepestSinkM)
                     continue;
                 m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                    static_cast<float>(lowestM),

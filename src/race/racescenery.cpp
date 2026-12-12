@@ -22,6 +22,19 @@ QByteArray unpack(const QJsonValue &value)
     return qUncompress(QByteArray::fromBase64(value.toString().toLatin1()));
 }
 
+// How much ground a landmark drawn in full keeps clear around it, as its
+// map building did; none for steeples, signs and the far-off ones.
+double landmarkClearM(const QString &kind)
+{
+    static const QHash<QString, double> kClearM{
+        {QStringLiteral("chalet"), 30.0},      {QStringLiteral("dome"), 45.0},     {QStringLiteral("chapel"), 22.0},
+        {QStringLiteral("windmill"), 14.0},    {QStringLiteral("memorial"), 3.0},  {QStringLiteral("lighthouse"), 14.0},
+        {QStringLiteral("watchtower"), 12.0},  {QStringLiteral("villa"), 14.0},    {QStringLiteral("mountainchurch"), 13.0},
+        {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
+    };
+    return kClearM.value(kind, 0.0);
+}
+
 } // namespace
 
 std::optional<Surroundings::Grid> Surroundings::readGrid(const QJsonObject &object)
@@ -120,6 +133,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         landmark.elevationM = object.value(QStringLiteral("elevation")).toInt();
         landmark.text = object.value(QStringLiteral("text")).toString();
         landmark.baseM = result.heightAt(landmark.position);
+        landmark.clearM = landmarkClearM(landmark.kind);
         result.m_landmarks.append(landmark);
     }
     const QJsonObject road = scenery.value(QStringLiteral("road")).toObject();
@@ -228,20 +242,9 @@ bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
 {
     // A landmark drawn in full keeps the ground around it clear, as its map
     // building did.
-    for (const Landmark &landmark : m_landmarks) {
-        const double clearM = landmark.kind == QLatin1String("chalet") ? 30.0
-            : landmark.kind == QLatin1String("dome")                    ? 45.0
-            : landmark.kind == QLatin1String("chapel")                  ? 22.0
-            : landmark.kind == QLatin1String("windmill")                ? 14.0
-            : landmark.kind == QLatin1String("memorial")                ? 3.0
-            : landmark.kind == QLatin1String("lighthouse")              ? 14.0
-            : landmark.kind == QLatin1String("watchtower")              ? 12.0
-            : landmark.kind == QLatin1String("villa")                   ? 14.0
-            : landmark.kind == QLatin1String("cathedral")               ? 26.0
-                                                                       : 0.0;
-        if (clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < clearM + marginM)
+    for (const Landmark &landmark : m_landmarks)
+        if (landmark.clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < landmark.clearM + marginM)
             return true;
-    }
     for (int x = cellOf(mapMetres.x() - marginM); x <= cellOf(mapMetres.x() + marginM); ++x)
         for (int y = cellOf(mapMetres.y() - marginM); y <= cellOf(mapMetres.y() + marginM); ++y) {
             const auto cell = m_buildingCells.constFind(cellKey(x, y));

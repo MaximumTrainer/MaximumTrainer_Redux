@@ -211,6 +211,9 @@ COURSES = {
         "landmarks": [
             # Notre-Dame des Neiges, above the last kilometre; it stands in for its map building.
             {"kind": "chapel", "lat": 45.08961, "lon": 6.06878, "height": 27, "replaces": 1},
+            # The parish churches on the climb: Saint-Pierre at La Garde, Saint-Ferreol at Huez.
+            {"kind": "whitechurch", "lat": 45.067039, "lon": 6.044183, "height": 22, "replaces": 6},
+            {"kind": "mountainchurch", "lat": 45.077434, "lon": 6.053252, "height": 24, "replaces": 6},
         ],
     },
     "milan-sanremo": {

@@ -751,6 +751,65 @@ void shutteredWindow(Builder &shapes, const QVector3D &centre, float width, floa
         shapes.box(centre + QVector3D(side * (width * 0.5f + 0.28f), -height / 2.0f, 0.02f), {0.5f, height, 0.06f}, shutter);
 }
 
+// The Oisans parish churches on the Alpe d'Huez road (Saint-Pierre at La
+// Garde, Saint-Ferreol at Huez): a gabled nave, its front (+z) with a round
+// window and a slate porch, and the stone tower at its corner with paired
+// arched belfry openings under a tall stone spire ringed by four pinnacles.
+// \a rendered gives the nave La Garde's white render instead of bare stone.
+void mountainChurch(Builder &shapes, float heightM, bool rendered)
+{
+    const QColor stone(0xb6, 0x98, 0x6c);
+    const QColor spireStone(0x8a, 0x7e, 0x70);
+    const QColor render(0xec, 0xe8, 0xdc);
+    const QColor slate(0x46, 0x4a, 0x52);
+    const QColor wood(0x6a, 0x46, 0x2a);
+    const QColor dark(0x2e, 0x2a, 0x26);
+    const QColor nave = rendered ? render : stone;
+    constexpr float kWidth = 9.0f;
+    constexpr float kLength = 17.0f;
+    constexpr float kWallM = 7.0f;
+    block(shapes, 0, 0, kWidth, kLength, 0, kWallM, nave);
+    shapes.gable({0, kWallM, 0}, kLength + 0.6f, kWidth + 0.8f, 4.2f, slate, static_cast<float>(M_PI) / 2.0f);
+    // The front gable's wall, its eaves board, round window and porch.
+    const float front = kLength / 2.0f;
+    shapes.gable({0, kWallM, front - 0.4f}, kWidth, 0.8f, 4.0f, nave);
+    if (rendered)
+        shapes.gable({0, kWallM - 0.05f, front + 0.28f}, kWidth + 0.8f, 0.12f, 4.3f, wood);
+    shapes.tube({0, kWallM + 1.3f, front - 0.02f}, {0, kWallM + 1.3f, front + 0.06f}, 0.75f, 0.75f, rendered ? stone : spireStone, 14);
+    shapes.tube({0, kWallM + 1.3f, front + 0.06f}, {0, kWallM + 1.3f, front + 0.09f}, 0.5f, 0.5f, dark, 14);
+    shapes.box({0, 0, front + 0.03f}, {1.8f, 2.8f, 0.06f}, wood);
+    shapes.box({0, 3.3f, front + 0.9f}, {3.2f, 0.2f, 1.8f}, slate);
+    shapes.gable({0, 3.5f, front + 0.9f}, 3.2f, 1.8f, 0.9f, slate);
+    for (int window = 0; window < 3; ++window)
+        for (const float side : {-1.0f, 1.0f})
+            shapes.box({side * (kWidth / 2.0f + 0.03f), 2.6f, -4.5f + 4.5f * static_cast<float>(window)}, {0.06f, 2.4f, 0.8f}, dark);
+    shapes.tube({0, kWallM + 4.2f, front}, {0, kWallM + 5.6f, front}, 0.06f, 0.06f, QColor(0xe8, 0xe4, 0xd8), 4);
+    shapes.box({0, kWallM + 5.0f, front}, {0.7f, 0.08f, 0.08f}, QColor(0xe8, 0xe4, 0xd8));
+    // The tower at the front corner.
+    constexpr float kTowerM = 5.2f;
+    const QVector3D foot(-kWidth / 2.0f - kTowerM / 2.0f + 0.6f, 0, front - kTowerM / 2.0f - 0.4f);
+    const float towerTop = heightM * 0.5f;
+    shapes.box(foot - QVector3D(0, kFootingM, 0), {kTowerM, towerTop + kFootingM, kTowerM}, stone);
+    shapes.box(foot + QVector3D(0, towerTop - 0.3f, 0), {kTowerM + 0.3f, 0.3f, kTowerM + 0.3f}, spireStone);
+    for (int side = 0; side < 4; ++side) {
+        const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
+        const QVector3D out(std::sin(angle), 0, std::cos(angle));
+        const QVector3D across(std::cos(angle), 0, -std::sin(angle));
+        for (const float pair : {-0.75f, 0.75f}) {
+            const QVector3D at = foot + out * (kTowerM / 2.0f + 0.02f) + across * pair + QVector3D(0, towerTop - 3.6f, 0);
+            shapes.box(at, {0.95f, 2.2f, 0.1f}, dark, angle);
+            shapes.tube(at + QVector3D(0, 2.2f, 0) - out * 0.05f, at + QVector3D(0, 2.2f, 0) + out * 0.05f, 0.475f, 0.475f, dark, 10);
+        }
+    }
+    const float spireTop = heightM - 1.4f;
+    shapes.pyramid(foot + QVector3D(0, towerTop, 0), kTowerM - 0.4f, kTowerM - 0.4f, spireTop - towerTop, spireStone);
+    for (const float x : {-1.0f, 1.0f})
+        for (const float z : {-1.0f, 1.0f})
+            shapes.pyramid(foot + QVector3D(x * (kTowerM / 2.0f - 0.35f), towerTop, z * (kTowerM / 2.0f - 0.35f)), 0.7f, 0.7f, 1.8f, spireStone);
+    shapes.tube(foot + QVector3D(0, spireTop - 0.2f, 0), foot + QVector3D(0, heightM, 0), 0.05f, 0.05f, dark, 4);
+    shapes.box(foot + QVector3D(0, heightM - 0.5f, 0), {0.6f, 0.06f, 0.06f}, dark);
+}
+
 // Villa Nobel in Sanremo, where Alfred Nobel lived: three pale yellow floors
 // over an arcaded ground floor, ochre shutters, a balcony across the middle,
 // a grey slate mansard with a pedimented dormer and chimneys. Its front (+z)
@@ -944,6 +1003,10 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         lighthouse(shapes, height);
     else if (kind == QLatin1String("watchtower"))
         watchtower(shapes, height);
+    else if (kind == QLatin1String("mountainchurch"))
+        mountainChurch(shapes, height, false);
+    else if (kind == QLatin1String("whitechurch"))
+        mountainChurch(shapes, height, true);
     else if (kind == QLatin1String("villa"))
         villa(shapes, height);
     else if (kind == QLatin1String("cathedral"))
