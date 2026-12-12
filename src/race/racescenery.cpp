@@ -234,6 +234,8 @@ bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
             : landmark.kind == QLatin1String("chapel")                  ? 22.0
             : landmark.kind == QLatin1String("windmill")                ? 14.0
             : landmark.kind == QLatin1String("memorial")                ? 3.0
+            : landmark.kind == QLatin1String("lighthouse")              ? 14.0
+            : landmark.kind == QLatin1String("watchtower")              ? 12.0
                                                                        : 0.0;
         if (clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < clearM + marginM)
             return true;

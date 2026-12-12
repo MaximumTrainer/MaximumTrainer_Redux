@@ -628,6 +628,120 @@ void memorial(Builder &shapes)
     shapes.box({0.95f, 0.28f, 0.95f}, {0.24f, 0.13f, 0.2f}, QColor(0xdc, 0xd8, 0xce), -0.3f);
 }
 
+// A block whose walls lean in: \a bottomWidth x \a bottomDepth at \a bottom,
+// \a topWidth x \a topDepth at \a top, centred on (x, z).
+void batteredBlock(Builder &shapes, float x, float z, float bottomWidth, float bottomDepth, float topWidth, float topDepth,
+                   float bottom, float top, const QColor &colour)
+{
+    auto at = [&](float sx, float sy, float sz) {
+        const float width = sy > 0.0f ? topWidth : bottomWidth;
+        const float depth = sy > 0.0f ? topDepth : bottomDepth;
+        return QVector3D(x + sx * width / 2.0f, sy > 0.0f ? top : bottom, z + sz * depth / 2.0f);
+    };
+    const QVector3D corners[8] = {at(-1, 0, -1), at(1, 0, -1), at(1, 0, 1), at(-1, 0, 1),
+                                  at(-1, 1, -1), at(1, 1, -1), at(1, 1, 1), at(-1, 1, 1)};
+    const int faces[6][4] = {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}, {3, 2, 1, 0}};
+    for (const auto &face : faces) {
+        shapes.flatTriangle(corners[face[0]], corners[face[2]], corners[face[1]], colour);
+        shapes.flatTriangle(corners[face[0]], corners[face[3]], corners[face[2]], colour);
+    }
+}
+
+// The lighthouse on Capo dell'Arma, before Sanremo: a white round tower with
+// a cornice and a railed gallery, the dark lantern with its silver cap, and
+// the keeper's flat-roofed house beside it, white with a dark grey band and
+// green shutters, all on a stone wall. Its face (+z) to the road.
+void lighthouse(Builder &shapes, float heightM)
+{
+    const QColor white(0xf2, 0xf0, 0xea);
+    const QColor band(0x44, 0x47, 0x4a);
+    const QColor stone(0xae, 0xa0, 0x80);
+    const QColor mortar(0x8c, 0x80, 0x66);
+    const QColor green(0x2e, 0x7a, 0x4a);
+    const QColor iron(0x26, 0x2c, 0x2a);
+    const QColor glass(0x4a, 0x6a, 0x66);
+    const QColor silver(0xbc, 0xc0, 0xc4);
+    constexpr float kWallM = 2.4f;
+    // The cape falls steeply: the wall reaches well down the slope.
+    constexpr float kWallFootM = 14.0f;
+    shapes.box({0, -kWallFootM, 0}, {24.0f, kWallM + kWallFootM, 18.0f}, stone);
+    // Coursed stone: mortar lines down the wall, to where a slope may show it, and a coping on top.
+    constexpr float kCourseM = 0.55f;
+    const auto courses = static_cast<int>((kWallM + kWallFootM) / kCourseM);
+    for (int course = 1; course < courses; ++course)
+        shapes.box({0, kWallM - kCourseM * static_cast<float>(course), 0}, {24.06f, 0.06f, 18.06f}, mortar);
+    shapes.box({0, kWallM - 0.05f, 0}, {24.3f, 0.18f, 18.3f}, QColor(0xc4, 0xb8, 0x9a));
+    for (int planter = 0; planter < 9; ++planter)   // the green planters along the wall's top
+        shapes.box({-10.0f + 2.5f * static_cast<float>(planter), kWallM, 8.9f}, {0.9f, 0.4f, 0.4f}, green);
+    // The keeper's house, behind and left of the tower.
+    const QVector3D house(-3.5f, kWallM, -2.0f);
+    shapes.box(house, {13.0f, 7.4f, 11.0f}, white);
+    shapes.box(house + QVector3D(0, 3.0f, 0), {13.1f, 1.9f, 11.1f}, band);
+    shapes.box(house + QVector3D(0, 7.4f, 0), {13.4f, 0.3f, 11.4f}, white);
+    for (const float x : {-4.6f, -1.6f, 1.4f})
+        for (const float y : {1.2f, 5.3f}) {
+            shapes.box(house + QVector3D(x, y, 5.52f), {0.8f, 1.3f, 0.06f}, QColor(0x3a, 0x40, 0x44));
+            shapes.box(house + QVector3D(x - 0.62f, y, 5.55f), {0.42f, 1.3f, 0.05f}, green);
+        }
+    // The tower.
+    const float shaftTop = kWallM + heightM * 0.62f;
+    const QVector3D foot(3.2f, kWallM, 2.6f);
+    shapes.tube(foot, foot + QVector3D(0, shaftTop - kWallM, 0), 2.35f, 2.15f, white, 20);
+    const QVector3D top = foot + QVector3D(0, shaftTop - kWallM, 0);
+    shapes.tube(top - QVector3D(0, 0.7f, 0), top, 2.2f, 2.95f, white, 20);   // the cornice flares out
+    shapes.tube(top, top + QVector3D(0, 0.35f, 0), 2.95f, 2.95f, white, 20);
+    // The white lantern base with its railing round the gallery.
+    const QVector3D gallery = top + QVector3D(0, 0.35f, 0);
+    shapes.tube(gallery, gallery + QVector3D(0, 2.0f, 0), 1.75f, 1.75f, white, 16);
+    for (int post = 0; post < 16; ++post) {
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(post) / 16.0f;
+        shapes.box(gallery + QVector3D(2.75f * std::cos(around), 0, 2.75f * std::sin(around)), {0.07f, 1.0f, 0.07f}, iron);
+    }
+    shapes.tube(gallery + QVector3D(0, 1.0f, 0), gallery + QVector3D(0, 1.07f, 0), 2.8f, 2.8f, iron, 20);
+    // The lantern: dark iron, glass all round, a second little gallery, the cap.
+    const QVector3D lantern = gallery + QVector3D(0, 2.0f, 0);
+    shapes.tube(lantern, lantern + QVector3D(0, 0.25f, 0), 1.95f, 1.95f, iron, 16);
+    shapes.tube(lantern + QVector3D(0, 0.25f, 0), lantern + QVector3D(0, 0.55f, 0), 1.25f, 1.25f, iron, 12);
+    shapes.tube(lantern + QVector3D(0, 0.55f, 0), lantern + QVector3D(0, 2.2f, 0), 1.2f, 1.2f, glass, 12);
+    for (int bar = 0; bar < 6; ++bar) {
+        const float around = 2.0f * static_cast<float>(M_PI) * static_cast<float>(bar) / 6.0f;
+        shapes.box(lantern + QVector3D(1.22f * std::cos(around), 0.55f, 1.22f * std::sin(around)), {0.1f, 1.65f, 0.1f}, iron);
+    }
+    shapes.tube(lantern + QVector3D(0, 2.2f, 0), lantern + QVector3D(0, 2.45f, 0), 1.45f, 1.45f, iron, 12);
+    shapes.dome(lantern + QVector3D(0, 2.45f, 0), {1.4f, 1.1f, 1.4f}, silver, 4, 14);
+    shapes.ball(lantern + QVector3D(0, 3.6f, 0), {0.28f, 0.22f, 0.28f}, silver, 3, 8);
+    shapes.tube(lantern + QVector3D(0, 3.6f, 0), lantern + QVector3D(0, 5.0f, 0), 0.04f, 0.03f, iron, 4);
+}
+
+// The Torre dell'Arma, a sixteenth-century watchtower on the point at Arma di
+// Taggia: rough stone, the walls leaning in up to a string course, a taller
+// block at one end, a few small windows. Its long face (+z) to the road.
+void watchtower(Builder &shapes, float heightM)
+{
+    const QColor stone(0xa6, 0x9b, 0x85);
+    const QColor weathered(0x8f, 0x86, 0x72);
+    const QColor slot(0x3a, 0x34, 0x2c);
+    constexpr float kWidth = 18.0f;
+    constexpr float kDepth = 14.0f;
+    constexpr float kBatter = 1.6f;
+    const float course = heightM * 0.36f;
+    batteredBlock(shapes, 0, 0, kWidth, kDepth, kWidth - kBatter, kDepth - kBatter, -kFootingM, course, stone);
+    shapes.box({0, course, 0}, {kWidth - kBatter + 0.5f, 0.35f, kDepth - kBatter + 0.5f}, weathered);
+    const float main = heightM * 0.78f;
+    shapes.box({0, course, 0}, {kWidth - kBatter, main - course, kDepth - kBatter}, stone);
+    // The taller block at the west end, darker with weather.
+    const float tallX = -(kWidth - kBatter) / 2.0f + 3.2f;
+    shapes.box({tallX, main, 0}, {6.4f, heightM - main, kDepth - kBatter}, weathered);
+    shapes.box({tallX, main, 0}, {6.45f, 0.4f, kDepth - kBatter + 0.05f}, stone);
+    // Small windows and loopholes.
+    const float face = (kDepth - kBatter) / 2.0f + 0.02f;
+    for (const float x : {-2.0f, 4.5f})
+        shapes.box({x, main - 2.6f, face}, {0.7f, 1.1f, 0.06f}, slot);
+    shapes.box({tallX, heightM - 2.0f, face}, {0.5f, 0.9f, 0.06f}, slot);
+    for (const float x : {-5.5f, 0.5f, 6.0f})
+        shapes.box({x, course - 1.6f, face + kBatter * 0.12f}, {0.25f, 0.8f, 0.06f}, slot);
+}
+
 void castle(Builder &shapes, float heightM)
 {
     const QColor stone(0x9a, 0x92, 0x84);
@@ -679,6 +793,10 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         castle(shapes, height);
     else if (kind == QLatin1String("memorial"))
         memorial(shapes);
+    else if (kind == QLatin1String("lighthouse"))
+        lighthouse(shapes, height);
+    else if (kind == QLatin1String("watchtower"))
+        watchtower(shapes, height);
     return shapes.vertices;
 }
 
