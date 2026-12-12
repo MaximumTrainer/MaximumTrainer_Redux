@@ -198,6 +198,7 @@ private slots:
     void climbSplits_timesEachKilometreAgainstYourBest();
     void surroundings_waterLiesLevelOnEveryCourse_data();
     void surroundings_waterLiesLevelOnEveryCourse();
+    void surroundings_aLakeKeepsItsWater();
     void rowing_boatsKeepTheirLanesWithNoDraft();
 };
 
@@ -1495,6 +1496,21 @@ void TstRace::climbSplits_timesEachKilometreAgainstYourBest()
     }
     // The kilometres add up to the climb's own time.
     QVERIFY2(std::abs(sumSec - race.climbEfforts().constFirst().seconds) < 0.1, qPrintable(QString::number(sumSec)));
+}
+
+// Levelling must not drain a real lake: the elevation data lifts the shores
+// of Central Park's by up to 9 m, yet its arm beside the road is water, and flat.
+void TstRace::surroundings_aLakeKeepsItsWater()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("central-park"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QVERIFY(land);
+    const std::array<QPointF, 5> arm{{{210, 1350}, {190, 1310}, {170, 1270}, {130, 1210}, {90, 1170}}};
+    for (const QPointF &spot : arm) {
+        const QByteArray where = QStringLiteral("%1, %2").arg(spot.x()).arg(spot.y()).toUtf8();
+        QVERIFY2(land->coverAt(spot) == RaceScenery::Cover::Water, where.constData());
+        QVERIFY2(qAbs(land->heightAt(spot) - land->heightAt(arm.back())) < 0.5, where.constData());
+    }
 }
 
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()

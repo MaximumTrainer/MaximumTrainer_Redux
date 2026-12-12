@@ -330,6 +330,9 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
     constexpr double kFallPerTileM = 1.5;        // ...this much along it
     constexpr float kHillside = 0.06f;           // the ground's slope under most of it: a lake's is under 0.055
     constexpr float kOffLevelM = 3.0f;           // on a hillside, ground this far from the water's level is dry
+    constexpr double kLakeFill = 0.2;            // a lake fills this much of the square round it, a river less
+    constexpr float kLakeCoreM = 1.5f;           // and its lowest two fifths lie this level, whatever its shores do
+    constexpr float kLakeShoreM = 9.0f;          // the elevation data smears a lake's bank this far up its shore cells
     constexpr double kSteepestFall = 0.03;       // of a river
     constexpr float kTallestDamM = 3.0f;         // of the bank raised to hold it
     constexpr float kLipM = 0.2f;                // the bank over the water
@@ -409,8 +412,10 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
                 .ground.push_back(ground.at(cell));
         for (auto &[index, tile] : tiles)
             tile.level = levelOf(tile.ground);
+        const bool lake = static_cast<double>(body.size()) >= kLakeFill * extentCells * extentCells
+            && shareOf(0.4) - shareOf(0.05) <= static_cast<double>(kLakeCoreM);
         std::vector<float> level(body.size());
-        if (extentCells <= 2 * tileCells) {
+        if (lake || extentCells <= 2 * tileCells) {
             std::fill(level.begin(), level.end(), levelOf(all));
         } else {
             // Blended between the tiles' middles, each weighing as much water as it holds.
@@ -444,10 +449,11 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
             slopes.push_back(slopeAt(cell));
         const auto middle = slopes.begin() + static_cast<std::ptrdiff_t>(slopes.size() / 2);
         std::nth_element(slopes.begin(), middle, slopes.end());
-        const bool onHillside = *middle > kHillside;
+        const bool onHillside = !lake && *middle > kHillside;
         for (std::size_t index = 0; index < body.size(); ++index) {
             const qsizetype cell = body.at(index);
-            if (onHillside && std::abs(ground.at(cell) - level.at(index)) > kOffLevelM)
+            const float offLevelM = std::abs(ground.at(cell) - level.at(index));
+            if ((onHillside && offLevelM > kOffLevelM) || (lake && offLevelM > kLakeShoreM))
                 dry.append(cell);
             heights[cell] = level.at(index);
         }
