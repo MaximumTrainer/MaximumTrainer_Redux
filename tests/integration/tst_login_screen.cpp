@@ -85,6 +85,7 @@
 #include <QNetworkRequest>
 #include <QJsonDocument>
 #include <QSettings>
+#include <QTemporaryDir>
 
 #include "app_settings.h"
 #include "setting_keys.h"
@@ -765,26 +766,24 @@ private slots:
     }
 
     // The athlete's sex on Intervals.icu picks the rider on the courses, until
-    // one is picked in Settings.
+    // one is picked in Settings. (Its own settings file: the live login above
+    // has set the real account's rider in the app's.)
     void testParseAthleteSetsCourseRider()
     {
-        QSettings settings;
-        settings.remove(SettingKeys::Courses::Avatar.pathString());
-        settings.sync();   // the registry on Windows: the parser's own QSettings reads it
-        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "F"})"));
-        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings settings(dir.filePath(QStringLiteral("rider.ini")), QSettings::IniFormat);
+        Util::pickCourseRider(settings, QStringLiteral("F"));
+        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("woman"));
         // Once set, a later login leaves it as it is.
-        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "M"})"));
-        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
+        Util::pickCourseRider(settings, QStringLiteral("M"));
+        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("woman"));
         // No sex given: nothing is chosen for the rider.
         settings.remove(SettingKeys::Courses::Avatar.pathString());
-        settings.sync();   // the registry on Windows: the parser's own QSettings reads it
-        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1"})"));
-        QVERIFY(!QSettings().contains(SettingKeys::Courses::Avatar.pathString()));
-        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "M"})"));
-        QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("man"));
-        settings.remove(SettingKeys::Courses::Avatar.pathString());
-        settings.sync();
+        Util::pickCourseRider(settings, QString());
+        QVERIFY(!settings.contains(SettingKeys::Courses::Avatar.pathString()));
+        Util::pickCourseRider(settings, QStringLiteral("M"));
+        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("man"));
     }
 
 

@@ -649,16 +649,18 @@ void Util::parseJsonIntervalsIcuAthlete(const QString &data)
     if (lthr > 0)
         account->LTHR = lthr;
 
-    // The rider on the courses, until one is picked in Settings.
     QSettings settings;
-    if (!settings.contains(SettingKeys::Courses::Avatar.pathString())) {
-        const QString sex = obj.value(QStringLiteral("sex")).toString();
-        if (sex == QLatin1String("F"))
-            AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("woman"));
-        else if (sex == QLatin1String("M"))
-            AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("man"));
-        settings.sync();   // on Windows (the registry) another QSettings sees it only once synced
-    }
+    pickCourseRider(settings, obj.value(QStringLiteral("sex")).toString());
+}
+
+void Util::pickCourseRider(QSettings &settings, const QString &sex)
+{
+    if (settings.contains(SettingKeys::Courses::Avatar.pathString()))
+        return;
+    if (sex == QLatin1String("F"))
+        AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("woman"));
+    else if (sex == QLatin1String("M"))
+        AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("man"));
 }
 
 
