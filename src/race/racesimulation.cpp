@@ -59,6 +59,8 @@ RaceSimulation::RaceSimulation(RaceCourse course, QString yourName, double yourR
     : m_course(std::move(course)), m_referenceCda(referenceCda)
 {
     m_finishLineM = m_course.totalDistanceM();
+    if (!m_course.isLoop() && !m_course.onWater())
+        m_roadOn = m_course.endless(m_finishLineM);
     Rider you;
     you.name = std::move(yourName);
     you.isYou = true;
@@ -597,7 +599,8 @@ void RaceSimulation::step(double dtSec)
         if (outOfRace(rider) && !rollsPastLine(rider))
             continue;
         const bool pastLine = rider.finishTimeSec.has_value();
-        const double grade = m_course.gradeAt(std::max(0.0, rider.distanceM));
+        const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > total;
+        const double grade = onRoadOn ? m_roadOn->gradeAt(rider.distanceM) : m_course.gradeAt(std::max(0.0, rider.distanceM));
         const bool rival = rider.isRival;
         double watts = rider.isYou ? m_yourPowerW
             : rider.isRemote       ? m_remote.value(index).watts

@@ -65,6 +65,13 @@ double legDistanceM(const RaceCourse &course)
     return course.isUpAndBack() ? course.lapDistanceM() / 2.0 : course.lapDistanceM();
 }
 
+// Where a rider is on a point-to-point road, who may have ridden on past
+// its end, round the turn and back down.
+double alongRoad(const RaceCourse &course, double distanceM)
+{
+    return !course.isLoop() && distanceM > course.totalDistanceM() ? course.placeOnRoad(distanceM).alongM : distanceM;
+}
+
 // The ridden part of the mini map, a new colour each lap.
 QColor lapColour(int lap)
 {
@@ -837,7 +844,7 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     painter.setPen(QPen(QColor(0x12, 0x18, 0x22), 1));
     for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 1; --index) {
         painter.setBrush(kRider);
-        painter.drawEllipse(routePoint(m_race->riders().at(index).distanceM, box, m_projectedBounds, 10.0), 3.0, 3.0);
+        painter.drawEllipse(routePoint(alongRoad(course, m_race->riders().at(index).distanceM), box, m_projectedBounds, 10.0), 3.0, 3.0);
     }
     if (const std::optional<double> ghostAt = m_race->ghostDistanceM()) {
         painter.setPen(QPen(kGhost, 2));
@@ -1801,7 +1808,7 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
 
     for (int index = static_cast<int>(m_race->riders().size()) - 1; index >= 1; --index) {
         const RaceSimulation::Rider &rider = m_race->riders().at(index);
-        const double distance = onShownLeg(rider.distanceM);
+        const double distance = onShownLeg(alongRoad(course, rider.distanceM));
         if (distance < from || distance > to)
             continue;
         painter.setBrush(kRider);

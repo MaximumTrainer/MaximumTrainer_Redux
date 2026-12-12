@@ -4238,7 +4238,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         const Station &near = stations.at(index - 1);
         const Station &far = stations.at(index);
         const double haze = std::abs(far.distance - yourDistance) / kViewDistanceM;
+        // The turning loop past the line is plain asphalt: it laps over
+        // itself, and its edges and lines would cross its own road.
+        const bool turning = course.isUpAndBack()
+            && (course.placeOnRoad(near.distance).turning || course.placeOnRoad(far.distance).turning);
         for (const int side : {-1, 1}) {
+            if (turning)
+                break;
             QColor verge = kGrassNear;
             // The verge takes the ground's own cover and light in the shader
             // (alpha under 253), read at fixed map spots like the terrain's,
@@ -4323,6 +4329,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         // In town a pavement runs along the road, behind a kerb: in 20 m
         // stretches with houses beside them, so it never comes and goes in scraps.
         constexpr double kPavementStretchM = 20.0;
+        if (turning)
+            continue;
         inStretches(kPavementStretchM, [&](const Station &from, const Station &to, double middle) {
             for (const int side : {-1, 1}) {
                 const double pavementM = pavementAt(middle, side);
@@ -5233,12 +5241,31 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
-        const double onRoadM = onThisRoad(rider.distanceM);
+        double onRoadM = onThisRoad(rider.distanceM);
+        // A bot past the line of a point-to-point road rides round the turn
+        // and back down it; once you ride on, the road is up and back, and
+        // whoever is on its other leg comes the other way, on the far side
+        // of the road from you.
+        bool oncoming = false;
+        if (!rider.isYou && !course.isLoop() && rider.distanceM > course.totalDistanceM()) {
+            const RaceCourse::RoadPlace place = course.placeOnRoad(rider.distanceM);
+            if (place.turning)
+                continue;
+            onRoadM = place.alongM;
+            oncoming = place.downward;
+        } else if (!rider.isYou && course.isUpAndBack() && std::abs(onRoadM - yourDistance) > kViewDistanceM) {
+            const RaceCourse::RoadPlace place = course.placeOnRoad(rider.distanceM);
+            onRoadM = onThisRoad(place.downward ? place.alongM : lapM - place.alongM);
+            oncoming = true;
+        }
         if (std::abs(onRoadM - yourDistance) > kViewDistanceM)
             continue;
         const double distance = std::clamp(onRoadM, firstDistance, lastDistance);
-        const QPointF along = smoothHeading(distance);
-        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * m_shownLateralM.at(index);
+        const QPointF roadAlong = smoothHeading(distance);
+        const QPointF along = oncoming ? -roadAlong : roadAlong;
+        const double lateralM = oncoming ? (you.lateralM >= 0.0 ? -1.0 : 1.0) * (lateralOf(kLanes - 1) - 0.5 * (index % 3))
+                                         : m_shownLateralM.at(index);
+        const QPointF ground2d = project(distance) + QPointF(roadAlong.y(), -roadAlong.x()) * lateralM;
         // Each tyre on the road under it: round a hairpin the inside of the
         // road climbs far faster than the line it is measured along.
         const double frontM = height(roadUnder(ground2d + along * kAxleM, distance));
@@ -5347,7 +5374,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QPointF after = smoothHeading(std::min(distance + 6.0, lastDistance));
         const double turnLeft = std::atan2(before.x() * after.y() - before.y() * after.x(),
                                            before.x() * after.x() + before.y() * after.y());
-        const double curvature = turnLeft / 12.0;   // 1/m, positive turning left
+        const double curvature = (oncoming ? -turnLeft : turnLeft) / 12.0;   // 1/m, positive turning left
         double leanRight = -std::clamp(std::atan(rider.speedMps * rider.speedMps * curvature / 9.81), -0.6, 0.6);
         const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(leanRight))
                               + right * static_cast<float>(std::sin(leanRight))).normalized();
@@ -5361,8 +5388,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double nearCamera = std::clamp((groundOnScreen->second - 3.0) / 3.0, 0.0, 1.0);
         if (!rider.isYou && nearCamera <= 0.0)
             continue;
-        const double opacity = rider.isYou ? 1.0 : (gapM(index) < 0.0 ? 0.35 : 1.0) * nearCamera;
-        const bool tagged = !rider.isYou && gapM(index) > 0.0 && gapM(index) <= kNameRangeM;
+        const double opacity = rider.isYou ? 1.0 : (gapM(index) < 0.0 && !oncoming ? 0.35 : 1.0) * nearCamera;
+        const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
+        const bool tagged = !rider.isYou && aheadM > 0.0 && aheadM <= kNameRangeM;
         const QString name = rider.name;
         const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
                                             right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,

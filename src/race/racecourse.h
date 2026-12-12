@@ -88,6 +88,23 @@ public:
     /// loop (to the end and back down), so the road never runs out and the
     /// GPS track stays continuous.
     RaceCourse endless(double minDistanceM) const;
+    /// The turning loop endless() puts past the end of a point-to-point
+    /// road: its length from the line, round, and back to the line.
+    double turnLengthM() const { return m_turnLengthM; }
+    /// That loop on the map (metres east and north of the first point).
+    QVector<QPointF> turnOnMap() const;
+    /// Where a race distance is on a point-to-point road ridden on past its
+    /// end (up, round the turning loop, back down, and up again): how far
+    /// up the road, and which way the rider faces. \a turning while on the
+    /// loop itself (\a alongM is then the end of the road).
+    struct RoadPlace {
+        double alongM = 0.0;
+        bool downward = false;
+        bool turning = false;
+    };
+    /// For a point-to-point road, or one endless() made up and back; on any
+    /// other loop, the distance round the lap, facing on.
+    RoadPlace placeOnRoad(double raceDistanceM) const;
     /// A loop ridden \a laps times (at least one); any other road as it is.
     RaceCourse withLaps(int laps) const;
 
@@ -109,6 +126,8 @@ private:
     /// two points turning 100 degrees or more) into an arc it can follow,
     /// clear of \a walls (map metres, each two points a wall).
     void roundSharpCorners(const QVector<QPointF> &walls);
+    /// The largest turning loop past the end that keeps clear of \a walls.
+    void chooseTurn(const QVector<QPointF> &walls);
 
     QString m_id;
     QString m_name;
@@ -120,6 +139,8 @@ private:
     bool m_upAndBack = false;   // endless() made a point-to-point road a loop
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
+    QVector<QPointF> m_turnShape;   // x right of the way up, y on along it, from the end; back to the end
+    double m_turnLengthM = 0.0;
     QVector<NamedClimb> m_climbs;
     QVector<ClimbName> m_climbNames;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;
