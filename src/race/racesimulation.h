@@ -170,6 +170,9 @@ private:
     const RaceGhost *activeClimbGhost(double *footM, double *startedAtSec) const;
 
     RaceCourse m_course;
+    // A point-to-point road's way on past the line (round the turn and back
+    // down), for the bots that finish before you: they ride on down it.
+    std::optional<RaceCourse> m_roadOn;
     double roadGapM(const Rider &from, const Rider &to) const;
     QVector<Rider> m_riders;          // index 0 is you
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
@@ -197,7 +200,10 @@ private:
     // Out of the race: finished, until everyone rides on past the line.
     bool outOfRace(const Rider &rider) const { return rider.finishTimeSec && !m_rollingOn; }
     // A bot that has finished a loop rides on round it (out of the race) while you are still racing.
-    bool rollsPastLine(const Rider &rider) const { return m_rollingOn || (m_course.isLoop() && !rider.isYou); }
+    bool rollsPastLine(const Rider &rider) const
+    {
+        return m_rollingOn || (!rider.isYou && (m_course.isLoop() || (m_roadOn && !rider.isRemote)));
+    }
     std::optional<RaceGhost> m_bestRide;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
     std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line

@@ -61,6 +61,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
                 for (qsizetype corner = 0; corner < building.footprint.size(); ++corner)
                     walls << building.footprint.at(corner) << building.footprint.at((corner + 1) % building.footprint.size());
         course.roundSharpCorners(walls);
+        course.chooseTurn(walls);
     }
     if (surroundings) {
         // The road on the scenery's map (metres east and north of the first point).
@@ -90,6 +91,11 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             road.append(QPointF((point.longitude - origin.longitude) * lonScale,
                                 (point.latitude - origin.latitude) * kMetresPerDegreeLat));
             roadHeights.append(point.elevationM);
+        }
+        // The turning loop past the end, ridden on after the finish.
+        for (const QPointF &onMap : course.turnOnMap()) {
+            road.append(onMap);
+            roadHeights.append(course.m_points.constLast().elevationM);
         }
         // Its edges too, at the road's height: on a hillside the ground at
         // the uphill edge rose over the asphalt.
@@ -211,14 +217,174 @@ std::optional<RaceCourse> RaceCourse::fromFile(const QString &path)
     return fromJson(file.readAll());
 }
 
+namespace {
+// A teardrop past the end of the road: out along a tangent to a circle
+// \a aheadM on, round it, and back in along the other tangent. Metres, x to
+// the right of the way up, y on along it, from the road's end; turning left,
+// or mirrored to turn right, and swung \a swingDeg to the left (where there
+// is room off to one side).
+QVector<QPointF> teardrop(double radiusM, double aheadM, bool turnLeft, double swingDeg)
+{
+    constexpr double kStepM = 2.0;
+    const double tangent = std::acos(radiusM / aheadM);   // at the centre, between the end and a tangent point
+    const QPointF centre(0.0, aheadM);
+    auto onCircle = [&](double angle) { return centre + QPointF(std::cos(angle), std::sin(angle)) * radiusM; };
+    QVector<QPointF> points;
+    auto lineTo = [&](QPointF from, QPointF to) {   // by value: from may be points.last(), which appending moves
+        const double lengthM = std::hypot(to.x() - from.x(), to.y() - from.y());
+        const int steps = std::max(1, static_cast<int>(std::ceil(lengthM / kStepM)));
+        for (int step = 1; step <= steps; ++step)
+            points.append(from + (to - from) * (static_cast<double>(step) / steps));
+    };
+    const double enter = -M_PI / 2.0 + tangent;
+    const double leave = 3.0 * M_PI / 2.0 - tangent;
+    lineTo(QPointF(), onCircle(enter));
+    const int arcSteps = static_cast<int>(std::ceil((leave - enter) * radiusM / kStepM));
+    for (int step = 1; step <= arcSteps; ++step)
+        points.append(onCircle(enter + (leave - enter) * step / arcSteps));
+    lineTo(points.constLast(), QPointF());
+    const double swing = qDegreesToRadians(swingDeg);
+    for (QPointF &point : points) {
+        if (!turnLeft)
+            point.setX(-point.x());
+        point = QPointF(point.x() * std::cos(swing) - point.y() * std::sin(swing),
+                        point.x() * std::sin(swing) + point.y() * std::cos(swing));
+    }
+    return points;
+}
+
+double segmentDistance(const QPointF &point, const QPointF &from, const QPointF &to)
+{
+    const QPointF along = to - from;
+    const double lengthSquared = along.x() * along.x() + along.y() * along.y();
+    const double t = lengthSquared > 0.0
+        ? std::clamp(((point.x() - from.x()) * along.x() + (point.y() - from.y()) * along.y()) / lengthSquared, 0.0, 1.0)
+        : 0.0;
+    const QPointF nearest = from + along * t;
+    return std::hypot(point.x() - nearest.x(), point.y() - nearest.y());
+}
+} // namespace
+
+void RaceCourse::chooseTurn(const QVector<QPointF> &walls)
+{
+    m_turnShape.clear();
+    m_turnLengthM = 0.0;
+    if (m_loop || m_points.size() < 2)
+        return;
+    constexpr double kClearOfWallsM = 5.6;   // as the mapped road keeps clear of houses
+    struct Size {
+        double radiusM, aheadM;
+    };
+    // A wide sweep where there is room, tighter in a town square; straight
+    // on first, then swung off to one side; a left turn first, as across a
+    // road ridden on the right.
+    constexpr std::array<Size, 3> kSizes{{{6.0, 18.0}, {4.5, 11.0}, {3.0, 7.0}}};
+    constexpr std::array<double, 7> kSwingsDeg{{0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0}};
+    struct Way {
+        bool left;
+        double swingDeg;
+    };
+    QVector<Way> ways;
+    for (const double swingDeg : kSwingsDeg)
+        for (const bool left : {true, false})
+            ways.append({left, swingDeg});
+    // Only the walls the largest loop could come near.
+    m_turnShape = {QPointF()};
+    const QPointF end = turnOnMap().constFirst();
+    const double reachM = kSizes.front().radiusM + kSizes.front().aheadM + kClearOfWallsM;
+    QVector<QPointF> nearWalls;
+    for (qsizetype wall = 0; wall + 1 < walls.size(); wall += 2)
+        if (segmentDistance(end, walls.at(wall), walls.at(wall + 1)) < reachM)
+            nearWalls << walls.at(wall) << walls.at(wall + 1);
+    double mostClearM = -1.0;
+    QVector<QPointF> roomiest;
+    for (const Size &size : kSizes) {
+        for (const Way &way : std::as_const(ways)) {
+            m_turnShape = teardrop(size.radiusM, size.aheadM, way.left, way.swingDeg);
+            double clearM = std::numeric_limits<double>::max();
+            for (const QPointF &point : turnOnMap())
+                for (qsizetype wall = 0; wall + 1 < nearWalls.size(); wall += 2)
+                    clearM = std::min(clearM, segmentDistance(point, nearWalls.at(wall), nearWalls.at(wall + 1)));
+            if (clearM > mostClearM) {
+                mostClearM = clearM;
+                roomiest = m_turnShape;
+            }
+            if (clearM >= kClearOfWallsM)
+                break;
+        }
+        if (mostClearM >= kClearOfWallsM)
+            break;
+    }
+    m_turnShape = roomiest;
+    QPointF previous;
+    for (const QPointF &point : std::as_const(m_turnShape)) {
+        m_turnLengthM += std::hypot(point.x() - previous.x(), point.y() - previous.y());
+        previous = point;
+    }
+}
+
+QVector<QPointF> RaceCourse::turnOnMap() const
+{
+    QVector<QPointF> onMap;
+    if (m_loop || m_turnShape.isEmpty() || m_points.size() < 2)
+        return onMap;
+    const Point &origin = m_points.constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    constexpr double kLatScale = 110540.0;
+    auto mapOf = [&](const Point &point) {
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kLatScale);
+    };
+    const QPointF end = mapOf(m_points.constLast());
+    QPointF up = end - mapOf(m_points.at(m_points.size() - 2));
+    const double upLength = std::hypot(up.x(), up.y());
+    up = upLength > 0.01 ? up / upLength : QPointF(0.0, 1.0);
+    const QPointF right(up.y(), -up.x());
+    onMap.reserve(m_turnShape.size());
+    for (const QPointF &local : m_turnShape)
+        onMap.append(end + right * local.x() + up * local.y());
+    return onMap;
+}
+
+RaceCourse::RoadPlace RaceCourse::placeOnRoad(double raceDistanceM) const
+{
+    if (m_loop && !m_upAndBack)
+        return {lapPosition(raceDistanceM), false, false};
+    const double turnM = m_turnLengthM;
+    const double outM = m_upAndBack ? (m_lapDistanceM - turnM) / 2.0 : m_lapDistanceM;
+    const double lapM = 2.0 * outM + turnM;
+    if (raceDistanceM <= outM)
+        return {raceDistanceM, false, false};
+    const double intoLapM = std::fmod(raceDistanceM, lapM);
+    if (intoLapM <= outM)
+        return {intoLapM, false, false};
+    if (intoLapM < outM + turnM)
+        return {outM, false, true};
+    return {lapM - intoLapM, true, false};
+}
+
 RaceCourse RaceCourse::endless(double minDistanceM) const
 {
     RaceCourse course = *this;
     if (!m_loop) {
         const double out = m_lapDistanceM;
+        // Round a turning loop past the line, then back down the same road.
+        const Point &end = m_points.constLast();
+        const Point &origin = m_points.constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        constexpr double kLatScale = 110540.0;
+        const QPointF endOnMap((end.longitude - origin.longitude) * lonScale, (end.latitude - origin.latitude) * kLatScale);
+        double distanceM = out;
+        QPointF previous = endOnMap;
+        for (const QPointF &onMap : turnOnMap()) {
+            distanceM += std::hypot(onMap.x() - previous.x(), onMap.y() - previous.y());
+            previous = onMap;
+            course.m_points.append({distanceM, origin.latitude + onMap.y() / kLatScale,
+                                    origin.longitude + onMap.x() / lonScale, end.elevationM});
+        }
+        const double turnM = distanceM - out;
         for (qsizetype index = m_points.size() - 2; index >= 0; --index) {
             Point back = m_points.at(index);
-            back.distanceM = 2.0 * out - back.distanceM;
+            back.distanceM = 2.0 * out + turnM - back.distanceM;
             course.m_points.append(back);
         }
         course.m_loop = true;
