@@ -135,6 +135,9 @@ inline const SettingKey<QByteArray> Geometry {"activityDetailDialog/geometry", Q
 } // namespace ActivityDetailDialog
 
 namespace WorkoutFilter {
+/// The one search field: every word must match the name, plan, creator, type or description.
+inline const SettingKey<QString> Search  {"Filter/search",        QString()};
+/// Retired per-field filters (folded into Search once); removed at load.
 inline const SettingKey<QString> Name    {"Filter/nameFilter",    QString()};
 inline const SettingKey<QString> Plan    {"Filter/planFilter",    QString()};
 inline const SettingKey<QString> Creator {"Filter/creatorFilter", QString()};

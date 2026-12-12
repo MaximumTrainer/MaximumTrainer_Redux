@@ -2,6 +2,19 @@
 
 #include <QDebug>
 
+namespace {
+QString folded(const QString &text)
+{
+    const QString decomposed = text.normalized(QString::NormalizationForm_D);
+    QString plain;
+    plain.reserve(decomposed.size());
+    for (const QChar character : decomposed)
+        if (character.category() != QChar::Mark_NonSpacing)
+            plain.append(character.toCaseFolded());
+    return plain;
+}
+} // namespace
+
 
 SortFilterProxyModel::SortFilterProxyModel(QObject *parent) : QSortFilterProxyModel(parent)
 {
@@ -53,6 +66,12 @@ void SortFilterProxyModel::setFavouritesOnly(bool only)
     invalidate();
 }
 
+void SortFilterProxyModel::setSearchText(const QString &text)
+{
+    m_searchWords = folded(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    invalidate();
+}
+
 void SortFilterProxyModel::setShowRowingWorkouts(bool show)
 {
     m_showRowingWorkouts = show;
@@ -95,6 +114,15 @@ bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
         const int minutes = length.isValid() ? length.hour() * 60 + length.minute() : 0;
         if (minutes < m_fromMinutes || (m_belowMinutes >= 0 && minutes >= m_belowMinutes))
             return false;
+    }
+    if (!m_searchWords.isEmpty()) {
+        QString haystack = workout.getDescription();
+        for (int column = 0; column < 4; ++column)
+            haystack += QLatin1Char('\n') + sourceModel()->index(sourceRow, column, sourceParent).data().toString();
+        haystack = folded(haystack);
+        for (const QString &word : m_searchWords)
+            if (!haystack.contains(word))
+                return false;
     }
 
 

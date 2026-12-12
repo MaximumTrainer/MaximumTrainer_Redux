@@ -320,6 +320,7 @@ void TstSettings::testUiStateKeys_onDiskNamesAndDefaults()
     checkKey(WorkoutDialog::CourseWorkoutCardHidden, "WorkoutDialog/courseWorkoutCardHidden", false);
     checkKey(WorkoutDialog::Fullscreen, "WorkoutDialog/fullscreen", false);
     checkKey(ActivityDetailDialog::Geometry, "activityDetailDialog/geometry", QByteArray());
+    checkKey(WorkoutFilter::Search,  "Filter/search",        QString());
     checkKey(WorkoutFilter::Name,    "Filter/nameFilter",    QString());
     checkKey(WorkoutFilter::Plan,    "Filter/planFilter",    QString());
     checkKey(WorkoutFilter::Creator, "Filter/creatorFilter", QString());
