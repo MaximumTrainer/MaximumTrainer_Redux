@@ -7,6 +7,9 @@
 #include "racescenery.h"
 #include "racesimulation.h"
 
+#ifndef GC_WASM_BUILD
+#include <QtConcurrent/QtConcurrentMap>
+#endif
 #include <QVarLengthArray>
 #include <QDateTime>
 #include <QHash>
@@ -3224,10 +3227,27 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
-    for (qint64 metre = 0; metre < grassMetres; ++metre) {
+    // Set out a stretch at a time on every core, each into its own lists,
+    // then joined in order: the same tufts in the same order as one by one.
+    // What the set-out reads that fills itself on first use is filled first.
+    struct GrassOut {
+        QVector<GpuGrass> grass, leaves, butterflies, groundBirds;
+        QVector<GpuAnimal> animals;
+        QVector<quint32> buckets;   // the first tuft of each bucket, within this stretch's own list
+    };
+    drawnVergeReachM(0.0, 1);
+    vergeRoomM(0.0, 1);
+    if (villageGardens) {
+        constexpr double kStretchM = 20.0;
+        for (auto stretch = static_cast<qint64>(std::floor(fromDistance / kStretchM)) - 3;
+             stretch <= static_cast<qint64>(std::ceil(toDistance / kStretchM)) + 3; ++stretch)
+            for (const int side : {-1, 1})
+                townStretchRoomM(stretch, side);
+    }
+    auto growMetre = [&](qint64 metre, GrassOut &into) {
         std::array<double, 2> pavementHereM{-1.0, -1.0};   // per side, found once a metre
         if (metre % static_cast<qint64>(kGrassBucketM) == 0)
-            m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
+            into.buckets.append(static_cast<quint32>(into.grass.size()));
         const double along = fromDistance + static_cast<double>(metre);
         // Now and then a few birds roaming the open land beside the road (never on it).
         for (const int side : {-1, 1}) {
@@ -3247,7 +3267,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double riseNorth = (land->heightAt(home + QPointF(0, kSlopeStepM)) - land->heightAt(home - QPointF(0, kSlopeStepM))) / (2.0 * kSlopeStepM);
             const quint32 slope = riseByte(riseEast) | (riseByte(riseNorth) << 8);
             for (int bird = 0; bird < flock; ++bird)
-                m_gpuGroundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
+                into.groundBirds.append({static_cast<float>(home.x()), static_cast<float>(home.y()),
                                          static_cast<float>(land->heightAt(home)),
                                          static_cast<float>(scatter(spotKey * 7 + bird, 76) * 100.0), slope});
         }
@@ -3296,7 +3316,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kSteepestGrazing = 0.45;
                 if (std::hypot(slopeEast, slopeNorth) > kSteepestGrazing)
                     continue;
-                m_gpuAnimals.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(land->heightAt(spot)),
+                into.animals.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()), static_cast<float>(land->heightAt(spot)),
                                      static_cast<float>(species + 0.01 + 0.98 * scatter(animalKey, 97)), packColour(coat),
                                      static_cast<float>(slopeEast), static_cast<float>(slopeNorth)});
             }
@@ -3402,7 +3422,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     // Petals a gust lifts off a drift.
                     if (!woods && !outer && flowering && drift > 0.0 && scatter(key, 84) < 0.03) {
                         static const std::array<QColor, 3> kPetals{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xb4, 0x9c, 0xf0)};
-                        m_gpuLeaves.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                        into.leaves.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                             static_cast<float>(land->heightAt(tuftMap)), -1.0f,
                                             packColour(kPetals.at(static_cast<std::size_t>(driftKind * 2.999)))});
                     }
@@ -3411,7 +3431,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         static const std::array<QColor, 5> kWings{QColor(0xf4, 0xf2, 0xe8), QColor(0xf6, 0xd8, 0x3c), QColor(0xf0, 0x8a, 0x2a),
                                                                   QColor(0x5a, 0x9c, 0xf0), QColor(0xf4, 0xf2, 0xe8)};
                         const QColor wing = kWings.at(static_cast<std::size_t>(scatter(key, 70) * 4.999));
-                        m_gpuButterflies.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                        into.butterflies.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                                  static_cast<float>(land->heightAt(tuftMap)),
                                                  static_cast<float>(scatter(key, 71) * 100.0), packColour(wing)});
                     }
@@ -3431,10 +3451,37 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (elevationM - lowestM > kDeepestSinkM
                     || elevationM - lowestUnderFoot(distance, side, tuftMap, kTuftReachM) - evenDropM > kDeepestSinkM)
                     continue;
-                m_gpuGrass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
+                into.grass.append({static_cast<float>(tuftMap.x()), static_cast<float>(tuftMap.y()),
                                    static_cast<float>(lowestM),
                                    static_cast<float>(tallM * (0.65 + 0.7 * scatter(key, 64))), packColour(colour)});
             }
+    };
+    constexpr qint64 kMetresAStretch = 50 * static_cast<qint64>(kGrassBucketM);
+    QVector<qint64> stretchStarts;
+    for (qint64 start = 0; start < grassMetres; start += kMetresAStretch)
+        stretchStarts.append(start);
+    auto growStretch = [&](qint64 start) {
+        GrassOut out;
+        for (qint64 metre = start; metre < std::min(grassMetres, start + kMetresAStretch); ++metre)
+            growMetre(metre, out);
+        return out;
+    };
+#ifndef GC_WASM_BUILD
+    const QVector<GrassOut> grown = QtConcurrent::blockingMapped(stretchStarts, growStretch);
+#else
+    QVector<GrassOut> grown;
+    for (const qint64 start : std::as_const(stretchStarts))
+        grown.append(growStretch(start));
+#endif
+    for (const GrassOut &out : grown) {
+        const auto offset = static_cast<quint32>(m_gpuGrass.size());
+        for (const quint32 first : out.buckets)
+            m_grassBuckets.append(offset + first);
+        m_gpuGrass += out.grass;
+        m_gpuLeaves += out.leaves;
+        m_gpuButterflies += out.butterflies;
+        m_gpuGroundBirds += out.groundBirds;
+        m_gpuAnimals += out.animals;
     }
     m_grassBuckets.append(static_cast<quint32>(m_gpuGrass.size()));
     // On a rowing course the course is the water: nothing set along a road stands in it.
