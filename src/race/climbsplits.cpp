@@ -13,9 +13,10 @@ constexpr double kShortestLastM = 300.0;
 
 QVector<double> ClimbSplits::boundaries(double lengthM)
 {
+    const int whole = std::max(0, static_cast<int>(std::floor((lengthM - kShortestLastM) / kSplitM)));
     QVector<double> at{0.0};
-    for (double next = kSplitM; next <= lengthM - kShortestLastM; next += kSplitM)
-        at.append(next);
+    for (int kilometre = 1; kilometre <= whole; ++kilometre)
+        at.append(kilometre * kSplitM);
     at.append(lengthM);
     return at;
 }

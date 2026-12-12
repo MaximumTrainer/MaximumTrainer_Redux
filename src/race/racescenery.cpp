@@ -415,8 +415,10 @@ void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, c
         } else {
             // Blended between the tiles' middles, each weighing as much water as it holds.
             for (std::size_t index = 0; index < body.size(); ++index) {
-                const double across = (static_cast<double>(body.at(index) % grid.cols) + 0.5) / tileCells - 0.5;
-                const double up = (static_cast<double>(body.at(index) / grid.cols) + 0.5) / tileCells - 0.5;
+                const auto col = static_cast<int>(body.at(index) % grid.cols);
+                const auto row = static_cast<int>(body.at(index) / grid.cols);
+                const double across = (col + 0.5) / tileCells - 0.5;
+                const double up = (row + 0.5) / tileCells - 0.5;
                 const int tileCol = static_cast<int>(std::floor(across));
                 const int tileRow = static_cast<int>(std::floor(up));
                 double sum = 0.0;
