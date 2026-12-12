@@ -14,6 +14,8 @@
 #include <QShortcut>
 
 #include <algorithm>
+#include <array>
+#include <optional>
 
 namespace GraphicsBenchmark {
 
@@ -44,11 +46,17 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
 {
     Result result;
     result.targetFps = GraphicsQuality::targetFps(screen ? screen->refreshRate() : 60.0);
+    if (screen)
+        qInfo().noquote() << QStringLiteral("Graphics check on a %1x%2 screen (scale %3, %4 Hz)")
+                                 .arg(screen->size().width()).arg(screen->size().height())
+                                 .arg(screen->devicePixelRatio(), 0, 'f', 2).arg(screen->refreshRate(), 0, 'f', 0);
     const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/milan-sanremo.json"));
     if (!course || !RaceView::gpuWanted())
         return result;
-    for (const GraphicsQuality::Level level :
-         {GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low}) {
+    // Each level measured once, best first, stopping at one that holds the
+    // target; when none does, each again, its better run kept: one run is
+    // noisy (12 Dec: High 33, Medium 39.7, Low 38.3 on an RTX 2070).
+    auto measure = [&](GraphicsQuality::Level level) -> std::optional<Run> {
         if (starting)
             starting(level);
         GraphicsQuality::setForcedLevel(level);
@@ -99,20 +107,42 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         if (counting.isValid() && counting.elapsed() > 0)
             framesPerSecond = static_cast<double>(view.gpuFrames() - firstFrame) * 1000.0 / static_cast<double>(counting.elapsed());
         GraphicsQuality::setForcedLevel(std::nullopt);
-        if (stopped) {
+        if (stopped)
+            return std::nullopt;
+        Run run{level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuDrawMs()};
+        return run;
+    };
+    constexpr std::array kLevels{GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low};
+    for (const GraphicsQuality::Level level : kLevels) {
+        const std::optional<Run> run = measure(level);
+        if (!run) {
             result.cancelled = true;
             return result;
         }
-        result.runs.append({level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuDrawMs()});
-        if (!everyLevel && GraphicsQuality::holdsFrameRate(framesPerSecond, result.targetFps))
+        result.runs.append(*run);
+        if (!everyLevel && GraphicsQuality::holdsFrameRate(run->framesPerSecond, result.targetFps))
             break;
+    }
+    const bool noneHolds = std::none_of(result.runs.cbegin(), result.runs.cend(), [&](const Run &run) {
+        return GraphicsQuality::holdsFrameRate(run.framesPerSecond, result.targetFps);
+    });
+    if (noneHolds) {
+        for (Run &kept : result.runs) {
+            const std::optional<Run> again = measure(kept.level);
+            if (!again) {
+                result.cancelled = true;
+                return result;
+            }
+            if (again->framesPerSecond > kept.framesPerSecond)
+                kept = *again;
+        }
     }
     QVector<QPair<GraphicsQuality::Level, double>> rates;
     for (const Run &run : std::as_const(result.runs)) {
         rates.append({run.level, run.framesPerSecond});
-        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor), target %5 fps")
+        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor, %5 ms on the graphics card), target %6 fps")
                                  .arg(GraphicsQuality::key(run.level)).arg(run.framesPerSecond, 0, 'f', 1).arg(run.paintMs, 0, 'f', 1)
-                                 .arg(run.recordMs, 0, 'f', 1).arg(result.targetFps, 0, 'f', 0);
+                                 .arg(run.recordMs, 0, 'f', 1).arg(run.drawMs, 0, 'f', 1).arg(result.targetFps, 0, 'f', 0);
     }
     result.suggested = GraphicsQuality::suggest(rates, result.targetFps);
     return result;
