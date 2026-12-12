@@ -336,7 +336,7 @@ void Logger::loadConfig()
     // The startup banner prints the level in effect before the preferences load.
     if (logLevel() != previousLevel)
         log(LogLevel::Info, QStringLiteral("Logger"),
-            QStringLiteral("Log level now %1 (Preferences > Logging)")
+            QStringLiteral("Log level now %1 (Settings → Files & logs)")
                 .arg(QLatin1String(levelTag(logLevel()))));
 
 #ifndef Q_OS_WASM

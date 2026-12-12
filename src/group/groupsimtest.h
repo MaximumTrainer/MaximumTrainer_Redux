@@ -5,6 +5,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
@@ -26,6 +27,8 @@ public:
 
     /// Renders the riders column with \a riderCount fake riders to a PNG.
     static bool renderPanelPreview(const QString &pngPath, int riderCount);
+    /// The riders column with \a riderCount fake riders, \a height pixels tall.
+    static QImage panelPreviewImage(int riderCount, int height);
 
 signals:
     void finished(int exitCode);

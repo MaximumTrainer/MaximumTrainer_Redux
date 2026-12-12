@@ -47,6 +47,7 @@ DialogKeyboardShortcuts::DialogKeyboardShortcuts(QWidget *parent)
         {tr("F6 / F7 / F8"),     tr("Radio: previous / play-pause / next")},
         {tr("F11"),              tr("Toggle fullscreen")},
         {tr("?  /  F1"),         tr("Show keyboard shortcuts")},
+        {tr("T"),                tr("Chat with the group (group rides)")},
         {tr("Escape"),           tr("Exit workout (with confirmation)")},
     };
     tabs->addTab(makeTable(workoutRows), tr("Workout Player"));
@@ -55,6 +56,7 @@ DialogKeyboardShortcuts::DialogKeyboardShortcuts(QWidget *parent)
     const QVector<QPair<QString,QString>> mainRows = {
         {tr("Ctrl+,"), tr("Open Settings")},
         {tr("Ctrl+N"), tr("Create new workout")},
+        {tr("Ctrl+F"), tr("Search the workout list")},
         {tr("Ctrl+J"), tr("Join a group workout")},
         {tr("Ctrl+Q"), tr("Quit application")},
         {tr("F1"),     tr("Show keyboard shortcuts")},

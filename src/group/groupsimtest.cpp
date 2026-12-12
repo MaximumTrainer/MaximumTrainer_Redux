@@ -251,12 +251,16 @@ QByteArray GroupSimTest::sampleWorkoutXml() {
 
 
 bool GroupSimTest::renderPanelPreview(const QString &pngPath, int riderCount) {
+    if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
+    return panelPreviewImage(riderCount, 800).save(pngPath);   // the workout window height in the docs shots
+}
+
+QImage GroupSimTest::panelPreviewImage(int riderCount, int height) {
     static const char *const names[] = {"Maxime", "Julie", "Marc", "Sam", "Alex", "Chloé", "Nico",
         "Léa", "Tom", "Ines", "Hugo", "Emma", "Louis", "Zoé", "Paul", "Jade", "Theo", "Lina",
         "Victor", "Rose with a very long display name"};
     riderCount = qBound(1, riderCount, kMaxRiders);
 
-    if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
     GroupPanel panel(nullptr);
     panel.setRoomCodeForPreview(QStringLiteral("V2AT"));
     panel.setRideStarted();
@@ -300,8 +304,8 @@ bool GroupSimTest::renderPanelPreview(const QString &pngPath, int riderCount) {
                             QStringLiteral("Two more minutes at threshold, then an easy spin to cool down")});
     }
 
-    panel.resize(panel.width(), 800);   // the workout window height in the docs shots
+    panel.resize(panel.width(), height);
     panel.show();
     QCoreApplication::processEvents();
-    return panel.grab().save(pngPath);
+    return panel.grab().toImage();
 }
