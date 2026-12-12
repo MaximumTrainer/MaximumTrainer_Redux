@@ -221,13 +221,13 @@ private:
     static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
-    /// Water lies level: each water cell takes the median of the water within
-    /// \a reach cells, so a lake is flat and a river flat across (the
-    /// elevation data smooths its valley into the hillside). Where it would
-    /// still step down a slope, no water could hold: dry ground there. A bank
-    /// lower than the water beside it is raised to it.
     static void wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> &cover, const Grid &grid);
-    static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach);
+    /// Water lies level: each body of it (a pond, a lake, the sea) at one
+    /// height, a river falling smoothly along its length, whatever slope the
+    /// elevation data smears across it. What lies far off that level is a
+    /// hillside no water could hold: dry ground. The bank starts just over
+    /// the water.
+    static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
     void bakeColours();
     /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.
     void settleOnGround();

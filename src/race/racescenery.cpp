@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include <QHash>
@@ -73,7 +74,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     if (coarse.size() != cells)
         return std::nullopt;
     result.m_cover = QVector<quint8>(coarse.cbegin(), coarse.cend());
-    levelWater(result.m_heights, result.m_cover, *terrainGrid, 1);
+    levelWater(result.m_heights, result.m_cover, *terrainGrid);
     result.m_light = lightOf(result.m_heights, *terrainGrid);
 
     result.m_roadside = *roadsideGrid;
@@ -85,8 +86,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     if (result.m_roadsideHeights.isEmpty())
         return std::nullopt;
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
-    constexpr int kWaterReachCells = 2;   // 40 m on the 20 m grid
-    levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid, kWaterReachCells);
+    levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
     const QJsonObject horizon = scenery.value(QStringLiteral("horizon")).toObject();
@@ -320,65 +320,142 @@ void Surroundings::wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> 
     }
 }
 
-void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid, int reach)
+void Surroundings::levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid)
 {
     const auto water = static_cast<quint8>(Cover::Water);
     if (std::find(cover.cbegin(), cover.cend(), water) == cover.cend())
         return;
+    constexpr double kTileM = 320.0;             // a river keeps its fall over this, a pond is smaller
+    constexpr float kOffLevelM = 3.0f;           // ground this far from the water's level...
+    constexpr double kMostlyLevelShare = 0.8;    // ...is a hillside, unless the body is level but for its shores
+    constexpr float kLevelM = 1.5f;
+    constexpr double kSteepestFall = 0.03;       // of a river
+    constexpr float kLipM = 0.2f;                // the bank over the water
+    constexpr float kTallestCutM = 4.0f;         // of the bank down to it
     auto at = [&grid](int col, int row) { return static_cast<qsizetype>(row) * grid.cols + col; };
-    auto inside = [&grid](int col, int row) { return col >= 0 && row >= 0 && col < grid.cols && row < grid.rows; };
-    // Each water cell to the middle height of the water round it: a pond
-    // comes out flat, neither bulging up its banks nor sunk under them.
-    const QVector<float> before = heights;
-    std::vector<float> around;
-    for (int row = 0; row < grid.rows; ++row)
-        for (int col = 0; col < grid.cols; ++col) {
-            if (cover.at(at(col, row)) != water)
-                continue;
-            around.clear();
-            for (int otherRow = std::max(0, row - reach); otherRow <= std::min(grid.rows - 1, row + reach); ++otherRow)
-                for (int otherCol = std::max(0, col - reach); otherCol <= std::min(grid.cols - 1, col + reach); ++otherCol)
-                    if (cover.at(at(otherCol, otherRow)) == water)
-                        around.push_back(before.at(at(otherCol, otherRow)));
-            const auto middle = around.begin() + static_cast<std::ptrdiff_t>(around.size() / 2);
-            std::nth_element(around.begin(), middle, around.end());
-            heights[at(col, row)] = *middle;
-        }
-    // Still stepping down to water beside it: a slope, dry ground as it was.
-    const auto steepestStep = static_cast<float>(0.15 * grid.step);
     const std::array<std::array<int, 2>, 4> kSides{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+    auto eachSide = [&](qsizetype cell, const auto &visit) {
+        const int col = static_cast<int>(cell % grid.cols);
+        const int row = static_cast<int>(cell / grid.cols);
+        for (const auto &[stepCol, stepRow] : kSides)
+            if (col + stepCol >= 0 && row + stepRow >= 0 && col + stepCol < grid.cols && row + stepRow < grid.rows)
+                visit(at(col + stepCol, row + stepRow));
+    };
+
+    const QVector<float> ground = heights;
+    const int tileCells = std::max(1, static_cast<int>(std::lround(kTileM / grid.step)));
+    const int tileCols = grid.cols / tileCells + 1;
+    QVector<bool> seen(cover.size(), false);
     QVector<qsizetype> dry;
-    for (int row = 0; row < grid.rows; ++row)
-        for (int col = 0; col < grid.cols; ++col) {
-            const qsizetype here = at(col, row);
-            if (cover.at(here) != water)
-                continue;
-            for (const auto &[stepCol, stepRow] : kSides) {
-                if (!inside(col + stepCol, row + stepRow))
-                    continue;
-                const qsizetype other = at(col + stepCol, row + stepRow);
-                if (cover.at(other) == water && heights.at(here) - heights.at(other) > steepestStep) {
-                    dry.append(here);
-                    break;
+    for (qsizetype start = 0; start < cover.size(); ++start) {
+        if (cover.at(start) != water || seen.at(start))
+            continue;
+        // One body of water: every cell joined to this one.
+        std::vector<qsizetype> body{start};
+        seen[start] = true;
+        for (std::size_t next = 0; next < body.size(); ++next)
+            eachSide(body.at(next), [&](qsizetype side) {
+                if (cover.at(side) == water && !seen.at(side)) {
+                    seen[side] = true;
+                    body.push_back(side);
                 }
+            });
+        // Its level, tile by tile: under the middle, as the shores' cells
+        // carry some of the bank's height.
+        struct Tile {
+            std::vector<float> ground;
+            float level = 0.0f;
+        };
+        std::unordered_map<int, Tile> tiles;
+        auto levelOf = [](std::vector<float> &values) {
+            const auto low = values.begin() + static_cast<std::ptrdiff_t>(values.size() * 2 / 5);
+            std::nth_element(values.begin(), low, values.end());
+            return *low;
+        };
+        int minCol = grid.cols, maxCol = 0, minRow = grid.rows, maxRow = 0;
+        for (const qsizetype cell : body) {
+            const int col = static_cast<int>(cell % grid.cols);
+            const int row = static_cast<int>(cell / grid.cols);
+            tiles[row / tileCells * tileCols + col / tileCells].ground.push_back(ground.at(cell));
+            minCol = std::min(minCol, col);
+            maxCol = std::max(maxCol, col);
+            minRow = std::min(minRow, row);
+            maxRow = std::max(maxRow, row);
+        }
+        for (auto &[index, tile] : tiles)
+            tile.level = levelOf(tile.ground);
+        std::vector<float> level(body.size());
+        if (std::max(maxCol - minCol, maxRow - minRow) < 2 * tileCells) {
+            std::vector<float> all;
+            for (const qsizetype cell : body)
+                all.push_back(ground.at(cell));
+            std::fill(level.begin(), level.end(), levelOf(all));
+        } else {
+            // Blended between the tiles' middles, each weighing as much water as it holds.
+            for (std::size_t index = 0; index < body.size(); ++index) {
+                const double across = (static_cast<double>(body.at(index) % grid.cols) + 0.5) / tileCells - 0.5;
+                const double up = (static_cast<double>(body.at(index) / grid.cols) + 0.5) / tileCells - 0.5;
+                const int tileCol = static_cast<int>(std::floor(across));
+                const int tileRow = static_cast<int>(std::floor(up));
+                double sum = 0.0;
+                double weight = 0.0;
+                for (int stepRow = 0; stepRow < 2; ++stepRow)
+                    for (int stepCol = 0; stepCol < 2; ++stepCol) {
+                        if (tileCol + stepCol < 0 || tileRow + stepRow < 0 || tileCol + stepCol >= tileCols)
+                            continue;
+                        const auto tile = tiles.find((tileRow + stepRow) * tileCols + tileCol + stepCol);
+                        if (tile == tiles.end())
+                            continue;
+                        const double share = (stepCol ? across - tileCol : 1.0 - across + tileCol)
+                            * (stepRow ? up - tileRow : 1.0 - up + tileRow) * static_cast<double>(tile->second.ground.size());
+                        sum += share * static_cast<double>(tile->second.level);
+                        weight += share;
+                    }
+                level[index] = weight > 1e-9 ? static_cast<float>(sum / weight) : ground.at(body.at(index));
             }
         }
+        std::size_t cellsOnLevel = 0;
+        for (std::size_t index = 0; index < body.size(); ++index)
+            cellsOnLevel += std::abs(ground.at(body.at(index)) - level.at(index)) <= kLevelM;
+        const bool mostlyLevel = static_cast<double>(cellsOnLevel) >= kMostlyLevelShare * static_cast<double>(body.size());
+        for (std::size_t index = 0; index < body.size(); ++index) {
+            const qsizetype cell = body.at(index);
+            if (!mostlyLevel && std::abs(ground.at(cell) - level.at(index)) > kOffLevelM)
+                dry.append(cell);
+            heights[cell] = level.at(index);
+        }
+    }
+    // A river falling faster than any river with a smooth face.
+    for (qsizetype cell = 0; cell < cover.size(); ++cell) {
+        bool steep = false;
+        if (cover.at(cell) == water)
+            eachSide(cell, [&](qsizetype side) {
+                steep = steep || (cover.at(side) == water && heights.at(cell) - heights.at(side) > static_cast<float>(kSteepestFall * grid.step));
+            });
+        if (steep)
+            dry.append(cell);
+    }
     for (const qsizetype cell : std::as_const(dry)) {
         cover[cell] = static_cast<quint8>(Cover::Meadow);
-        heights[cell] = before.at(cell);
+        heights[cell] = ground.at(cell);
     }
-    // A bank lower than the water beside it would leave a dip round the
-    // pond that the water should have filled: it comes up to the water.
+    // The bank's first cell stands just over the water: lower, it would leave
+    // a dip the water should have filled; higher, the water's own edge, half
+    // a cell out, would climb it.
     const QVector<float> levelled = heights;
-    for (int row = 0; row < grid.rows; ++row)
-        for (int col = 0; col < grid.cols; ++col) {
-            const qsizetype here = at(col, row);
-            if (cover.at(here) == water)
-                continue;
-            for (const auto &[stepCol, stepRow] : kSides)
-                if (inside(col + stepCol, row + stepRow) && cover.at(at(col + stepCol, row + stepRow)) == water)
-                    heights[here] = std::max(heights.at(here), levelled.at(at(col + stepCol, row + stepRow)));
-        }
+    for (qsizetype cell = 0; cell < cover.size(); ++cell) {
+        if (cover.at(cell) == water)
+            continue;
+        float beside = -std::numeric_limits<float>::infinity();
+        const int col = static_cast<int>(cell % grid.cols);
+        const int row = static_cast<int>(cell / grid.cols);
+        for (int nearRow = std::max(0, row - 1); nearRow <= std::min(grid.rows - 1, row + 1); ++nearRow)
+            for (int nearCol = std::max(0, col - 1); nearCol <= std::min(grid.cols - 1, col + 1); ++nearCol)
+                if (cover.at(at(nearCol, nearRow)) == water)
+                    beside = std::max(beside, levelled.at(at(nearCol, nearRow)));
+        if (std::isfinite(beside))
+            heights[cell] = std::max(beside + kLipM, levelled.at(cell) - kTallestCutM);
+    }
 }
 
 QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &grid)
@@ -405,7 +482,8 @@ QVector<float> Surroundings::lightOf(const QVector<float> &heights, const Grid &
 
 void Surroundings::keepRoadDry(const QVector<QPointF> &road)
 {
-    constexpr double kBankM = 20.0;          // from the road's middle to a dry cell's middle
+    // From the road's middle to a dry cell's: every cell fitToRoad() moves, so it never tips the water.
+    constexpr double kBankM = 30.0;
     constexpr double kPuddleReachM = 60.0;   // a stray water cell this near is dried too
     const Grid &grid = m_roadside;
     if (m_roadsideCover.isEmpty() || grid.cols < 1)
