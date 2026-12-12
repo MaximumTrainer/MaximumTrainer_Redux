@@ -516,6 +516,18 @@ def rasterise_cover(polygons, proj, x0, y0, step, cols, rows):
             draw.polygon(pixels(ring), fill=kind)
         for ring in inners:
             draw.polygon(pixels(ring), fill=0)
+    # Water over the land again: a patch of grass or wood mapped across the
+    # edge of a pond must not cover it (Turtle Pond). Its islands stay land.
+    for kind, outers, inners in polygons:
+        if kind != WATER:
+            continue
+        mask = Image.new("1", (cols, rows), 0)
+        masked = ImageDraw.Draw(mask)
+        for ring in outers:
+            masked.polygon(pixels(ring), fill=1)
+        for ring in inners:
+            masked.polygon(pixels(ring), fill=0)
+        image = Image.fromarray(np.where(np.asarray(mask), WATER, np.asarray(image)).astype(np.uint8))
     # Row 0 of the stored grid is the south edge.
     return np.flipud(np.asarray(image)).copy()
 
