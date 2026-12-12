@@ -81,7 +81,6 @@ private slots:
 private slots:
 
     void applyFiltersToInputs();
-    void onFilterTypeIndexChanged(int index);
     void on_pushButton_filter_clear_clicked();
 
 
@@ -112,11 +111,9 @@ private:
     void setupWeeklyGoal();
     QLabel *m_weeklyGoalLabel = nullptr;
     class QPushButton *m_startWorkout = nullptr;
-    /// Show the match count, the empty-list hint and Reset only while a filter is on.
+    /// Show the empty-list hint and Reset only while a filter is on.
     void updateFilterState();
     QString searchFilter;
-    int typeFilter;
-    QLabel *m_matchCount = nullptr;
     QLabel *m_noMatch = nullptr;
 
 

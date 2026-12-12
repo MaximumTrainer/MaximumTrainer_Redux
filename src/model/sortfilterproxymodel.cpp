@@ -93,9 +93,6 @@ void SortFilterProxyModel::addFilterWorkoutType(Workout::WORKOUT_NAME workoutTyp
 bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
 {
 
-    if(m_columnPatterns.isEmpty())
-        return true;
-
 
     ///Check Id of workout
     QModelIndex index = sourceModel()->index(sourceRow, 2, sourceParent);
@@ -126,7 +123,7 @@ bool SortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
     }
 
 
-    bool ret = false;
+    bool ret = true;
 
     for(QMap<qint32, QString>::const_iterator iter = m_columnPatterns.constBegin();
         iter != m_columnPatterns.constEnd();

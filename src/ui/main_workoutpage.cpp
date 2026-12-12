@@ -80,7 +80,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     proxyModel = new SortFilterProxyModel(this);
     proxyModel->setSourceModel(tableModel);
     proxyModel->setDynamicSortFilter(true);
-    proxyModel->addFilterColumn(3);
     proxyModel->setShowRowingWorkouts(account->rowing_mode);
 
     ui->tableView_workout->setModel(proxyModel);
@@ -89,15 +88,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     connect(proxyModel, &QAbstractItemModel::modelReset, this, &Main_WorkoutPage::updateFilterState);
     ui->tableView_workout->verticalHeader()->setDefaultSectionSize(60);
 
-    /// Populate the type-filter combobox. Index 0 is "All" (no type filter);
-    /// the remaining entries map onto Workout::Type enum values via userData.
-    ui->comboBox_filter_type->addItem(tr("All types"), -1);
-    ui->comboBox_filter_type->addItem(tr("Endurance"), Workout::T_ENDURANCE);
-    ui->comboBox_filter_type->addItem(tr("Interval"),  Workout::T_INTERVAL);
-    ui->comboBox_filter_type->addItem(tr("Tempo"),     Workout::T_TEMPO);
-    ui->comboBox_filter_type->addItem(tr("Test"),      Workout::T_TEST);
-    ui->comboBox_filter_type->addItem(tr("Other"),     Workout::T_OTHERS);
-    ui->comboBox_filter_type->addItem(tr("Threshold"), Workout::T_THRESHOLD);
 
     {
         const qreal ratio = devicePixelRatioF();
@@ -124,9 +114,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         ui->lineEdit_filter_search->selectAll();
     });
     ui->lineEdit_filter_search->installEventFilter(this);
-    connect(ui->comboBox_filter_type,
-            QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &Main_WorkoutPage::onFilterTypeIndexChanged);
 
     // Length and favourites share the row with Show Included Workouts.
     {
@@ -141,23 +128,20 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         m_favouritesOnly = new QCheckBox(tr("Favourites only"), this);
         m_favouritesOnly->setObjectName(QStringLiteral("checkBox_filter_favourites"));
         m_favouritesOnly->setToolTip(tr("Star a workout from its right-click menu"));
+        // Every filter on one row: search, length, the two ticks, then Reset.
         auto *grid = ui->gridLayout_workout_filter;
-        grid->setColumnStretch(0, 1);
-        grid->addWidget(m_lengthFilter, 0, 2);
-        grid->removeWidget(ui->checkBox);
-        grid->removeWidget(ui->label_planGuide);
-        m_matchCount = new QLabel(this);
-        m_matchCount->setObjectName(QStringLiteral("label_filter_matches"));
-        m_matchCount->setEnabled(false);
+        for (QWidget *widget : {static_cast<QWidget *>(ui->lineEdit_filter_search), static_cast<QWidget *>(ui->checkBox),
+                                static_cast<QWidget *>(ui->label_planGuide), static_cast<QWidget *>(ui->pushButton_filter_clear)})
+            grid->removeWidget(widget);
         auto *row = new QHBoxLayout();
-        row->addWidget(ui->checkBox);
-        row->addSpacing(16);
+        row->setSpacing(12);
+        row->addWidget(ui->lineEdit_filter_search, 1);
+        row->addWidget(m_lengthFilter);
         row->addWidget(m_favouritesOnly);
-        row->addStretch(1);
-        row->addWidget(m_matchCount);
-        row->addSpacing(16);
+        row->addWidget(ui->checkBox);
+        row->addWidget(ui->pushButton_filter_clear);
         row->addWidget(ui->label_planGuide);
-        grid->addLayout(row, 1, 0, 1, 4);
+        grid->addLayout(row, 0, 0);
         const QStringList starred = AppSettings::read(settings, Keys::Favourites);
         tableModel->setFavourites(QSet<QString>(starred.cbegin(), starred.cend()));
         m_lengthFilter->setCurrentIndex(std::clamp(AppSettings::read(settings, Keys::Length), 0, m_lengthFilter->count() - 1));
@@ -317,37 +301,12 @@ void Main_WorkoutPage::parseMapWorkout(int userFTP) {
 void Main_WorkoutPage::applyFiltersToInputs() {
 
     ui->lineEdit_filter_search->setText(searchFilter);
-
-    int comboIndex = ui->comboBox_filter_type->findData(typeFilter);
-    if (comboIndex < 0) comboIndex = 0; // "All types"
-    ui->comboBox_filter_type->setCurrentIndex(comboIndex);
-}
-
-
-void Main_WorkoutPage::onFilterTypeIndexChanged(int index) {
-
-    const int typeId = ui->comboBox_filter_type->itemData(index).toInt();
-    typeFilter = typeId;
-
-    if (typeId < 0) {
-        // "All types" — clear the type column filter.
-        proxyModel->addFilterFixedString(3, "");
-    }
-    else {
-        // Match what gets shown in column 3 (Workout::getTypeToString()).
-        Workout tmp;
-        tmp.setType(static_cast<Workout::Type>(typeId));
-        proxyModel->addFilterFixedString(3, tmp.getTypeToString());
-    }
-    proxyModel->invalidate();
-    updateFilterState();
 }
 
 
 void Main_WorkoutPage::on_pushButton_filter_clear_clicked() {
 
     ui->lineEdit_filter_search->clear();
-    ui->comboBox_filter_type->setCurrentIndex(0);
     m_lengthFilter->setCurrentIndex(0);
     m_favouritesOnly->setChecked(false);
 }
@@ -588,7 +547,6 @@ void Main_WorkoutPage::saveFilterFields() {
     namespace Keys = SettingKeys::WorkoutFilter;
     QSettings settings;
     AppSettings::write(settings, Keys::Search,  searchFilter);
-    AppSettings::write(settings, Keys::Type,    typeFilter);
 }
 void Main_WorkoutPage::loadFilterFields() {
 
@@ -603,7 +561,7 @@ void Main_WorkoutPage::loadFilterFields() {
     AppSettings::remove(settings, Keys::Name);
     AppSettings::remove(settings, Keys::Plan);
     AppSettings::remove(settings, Keys::Creator);
-    typeFilter = AppSettings::read(settings, Keys::Type);
+    AppSettings::remove(settings, Keys::Type);
 
 
 }
@@ -611,13 +569,10 @@ void Main_WorkoutPage::loadFilterFields() {
 
 void Main_WorkoutPage::updateFilterState()
 {
-    if (!m_matchCount)
+    if (!m_lengthFilter || !m_favouritesOnly)
         return;
-    const bool filtered = !searchFilter.trimmed().isEmpty() || ui->comboBox_filter_type->currentIndex() > 0
-                          || m_lengthFilter->currentIndex() > 0 || m_favouritesOnly->isChecked();
+    const bool filtered = !searchFilter.trimmed().isEmpty() || m_lengthFilter->currentIndex() > 0 || m_favouritesOnly->isChecked();
     const int shown = proxyModel->rowCount();
-    const QString count = shown == 1 ? tr("1 workout") : tr("%1 workouts").arg(shown);
-    m_matchCount->setText(filtered ? tr("%1 found").arg(count) : count);
     ui->pushButton_filter_clear->setEnabled(filtered);
     if (!m_noMatch) {
         m_noMatch = new QLabel(ui->tableView_workout->viewport());
