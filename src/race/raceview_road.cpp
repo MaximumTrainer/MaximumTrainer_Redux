@@ -2217,11 +2217,42 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double frontLength = std::hypot(front.x(), front.y());
         front = frontLength > 0.5 ? front / frontLength : QPointF(0, -1);
         const QPointF side(-front.y(), front.x());
-        for (const GpuShapes::Vertex &vertex : shape) {
-            const QPointF at = mark.position + side * vertex.x + front * vertex.z;
+        auto onMap = [&](const GpuShapes::Vertex &vertex) { return mark.position + side * vertex.x + front * vertex.z; };
+        // Walls that run on below its foot (its footing), and walls that
+        // start at its foot (and undersides there), go down into the lowest
+        // ground under them, wherever it stands on a slope. What faces up (a
+        // terrace stepped down a cliff) keeps its height.
+        constexpr float kAtFootM = 0.05f;
+        QVector<bool> sinks(shape.size(), false);
+        double lowestM = mark.baseM;
+        for (qsizetype index = 0; index + 2 < shape.size(); index += 3) {
+            for (int corner = 0; corner < 3; ++corner)
+                sinks[index + corner] = shape.at(index + corner).ny < 0.5f && shape.at(index + corner).y < kAtFootM;
+            for (int corner = 0; corner < 3; ++corner) {
+                const qsizetype a = index + corner;
+                const qsizetype b = index + (corner + 1) % 3;
+                if (!sinks.at(a))
+                    continue;
+                const QPointF from = onMap(shape.at(a));
+                lowestM = std::min(lowestM, land->heightAt(from));
+                if (!sinks.at(b))
+                    continue;
+                const QPointF to = onMap(shape.at(b));
+                constexpr double kAlongWallStepM = 0.5;
+                const int steps = static_cast<int>(std::ceil(std::hypot(to.x() - from.x(), to.y() - from.y()) / kAlongWallStepM));
+                for (int step = 1; step < steps; ++step)
+                    lowestM = std::min(lowestM, land->heightAt(from + (to - from) * (static_cast<double>(step) / steps)));
+            }
+        }
+        constexpr double kBelowLowestM = 0.5;
+        const auto footingM = static_cast<float>((lowestM - mark.baseM) * kElevationScale - kBelowLowestM);
+        for (qsizetype index = 0; index < shape.size(); ++index) {
+            const GpuShapes::Vertex &vertex = shape.at(index);
+            const QPointF at = onMap(vertex);
             const QPointF normal = side * vertex.nx + front * vertex.nz;
+            const float upM = sinks.at(index) ? std::min(vertex.y, footingM) : vertex.y;
             m_gpuLandmarks.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(mark.baseM),
-                                   vertex.y, static_cast<float>(normal.x()), vertex.ny, static_cast<float>(-normal.y()),
+                                   upM, static_cast<float>(normal.x()), vertex.ny, static_cast<float>(-normal.y()),
                                    vertex.rgba});
         }
     }
@@ -3238,6 +3269,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const Cover cover = land->coverAt(home);
             if (cover != Cover::Meadow && cover != Cover::Park && cover != Cover::Farmland && cover != Cover::Unknown
                 && cover != Cover::Scrub && cover != Cover::Vineyard)
+                continue;
+            // Not on the lip of a fold in the ground (a bench's edge), where it would hang over the drop.
+            constexpr double kFootReachM = 0.3;
+            constexpr double kFoldM = 0.15;
+            const double homeM = land->heightAt(home);
+            if (std::any_of(std::cbegin(kAround), std::cend(kAround),
+                            [&](const QPointF &step) { return homeM - land->heightAt(home + step * kFootReachM) > kFoldM; }))
                 continue;
             const int flock = 1 + static_cast<int>(scatter(spotKey, 73) * 2.999);
             // The ground's rise a metre east and north (-1..1 as 0..255): it hops along the slope.

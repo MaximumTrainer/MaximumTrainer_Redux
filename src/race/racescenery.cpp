@@ -625,6 +625,17 @@ void Surroundings::settleOnGround()
             building.baseM -= extraM;
             building.heightM += extraM;
         }
+        // Its walls run down into the lowest ground along them too, not only
+        // at the corners: a long wall can cross a dip (a road's cut, a bank).
+        constexpr double kAlongWallStepM = 0.5;
+        const qsizetype corners = building.footprint.size();
+        for (qsizetype index = 0; index < corners; ++index) {
+            const QPointF from = building.footprint.at(index);
+            const QPointF to = building.footprint.at((index + 1) % corners);
+            const int steps = static_cast<int>(std::ceil(std::hypot(to.x() - from.x(), to.y() - from.y()) / kAlongWallStepM));
+            for (int step = 1; step < steps; ++step)
+                building.footM = std::min(building.footM, heightAt(from + (to - from) * (static_cast<double>(step) / steps)));
+        }
     }
 }
 
