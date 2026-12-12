@@ -7,7 +7,9 @@
 #include "racescenery.h"
 #include "racesimulation.h"
 
+#ifndef GC_WASM_BUILD
 #include <QtConcurrent/QtConcurrentMap>
+#endif
 #include <QVarLengthArray>
 #include <QDateTime>
 #include <QHash>
@@ -3458,12 +3460,19 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     QVector<qint64> stretchStarts;
     for (qint64 start = 0; start < grassMetres; start += kMetresAStretch)
         stretchStarts.append(start);
-    const QVector<GrassOut> grown = QtConcurrent::blockingMapped(stretchStarts, [&](qint64 start) {
+    auto growStretch = [&](qint64 start) {
         GrassOut out;
         for (qint64 metre = start; metre < std::min(grassMetres, start + kMetresAStretch); ++metre)
             growMetre(metre, out);
         return out;
-    });
+    };
+#ifndef GC_WASM_BUILD
+    const QVector<GrassOut> grown = QtConcurrent::blockingMapped(stretchStarts, growStretch);
+#else
+    QVector<GrassOut> grown;
+    for (const qint64 start : std::as_const(stretchStarts))
+        grown.append(growStretch(start));
+#endif
     for (const GrassOut &out : grown) {
         const auto offset = static_cast<quint32>(m_gpuGrass.size());
         for (const quint32 first : out.buckets)
