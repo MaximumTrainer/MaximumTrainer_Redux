@@ -657,6 +657,7 @@ void Util::parseJsonIntervalsIcuAthlete(const QString &data)
             AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("woman"));
         else if (sex == QLatin1String("M"))
             AppSettings::write(settings, SettingKeys::Courses::Avatar, QStringLiteral("man"));
+        settings.sync();   // on Windows (the registry) another QSettings sees it only once synced
     }
 }
 

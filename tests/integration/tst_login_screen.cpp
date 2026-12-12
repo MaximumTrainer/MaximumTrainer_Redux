@@ -770,6 +770,7 @@ private slots:
     {
         QSettings settings;
         settings.remove(SettingKeys::Courses::Avatar.pathString());
+        settings.sync();   // the registry on Windows: the parser's own QSettings reads it
         Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "F"})"));
         QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
         // Once set, a later login leaves it as it is.
@@ -777,11 +778,13 @@ private slots:
         QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("woman"));
         // No sex given: nothing is chosen for the rider.
         settings.remove(SettingKeys::Courses::Avatar.pathString());
+        settings.sync();   // the registry on Windows: the parser's own QSettings reads it
         Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1"})"));
         QVERIFY(!QSettings().contains(SettingKeys::Courses::Avatar.pathString()));
         Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"id": "i1", "sex": "M"})"));
         QCOMPARE(AppSettings::read(SettingKeys::Courses::Avatar), QStringLiteral("man"));
         settings.remove(SettingKeys::Courses::Avatar.pathString());
+        settings.sync();
     }
 
 
