@@ -120,6 +120,7 @@
 #include <QColor>
 
 // Full workout model and XML utility
+#include "live_service.h"
 #include "../../src/btle/simulator_hub.h"
 #include "../../src/model/account.h"
 #include "../../src/model/workout.h"
@@ -1526,6 +1527,7 @@ private slots:
 
         const int httpStatus =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        MT_SKIP_IF_SERVICE_DOWN(httpStatus);
         QVERIFY2(httpStatus == 200,
                  qPrintable(
                      QString("Expected HTTP 200 from intervals.icu, got %1 — error: %2")
@@ -1589,6 +1591,7 @@ private slots:
 
         const int httpStatus =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        MT_SKIP_IF_SERVICE_DOWN(httpStatus);
         QVERIFY2(httpStatus == 200,
                  qPrintable(
                      QString("Expected HTTP 200 from /workouts, got %1 — error: %2")

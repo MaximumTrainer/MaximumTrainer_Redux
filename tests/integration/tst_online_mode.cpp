@@ -48,6 +48,7 @@
  *   .\build\tests\online_mode_tests.exe -v2
  */
 
+#include "live_service.h"
 #include "tst_online_mode.h"
 
 #include <QApplication>
@@ -543,6 +544,7 @@ void TstOnlineMode::testOnlineModeAuthentication()
         grabScreenshot();
 
         // ── 6. Assertions ─────────────────────────────────────────────────────
+        MT_SKIP_IF_SERVICE_DOWN(httpStatus);
         QVERIFY2(replyError == QNetworkReply::NoError,
                  qPrintable(QString("Network error during auth: %1").arg(replyErrorString)));
 
