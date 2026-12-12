@@ -624,25 +624,53 @@ void bowBridge(Builder &shapes)
     }
 }
 
+// The Moulin de Longchamp: a pale stone tower, a little narrower at the
+// top, its slate cap, four lattice sails on the front, and the tail pole
+// down to the ground at the back that turned the cap into the wind.
 void windmill(Builder &shapes)
 {
-    const QColor stone(0xc6, 0xbe, 0xa8);
+    const QColor stone(0xe4, 0xdc, 0xc8);
     const QColor slate(0x6a, 0x6e, 0x74);
     const QColor dark(0x3e, 0x40, 0x44);
-    shapes.tube({0, -kFootingM, 0}, {0, 10.0f, 0}, 4.0f, 4.0f, stone, 14);
-    shapes.tube({0, 9.6f, 0}, {0, 16.8f, 0}, 4.7f, 0.0f, slate, 14);
-    shapes.tube({0, 16.6f, 0}, {0, 18.4f, 0}, 0.12f, 0.12f, slate, 4);
-    shapes.box({0, 6.0f, 3.95f}, {1.0f, 1.4f, 0.2f}, QColor(0x4a, 0x42, 0x3a));
-    shapes.tube({3.8f, 10.4f, 0}, {8.5f, 0.0f, 0}, 0.18f, 0.18f, QColor(0x4a, 0x3c, 0x30), 4);   // the tail beam
-    // The house beside it: brick below, timber and plaster above, a slate roof.
-    block(shapes, -11.0f, -1.0f, 12.0f, 8.0f, 0, 4.0f, QColor(0x9a, 0x5a, 0x40));
-    block(shapes, -11.0f, -1.0f, 12.0f, 8.0f, 4.0f, 7.0f, QColor(0xd8, 0xc8, 0xa8));
-    for (const float x : {-14.0f, -8.0f}) {
+    const QColor wood(0x5a, 0x46, 0x36);
+    shapes.tube({0, -kFootingM, 0}, {0, 10.0f, 0}, 4.2f, 3.7f, stone, 16);
+    shapes.tube({0, 9.6f, 0}, {0, 16.6f, 0}, 4.3f, 0.0f, slate, 16);
+    shapes.tube({0, 16.4f, 0}, {0, 18.0f, 0}, 0.1f, 0.1f, slate, 4);
+    shapes.box({0, 0, 4.1f}, {1.2f, 2.2f, 0.2f}, QColor(0x4a, 0x42, 0x3a));
+    shapes.box({0, 6.0f, 3.9f}, {0.9f, 1.2f, 0.2f}, dark);
+    // The sails on their axle out of the cap, one pointing up past it.
+    const QVector3D hub(0, 11.6f, 4.6f);
+    shapes.tube(hub - QVector3D(0, 0, 1.6f), hub + QVector3D(0, 0, 0.4f), 0.3f, 0.3f, wood, 6);
+    constexpr float kSailM = 9.0f;
+    constexpr float kFrameM = 1.7f;
+    constexpr float kTiltRad = 0.35f;
+    for (int sail = 0; sail < 4; ++sail) {
+        const float angle = kTiltRad + static_cast<float>(sail) * static_cast<float>(M_PI) / 2.0f;
+        const QVector3D out(std::cos(angle), std::sin(angle), 0);
+        const QVector3D across(-out.y(), out.x(), 0);
+        shapes.tube(hub, hub + out * kSailM, 0.16f, 0.1f, wood, 4);
+        const QVector3D frame0 = hub + out * 2.0f + across * kFrameM;
+        const QVector3D frame1 = hub + out * kSailM + across * kFrameM;
+        shapes.tube(frame0, frame1, 0.06f, 0.06f, wood, 3);
+        constexpr int kBars = 9;
+        for (int bar = 0; bar <= kBars; ++bar) {
+            const QVector3D along = hub + out * (2.0f + (kSailM - 2.0f) * static_cast<float>(bar) / kBars);
+            shapes.tube(along, along + across * kFrameM, 0.05f, 0.05f, wood, 3);
+        }
+        shapes.tube(hub + out * 2.0f + across * (kFrameM * 0.5f), hub + out * kSailM + across * (kFrameM * 0.5f), 0.04f, 0.04f, wood, 3);
+    }
+    shapes.tube({0, 10.4f, -3.9f}, {0, 0.0f, -9.0f}, 0.18f, 0.18f, wood, 4);   // the tail pole
+    for (const float side : {-1.0f, 1.0f})
+        shapes.tube({side * 1.4f, 10.2f, -3.6f}, {0, 4.0f, -6.8f}, 0.08f, 0.08f, wood, 3);
+    // The house a little way off: brick below, timber and plaster above, a slate roof.
+    block(shapes, -17.0f, -1.0f, 12.0f, 8.0f, 0, 4.0f, QColor(0x9a, 0x5a, 0x40));
+    block(shapes, -17.0f, -1.0f, 12.0f, 8.0f, 4.0f, 7.0f, QColor(0xd8, 0xc8, 0xa8));
+    for (const float x : {-20.0f, -14.0f}) {
         shapes.box({x, 1.4f, 3.02f}, {1.2f, 1.6f, 0.1f}, dark);
         shapes.box({x, 4.8f, 3.02f}, {1.0f, 1.6f, 0.1f}, dark);
     }
-    shapes.gable({-11.0f, 7.0f, -1.0f}, 13.6f, 9.0f, 5.0f, slate);
-    block(shapes, -12.5f, -2.0f, 1.4f, 1.4f, 9.0f, 14.0f, QColor(0x8a, 0x4a, 0x34));
+    shapes.gable({-17.0f, 7.0f, -1.0f}, 13.6f, 9.0f, 5.0f, slate);
+    block(shapes, -18.5f, -2.0f, 1.4f, 1.4f, 9.0f, 14.0f, QColor(0x8a, 0x4a, 0x34));
 }
 
 void snowChapel(Builder &shapes)
