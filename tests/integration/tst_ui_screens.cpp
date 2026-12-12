@@ -274,6 +274,20 @@ private slots:
         QTest::mouseDClick(&grid, Qt::LeftButton, {}, QPoint(2 * grid.width() / 7 + 60, cardFoot + 20));
         QCOMPARE(opened.size(), 1);
 
+        // An easy ride with one sprint still shows its shape in the month view.
+        CalendarGrid::Entry easy = ridden;
+        easy.date = monday.addDays(1);
+        easy.ridePowerFtp.clear();
+        for (int bar = 0; bar < 96; ++bar)
+            easy.ridePowerFtp << static_cast<float>(bar == 50 ? 1.6 : 0.5 + 0.12 * std::sin(bar / 9.0));
+        entries << easy;
+        grid.setEntries(entries);
+        if (qEnvironmentVariableIsSet("MT_CALENDAR_SHOT")) {
+            QPalette night(QColor(0x2b, 0x2b, 0x2b), QColor(0x2b, 0x2b, 0x2b));
+            night.setColor(QPalette::WindowText, QColor(0xee, 0xee, 0xee));
+            night.setColor(QPalette::Text, QColor(0xee, 0xee, 0xee));
+            grid.setPalette(night);
+        }
         grid.setRange(monday, 5, monday);
         grid.resize(1120, 640);
         QTest::qWait(50);

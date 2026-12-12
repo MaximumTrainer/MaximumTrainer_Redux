@@ -22,7 +22,7 @@ constexpr double kWeekCardPx = 46.0;
 constexpr double kMonthCardPx = 20.0;
 constexpr double kCardGapPx = 3.0;
 constexpr double kWeekGraphPx = 52.0;
-constexpr double kMonthGraphPx = 18.0;
+constexpr double kMonthGraphPx = 30.0;
 
 QString durationText(int seconds)
 {
@@ -171,7 +171,12 @@ void CalendarGrid::paintGraph(QPainter &painter, const QRectF &area, const Entry
         return;
     }
     const QVector<float> &power = entry.ridePowerFtp;
-    const double top = std::max(1.2, static_cast<double>(*std::max_element(power.cbegin(), power.cend())) * 1.05);
+    // Each ride on its own scale, its top a little over its 98th percentile, so an easy ride
+    // shows its shape instead of a flat line under a sprint's spike.
+    QVector<float> sorted = power;
+    std::sort(sorted.begin(), sorted.end());
+    const double high = sorted.at(static_cast<qsizetype>(0.98 * static_cast<double>(sorted.size() - 1)));
+    const double top = std::max(0.6, high * 1.15);
     const double step = inner.width() / static_cast<double>(power.size());
     painter.setPen(Qt::NoPen);
     for (qsizetype index = 0; index < power.size(); ++index) {
@@ -180,7 +185,8 @@ void CalendarGrid::paintGraph(QPainter &painter, const QRectF &area, const Entry
             continue;
         const double left = inner.left() + static_cast<double>(index) * step;
         const double height = std::max(1.0, share * inner.height());
-        painter.setBrush(PowerZones::color(PowerZones::zoneForPct(power.at(index) * 100.0, m_zoneBounds)));
+        const QColor zone = PowerZones::color(PowerZones::zoneForPct(power.at(index) * 100.0, m_zoneBounds));
+        painter.setBrush(dark ? zone.lighter(125) : zone);
         painter.drawRect(QRectF(left, inner.bottom() - height, step + 0.5, height));
     }
 }
