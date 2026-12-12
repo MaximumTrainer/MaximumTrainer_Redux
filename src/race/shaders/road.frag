@@ -7,6 +7,7 @@ layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D cover;
 layout(binding = 3) uniform sampler2D coverNormals;
 #include "frame.glsl"
+#include "shadowspace.glsl"
 #include "shadow.glsl"
 #include "noise.glsl"
 #include "ground.glsl"
@@ -14,20 +15,21 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "mirror.glsl"
 
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
-// 253 paving, below that the verge, which takes the ground's own cover and
-// slope from the cover pictures.
+// 253 paving, 129 a stone wall, 128 a rail or a fence, below that the verge,
+// which takes the ground's own cover and slope from the cover pictures.
 void main()
 {
     float pixelM = length(fwidth(vMap));
     float kind = floor(vColour.a * 255.0 + 0.5);
     vec3 colour = vColour.rgb;
     float shadowed = 1.0;
-    if (kind < 252.5) {
+    bool barrier = kind > 64.0 && kind < 252.5;
+    if (kind < 64.0) {
         vec3 slope = coverNormal(vMap);
         shadowed = groundTakesShadow(slope);
         colour = coverColour(vMap) * groundLight(slope);
         colour = toonColour(groundDetail(colour, vMap, pixelM));
-    } else if (kind < 253.5) {
+    } else if (kind > 128.5 && kind < 253.5) {
         // Paving: flags in staggered rows, a darker joint between them, each flag its own shade.
         vec2 flag = vMap / vec2(0.9, 0.6);
         flag.x += 0.5 * mod(floor(flag.y), 2.0);
@@ -35,7 +37,7 @@ void main()
         float shown = 1.0 - smoothstep(0.03, 0.12, pixelM);
         float joint = paintedStep(0.44, max(within.x * 0.67, within.y)) * shown;
         colour *= (0.94 + 0.12 * hash12(floor(flag)) * shown) * (1.0 - 0.22 * joint);
-    } else if (kind < 254.5) {
+    } else if (!barrier && kind < 254.5) {
         // Asphalt: mended patches of fresher, blacker tar with a pale seam
         // round them (so they read as repairs, not as shade), and fine grain close by.
         float patchNoise = valueNoise(vMap / vec2(1.3, 2.9) + 1.7);
@@ -68,7 +70,7 @@ void main()
                 * paintedStep(0.72, valueNoise(vMap / 9.0 + 55.0)) * (1.0 - mended);
             colour = mix(colour, colour * 0.76, crack * crackShown);
         }
-    } else if (max(colour.r, max(colour.g, colour.b)) > 0.75) {
+    } else if (!barrier && max(colour.r, max(colour.g, colour.b)) > 0.75) {
         // Road paint (not the grey rails): worn through in places by the tyres.
         float wear = paintedStep(0.64, valueNoise(vMap / vec2(0.2, 0.4) + 12.0) * 0.6 + valueNoise(vMap / 0.06 + 2.0) * 0.4);
         float wearShown = 1.0 - smoothstep(0.05, 0.3, pixelM);
@@ -110,9 +112,23 @@ void main()
             colour *= 1.0 - 0.12 * wet;
         }
     }
-    vec3 lit = sunShaded(colour, mix(1.0, sunLit(vSunMap), shadowed));
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    float sunny;
+    if (barrier) {
+        // A thin upright sheet: lit only on its side to the sun, and reading
+        // the shadow map from clear of itself, or it speckles with its own shade.
+        normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        if (dot(normal, frame.eyeWorld.xyz - vWorld) < 0.0)
+            normal = -normal;
+        float clearM = 0.06 + 0.005 / gl_FragCoord.w;
+        float facing = smoothstep(0.02, 0.16, dot(normal, frame.toonSun.xyz));
+        sunny = mix(1.0, facing, frame.shadow.x) * sunLit(sunMapPoint(vWorld + normal * clearM, 0.0));
+    } else {
+        sunny = mix(1.0, sunLit(vSunMap), shadowed);
+    }
+    vec3 lit = sunShaded(colour, sunny);
     if (frame.grade.y > 0.01)
-        lit += colour * lampPools(vWorld, vec3(0.0, 1.0, 0.0));
+        lit += colour * lampPools(vWorld, normal);
     lit = mix(lit, mirrored, clamp(reflectance, 0.0, 1.0));
     fragColour = vec4(aerial(lit, length(vMap - frame.originEye.zw)), 1.0);
 }
