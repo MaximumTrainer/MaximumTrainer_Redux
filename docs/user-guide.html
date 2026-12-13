@@ -1094,8 +1094,6 @@
               <strong>Workout</strong> at the top of the Courses page). A card under the map shows the target,
               the interval time left, what comes next and how far through you are, with <strong>− / +</strong> difficulty and <strong>Next</strong> along its bottom; <strong>Hide</strong> folds it to one line.
               Tick <strong>Bots ride the workout too</strong> (beside the bot count) on the Courses page to have the bots follow its efforts.</li>
-          <li>Your saved sensors connect inside the workout window, each shown as a chip at the top left of
-              the graph (or, with <strong>Devices &rarr; Simulated Sensors</strong> on, the simulator starts).</li>
           <li>The workout player opens and waits at the start line.</li>
           <li>It begins according to your <strong>start trigger</strong> (below) - by default, when you press <strong>Start</strong> (or <kbd>Space</kbd>), which works with every trigger.</li>
         </ol>
@@ -1218,7 +1216,6 @@
           <li>On the <strong>Workout</strong> tab, choose <strong>Group → Join Group Workout…</strong> (<kbd>Ctrl</kbd>+<kbd>J</kbd>).</li>
           <li>Enter the room code from the host and the name the other riders will see, then click
               <strong>Join</strong>. The host's workout downloads automatically.</li>
-          <li>Your paired sensors connect as for any workout.</li>
           <li>Wait in the workout player. Pedalling doesn't start the workout in a group ride:
               the host starts it for everyone.</li>
         </ol>
@@ -1290,49 +1287,32 @@
 
         <h3>Riding a course</h3>
         <ol class="steps">
-          <li>Click <strong>Courses</strong> in the left bar and find a course in the list or with the search box. The
-              <strong>Est. time</strong> column is your time riding alone at 70 % of your FTP (hover it for details).</li>
-          <li>In the <strong>Bots</strong> box, set how many (20 by default, up to 50) and their <strong>Strength</strong>:
-              around your level, stronger, easier (from your FTP and weight) or a custom W/kg range. A group always rides at
-              your level. <strong>Add a rival</strong> brings a bot in red with your FTP who rides to stay with you.</li>
+          <li>Click <strong>Courses</strong> in the left bar and pick a course. Selecting it shows its route and profile;
+              on a loop, choose how many laps.</li>
+          <li>Set the <strong>Bots</strong>: how many (up to 50) and how strong. <strong>Add a rival</strong> brings a bot in red
+              who rides to stay with you.</li>
           <li>Pick the <strong>Weather</strong>: random (sometimes with a passing shower), sunny, overcast or rain.</li>
-          <li>Selecting a course previews its route and lap profile, with each named climb and your best up it.</li>
-          <li>On a loop, pick how many laps in its row: length, climbing, time and your best follow.</li>
-          <li>Click <strong>Start course</strong> (or double-click the course, or press <kbd>Enter</kbd>). Your paired sensors connect, then
-              click <strong>Start Course</strong>.</li>
+          <li>Click <strong>Start course</strong> (or double-click the course), then <strong>Start Course</strong>.</li>
         </ol>
 
         <h3>On the road</h3>
         <ul>
-          <li><strong>The card</strong> in the middle shows your power with its zone and W/kg, cadence, heart
-              rate and speed, and how much the draft saves you; the bar under your power shows your time in each
-              zone so far, with the gear under your cadence.</li>
-          <li><strong>Watts lock.</strong> On a course ride without a workout, the padlock beside POWER holds your trainer (ERG) at the power you ride; <strong>−</strong> / <strong>+</strong> (or a Zwift Click's gear buttons) change it by 1 W, held for faster. Click the padlock again to follow the road.</li>
-          <li><strong>Drafting.</strong> Ride right behind another rider to save effort (a shoulder to the side of them saves a little, side by side nothing): the closer, the more you save
-              (most at 1 m or less, nothing beyond 10 m), and more riders in front shelter you more. It is worth a lot on
-              the flat and downhill, and little on a steep climb. Lighter riders push less air, so on the flat they
-              can hold a heavier rider's wheel at the same W/kg. In the draft, a green ring shows under your wheels,
-              with the power you save below it (-10 % means you hold that speed with
-              10 % less power), and a fainter ring under each rider sheltering you. Riding up to a wheel, you move in behind it and keep the draft as long as your watts hold it, until you are almost level with it. You and the bots ride through each other, so nobody swerves or blocks you: push harder and you ride straight past. When a rider sprints (1.5 times their own
-              FTP or more), their W/kg turns red and they get out of the saddle and sprint.</li>
-          <li><strong>The road</strong> is shown in 3D from just behind you (the orange rider), with the riders
-              around you; banners mark the start, each lap, the foot and top of every climb, the last kilometre and the
-              finish, and fans line the road at the finish and the top of each climb, with your name painted on the road up the climbs. The light follows your clock: low and golden in the morning and evening, lit windows and street lamps at night. Early mornings are misty, and some days are grey or rainy. The course card, top left, shows how far you are, a small map of the whole course and,
-              under it, the <strong>gradient profile</strong> with the grade where you are, coloured from green (flat) to red (over 9 %).
-              The standings float on the right, headed by your place.</li>
-          <li><strong>Your bests:</strong> each climb is timed from foot to top, and from your second ride on, your
-              best time up it rides beside you as a glowing ghost. A long climb is split by kilometre under its time. Your best finish shows as a gap under the progress
-              bar and in the Courses list.</li>
-          <li><strong>Course splits:</strong> the summary after the ride, and the ride in History, show your time for
-              each lap and each climb against your best.</li>
-          <li>At the finish your ride is saved and uploaded like any workout, with the usual summary, and you earn that
-              course's achievement. It carries the real road's GPS, so Strava shows it as a Virtual Ride with its map.</li>
+          <li><strong>The card</strong> in the middle shows your power, cadence, heart rate, speed and gear.</li>
+          <li><strong>Watts lock.</strong> On a ride without a workout, the padlock beside POWER holds your trainer at the power you ride;
+              <strong>−</strong> / <strong>+</strong> (or a Zwift Click) change it. Click the padlock again to follow the road.</li>
+          <li><strong>Drafting.</strong> Ride close behind another rider to save effort: a green ring under your wheels shows
+              how much. It counts most on the flat and downhill. Riders pass through each other, so nobody blocks you.</li>
+          <li><strong>The road</strong> is shown in 3D from just behind you (the orange rider). The light follows your clock,
+              from golden mornings to lit streets at night. The card at the top left shows your progress, a map and the
+              gradient ahead; the standings are on the right.</li>
+          <li><strong>Your bests:</strong> each climb is timed, and from your second ride your best time up it rides beside
+              you as a ghost. The summary and History show your time for each lap and climb.</li>
+          <li>At the finish your ride is saved and uploaded like any workout; Strava shows it as a Virtual Ride with its map.</li>
         </ul>
 
         <div class="callout">
-          <strong>Good to know:</strong> courses are solo rides against bots for now. They need the desktop app and a recent graphics chip
-          (2024 integrated graphics such as Radeon 780M, Intel Arc or Apple M2, or a dedicated card); on an older
-          computer or in the browser, ride your workouts with the graph only.
+          <strong>Good to know:</strong> courses need the desktop app and a recent graphics chip (such as a Radeon 780M,
+          Intel Arc, Apple M2 or a dedicated card).
           Map data &copy; OpenStreetMap contributors; elevation: Copernicus, NASA.
         </div>
       </section>
