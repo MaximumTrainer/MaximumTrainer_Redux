@@ -999,13 +999,24 @@ void MainWindow::executeWorkout(Workout workout) {
                         tr("Pair your trainer and sensors on the Devices page once; after that they "
                            "connect by themselves when the app starts."),
                         QMessageBox::NoButton, this);
-        box.setInformativeText(tr("No hardware? Turn on Simulated Sensors at the bottom of the Devices page."));
+        box.setInformativeText(tr("No hardware? Ride on simulated sensors: they stay on until you turn them off at the "
+                                  "bottom of the Devices page."));
         QPushButton *goToDevices = box.addButton(tr("Go to Devices"), QMessageBox::AcceptRole);
+        QPushButton *simulate = box.addButton(tr("Use simulated sensors"), QMessageBox::ActionRole);
         box.addButton(tr("Continue without sensors"), QMessageBox::RejectRole);
         box.setDefaultButton(goToDevices);
         box.exec();
         if (box.clickedButton() == goToDevices) {
             ftb->setCurrentIndex(m_tabs.devices);
+            return;
+        }
+        if (box.clickedButton() == simulate) {
+            account->use_simulated_sensors = true;
+            account->saveDisplayPrefs();
+            if (auto *sensors = qobject_cast<SensorsWidget *>(ui->sensorsWidget))
+                sensors->reload();
+            m_devices->reconfigure();
+            startSimulatedWorkout(workout);
             return;
         }
     }
