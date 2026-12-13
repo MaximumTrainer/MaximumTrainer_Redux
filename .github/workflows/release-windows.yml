@@ -32,12 +32,12 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
     - name: Download pre-built windows artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: windows
         path: build
@@ -49,7 +49,7 @@ jobs:
       shell: powershell
 
     - name: Upload artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: windows-zip
         path: MaximumTrainer-windows-x64.zip
@@ -168,7 +168,7 @@ jobs:
       shell: powershell
 
     - name: Upload MSI artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: windows-msi
         path: MaximumTrainer-windows-x64.msi
@@ -192,7 +192,7 @@ jobs:
 
     steps:
     - name: Download pre-built windows artifact (for test binaries)
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: windows
         path: build
@@ -200,7 +200,7 @@ jobs:
         github-token: ${{ github.token }}
 
     - name: Download MSI artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: windows-msi
         path: installer
@@ -296,14 +296,14 @@ jobs:
         if (Test-Path $log) { Copy-Item $log build\tests\startup-installed-windows.log }
 
     - name: Upload installed app startup log
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: install-verification-startup-log-windows
         path: build\tests\startup-installed-windows.log
 
     - name: Upload install verification screenshot
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: install-verification-screenshot-windows

@@ -80,7 +80,7 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
     - name: checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
@@ -107,7 +107,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: ${{ env.QT_VERSION }}
         host: 'linux'
@@ -130,7 +130,7 @@ jobs:
           build-essential
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@v1.2.27
+      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: linux-jammy-qt${{ env.QT_VERSION }}
         max-size: 400M
@@ -139,7 +139,7 @@ jobs:
 
     - name: Restore QWT cache
       id: qwt-cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ env.QWT_DIR }}
         key: qwt-6.3.0-qt-${{ env.QT_VERSION }}-linux-jammy
@@ -210,7 +210,7 @@ jobs:
     - name: Upload artifact
       # Binaries only (no CMake tree or objects): the test and release jobs
       # only need these, and every one of them downloads this.
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: linux
         path: |
@@ -243,7 +243,7 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
@@ -270,7 +270,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: ${{ env.QT_VERSION }}
         host: 'linux'
@@ -287,7 +287,7 @@ jobs:
         sudo apt-get install -y libssl-dev ninja-build
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@v1.2.27
+      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: linux-unit-qt${{ env.QT_VERSION }}
         max-size: 400M
@@ -375,7 +375,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt (with Bluetooth)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: ${{ env.QT_VERSION }}
         host: 'linux'
@@ -395,7 +395,7 @@ jobs:
           libxext6
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: linux
         path: build
@@ -453,7 +453,7 @@ jobs:
 
     steps:
     - name: Checkout scripts
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         sparse-checkout: scripts
 
@@ -480,7 +480,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt (full app modules)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: ${{ env.QT_VERSION }}
         host: 'linux'
@@ -509,7 +509,7 @@ jobs:
           libasound2t64
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: linux
         path: build
@@ -584,7 +584,7 @@ jobs:
       run: cp "$HOME/.local/share/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log" build/tests/startup-linux.log || true
 
     - name: Upload GUI test evidence
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: gui-test-artifacts-linux
@@ -639,7 +639,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt (with WebEngine + Bluetooth)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: ${{ env.QT_VERSION }}
         host: 'linux'
@@ -668,7 +668,7 @@ jobs:
           libasound2t64
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: linux
         path: build
@@ -696,7 +696,7 @@ jobs:
       run: ./build/tests/login_screen_tests -v2
 
     - name: Upload live GUI test evidence
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: gui-live-test-artifacts-linux

@@ -56,7 +56,7 @@ jobs:
 
     steps:
     - name: Checkout with full tag history
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
@@ -177,12 +177,12 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
     - name: Set up Emscripten
-      uses: mymindstorm/setup-emsdk@v16
+      uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
       with:
         # Qt's WASM build is ABI-locked to the Emscripten it was compiled with;
         # Qt 6.11.x targets Emscripten 4.0.7. It must match or linking against
@@ -216,7 +216,7 @@ jobs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts
 
     - name: Install Qt (Wasm singlethread)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.3'
         # Released aqt 3.1.x can't resolve Qt 6.11's reorganised repo; 3.3.0 does.
@@ -233,7 +233,7 @@ jobs:
 
     - name: Set up ccache
       # Same compiler cache as the desktop builds (see EM_COMPILER_WRAPPER).
-      uses: hendrikmuhs/ccache-action@v1.2.27
+      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: wasm-qt6.11.3-em4.0.7
         max-size: 400M
@@ -242,7 +242,7 @@ jobs:
 
     - name: Restore QWT cache (Wasm)
       id: qwt-wasm-cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/qwt-wasm
         key: qwt-6.3.0-qt-6.11.3-wasm-em4.0.7
@@ -309,7 +309,7 @@ jobs:
         ls -la build-wasm/release
 
     - name: Upload Wasm artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: wasm
         if-no-files-found: error
@@ -361,13 +361,13 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
     - name: Download fresh WASM artifact
       id: download-wasm
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       continue-on-error: true   # wasm build may have failed — fall back to committed binary
       with:
         name: wasm
@@ -387,7 +387,7 @@ jobs:
         [ -f /tmp/wasm-artifact/qtlogo.svg ]  && cp /tmp/wasm-artifact/qtlogo.svg  docs/app/ || true
 
     - name: Install Node.js
-      uses: actions/setup-node@v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         node-version: '24'
 
@@ -435,14 +435,14 @@ jobs:
       run: npx playwright test
 
     - name: Upload Playwright report
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: playwright-report
         path: playwright-report/
 
     - name: Upload WASM verification screenshots
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: wasm-verification-screenshots
@@ -517,34 +517,34 @@ jobs:
 
     steps:
     - name: Download Linux AppImage
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: linux-appimage
 
     - name: Download Windows zip
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: windows-zip
 
     - name: Download Windows MSI
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: windows-msi
 
     - name: Download macOS dmg
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: macos-dmg
 
     - name: Download Wasm zip
       id: download_wasm
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       continue-on-error: true
       with:
         name: wasm-zip
 
     - name: Checkout repo (for docs/app deploy)
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         path: repo
         token: ${{ secrets.GITHUB_TOKEN }}
@@ -579,7 +579,7 @@ jobs:
         exit 1
 
     - name: Create GitHub Release
-      uses: softprops/action-gh-release@v3
+      uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
       with:
         tag_name: ${{ needs.compute_version.outputs.new_tag }}
         generate_release_notes: true

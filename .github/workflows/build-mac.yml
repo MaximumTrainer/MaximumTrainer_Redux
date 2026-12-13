@@ -30,12 +30,12 @@ jobs:
 
     steps:
     - name: checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.3'
         host: 'mac'
@@ -49,7 +49,7 @@ jobs:
       run: brew install openssl@3
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@v1.2.27
+      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: macos-qt6.11.3
         max-size: 400M
@@ -69,7 +69,7 @@ jobs:
 
     - name: Restore QWT cache
       id: qwt-cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         # Cache only the directories needed to compile and link against QWT.
         # Excluding qwt-6.3.0/doc avoids a gtar extraction failure on macOS
@@ -205,7 +205,7 @@ jobs:
     - name: upload artifact
       # Binaries only (no CMake tree or objects): the test and release jobs
       # only need these, and every one of them downloads this.
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: macos
         path: |
@@ -232,12 +232,12 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
     - name: Install Qt (with Bluetooth)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.3'
         host: 'mac'
@@ -251,7 +251,7 @@ jobs:
       run: brew install openssl@3
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: macos
         path: build
@@ -315,12 +315,12 @@ jobs:
 
     steps:
     - name: Checkout scripts
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         sparse-checkout: scripts
 
     - name: Install Qt (full app modules)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.3'
         host: 'mac'
@@ -331,7 +331,7 @@ jobs:
         cache-key-prefix: qt-mac
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: macos
         path: build
@@ -377,7 +377,7 @@ jobs:
       run: scripts/course-graphics-check.sh build/release/MaximumTrainer.app/Contents/MacOS/MaximumTrainer build/tests/course-graphics-macos
 
     - name: Upload GUI test evidence
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: gui-test-artifacts-macos
@@ -410,7 +410,7 @@ jobs:
 
     steps:
     - name: Install Qt (with WebEngine + Bluetooth)
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.3'
         host: 'mac'
@@ -424,7 +424,7 @@ jobs:
       run: brew install openssl@3
 
     - name: Download build artifact
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: macos
         path: build
@@ -445,7 +445,7 @@ jobs:
       run: ./build/tests/login_screen_tests -v2
 
     - name: Upload live GUI test evidence
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       if: always()
       with:
         name: gui-live-test-artifacts-macos
