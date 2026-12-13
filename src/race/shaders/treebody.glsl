@@ -17,7 +17,11 @@ void main()
 #else
     int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
     bool keepsFar = abs(picture - 8.0) < 0.5;
+#ifdef MIRROR_LOD
+    int wanted = (distance < kDistantM || keepsFar) ? 1 : 2;
+#else
     int wanted = distance < frame.props.z ? 0 : (distance < kDistantM || keepsFar) ? 1 : 2;
+#endif
     if (distance > frame.cameraRight.w || shape != wanted) {
 #endif
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

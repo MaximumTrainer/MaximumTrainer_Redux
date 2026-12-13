@@ -15,6 +15,7 @@
         <file alias="leaf.vert.qsb">shaders/leaf.vert.qsb</file>
         <file alias="animal.vert.qsb">shaders/animal.vert.qsb</file>
         <file alias="treeoutline.vert.qsb">shaders/treeoutline.vert.qsb</file>
+        <file alias="treemirror.vert.qsb">shaders/treemirror.vert.qsb</file>
         <file alias="sky.frag.qsb">shaders/sky.frag.qsb</file>
         <file alias="terrain.vert.qsb">shaders/terrain.vert.qsb</file>
         <file alias="terrain.frag.qsb">shaders/terrain.frag.qsb</file>

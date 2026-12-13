@@ -189,6 +189,7 @@ private:
         quint8 shapes = 0;                        // TreeShape bits, always a run of them
     };
     QVector<TreeRun> m_viewTreeRuns;
+    QVector<TreeRun> m_mirrorTreeRuns;   // the wet road's reflections: the near ones, in their far shape
     std::array<QVector<TreeRun>, kSunCascades> m_sunTreeRuns;
     /// Picks this frame's tree blocks: those \a viewProjection sees, and
     /// those each of the first \a sunCascades of \a sunViewProjections sees.
