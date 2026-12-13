@@ -1227,14 +1227,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         return point(alongR * std::cos(angle), acrossR * std::sin(angle), lift, level);
     };
     constexpr double kOverRoadM = 0.03;   // over the road's paint
-    // In the sun the shadow map casts the rider's shadow, and a small light
-    // shade grounds the wheels; without it (night) a wider pool of shade,
-    // the one fading into the other as the sun rises or sets.
-    if (!look.ghost) {
+    // Without the sun's shadow (night, a low or hidden sun) a pool of shade
+    // grounds the rider; in the sun the shadow map casts the real shadow, and
+    // the pool fades out so the two never overlap.
+    if (!look.ghost && sunShare < 0.99) {
         QVector<RaceView::GpuVertex> &shade = shadows ? *shadows : out;
         RiderMesh pool(shade, opacity);
         contactShade(pool, ring(0, 0, kOverRoadM, 0), forward, QVector3D::crossProduct(forward, level).normalized(),
-                     0.78 - 0.24 * sunShare, 0.31 - 0.11 * sunShare, qRound(105.0 - 60.0 * sunShare));
+                     0.78, 0.31, qRound(105.0 * (1.0 - sunShare)));
     }
     if (look.drafting)
         for (int step = 0; step < 24; ++step) {
@@ -4592,9 +4592,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const Lens lens(eye, pose.target, area, pose.fovDeg);
     const DayLight daylight = dayLightAt(hourOfDay());
     g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg) * (1.0 - 0.8 * m_weatherGrey)));
-    // By day the card's shadow map casts every shadow; after sunset riders
-    // stand in a pool of shade instead.
-    const double sunShare = sunShadowShareAt(daylight.sunElevationDeg);
+    // By day the card's shadow map casts every shadow; after sunset or under
+    // cloud (the sun's shadows faint) riders stand in a pool of shade instead.
+    const double sunShare = sunShadowShareAt(daylight.sunElevationDeg) * (1.0 - 0.9 * m_weatherGrey);
     g_toonSun = toonSunFor(daylight);
     // The fans' cached bodies are lit for the light they were built in: the
     // golden hour in twentieths, the toon sun to about a degree.

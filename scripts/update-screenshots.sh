@@ -79,14 +79,15 @@ if [[ -f "$DEST/screenshot_course_race.png" ]]; then
   updated=$((updated + 1))
 fi
 
-# A workout on Milan-San Remo, the whole window at 1280x720 (as on a small
-# screen): warped 22 s through the first town, then a minute at real speed
-# among the bots, the last capture kept.
+# A workout on Mont Ventoux in the evening sun, the whole window at 1280x720:
+# 3.5 km up through the vineyards beside a bot, long shadows. Rendered frame
+# by frame (--race-video), so it is the same on any computer; frame 20 kept.
 if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
-  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_COURSE_CHECK_WORKOUT=1 MT_COURSE_CHECK_SIZE=1280x720 \
-    MT_COURSE_CHECK_WARP=3 MT_COURSE_CHECK_WARP_FOR=22 \
-    "${RUN[@]}" --ride-course milan-sanremo "$SHOTS/workout" 60
-  cp "$(ls "$SHOTS"/workout/screen-*.png | sort -V | tail -1)" "$DEST/screenshot_course_workout.png"
+  MT_GRAPHICS=high MT_RACE_HOUR=18 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
+    MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=21 MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
+    "${RUN[@]}" --race-video "$SHOTS/workout" mont-ventoux 18000
+  cp "$SHOTS/workout/frame-00020.png" "$DEST/screenshot_course_workout.png"
   echo "  updated screenshot_course_workout.png"
   updated=$((updated + 1))
 fi
