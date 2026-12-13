@@ -696,7 +696,8 @@ code, pre {
 .showcase-shot:hover {
   border-color: var(--clr-accent);
 }
-.showcase-shot img {
+.showcase-shot img,
+.showcase-shot video {
   display: block;
   width: 100%;
   height: auto;

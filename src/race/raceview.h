@@ -102,6 +102,7 @@ public:
     /// distance, the profile of the lap you are on, no finish), and the power
     /// shows the workout's target.
     void setWorkoutMode(bool workoutMode) { m_workoutMode = workoutMode; update(); }
+    bool workoutMode() const { return m_workoutMode; }
     /// The race moved on to its endless road (RaceSimulation::rideOn): no
     /// finish, no standings, the profile follows you.
     void rideOn();
