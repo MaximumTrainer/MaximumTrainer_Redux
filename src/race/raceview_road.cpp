@@ -5413,9 +5413,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                  build.pxPerM > 25.0, &build.shadows, sunShare, eye,
                                  build.pxPerM > 20.0 ? static_cast<float>(2.4 / build.pxPerM) : 0.0f, build.pxPerM < 10.0);
     };
+#ifndef GC_WASM_BUILD
     if (riderBuilds.size() > 1)
         QtConcurrent::blockingMap(riderBuilds, buildOne);
     else
+#endif
         std::for_each(riderBuilds.begin(), riderBuilds.end(), buildOne);
     for (const RiderBuild &build : std::as_const(riderBuilds)) {
         (build.opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders).append(build.body);
