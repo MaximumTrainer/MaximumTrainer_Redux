@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/course/shaders">
         <file alias="sky.vert.qsb">shaders/sky.vert.qsb</file>
+        <file alias="skyfar.vert.qsb">shaders/skyfar.vert.qsb</file>
         <file alias="shaftsky.frag.qsb">shaders/shaftsky.frag.qsb</file>
         <file alias="shaftmask.frag.qsb">shaders/shaftmask.frag.qsb</file>
         <file alias="shaftmarch.frag.qsb">shaders/shaftmarch.frag.qsb</file>

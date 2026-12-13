@@ -5572,7 +5572,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         painter.drawText(QRectF(ring.right() + 14.0, card.top(), textWidth + 8.0, card.height()), Qt::AlignLeft | Qt::AlignVCenter,
                          note);
         painter.restore();
-        paintOverview(painter, area);
+        paintCardCached(painter, m_overviewCard, overviewCardRect(area), [&](QPainter &card) {
+            paintOverview(card, area);
+            paintProgressPanel(card, area);
+        });
         return;
     }
     const RaceSimulation::Rider &you = m_race->riders().constFirst();
@@ -5600,7 +5603,10 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
         m_shownSaving = 0.0;
     }
     painter.restore();
-    paintOverview(painter, area);
+    paintCardCached(painter, m_overviewCard, overviewCardRect(area), [&](QPainter &card) {
+        paintOverview(card, area);
+        paintProgressPanel(card, area);
+    });
 }
 
 QVector<QVector3D> RaceView::fanFeet() const

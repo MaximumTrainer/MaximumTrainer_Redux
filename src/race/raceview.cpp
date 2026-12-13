@@ -577,8 +577,7 @@ void RaceView::paintScene(QPaintDevice *device)
 
     const QRectF map = rect();
 
-    paintRoad(painter, map);
-    paintProgressPanel(painter, map);
+    paintRoad(painter, map);   // its course card ends with the progress panel
     paintNowPanel(painter, map);
     paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
@@ -590,7 +589,7 @@ void RaceView::paintScene(QPaintDevice *device)
     if (m_topBarShown)
         paintTopBar(painter, map);
     if (m_race->riders().size() > 1)
-        paintStandings(painter, map);
+        paintCardCached(painter, m_standingsCard, standingsRect(map), [&](QPainter &card) { paintStandings(card, map); });
     if (m_race->youFinished() && !m_workoutMode)
         paintFinish(painter, map);
     else if (!m_message.isEmpty())
@@ -857,6 +856,12 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
     painter.setBrush(kYou);
     painter.drawEllipse(routePoint(m_race->you().distanceM, box, m_projectedBounds, 10.0), 5.0, 5.0);
     paintProfile(painter, profileRect(mapArea));
+}
+
+QRectF RaceView::overviewCardRect(const QRectF &mapArea) const
+{
+    // The card and its shadow (paintOverview()), with the route's margin.
+    return progressPanelRect(mapArea).united(overviewRect(mapArea)).united(profileRect(mapArea)).adjusted(-3, -3, 3, 4);
 }
 
 QRectF RaceView::overviewRect(const QRectF &mapArea) const
@@ -1666,12 +1671,50 @@ QVector<int> RaceView::standingsPlaces(int riders, int yourPlace, int rowsThatFi
     return places;
 }
 
-void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
+QRectF RaceView::standingsRect(const QRectF &mapArea) const
 {
     // Rows floating over the road on the right, under the window buttons.
     const double width = std::min(kStandingsWidth, mapArea.width() * 0.3);
     const double headerTop = mapArea.top() + (m_topBarShown ? 128.0 : 12.0);
-    const QRectF area(mapArea.right() - 12 - width, headerTop, width, mapArea.bottom() - 12 - headerTop);
+    return {mapArea.right() - 12 - width, headerTop, width, mapArea.bottom() - 12 - headerTop};
+}
+
+// The cards' numbers change a few times a second; drawn afresh every frame,
+// their rows of text and the course card cost the processor more than the 3D
+// view's whole scene. Each is painted into a picture at most every
+// kCardRefreshMs and the picture drawn in between.
+void RaceView::paintCardCached(QPainter &painter, CardCache &cache, const QRectF &area,
+                               const std::function<void(QPainter &)> &paint) const
+{
+    constexpr qint64 kCardRefreshMs = 100;
+    const QRect outer = area.toAlignedRect();
+    if (outer.isEmpty())
+        return;
+    const qreal ratio = painter.device()->devicePixelRatioF();
+    const QSize pixels = (QSizeF(outer.size()) * ratio).toSize();
+    const bool stale = cache.image.isNull() || cache.outer != outer || cache.image.size() != pixels
+        || !cache.age.isValid() || cache.age.elapsed() >= kCardRefreshMs;
+    if (stale) {
+        if (cache.image.size() != pixels)
+            cache.image = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
+        cache.image.setDevicePixelRatio(ratio);
+        cache.image.fill(Qt::transparent);
+        cache.outer = outer;
+        cache.age.start();
+        QPainter card(&cache.image);
+        card.setRenderHints(painter.renderHints());
+        card.setFont(painter.font());
+        card.setPen(painter.pen());
+        card.setBrush(painter.brush());
+        card.translate(-outer.topLeft());
+        paint(card);
+    }
+    painter.drawImage(outer.topLeft(), cache.image);
+}
+
+void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
+{
+    const QRectF area = standingsRect(mapArea);
     const QVector<int> &order = m_displayOrder;
     // The header: only your place.
     const QRectF header(area.left(), area.top(), area.width(), 30);
