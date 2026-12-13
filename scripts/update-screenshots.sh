@@ -44,7 +44,7 @@ RUN=("$BIN")
 
 PROFILE="$SHOTS/profile"
 mkdir -p "$PROFILE/.config/MaximumTrainer" "$SHOTS/out"
-printf '[General]\napp_theme=1\n' > "$PROFILE/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
+printf '[General]\napp_theme=1\n\n[courses]\ngraphics=high\n' > "$PROFILE/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
 export HOME="$PROFILE" XDG_CONFIG_HOME="$PROFILE/.config" \
        XDG_DATA_HOME="$PROFILE/.local/share" XDG_CACHE_HOME="$PROFILE/.cache"
 
