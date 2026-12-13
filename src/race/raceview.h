@@ -56,6 +56,8 @@ public:
     /// Your FTP over your weight. A rider at 1.5 times their own FTP (a bot's:
     /// its steady W/kg) is sprinting: the W/kg turns red and the rider gets out of the saddle and sprints.
     void setFtpWattsPerKg(double wattsPerKg);
+    /// Fair, grey, rain or random, as on the Courses page; switched live.
+    void setWeatherChoice(const QString &choice) { m_weatherChoice = choice; }
     /// Your first name, painted on the road up the climbs ("ALLEZ MAX").
     void setRiderName(const QString &name) { m_riderName = name.trimmed().toUpper(); }
 

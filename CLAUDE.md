@@ -220,7 +220,7 @@ you check a feature without hardware or a GUI session:
   `MT_COURSE_GPU` compile flag, required in release builds via
   `-DMT_REQUIRE_COURSE_GPU=ON`), courses as `resources/courses/*.json`. Graphics
   levels low/medium/high (`courses/graphics` setting; `MT_GRAPHICS=…` forces one
-  for a run), "Auto detect" = `GraphicsBenchmark`. Once a course is loaded the
+  for a run), "Auto detect" = `GraphicsBenchmark` (each level in fair weather, then the same scene in rain; the slower counts). Once a course is loaded the
   cards are painted into an image the GPU view blends in its last pass (only
   changed 64 px tiles are uploaded); the `RaceOverlay` widget paints them only
   while loading or when the GPU view isn't ready. Helpers: `--ride-course
