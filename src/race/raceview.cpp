@@ -31,6 +31,7 @@
 #include <utility>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace {
@@ -161,7 +162,13 @@ public:
     }
 
 protected:
-    void paintEvent(QPaintEvent *) override { m_view->paintTimed(this); }
+    void paintEvent(QPaintEvent *) override
+    {
+        if (m_view->overlayOnGpu())
+            m_view->paintOverlayToGpu();   // nothing here: the widget stays clear
+        else
+            m_view->paintTimed(this);
+    }
 
 private:
     RaceView *m_view;
@@ -284,9 +291,53 @@ void RaceView::setCourseLoading(bool loading)
 
 void RaceView::nextFrame()
 {
-    update();
+    if (overlayOnGpu()) {
+        if (m_overlayOnGpu) {
+            paintOverlayToGpu();
+        } else {
+            m_overlayOnGpu = true;
+            m_overlay->update();   // clears the cards it last painted, and hands them to the 3D view
+        }
+    } else {
+        m_overlayOnGpu = false;
+        update();
+    }
     if (m_gpuView)
         m_gpuView->update();
+}
+
+bool RaceView::overlayOnGpu() const
+{
+#ifdef MT_COURSE_GPU
+    if (const auto *gpu = static_cast<const CourseGpuView *>(m_gpuView))
+        return m_overlay && !m_courseLoading && gpu->drawsOverlay();
+#endif
+    return false;
+}
+
+void RaceView::paintOverlayToGpu()
+{
+#ifdef MT_COURSE_GPU
+    auto *gpu = static_cast<CourseGpuView *>(m_gpuView);
+    if (!gpu)
+        return;
+    const qreal pixelRatio = devicePixelRatioF();
+    const QSize pixels = (QSizeF(size()) * pixelRatio).toSize();
+    OverlayImage &overlay = m_overlayImages.at(m_overlayImageNext);
+    m_overlayImageNext = 1 - m_overlayImageNext;
+    if (overlay.image.size() != pixels) {
+        overlay.image = QImage(pixels, QImage::Format_RGBA8888_Premultiplied);
+        overlay.image.setDevicePixelRatio(pixelRatio);
+        overlay.image.fill(Qt::transparent);
+    } else {
+        for (const QRect &part : overlay.painted)
+            for (int y = part.top(); y <= part.bottom(); ++y)
+                std::memset(overlay.image.scanLine(y) + static_cast<qsizetype>(part.left()) * 4, 0, static_cast<std::size_t>(part.width()) * 4);
+    }
+    paintTimed(&overlay.image);
+    overlay.painted = gpu->setOverlay(overlay.image);
+    gpu->update();
+#endif
 }
 
 void RaceView::leaveGpu(const QString &why)

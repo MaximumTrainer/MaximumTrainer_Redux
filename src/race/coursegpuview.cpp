@@ -264,11 +264,125 @@ QRectF CourseGpuView::placeFace(const RaceView::GpuPanel &panel, bool &changed)
     return place;
 }
 
+namespace {
+
+constexpr int kOverlayTile = 64;
+
+// The tiles of an image that hold anything (premultiplied: clear is all zero), joined along each row of tiles.
+QRegion occupiedTiles(const QImage &image)
+{
+    static constexpr std::array<uchar, static_cast<std::size_t>(kOverlayTile) * 4> kClear{};
+    QRegion occupied;
+    const int tilesAcross = (image.width() + kOverlayTile - 1) / kOverlayTile;
+    std::vector<char> holds(static_cast<std::size_t>(tilesAcross));
+    for (int top = 0; top < image.height(); top += kOverlayTile) {
+        const int bottom = std::min(image.height(), top + kOverlayTile);
+        std::fill(holds.begin(), holds.end(), 0);
+        for (int y = top; y < bottom; ++y) {
+            const uchar *line = image.constScanLine(y);
+            for (int tile = 0; tile < tilesAcross; ++tile) {
+                if (holds.at(static_cast<std::size_t>(tile)))
+                    continue;
+                const int left = tile * kOverlayTile;
+                const std::size_t bytes = static_cast<std::size_t>(std::min(kOverlayTile, image.width() - left)) * 4;
+                holds.at(static_cast<std::size_t>(tile)) =
+                    static_cast<char>(std::memcmp(line + static_cast<qsizetype>(left) * 4, kClear.data(), bytes) != 0);
+            }
+        }
+        for (int tile = 0; tile < tilesAcross;) {
+            if (!holds.at(static_cast<std::size_t>(tile))) {
+                ++tile;
+                continue;
+            }
+            const int first = tile;
+            while (tile < tilesAcross && holds.at(static_cast<std::size_t>(tile)))
+                ++tile;
+            occupied += QRect(first * kOverlayTile, top, std::min(tile * kOverlayTile, image.width()) - first * kOverlayTile, bottom - top);
+        }
+    }
+    return occupied;
+}
+
+// Of the parts given, those where two images of the same size differ.
+QRegion changedWithin(const QRegion &parts, const QImage &now, const QImage &before)
+{
+    QRegion changed;
+    for (const QRect &part : parts)
+        for (int top = part.top(); top <= part.bottom(); top += kOverlayTile)
+            for (int left = part.left(); left <= part.right(); left += kOverlayTile) {
+                const QRect tile = QRect(left, top, kOverlayTile, kOverlayTile) & part;
+                const std::size_t bytes = static_cast<std::size_t>(tile.width()) * 4;
+                const qsizetype offset = static_cast<qsizetype>(tile.left()) * 4;
+                for (int y = tile.top(); y <= tile.bottom(); ++y)
+                    if (std::memcmp(now.constScanLine(y) + offset, before.constScanLine(y) + offset, bytes) != 0) {
+                        changed += tile;
+                        break;
+                    }
+            }
+    return changed;
+}
+
+} // namespace
+
+QRegion CourseGpuView::setOverlay(const QImage &overlay)
+{
+    const QRegion occupied = occupiedTiles(overlay);
+    if (overlay.size() != m_overlay.size() || overlay.format() != m_overlay.format())
+        m_overlayStale = QRegion(overlay.rect());
+    else
+        m_overlayStale += changedWithin(occupied | m_overlayOccupied, overlay, m_overlay);
+    m_overlay = overlay;
+    m_overlayOccupied = occupied;
+    return occupied;
+}
+
+void CourseGpuView::uploadOverlay(QRhiResourceUpdateBatch *updates)
+{
+    if (!m_overlayTexture || m_overlay.isNull())
+        return;
+    if (m_overlayTexture->pixelSize() != m_overlay.size()) {
+        m_overlayTexture->setPixelSize(m_overlay.size());
+        m_overlayTexture->create();
+        m_overlayBindings->create();
+        m_overlayStale = QRegion(m_overlay.rect());
+    }
+    if (m_overlayStale.isEmpty())
+        return;
+    QVarLengthArray<QRhiTextureUploadEntry, 16> entries;
+    for (const QRect &part : m_overlayStale) {
+        QRhiTextureSubresourceUploadDescription piece(m_overlay);
+        piece.setSourceTopLeft(part.topLeft());
+        piece.setSourceSize(part.size());
+        piece.setDestinationTopLeft(part.topLeft());
+        entries.append(QRhiTextureUploadEntry(0, 0, piece));
+    }
+    QRhiTextureUploadDescription upload;
+    upload.setEntries(entries.cbegin(), entries.cend());
+    updates->uploadTexture(m_overlayTexture.get(), upload);
+    m_overlayStale = QRegion();
+}
+
+void CourseGpuView::drawOverlay(QRhiCommandBuffer *commands)
+{
+    if (m_overlay.isNull() || m_overlayTexture->pixelSize() != m_overlay.size())
+        return;
+    const QSize full = renderTarget()->pixelSize();
+    commands->setViewport({0.0f, 0.0f, static_cast<float>(full.width()), static_cast<float>(full.height())});
+    commands->setGraphicsPipeline(m_overlayPipeline.get());
+    commands->setShaderResources();
+    const QRhiCommandBuffer::VertexInput sky(m_skyVertices.get(), 0);
+    commands->setVertexInput(0, 1, &sky);
+    commands->draw(6);
+}
+
 void CourseGpuView::releaseResources()
 {
     m_skyPipeline.reset();
     m_upscalePipeline.reset();
     m_upscaleBindings.reset();
+    m_overlayPipeline.reset();
+    m_overlayBindings.reset();
+    m_overlayTexture.reset();
     m_sceneTarget.reset();
     m_scenePass.reset();
     m_sceneColour.reset();
@@ -1566,6 +1680,21 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         m_upscalePipeline->setSampleCount(sampleCount());
         m_upscalePipeline->create();
     }
+    m_overlayTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1)));
+    m_overlayTexture->create();
+    m_overlayStale = QRegion(m_overlay.rect());
+    m_overlayBindings = shaftBindings(m_overlayTexture.get());
+    m_overlayPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("overlay"), skyLayout, renderTarget()->renderPassDescriptor(),
+                                      m_overlayBindings.get());
+    m_overlayPipeline->setSampleCount(sampleCount());
+    QRhiGraphicsPipeline::TargetBlend cards;   // premultiplied
+    cards.enable = true;
+    cards.srcColor = QRhiGraphicsPipeline::One;
+    cards.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    cards.srcAlpha = QRhiGraphicsPipeline::One;
+    cards.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    m_overlayPipeline->setTargetBlends({cards});
+    m_overlayPipeline->create();
     m_sunTrees = sunPipeline(QStringLiteral("tree"), treeLayout);
     m_treeOutlinePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treeOutlinePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("treeoutline.vert"))},
@@ -2220,6 +2349,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const int shadowMaps = sunShadows ? kSunCascades : lampShadows;
 
     QRhiResourceUpdateBatch *updates = m_pendingUploads ? m_pendingUploads : m_rhi->nextResourceUpdateBatch();
+    uploadOverlay(updates);
     m_pendingUploads = nullptr;
     pickTrees(frame, projection * frame.view, sunViewProjections, shadowMaps, sunShadows ? toSun.y() : 0.0f);
     const bool anyTrees = m_treeInstances != nullptr;
@@ -2720,6 +2850,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
     }
+    if (!m_sceneTarget)
+        drawOverlay(commands);
     commands->endPass();
     if (m_sceneTarget) {
         commands->beginPass(renderTarget(), kGroundHaze, {1.0f, 0});
@@ -2729,6 +2861,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setShaderResources();
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
+        drawOverlay(commands);
         commands->endPass();
     }
 
