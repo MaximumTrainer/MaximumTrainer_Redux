@@ -1,6 +1,6 @@
 # MaximumTrainer
 
-An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park, Mont-Royal and Longchamp in Paris to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. No account or subscription needed.
+An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park, Mont-Royal and Longchamp in Paris to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. Train on an FTMS rowing machine or a Concept2 PM5 with **Rowing mode (Beta)** (see the User Guide's [Rowing section](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#rowing-beta)). No account or subscription needed.
 
 > 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** - pairing sensors, finding & building workouts, training, group workouts, and more.
 
@@ -252,5 +252,5 @@ The bundled **Polarized 3x** training plan is adapted from
 
 ## TODO
 
-Project now going through new revisions, with plans to enhance as an open-source interval trainer for indoor cycling & indoor rowing.
+Project now going through new revisions as an open-source interval trainer for indoor cycling and indoor rowing (Beta).
 backlog and work items can be found [here](https://github.com/users/MaximumTrainer/projects/2/views/1)

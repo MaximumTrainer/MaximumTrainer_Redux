@@ -40,7 +40,12 @@ ctest --test-dir build -j$(nproc)    # all Qt Test suites (isolate HOME, see bel
 LD_LIBRARY_PATH=/tmp/qwt6/lib ./build/release/MaximumTrainer
 ```
 
-- Local Qt is the Qt 6.10 system install (`qmake6` only matters for building QWT). CI pins Qt **6.11.3** (interim - 6.11 is not LTS; 6.12.0 is blocked: its Windows WebEngine package is a July pre-release build that cannot load against the final qtbase, so wait for 6.12.1, see #332) - local Qt may differ.
+- No distro Qt new enough (Ubuntu 24.04 ships 6.4)? Install CI's Qt in your home, no sudo:
+  `python3 -m venv ~/.local/share/mt-tools && ~/.local/share/mt-tools/bin/pip install aqtinstall==3.3.0`, then
+  `AQT_CONFIG=.github/aqt-settings.ini ~/.local/share/mt-tools/bin/aqt install-qt linux desktop 6.11.3 linux_gcc_64 -O ~/Qt -m qtwebengine qtconnectivity qtwebchannel qtpositioning qtmultimedia qtwebsockets`;
+  build QWT with `~/Qt/6.11.3/gcc_64/bin/qmake` and configure with `-DCMAKE_PREFIX_PATH=$HOME/Qt/6.11.3/gcc_64`.
+  System packages: `build-essential cmake ninja-build ccache python3-venv libssl-dev libusb-1.0-0-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 libfontconfig1-dev libdbus-1-dev libnss3`.
+- Local Qt may be a system install (`qmake6` only matters for building QWT). CI pins Qt **6.11.3** (interim - 6.11 is not LTS; 6.12.0 is blocked: its Windows WebEngine package is a July pre-release build that cannot load against the final qtbase, so wait for 6.12.1, see #332) - local Qt may differ.
 - **Layout:** root `CMakeLists.txt` + `cmake/` helpers; `src/CMakeLists.txt` lists every app source (`mt_core` object library + `MaximumTrainer` executable); `tests/CMakeLists.txt` declares each suite with `mt_add_test`. **Adding a source file means adding it to the CMake list.**
 - **Options:** `MT_BUILD_APP=OFF` (suites only, no QWT/WebEngine), `MT_WERROR=ON` (CI), `MT_SANITIZE="address;undefined"`.
 - **Incremental builds:** `cmake --build build`. Ninja tracks dependencies, so no clean builds are needed after config changes.
@@ -205,43 +210,46 @@ back only on a real request (git history has the native version from #253).
 
 ---
 
-## In-flight work (as of 2026-06-10 — verify with `gh pr list` before relying on this)
+## Feature map (as of 2026-12-13 — check `gh pr list` / `gh issue list` for what is open)
 
-Two big features shipped and are now in master:
-- **Strava auto-upload** (#246): per-user OAuth via the **system browser**
-  (loopback redirect, not an embedded webview), token exchange/refresh through a
-  **Cloudflare Worker** (`workers/strava-token-proxy/`, holds the client secret),
-  `Account::strava_auto_upload` toggle, and a post-workout upload panel. Worker
-  is deployed and the flow is e2e-tested. Code: `strava_oauth_flow.*`,
-  `strava_service.*`; tests in `tests/strava/`.
+Everything below is in master. Where to look, and the headless helpers that let
+you check a feature without hardware or a GUI session:
+
+- **Courses / races** (`src/race/`): a bot race on real roads. `RaceSimulation`
+  (physics, drafting, steering), `RaceView` + `CourseGpuView` (QRhi 3D view;
+  `MT_COURSE_GPU` compile flag, required in release builds via
+  `-DMT_REQUIRE_COURSE_GPU=ON`), courses as `resources/courses/*.json`. Graphics
+  levels low/medium/high (`courses/graphics` setting; `MT_GRAPHICS=…` forces one
+  for a run), "Auto detect" = `GraphicsBenchmark`. Helpers: `--ride-course
+  <course> <dir> [secs]` (real window, grabs every 5 s; `MT_COURSE_CHECK_*` env
+  vars), `--race-shot out.png [course] [secs]`, `--race-video`, `--graphics-bench
+  [secs] [--all]`. Tests: `tests/race/` (logic), `tests/race_perf/`.
+  `MT_COURSE_GPU=1` forces the GPU view on a software renderer (screenshots).
+- **Rowing mode (Beta)**: FTMS rowers (`src/btle/ftms_rower_data.h`) and the
+  Concept2 PM5, Concept2 Logbook upload (`src/persistence/db/concept2_*`,
+  token exchange via `workers/concept2-token-proxy/`). Tests: `tests/rowing/`,
+  `tests/concept2/`. Real-hardware validation is still open (#387).
+- **Group workouts** (`src/group/`): `GroupSession` (QWebSocket client),
+  `GroupPanel` riders column in `WorkoutDialog`. Relay = Cloudflare Worker + one
+  Durable Object per room in `workers/group-relay/` (`deploy-group-relay.yml`,
+  probed by `proxy-healthcheck.yml`). `MT_GROUP_RELAY_URL` points the app at
+  another relay. Helpers: `--group-sim [riders] [secs] [--relay URL] [--join
+  CODE]`, `--group-panel-shot out.png [riders]`. Tests: `tests/group/` (live test
+  needs `GROUP_RELAY_URL`). Durable Object gotcha: with the hibernation API,
+  `webSocketClose` must call `ws.close()` or the client's close hangs.
+- **Strava upload**: per-user OAuth via the **system browser** (loopback
+  redirect, not an embedded webview), token exchange/refresh through
+  `workers/strava-token-proxy/` (holds the client secret). Code:
+  `strava_oauth_flow.*`, `strava_service.*`; tests in `tests/strava/`.
 - **Persistent device connections**: `DeviceSession` (`src/btle/device_session.*`,
-  owned by MainWindow, started after login) keeps the saved sensors and Zwift Click
-  connected for the whole app run; rides borrow the hubs. The main window's bottom
-  bar shows a chip per device (right-click: disconnect/reconnect that device).
-  Hardware check: `--device-session-check DIR`.
-
-Other recent merges: #237 (Intervals OAuth URL fix), #238 (QLayout/pixmap/AppImage
-warnings), #239 (workout-editor step-type helper), #240 (ANT remnant removal),
-#241/#242 (sensor/trainer config consolidation + dead PowerCurve removal),
-#243 (Intervals OAuth scopes), #244 (drop SelfLoops/TrainingPeaks), #245 (drop
-web frontend), #248 (editor popup UI), #251 (audio output fix), #252 (window-on-top
-+ toolbar grouping + FTP-test profile update). Earlier: #227, #228, #230, #234,
-#235, #236, dark-mode + OpenSSL AppImage fixes, QWT 6.2 → 6.3.
-
-**Group workouts** (branch `group-workouts-relay`): ride a workout with friends over
-the internet. Relay = Cloudflare Worker + one Durable Object per room in
-`workers/group-relay/` (deployed by `deploy-group-relay.yml`, probed by
-`proxy-healthcheck.yml`); app side in `src/group/` (`GroupSession` QWebSocket client,
-`GroupPanel` riders column added to `WorkoutDialog`); tests in `tests/group/`
-(live test needs `GROUP_RELAY_URL`). Point the app at another relay with
-`MT_GROUP_RELAY_URL`. Headless helpers: `--group-sim [riders] [secs] [--relay URL]
-[--join CODE]` and `--group-panel-shot out.png [riders]`. Durable Object gotcha: with
-the hibernation API, `webSocketClose` must call `ws.close()` or the client's close hangs.
-
-The **workout dialog timer** is driven by a `Clock` QObject on a worker
-`QThread` ticking every 25ms; it derives elapsed seconds from a monotonic
-high-res clock (no drift). The three bottom mini-graphs (`WorkoutPlotZoomer`)
-are throttled to ~20fps rather than replotting on every 25ms tick.
+  owned by MainWindow, started after login) keeps the saved sensors and Zwift
+  Click connected for the whole run; rides borrow the hubs. Bottom-bar chip per
+  device. Hardware check: `--device-session-check DIR`; `--sensor-check`.
+- **Workout dialog timer**: a `Clock` QObject on a worker `QThread` ticking
+  every 25 ms, elapsed time from a monotonic clock (no drift). The bottom
+  mini-graphs (`WorkoutPlotZoomer`) are throttled to ~20 fps.
+- **Startup**: `--startup-check` (quits after the login dialog; CI's
+  `scripts/startup-smoke.sh` checks its log), `--stall-check`.
 
 ## Shared agent skills
 
