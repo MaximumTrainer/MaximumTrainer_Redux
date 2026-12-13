@@ -115,6 +115,7 @@ private:
     void updateFilterState();
     QString searchFilter;
     QLabel *m_noMatch = nullptr;
+    QLabel *m_matchCount = nullptr;   // how many workouts the filters leave
 
 
     Ui::Main_WorkoutPage *ui;
