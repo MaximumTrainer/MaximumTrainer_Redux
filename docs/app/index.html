@@ -212,18 +212,11 @@
       // Normalise: strip any trailing slashes from the proxy base URL.
       PROXY = PROXY.replace(/\/+$/, '');
 
-      // Only requests to intervals.icu itself: compared by origin, so a host
-      // such as intervals.icu.example.com is never sent through the proxy.
       function rewriteUrl(url) {
-        if (typeof url !== 'string') return url;
-        var parsed;
-        try {
-          parsed = new URL(url);
-        } catch (e) {
-          return url;
+        if (typeof url === 'string' && url.indexOf(ICU) === 0) {
+          return PROXY + '/proxy' + url.slice(ICU.length);
         }
-        if (parsed.origin !== ICU) return url;
-        return PROXY + '/proxy' + parsed.pathname + parsed.search;
+        return url;
       }
 
       // ── Override XMLHttpRequest.prototype.open ─────────────────────────────
