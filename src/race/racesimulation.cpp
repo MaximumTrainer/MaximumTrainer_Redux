@@ -429,8 +429,11 @@ void RaceSimulation::steerYou(double dtSec)
     if (m_yourWheel < 0 && !bunch)
         return;
     const double target = std::clamp(bunch ? *bunch : m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
+    // A bike only goes sideways by rolling forward: stopped with a foot down, you stay put.
+    constexpr double kMostAcrossPerAlong = 0.25;
+    const double steerMps = std::min(kSteerMps, kMostAcrossPerAlong * me.speedMps);
     const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / (bunch ? kDriftInSec : kSteerEaseSec)));
-    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -kSteerMps * dtSec, kSteerMps * dtSec),
+    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec),
                              -kRoadHalfWidthM, kRoadHalfWidthM);
 }
 
