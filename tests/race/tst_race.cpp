@@ -154,6 +154,7 @@ private slots:
     void bunch_isNoFasterThanItsFrontRow();
     void ridersSideBySide_shelterNobody();
     void wheelYouRideInto_holdsItsLineAndKeepsSheltering();
+    void youStoppedWithAFootDown_stayPut();
     void youFarStronger_rideThroughTheStartGrid();
     void sprinters_comePastYouAtTheLine();
     void bunch_spreadsAcrossTheRoad();
@@ -1284,6 +1285,29 @@ void TstRace::wheelYouRideInto_holdsItsLineAndKeepsSheltering()
     }
     QVERIFY2(std::abs(race.riders().at(1).lateralM) < 0.05,
              qPrintable(QStringLiteral("moved %1 m").arg(race.riders().at(1).lateralM)));
+}
+
+// Not pedalling at the start, foot down: you neither roll on nor slide across
+// the road to the wheel or bunch beside you.
+void TstRace::youStoppedWithAFootDown_stayPut()
+{
+    RaceSimulation race(steadyRoad(0.0), QStringLiteral("You"), 74, 9, 0.35);
+    race.addBot(RaceBot(QStringLiteral("Ana"), 3.0, 74, 1));
+    race.addBot(RaceBot(QStringLiteral("Ben"), 3.0, 74, 2));
+    race.setYourPower(0.0);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    riders[0].distanceM = 100.0;
+    riders[0].lateralM = -1.5;
+    riders[1].distanceM = 103.0;
+    riders[1].lateralM = 1.5;
+    riders[2].distanceM = 104.0;
+    riders[2].lateralM = 1.0;
+    for (int tick = 0; tick < 100; ++tick)
+        race.step(0.04);
+    QCOMPARE(race.you().speedMps, 0.0);
+    QCOMPARE(race.you().distanceM, 100.0);
+    QVERIFY2(std::abs(race.you().lateralM + 1.5) < 1e-9,
+             qPrintable(QStringLiteral("slid %1 m across").arg(race.you().lateralM + 1.5)));
 }
 
 void TstRace::strongBots_rideAwayFromTheBunch()
