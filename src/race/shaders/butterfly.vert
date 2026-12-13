@@ -26,7 +26,10 @@ void main()
     vec2 here = home.xy + wander(seconds, seed);
     vec2 fromEye = here - frame.originEye.zw;
     float distance = length(fromEye);
-    if (distance > kShownM) {
+    // They keep to shelter under cloud, nearly half of them on a grey day,
+    // and all of them in the rain (out again as a shower passes).
+    float flying = 1.0 - max(frame.weather.y, 0.6 * frame.weather.w);
+    if (distance > kShownM || fract(seed * 0.618) >= flying) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
