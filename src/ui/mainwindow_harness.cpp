@@ -55,6 +55,7 @@
 #include "intervalsicudao.h"
 #include "xmlutil.h"
 #include "managerachievement.h"
+#include "racesimulation.h"
 #include "simulator_hub.h"
 #include <QKeyEvent>
 #include "networkmonitor.h"
@@ -836,6 +837,22 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 for (int press = 0; press < kPresses; ++press)
                     ride->nudgeWattsLock(1);
             });
+        // MT_COURSE_CHECK_WARP_TO_M=m: back to real time once you are m metres in
+        // (the same spot on every computer, where a time depends on its speed).
+        if (const int warpToM = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP_TO_M"); warps > 0 && warpToM > 0) {
+            auto *watch = new QTimer(ride);
+            connect(watch, &QTimer::timeout, ride, [ride, watch, warps, warpToM]() {
+                if (!ride->race() || ride->race()->you().distanceM < warpToM)
+                    return;
+                watch->stop();
+                watch->deleteLater();
+                for (int press = 0; press < warps; ++press) {
+                    QKeyEvent slower(QEvent::KeyPress, Qt::Key_BracketLeft, Qt::NoModifier, QStringLiteral("["));
+                    QApplication::sendEvent(ride, &slower);
+                }
+            });
+            watch->start(20);
+        }
         // MT_COURSE_CHECK_WARP_FOR=s: back to real time after s seconds.
         if (const int warpForSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP_FOR"); warps > 0 && warpForSec > 0)
             QTimer::singleShot(warpForSec * 1000, ride, [ride, warps]() {
