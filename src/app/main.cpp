@@ -50,6 +50,7 @@
 #endif
 
 
+#ifndef Q_OS_WASM
 namespace {
 
 // The previews' top bar: Pause, the ride time, the gear, the radio.
@@ -106,6 +107,7 @@ void showPreviewWorkout(RaceView &view, double seconds, int targetWatts = 238)
 }
 
 } // namespace
+#endif
 
 int main(int argc, char *argv[]) {
 
