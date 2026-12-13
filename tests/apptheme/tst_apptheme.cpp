@@ -2,6 +2,9 @@
 #include <cmath>
 #include <QApplication>
 #include <QRegularExpression>
+#include <QStyleOptionButton>
+#include <QRadioButton>
+#include <QCheckBox>
 
 #include "apptheme.h"
 
@@ -17,6 +20,7 @@ private slots:
     void darkStylesheet_hasDarkWindowBackground();
     void stylesheets_containNoInvalidColours();
     void links_readableInBothThemes();
+    void emptyIndicators_visibleInBothThemes();
 };
 
 // Explicit Light/Dark must resolve to themselves (only System is OS-dependent).
@@ -110,6 +114,46 @@ void TstAppTheme::links_readableInBothThemes()
             QVERIFY2(contrast(palette.color(role), palette.color(QPalette::Window)) >= 4.5,
                      qPrintable(QStringLiteral("mode %1 role %2: %3 on %4").arg(int(mode)).arg(int(role))
                                     .arg(palette.color(role).name(), palette.color(QPalette::Window).name())));
+    }
+}
+
+
+// An empty checkbox or radio button must show its edge against the window in
+// both themes, with whatever style the platform draws (Fusion on Linux,
+// Windows 11, macOS): WCAG asks 3:1 for the parts of a control. Switching
+// theme after the style exists, as Preferences does.
+void TstAppTheme::emptyIndicators_visibleInBothThemes()
+{
+    for (const AppTheme::Mode mode : {AppTheme::Dark, AppTheme::Light, AppTheme::Dark}) {
+        AppTheme::apply(qApp, mode);
+        const QColor window = qApp->palette().color(QPalette::Window);
+        QCheckBox checkBox(QStringLiteral("Force window to stay on top"));
+        QRadioButton radio(QStringLiteral("Radio"));
+        for (QAbstractButton *button : {static_cast<QAbstractButton *>(&checkBox), static_cast<QAbstractButton *>(&radio)}) {
+            button->setAutoFillBackground(true);
+            button->resize(button->sizeHint());
+            button->ensurePolished();
+            QStyleOptionButton option;
+            option.initFrom(button);
+            const bool isRadio = button == &radio;
+            const QRect indicator = button->style()->subElementRect(isRadio ? QStyle::SE_RadioButtonIndicator
+                                                                            : QStyle::SE_CheckBoxIndicator,
+                                                                    &option, button);
+            const QImage image = button->grab().toImage();
+            const qreal ratio = image.devicePixelRatio();
+            const QRect pixels(QPoint(qFloor(indicator.left() * ratio), qFloor(indicator.top() * ratio)),
+                               QPoint(qCeil(indicator.right() * ratio), qCeil(indicator.bottom() * ratio)));
+            double best = 1.0;
+            for (int y = std::max(0, pixels.top()); y <= std::min(image.height() - 1, pixels.bottom()); ++y)
+                for (int x = std::max(0, pixels.left()); x <= std::min(image.width() - 1, pixels.right()); ++x)
+                    best = std::max(best, contrast(image.pixelColor(x, y), window));
+            QVERIFY2(best >= 3.0, qPrintable(QStringLiteral("%1 %2 with %3: edge contrast %4 on %5")
+                                                 .arg(mode == AppTheme::Dark ? QStringLiteral("dark") : QStringLiteral("light"),
+                                                      isRadio ? QStringLiteral("radio") : QStringLiteral("checkbox"),
+                                                      qApp->style()->name())
+                                                 .arg(best, 0, 'f', 2)
+                                                 .arg(window.name())));
+        }
     }
 }
 

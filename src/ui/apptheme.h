@@ -22,8 +22,9 @@
 /// Usage:
 ///   AppTheme::apply(qApp, static_cast<AppTheme::Mode>(account->app_theme));
 /// Fusion (the style on Linux) draws a checkbox's and a radio button's edge a
-/// shade darker than the window: on a dark window an empty box all but
-/// vanished. This draws a visible edge over Fusion's when the window is dark.
+/// shade darker than the window: on the dark theme an empty box all but
+/// vanished, and on the light one it reached 1.65:1. This draws an edge over
+/// Fusion's that stands out 3:1 from either window (WCAG, for controls).
 class FusionEdgeStyle : public QProxyStyle
 {
 public:
@@ -33,13 +34,15 @@ public:
                        const QWidget *widget = nullptr) const override
     {
         QProxyStyle::drawPrimitive(element, option, painter, widget);
-        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton) || !option || !painter
-            || option->palette.color(QPalette::Window).lightness() >= 128)
+        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton) || !option || !painter)
             return;
+        const bool dark = option->palette.color(QPalette::Window).lightness() < 128;
+        const bool enabled = option->state.testFlag(State_Enabled);
+        const QColor edgeColour = dark ? (enabled ? QColor(150, 150, 150) : QColor(88, 88, 88))
+                                       : (enabled ? QColor(133, 133, 133) : QColor(192, 192, 192));
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        const bool enabled = option->state.testFlag(State_Enabled);
-        painter->setPen(QPen(enabled ? QColor(150, 150, 150) : QColor(88, 88, 88), 1.0));
+        painter->setPen(QPen(edgeColour, 1.0));
         painter->setBrush(Qt::NoBrush);
         const QRectF edge = QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5);
         if (element == PE_IndicatorRadioButton)
@@ -133,8 +136,9 @@ public:
     }
 
     /// Once, before the palette (a new style resets it): Fusion gets visible
-    /// checkbox edges on dark windows. The style is read with no stylesheet
+    /// checkbox and radio edges. The style is read with no stylesheet
     /// on, since a stylesheet wraps it and hides its name.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): the application owns its style
     static void installEdgeStyle(QApplication *app)
     {
         static bool done = false;
@@ -149,6 +153,7 @@ public:
         if (!sheet.isEmpty())
             app->setStyleSheet(sheet);
     }
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 
     /// Standard light palette (independent of the OS colour scheme).
     static QPalette lightPalette()
