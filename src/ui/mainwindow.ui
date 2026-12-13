@@ -217,6 +217,7 @@
      <string>MaximumTrainer</string>
     </property>
     <addaction name="actionPreferences"/>
+    <addaction name="actionSwitch_Account"/>
     <addaction name="actionLogout"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
@@ -258,6 +259,11 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+,</string>
+   </property>
+  </action>
+  <action name="actionSwitch_Account">
+   <property name="text">
+    <string>Switch Account…</string>
    </property>
   </action>
   <action name="actionLogout">

@@ -1,4 +1,5 @@
 #include "concept2_client.h"
+#include "account_scope.h"
 
 #include "credential_store.h"
 #include "logger.h"
@@ -117,16 +118,16 @@ Concept2Callback parseCallback(const QByteArray &httpRequest, const QString &exp
 Concept2Tokens loadTokens()
 {
     Concept2Tokens tokens;
-    tokens.accessToken = CredentialStore::load(kCredentialService, QStringLiteral("access_token"));
-    tokens.refreshToken = CredentialStore::load(kCredentialService, QStringLiteral("refresh_token"));
+    tokens.accessToken = CredentialStore::load(AccountScope::credentialService(kCredentialService), QStringLiteral("access_token"));
+    tokens.refreshToken = CredentialStore::load(AccountScope::credentialService(kCredentialService), QStringLiteral("refresh_token"));
     tokens.expiresAtSecs = AppSettings::read(SettingKeys::Concept2::TokenExpiresAt);
     return tokens;
 }
 
 void saveTokens(const Concept2Tokens &tokens)
 {
-    CredentialStore::store(kCredentialService, QStringLiteral("access_token"), tokens.accessToken);
-    CredentialStore::store(kCredentialService, QStringLiteral("refresh_token"), tokens.refreshToken);
+    CredentialStore::store(AccountScope::credentialService(kCredentialService), QStringLiteral("access_token"), tokens.accessToken);
+    CredentialStore::store(AccountScope::credentialService(kCredentialService), QStringLiteral("refresh_token"), tokens.refreshToken);
     AppSettings::write(SettingKeys::Concept2::TokenExpiresAt, qlonglong(tokens.expiresAtSecs));
 }
 
@@ -136,8 +137,8 @@ void saveUserName(const QString &name) { AppSettings::write(SettingKeys::Concept
 
 void clearCredentials()
 {
-    CredentialStore::remove(kCredentialService, QStringLiteral("access_token"));
-    CredentialStore::remove(kCredentialService, QStringLiteral("refresh_token"));
+    CredentialStore::remove(AccountScope::credentialService(kCredentialService), QStringLiteral("access_token"));
+    CredentialStore::remove(AccountScope::credentialService(kCredentialService), QStringLiteral("refresh_token"));
     AppSettings::remove(SettingKeys::Concept2::TokenExpiresAt);
     AppSettings::remove(SettingKeys::Concept2::UserName);
 }

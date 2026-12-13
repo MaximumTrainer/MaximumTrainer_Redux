@@ -1,10 +1,14 @@
 #include "dialoglogin.h"
+#include "account_profiles.h"
+#include "account_scope.h"
 #include "setting_keys.h"
 #include "ui_dialoglogin.h"
 
 #include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QSettings>
@@ -164,7 +168,7 @@ void DialogLogin::changeEvent(QEvent *event) {
 
 }
 
-DialogLogin::DialogLogin(QWidget *parent, bool testMode)
+DialogLogin::DialogLogin(QWidget *parent, bool testMode, bool pickAccount)
     : QDialog(parent), ui(new Ui::DialogLogin)
 {
     ui->setupUi(this);
@@ -218,17 +222,18 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode)
     connect(ui->pushButton_useDifferentAccount, &QPushButton::clicked,
             this, &DialogLogin::onUseDifferentAccountClicked);
 
+    // Several people on this computer: each picks their account before
+    // anything connects. With one, it signs in by itself as it always has.
+    AccountProfiles::registerExistingAccount();
+    const QVector<AccountProfiles::Profile> profiles = AccountProfiles::all();
+    const bool choose = !testMode && (profiles.size() > 1 || (pickAccount && !profiles.isEmpty()));
+    if (!choose && profiles.size() == 1)
+        useAccount(profiles.constFirst().id);
+
     // Returning-user pill: show when a previous athlete ID is stored
     ui->label_sessionExpired->setVisible(false);
-    if (!account->intervals_icu_athlete_id.isEmpty()) {
-        ui->widget_returningUser->setVisible(true);
-        ui->label_returningPill->setText(
-            tr("Signed in as %1").arg(account->intervals_icu_athlete_id));
-        ui->label_welcomeHeading->setText(tr("Welcome back"));
-    } else {
-        ui->widget_returningUser->setVisible(false);
-        ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
-    }
+    const std::optional<AccountProfiles::Profile> known = AccountProfiles::find(AccountProfiles::current());
+    showReturningUser(known && !known->name.isEmpty() ? known->name : account->intervals_icu_athlete_id);
 
 #ifdef Q_OS_WASM
     // ── WASM: OAuth popup flow ─────────────────────────────────────────────
@@ -260,8 +265,162 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode)
         return;
     }
 
+    if (choose) {
+        showAccountPicker();
+        return;
+    }
+    startSilentAuth();
+}
+
+void DialogLogin::showReturningUser(const QString &name)
+{
+    if (!account->intervals_icu_athlete_id.isEmpty()) {
+        ui->widget_returningUser->setVisible(true);
+        ui->label_returningPill->setText(tr("Signed in as %1").arg(name));
+        ui->label_welcomeHeading->setText(tr("Welcome back"));
+    } else {
+        ui->widget_returningUser->setVisible(false);
+        ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
+    }
+}
+
+void DialogLogin::useAccount(const QString &id)
+{
+    const QString before = AccountScope::current().settingsPrefix + AccountScope::current().credentialSuffix;
+    AccountProfiles::activate(id);
+    if (AccountScope::current().settingsPrefix + AccountScope::current().credentialSuffix != before) {
+        account->clearIdentity();
+        account->load();
+    }
+}
+
+void DialogLogin::beginSignIn()
+{
+    if (AccountProfiles::isPending())
+        return;
+    m_accountBeforeSignIn = AccountProfiles::current();
+    AccountProfiles::activatePending();
+    account->clearIdentity();
+    account->load();
+}
+
+void DialogLogin::abandonSignIn()
+{
+    if (!AccountProfiles::isPending())
+        return;
+    AccountProfiles::discardPending();
+    useAccount(m_accountBeforeSignIn);
+}
+
+void DialogLogin::showAccountPicker()
+{
+    if (!m_pickerPage) {
+        m_pickerPage = new QWidget(this);
+        m_pickerPage->setObjectName(QStringLiteral("accountPicker"));
+        auto *layout = new QVBoxLayout(m_pickerPage);
+        layout->setContentsMargins(40, 30, 40, 30);
+        layout->setSpacing(10);
+        auto *heading = new QLabel(tr("Who's riding?"), m_pickerPage);
+        QFont headingFont = heading->font();
+        headingFont.setPointSizeF(headingFont.pointSizeF() * 1.6);
+        headingFont.setBold(true);
+        heading->setFont(headingFont);
+        heading->setAlignment(Qt::AlignHCenter);
+        layout->addWidget(heading);
+        auto *note = new QLabel(tr("Each account keeps its own rides, achievements and settings. "
+                                   "Nothing connects until you choose."),
+                                m_pickerPage);
+        note->setWordWrap(true);
+        note->setAlignment(Qt::AlignHCenter);
+        layout->addWidget(note);
+        layout->addSpacing(8);
+        m_pickerRows = new QWidget(m_pickerPage);
+        auto *rows = new QVBoxLayout(m_pickerRows);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setSpacing(8);
+        layout->addWidget(m_pickerRows);
+        layout->addSpacing(8);
+        auto *add = new QPushButton(tr("Add another account"), m_pickerPage);
+        add->setObjectName(QStringLiteral("pushButton_addAccount"));
+        connect(add, &QPushButton::clicked, this, &DialogLogin::addAccount);
+        layout->addWidget(add, 0, Qt::AlignHCenter);
+        layout->addStretch(1);
+        ui->stackedWidget_main->addWidget(m_pickerPage);
+    }
+    QLayout *rows = m_pickerRows->layout();
+    while (QLayoutItem *item = rows->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    const QVector<AccountProfiles::Profile> profiles = AccountProfiles::all();
+    if (profiles.isEmpty()) {
+        showLoginForm(false);
+        return;
+    }
+    for (const AccountProfiles::Profile &profile : profiles) {
+        auto *row = new QWidget(m_pickerRows);
+        auto *line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        const QString detail = profile.isOffline() ? tr("Offline, on this computer only")
+                                                   : tr("Intervals.icu athlete %1").arg(profile.athleteId);
+        auto *choose = new QPushButton(profile.name + QLatin1Char('\n') + detail, row);
+        choose->setObjectName(QStringLiteral("accountButton_") + profile.id);
+        choose->setMinimumHeight(54);
+        choose->setStyleSheet(QStringLiteral("text-align: left; padding: 6px 14px;"));
+        connect(choose, &QPushButton::clicked, this, [this, id = profile.id]() { pickAccount(id); });
+        line->addWidget(choose, 1);
+        auto *remove = new QPushButton(tr("Remove"), row);
+        remove->setObjectName(QStringLiteral("accountRemove_") + profile.id);
+        remove->setToolTip(tr("Take this account off the list and sign it out. Its rides and settings stay, "
+                              "and come back if you add it again."));
+        connect(remove, &QPushButton::clicked, this, [this, id = profile.id, name = profile.name]() {
+            if (QMessageBox::question(this, tr("Remove account"),
+                                      tr("Take %1 off this computer's list and sign it out?").arg(name))
+                != QMessageBox::Yes)
+                return;
+            AccountProfiles::forget(id);
+            showAccountPicker();
+        });
+        line->addWidget(remove);
+        rows->addWidget(row);
+    }
+    ui->stackedWidget_main->setCurrentWidget(m_pickerPage);
+}
+
+void DialogLogin::pickAccount(const QString &id)
+{
+    const std::optional<AccountProfiles::Profile> profile = AccountProfiles::find(id);
+    if (!profile)
+        return;
+    LOG_INFO("DialogLogin", QStringLiteral("Account picked: ") + id);
+    useAccount(id);
+    if (profile->isOffline()) {
+        loginOffline();
+        return;
+    }
+    showReturningUser(profile->name);
+    if (account->intervals_icu_access_token.isEmpty() || account->intervals_icu_athlete_id.isEmpty()) {
+        showLoginForm(false);
+        return;
+    }
+    startSilentAuth();
+}
+
+void DialogLogin::addAccount()
+{
+    cancelPendingRequests();
+    // The bar's Switch account link leads back to the list.
+    ui->widget_returningUser->setVisible(true);
+    ui->label_returningPill->setText(tr("Adding an account"));
+    ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
+    showLoginForm(false);
+}
+
+void DialogLogin::startSilentAuth()
+{
     // Silent session restore: if stored tokens exist, try to validate them
     // against the API before showing the login form.
+    m_silentAuthCancelled = false;
     const QString storedToken    = account->intervals_icu_access_token;
     const QString storedAthleteId = account->intervals_icu_athlete_id;
     if (!storedToken.isEmpty() && !storedAthleteId.isEmpty()) {
@@ -304,6 +463,8 @@ void DialogLogin::on_pushButton_startOffline_clicked()
 
 void DialogLogin::loginOffline()
 {
+    AccountProfiles::ensure(AccountProfiles::kOfflineId, QString(), tr("Local User"));
+    useAccount(AccountProfiles::kOfflineId);
     account->isOffline        = true;
     account->id               = 0;
     account->email            = QStringLiteral("local@offline");
@@ -392,6 +553,7 @@ void DialogLogin::onSilentAuthFinished()
 void DialogLogin::onLoginWithIntervalsIcuClicked()
 {
     LOG_INFO("DialogLogin", QStringLiteral("User clicked 'Sign in with Intervals.icu'"));
+    beginSignIn();
 
     resetOAuthFlow();
     m_oauthFlow = new IntervalsIcuOAuthFlow(this);
@@ -431,6 +593,7 @@ void DialogLogin::onOAuthFailed()
 {
     LOG_WARN("DialogLogin", QStringLiteral("Intervals.icu OAuth2 authorization denied or failed"));
     resetOAuthFlow();
+    abandonSignIn();
     showLoginForm(false);
 #ifndef Q_OS_WASM
     QMessageBox::warning(
@@ -448,6 +611,7 @@ void DialogLogin::onOAuthFailed()
 void DialogLogin::onOAuthCancelRequested()
 {
     resetOAuthFlow();
+    abandonSignIn();
     showLoginForm(false);
 }
 
@@ -461,6 +625,27 @@ void DialogLogin::resetOAuthFlow()
 }
 
 void DialogLogin::onSwitchAccountClicked()
+{
+    // Another account: the one signed in stays on the list, still signed in.
+    cancelPendingRequests();
+    resetOAuthFlow();
+    abandonSignIn();
+    if (!AccountProfiles::all().isEmpty()) {
+        showAccountPicker();
+        return;
+    }
+    clearTokens();
+    account->intervals_icu_athlete_id.clear();
+    account->saveIntervalsIcuCredentials(); // persist cleared athlete_id and tokens
+    settings->lastLoggedUsername.clear();
+    settings->saveGeneralSettings();
+
+    ui->widget_returningUser->setVisible(false);
+    ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
+    showLoginForm(false);
+}
+
+void DialogLogin::cancelPendingRequests()
 {
     m_silentAuthCancelled = true;
     if (m_silentAuthTimeout) m_silentAuthTimeout->stop();
@@ -484,18 +669,6 @@ void DialogLogin::onSwitchAccountClicked()
         replyIntervalsIcuSettings = nullptr;
         r->abort(); r->deleteLater();
     }
-
-    clearTokens();
-    account->intervals_icu_athlete_id.clear();
-    account->saveIntervalsIcuCredentials(); // persist cleared athlete_id and tokens
-    settings->lastLoggedUsername.clear();
-    settings->saveGeneralSettings();
-
-    resetOAuthFlow();
-
-    ui->widget_returningUser->setVisible(false);
-    ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
-    showLoginForm(false);
 }
 
 void DialogLogin::onUseDifferentAccountClicked()
@@ -605,6 +778,22 @@ void DialogLogin::loginWithIntervalsIcuIdentity()
             account->display_name = tr("Intervals.icu User");
     }
 
+    // Now it is known whose sign-in this is: its account, new or already here.
+    const QString profileId = AccountProfiles::idForAthlete(account->intervals_icu_athlete_id);
+    AccountProfiles::ensure(profileId, account->intervals_icu_athlete_id, account->display_name);
+    if (AccountProfiles::isPending()) {
+        const QString athleteId = account->intervals_icu_athlete_id;
+        const QString token = account->intervals_icu_access_token;
+        account->saveIntervalsIcuCredentials();
+        AccountProfiles::adoptPending(profileId);
+        AccountProfiles::activate(profileId);
+        account->load();
+        account->intervals_icu_athlete_id = athleteId;
+        account->intervals_icu_access_token = token;
+    } else {
+        AccountProfiles::activate(profileId);
+    }
+
     XmlUtil::parseLocalSaveFile(account);
 
     account->saveIntervalsIcuCredentials();
@@ -701,9 +890,9 @@ void DialogLogin::showLoginForm(bool showExpiredMessage)
 
 void DialogLogin::clearTokens()
 {
-    CredentialStore::remove("intervals_icu", "access_token");
+    CredentialStore::remove(AccountScope::credentialService(QStringLiteral("intervals_icu")), "access_token");
     // Older versions stored a (never-usable) refresh token; keep purging it.
-    CredentialStore::remove("intervals_icu", "refresh_token");
+    CredentialStore::remove(AccountScope::credentialService(QStringLiteral("intervals_icu")), "refresh_token");
     account->intervals_icu_access_token.clear();
 }
 
@@ -729,6 +918,7 @@ void DialogLogin::onWasmOAuthLoginClicked()
 {
     LOG_INFO("DialogLogin",
              QStringLiteral("WASM: opening Intervals.icu OAuth popup"));
+    beginSignIn();
 
     // Generate and store a fresh CSRF state token for this login attempt.
     m_wasmOAuthState = QUuid::createUuid().toString(QUuid::Id128).left(16);

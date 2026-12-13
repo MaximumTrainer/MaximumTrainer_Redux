@@ -64,6 +64,10 @@ signals :
     /// Emitted from closeEvent when the user chose Log Out, so the app can
     /// return to the login screen in-process instead of quitting.
     void logoutRequested();
+public:
+    /// The window closed for Switch Account: the login opens on the accounts.
+    bool switchingAccount() const { return m_switchingAccount; }
+signals:
 
 
 public slots:
@@ -189,6 +193,7 @@ private slots:
     void on_actionOpen_Ride_triggered();
     void on_actionExit_triggered();
     void on_actionLogout_triggered();
+    void on_actionSwitch_Account_triggered();
     // The confirmed half of Log Out (clear credentials + close). Split out of
     // on_actionLogout_triggered so the WASM test hook can drive it directly.
     void performLogout();
@@ -247,6 +252,7 @@ private:
     Account *account;
     FancyTabBar *ftb;
     bool m_loggingOut = false;   // set by Log Out so closeEvent re-shows login
+    bool m_switchingAccount = false;   // and by Switch Account, which opens on the accounts
 
     int currentIndexLeftMenu;
     bool isInsideWorkout;

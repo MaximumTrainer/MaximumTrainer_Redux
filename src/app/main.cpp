@@ -607,7 +607,7 @@ int main(int argc, char *argv[]) {
     // showLogin(), and a successful login launches the main window. Declared as
     // std::function so each can call the other (both live for the whole run).
     std::function<MainWindow *()> launchMainWindow;
-    std::function<void()> showLogin;
+    std::function<void(bool)> showLogin;   // true: open on the accounts (Switch Account)
 
     launchMainWindow = [&]() -> MainWindow * {
         // Re-apply theme based on user preference now that the Account is loaded.
@@ -618,8 +618,9 @@ int main(int argc, char *argv[]) {
         // Log Out tears this window down and returns to the login screen
         // in-process (no app relaunch).
         QObject::connect(mainWin, &MainWindow::logoutRequested, mainWin, [&showLogin, mainWin]() {
+            const bool pickAccount = mainWin->switchingAccount();
             mainWin->deleteLater();
-            showLogin();
+            showLogin(pickAccount);
         });
 #ifndef Q_OS_WASM
         splash.setProgress(100);
@@ -739,8 +740,8 @@ int main(int argc, char *argv[]) {
     // clicks "Sign in with Intervals.icu". Running on the main app.exec() loop
     // (as the WASM path always has) removes that nested loop and the hazard.
     // MainWindow is created only once the user has successfully logged in.
-    showLogin = [&]() {
-        auto *loginDlg = new DialogLogin(nullptr);
+    showLogin = [&](bool pickAccount) {
+        auto *loginDlg = new DialogLogin(nullptr, false, pickAccount);
         QObject::connect(loginDlg, &QDialog::accepted, loginDlg, [&launchMainWindow, loginDlg]() {
             MainWindow *mainWindow = launchMainWindow();
             mainWindow->startDevices();
@@ -768,7 +769,7 @@ int main(int argc, char *argv[]) {
     };
     {
         StartupStep step("main: login dialog shown");
-        showLogin();
+        showLogin(false);
     }
     LOG_INFO("Startup", QStringLiteral("Startup complete: login dialog shown %1 ms after launch")
                             .arg(startupTimer.elapsed()));

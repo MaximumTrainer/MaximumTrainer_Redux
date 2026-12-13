@@ -15,6 +15,10 @@ class Account : public QObject
 public:
     ~Account() override;
     Account(QObject *parent = nullptr);
+    /// Reads the current account's settings and sign-ins (AccountScope) again.
+    void load();
+    /// Forgets who is signed in (names, athlete, tokens), before another account.
+    void clearIdentity();
 
     void saveNbSecShowInterval(int nbSec);
     void saveNbSecShowIntervalBefore(int nbSec);

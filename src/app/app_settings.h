@@ -5,6 +5,8 @@
 #include <QSettings>
 #include <QVariant>
 
+#include "account_scope.h"
+
 ///
 /// A persisted setting: its full QSettings path ("group/name") and the value
 /// returned when it has never been written. Declared once in setting_keys.h, so
@@ -15,7 +17,8 @@ struct SettingKey {
     const char *path;
     T defaultValue;
 
-    QString pathString() const { return QLatin1String(path); }
+    /// Where it is kept: under the current account for a rider's setting.
+    QString pathString() const { return AccountScope::settingsPath(QLatin1String(path)); }
 };
 
 namespace AppSettings {
