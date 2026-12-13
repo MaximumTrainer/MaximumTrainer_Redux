@@ -507,6 +507,18 @@ private:
     void paintNowPanel(QPainter &painter, const QRectF &mapArea) const;
     void paintBoatGapLine(QPainter &painter, const QRectF &card) const;
     void paintStandings(QPainter &painter, const QRectF &area) const;
+    QRectF standingsRect(const QRectF &mapArea) const;
+    QRectF overviewCardRect(const QRectF &mapArea) const;
+    /// A card kept as a picture and painted again at most every kCardRefreshMs.
+    struct CardCache {
+        QImage image;
+        QRect outer;
+        QElapsedTimer age;
+    };
+    void paintCardCached(QPainter &painter, CardCache &cache, const QRectF &area,
+                         const std::function<void(QPainter &)> &paint) const;
+    mutable CardCache m_standingsCard;
+    mutable CardCache m_overviewCard;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;

@@ -1262,7 +1262,18 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     QRhiVertexInputLayout skyLayout;
     skyLayout.setBindings({{2 * sizeof(float)}});
     skyLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0}});
-    m_skyPipeline = pipeline(QStringLiteral("sky"), skyLayout, false);
+    m_skyPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_skyPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("skyfar.vert"))},
+                                    {QRhiShaderStage::Fragment, loadShader(QStringLiteral("sky.frag"))}});
+    m_skyPipeline->setVertexInputLayout(skyLayout);
+    m_skyPipeline->setShaderResourceBindings(ownBindings());
+    m_skyPipeline->setRenderPassDescriptor(scenePass());
+    m_skyPipeline->setSampleCount(sceneSampleCount());
+    m_skyPipeline->setDepthTest(true);
+    m_skyPipeline->setDepthWrite(false);
+    m_skyPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+    m_skyPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    m_skyPipeline->create();
 
     QRhiVertexInputLayout meshLayout;
     meshLayout.setBindings({{sizeof(RaceView::GpuVertex)}});
@@ -2458,18 +2469,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->beginPass(m_mirrorTarget.get(), kGroundHaze, {1.0f, 0}, updates);
         updates = nullptr;
         commands->setViewport({0.0f, 0.0f, static_cast<float>(mirrorSize.width()), static_cast<float>(mirrorSize.height())});
-        commands->setGraphicsPipeline(m_mirrorSkyPipeline.get());
-        commands->setShaderResources();
-        commands->setVertexInput(0, 1, &sky);
-        commands->draw(6);
-        if (m_terrainIndexCount > 0) {
-            commands->setGraphicsPipeline(m_mirrorTerrainPipeline.get());
-            commands->setShaderResources();
-            const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
-            commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
-            for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
-                commands->drawIndexed(count, 1, first);
-        }
+        // As in the view: the ground and the sky after what stands in front of them.
         if (m_buildingVertexCount > 0) {
             commands->setGraphicsPipeline(m_mirrorBuildingPipeline.get());
             commands->setShaderResources();
@@ -2502,6 +2502,18 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setVertexInput(0, 1, &panelInput);
             commands->draw(panelCount);
         }
+        if (m_terrainIndexCount > 0) {
+            commands->setGraphicsPipeline(m_mirrorTerrainPipeline.get());
+            commands->setShaderResources();
+            const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
+            commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+            for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
+                commands->drawIndexed(count, 1, first);
+        }
+        commands->setGraphicsPipeline(m_mirrorSkyPipeline.get());
+        commands->setShaderResources();
+        commands->setVertexInput(0, 1, &sky);
+        commands->draw(6);
         if (riderCount > shadowCount) {
             commands->setGraphicsPipeline(m_mirrorRiderPipeline.get());
             commands->setShaderResources();
@@ -2524,19 +2536,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     commands->beginPass(scene, kGroundHaze, {1.0f, 0}, updates);
     commands->setViewport({0.0f, 0.0f, static_cast<float>(pixels.width()), static_cast<float>(pixels.height())});
 
-    commands->setGraphicsPipeline(m_skyPipeline.get());
-    commands->setShaderResources();
-    commands->setVertexInput(0, 1, &sky);
-    commands->draw(6);
-
-    if (m_terrainIndexCount > 0) {
-        commands->setGraphicsPipeline(m_terrainPipeline.get());
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
-        commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
-        for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
-            commands->drawIndexed(count, 1, first);
-    }
+    // What stands on the ground first and the ground after it, the sky last of
+    // the solid things: the depth test then spares the ground's and the sky's
+    // costly shading wherever something nearer covers them.
     if (m_buildingVertexCount > 0) {
         commands->setGraphicsPipeline(m_buildingPipeline.get());
         commands->setShaderResources();
@@ -2565,6 +2567,14 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput road(m_roadVertices.get(), 0);
         commands->setVertexInput(0, 1, &road);
         commands->draw(roadCount);
+    }
+    if (m_terrainIndexCount > 0) {
+        commands->setGraphicsPipeline(m_terrainPipeline.get());
+        commands->setShaderResources();
+        const QRhiCommandBuffer::VertexInput terrain(m_terrainVertices.get(), 0);
+        commands->setVertexInput(0, 1, &terrain, m_terrainIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+        for (const auto &[first, count] : visibleTerrain(frame, projection * frame.view))
+            commands->drawIndexed(count, 1, first);
     }
     if (m_gullVertexCount > 0) {
         constexpr quint32 kGulls = 36;   // gull.vert: nine squares of four
@@ -2614,6 +2624,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->draw(m_animalFirstVertex.at(species + 1) - m_animalFirstVertex.at(species), herd, m_animalFirstVertex.at(species));
         }
     }
+    commands->setGraphicsPipeline(m_skyPipeline.get());
+    commands->setShaderResources();
+    commands->setVertexInput(0, 1, &sky);
+    commands->draw(6);
     if (m_apronVertices) {
         commands->setGraphicsPipeline(m_apronPipeline.get());
         commands->setShaderResources();
