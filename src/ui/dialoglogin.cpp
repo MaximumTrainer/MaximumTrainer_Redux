@@ -361,8 +361,7 @@ void DialogLogin::showAccountPicker()
         auto *row = new QWidget(m_pickerRows);
         auto *line = new QHBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
-        const QString detail = profile.isOffline() ? tr("Offline, on this computer only")
-                                                   : tr("Intervals.icu athlete %1").arg(profile.athleteId);
+        const QString detail = profile.isOffline() ? tr("Offline, on this computer only") : tr("Intervals.icu");
         auto *choose = new QPushButton(profile.name + QLatin1Char('\n') + detail, row);
         choose->setObjectName(QStringLiteral("accountButton_") + profile.id);
         choose->setMinimumHeight(54);

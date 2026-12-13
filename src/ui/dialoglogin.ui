@@ -36,11 +36,6 @@ QWidget#widget_brand {
 QLabel#label_logo {
     image: url(:/image/icon/logo);
 }
-QLabel#label_appName {
-    color: white;
-    font-size: 18px;
-    font-weight: bold;
-}
 QLabel#label_tagline {
     color: #a0aab4;
     font-size: 11px;
@@ -147,19 +142,6 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
         </property>
         <property name="alignment">
          <set>Qt::AlignCenter</set>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLabel" name="label_appName">
-        <property name="text">
-         <string>MaximumTrainer</string>
-        </property>
-        <property name="alignment">
-         <set>Qt::AlignCenter</set>
-        </property>
-        <property name="wordWrap">
-         <bool>false</bool>
         </property>
        </widget>
       </item>

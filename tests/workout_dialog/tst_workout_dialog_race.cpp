@@ -110,6 +110,26 @@ private:
     }
 
 private slots:
+    // Switch Account closes the main window and opens a new one: its pages
+    // must not reach the old window's achievement manager (it crashed there).
+    void achievementManagerIsForgottenWithItsWindow()
+    {
+        ManagerAchievement *const suiteManager = ManagerAchievement::current();
+        const auto restore = qScopeGuard([suiteManager]() { ManagerAchievement::publish(suiteManager); });
+        auto *window = new QObject;
+        auto *manager = new ManagerAchievement(window);
+        ManagerAchievement::publish(manager);
+        QCOMPARE(ManagerAchievement::current(), manager);
+        delete window;
+        QCOMPARE(ManagerAchievement::current(), nullptr);
+
+        ManagerAchievement next;
+        ManagerAchievement::publish(&next);
+        auto *stale = new ManagerAchievement;
+        delete stale;   // never published: the current one stays
+        QCOMPARE(ManagerAchievement::current(), &next);
+    }
+
     void workoutOnCourse_descriptionNamesTheCourse();
     void initTestCase()
     {
