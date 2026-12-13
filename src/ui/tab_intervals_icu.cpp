@@ -243,8 +243,7 @@ void TabIntervalsIcu::refreshCredentials()
         m_grid->setEnabled(true);
         abortCalendarRequests();
         setBusy(false);
-        setCalendarAvailable(false, tr("Sign in with Intervals.icu to see your planned workouts here too "
-                                       "(MaximumTrainer → Log Out returns to the sign-in screen)."));
+        setCalendarAvailable(false, tr("Sign in with Intervals.icu in Settings → Accounts to see your planned workouts here too."));
         return;
     }
 
