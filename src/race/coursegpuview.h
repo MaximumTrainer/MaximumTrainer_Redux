@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QImage>
 #include <QRect>
+#include <QRegion>
 #include <QVector>
 #include <QRhiWidget>
 
@@ -44,6 +45,12 @@ public:
     double drawMs() const { return m_drawMs; }
     /// Frames drawn so far.
     quint64 frames() const { return m_frames; }
+    /// The RaceView's cards for the next frame (RGBA, premultiplied), drawn over
+    /// the road in its last pass: only the tiles that changed since the last
+    /// image reach the card. Returns the tiles the image holds anything in.
+    QRegion setOverlay(const QImage &overlay);
+    /// The cards are drawn here (the course is loaded and its pipelines made).
+    bool drawsOverlay() const { return m_overlayPipeline != nullptr; }
 
 protected:
     void initialize(QRhiCommandBuffer *commands) override;
@@ -292,6 +299,14 @@ private:
     std::unique_ptr<QRhiRenderPassDescriptor> m_scenePass;
     std::unique_ptr<QRhiShaderResourceBindings> m_upscaleBindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_upscalePipeline;
+    std::unique_ptr<QRhiTexture> m_overlayTexture;
+    std::unique_ptr<QRhiShaderResourceBindings> m_overlayBindings;
+    std::unique_ptr<QRhiGraphicsPipeline> m_overlayPipeline;
+    QImage m_overlay;
+    QRegion m_overlayStale;   // what the texture lacks of m_overlay
+    QRegion m_overlayOccupied;
+    void uploadOverlay(QRhiResourceUpdateBatch *updates);
+    void drawOverlay(QRhiCommandBuffer *commands);
     QSize m_sceneSize;
     QSize scenePixels() const;
     QRhiRenderPassDescriptor *scenePass() const;

@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QHash>
 #include <QImage>
+#include <QRegion>
 #include <QMatrix4x4>
 #include <QVector3D>
 #include <QPointF>
@@ -476,6 +477,18 @@ private:
     mutable QVector<double> m_drawnVergeReach;      // drawnVergeReachM every 2 m, left then right
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;
+    // The cards painted into an image the 3D view draws over the road, so the
+    // window itself stays still (a widget over it would have the whole window
+    // copied and sent to the card each frame). Two, to tell what changed.
+    struct OverlayImage {
+        QImage image;
+        QRegion painted;   // where it is not clear
+    };
+    std::array<OverlayImage, 2> m_overlayImages;
+    std::size_t m_overlayImageNext = 0;
+    bool m_overlayOnGpu = false;
+    bool overlayOnGpu() const;
+    void paintOverlayToGpu();
     bool m_courseLoading = false;
     QElapsedTimer m_loadingClock;
     // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
