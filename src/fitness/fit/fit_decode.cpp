@@ -858,11 +858,10 @@ Decode::RETURN Decode::ReadByte(FIT_UINT8 data)
                             for (i = 0; i < field.GetNumValues(); i++)
                             {
                                 FIT_FLOAT64 value = field.GetRawValue(i);
-                                FIT_UINT16 j;
-                                for (j = 0; j < mesg.GetNumFields(); j++)
+                                for (int j = 0; j < mesg.GetNumFields(); j++)
                                 {
                                     FIT_UINT16 k;
-                                    Field* containingField = mesg.GetFieldByIndex(j);
+                                    Field* containingField = mesg.GetFieldByIndex(static_cast<FIT_UINT16>(j));
                                     FIT_UINT16 numComponents = containingField->GetNumComponents();
 
                                     for (k = 0; k < numComponents; k++)

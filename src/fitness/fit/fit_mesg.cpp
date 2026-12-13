@@ -10,6 +10,7 @@
 /////////////////////////////////////////////////////////////////////////////////////////////
 
 
+#include <cstddef>
 #include <ostream>
 #include <algorithm>
 #include "fit_mesg.hpp"
@@ -102,10 +103,10 @@ int Mesg::Write(std::ostream& file, const MesgDefinition* mesgDef) const
         mesgDef = &mesgDefOnNull;
     }
 
-    for (FIT_UINT16 fieldDefIndex = 0; fieldDefIndex < (mesgDef->GetFields().size()); fieldDefIndex++)
+    for (std::size_t fieldDefIndex = 0; fieldDefIndex < mesgDef->GetFields().size(); fieldDefIndex++)
     {
-        const Field* field = GetField(mesgDef->GetFieldByIndex(fieldDefIndex)->GetNum());
-        const FieldDefinition* definition = mesgDef->GetFieldByIndex(fieldDefIndex);
+        const FieldDefinition* definition = mesgDef->GetFieldByIndex(static_cast<FIT_UINT16>(fieldDefIndex));
+        const Field* field = GetField(definition->GetNum());
 
         fieldSize = WriteField(file, field, definition->GetSize(), definition->GetType());
         if (fieldSize == 0)
