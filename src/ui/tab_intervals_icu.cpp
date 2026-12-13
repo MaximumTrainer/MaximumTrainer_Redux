@@ -650,6 +650,11 @@ void TabIntervalsIcu::fillWeek()
         entries.append(entry);
         startTimes.append(ride.startTime);
     }
+    for (const CalendarGrid::Entry &preview : std::as_const(m_previewEntries))
+        if (preview.date >= m_rangeStart && preview.date <= lastDay) {
+            entries.append(preview);
+            startTimes.append(QDateTime());
+        }
     if (m_eventsStart == m_rangeStart)
         for (const IntervalsIcuService::CalendarEvent &ev : std::as_const(m_events)) {
             CalendarGrid::Entry entry;
@@ -690,6 +695,17 @@ void TabIntervalsIcu::fillWeek()
     m_grid->setEntries(sorted);
     const CalendarGrid::Entry *picked = m_grid->selectedEntry();
     ui->pushButton_loadWorkout->setEnabled(picked && !picked->eventId.isEmpty());
+}
+
+void TabIntervalsIcu::showPreview(const QVector<CalendarGrid::Entry> &entries)
+{
+    m_previewEntries = entries;
+    setCalendarAvailable(true);
+    ui->label_status->clear();
+    m_loadedStart = m_rangeStart;
+    m_loadedAt = QDateTime::currentDateTime();
+    updateFreshnessLabel();
+    fillWeek();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

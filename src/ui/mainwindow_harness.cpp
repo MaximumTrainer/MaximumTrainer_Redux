@@ -21,6 +21,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QDir>
+#include <cmath>
 #include <QFile>
 #include <QTextStream>
 #include <QGuiApplication>
@@ -85,11 +86,97 @@
 #include "btle_sensor_store.h"
 #endif
 #include "sensorswidget.h"
+#include "tab_intervals_icu.h"
+#include "calendargrid.h"
 #include "asyncdialogs.h"
 #include "groupconfig.h"
 #include "groupsession.h"
 #include "groupworkoutcodec.h"
 #include "joingroupdialog.h"
+
+namespace {
+
+/// A demo week for the calendar screenshot: rides done on the days before
+/// today, workouts planned from today on, as if from Intervals.icu.
+QVector<CalendarGrid::Entry> demoCalendarWeek()
+{
+    struct Step { int seconds; double from; double to; };
+    auto ride = [](const QVector<Step> &steps) {
+        int total = 0;
+        for (const Step &step : steps)
+            total += step.seconds;
+        constexpr int kPoints = 160;
+        QVector<float> power;
+        power.reserve(kPoints);
+        for (int point = 0; point < kPoints; ++point) {
+            double at = (point + 0.5) * total / kPoints;
+            double target = 0.0;
+            for (const Step &step : steps) {
+                if (at <= step.seconds) {
+                    target = step.from + (step.to - step.from) * at / step.seconds;
+                    break;
+                }
+                at -= step.seconds;
+            }
+            const double wobble = 0.025 * std::sin(point * 1.7) + 0.015 * std::sin(point * 4.3);
+            power.append(static_cast<float>(target + wobble));
+        }
+        return power;
+    };
+    auto zwo = [](const char *name, const char *steps) {
+        return ImporterWorkoutZwo::importFromByteArray(
+            QByteArray("<workout_file><name>") + name + "</name><sportType>bike</sportType><workout>" + steps
+                + "</workout></workout_file>",
+            QString::fromLatin1(name));
+    };
+    const QDate today = QDate::currentDate();
+    const QDate monday = today.addDays(1 - today.dayOfWeek());
+    QVector<CalendarGrid::Entry> entries;
+    auto ridden = [&](int day, const char *name, const QVector<Step> &steps) {
+        if (monday.addDays(day) >= today)
+            return;
+        CalendarGrid::Entry entry;
+        entry.date = monday.addDays(day);
+        entry.name = QString::fromLatin1(name);
+        entry.type = TabIntervalsIcu::tr("Ridden");
+        for (const Step &step : steps)
+            entry.durationSec += step.seconds;
+        entry.ridden = true;
+        entry.ridePowerFtp = ride(steps);
+        entries.append(entry);
+    };
+    ridden(0, "Sweet Spot 3x12", {{600, 0.5, 0.75}, {720, 0.86, 0.86}, {300, 0.55, 0.55}, {720, 0.86, 0.86}, {300, 0.55, 0.55},
+                                  {720, 0.86, 0.86}, {480, 0.65, 0.45}});
+    ridden(1, "Endurance 75 min", {{600, 0.5, 0.68}, {3600, 0.68, 0.68}, {300, 0.6, 0.45}});
+    ridden(3, "VO2 Max 5x3", {{600, 0.5, 0.75}, {180, 1.15, 1.15}, {180, 0.5, 0.5}, {180, 1.15, 1.15}, {180, 0.5, 0.5},
+                              {180, 1.15, 1.15}, {180, 0.5, 0.5}, {180, 1.15, 1.15}, {180, 0.5, 0.5}, {180, 1.15, 1.15},
+                              {420, 0.6, 0.45}});
+    ridden(5, "Long Ride", {{900, 0.5, 0.7}, {6300, 0.7, 0.66}, {600, 0.6, 0.45}});
+    auto planned = [&](int day, const char *name, const char *steps) {
+        const QDate date = monday.addDays(day);
+        if (date < today)
+            return;
+        CalendarGrid::Entry entry;
+        entry.date = date;
+        entry.name = QString::fromLatin1(name);
+        entry.type = QStringLiteral("Ride");
+        entry.eventId = QStringLiteral("demo-%1").arg(day);
+        entry.plan = zwo(name, steps);
+        entry.durationSec = static_cast<int>(entry.plan->getDurationQTime().msecsSinceStartOfDay() / 1000);
+        entries.append(entry);
+    };
+    planned(2, "Recovery Spin", "<SteadyState Duration=\"2700\" Power=\"0.55\"/>");
+    planned(4, "Tempo 3x15", "<Warmup Duration=\"600\" PowerLow=\"0.5\" PowerHigh=\"0.75\"/>"
+                             "<IntervalsT Repeat=\"3\" OnDuration=\"900\" OffDuration=\"300\" OnPower=\"0.83\" OffPower=\"0.55\"/>"
+                             "<Cooldown Duration=\"600\" PowerLow=\"0.65\" PowerHigh=\"0.45\"/>");
+    planned(6, "Threshold 2x20", "<Warmup Duration=\"600\" PowerLow=\"0.5\" PowerHigh=\"0.75\"/>"
+                                 "<SteadyState Duration=\"1200\" Power=\"0.97\"/><SteadyState Duration=\"300\" Power=\"0.55\"/>"
+                                 "<SteadyState Duration=\"1200\" Power=\"0.97\"/>"
+                                 "<Cooldown Duration=\"600\" PowerLow=\"0.65\" PowerHigh=\"0.45\"/>");
+    return entries;
+}
+
+} // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screenshot mode
@@ -432,6 +519,7 @@ void MainWindow::screenshotNextStep()
         grab().save(m_ssOutputDir + QLatin1String("/screenshot_courses.png"), "PNG");
         qInfo() << "Screenshot: courses";
         ftb->setCurrentIndex(m_tabs.intervals);
+        ui->tab_intervals_icu->showPreview(demoCalendarWeek());
         QCoreApplication::processEvents();
         grab().save(m_ssOutputDir + QLatin1String("/screenshot_calendar.png"), "PNG");
         qInfo() << "Screenshot: calendar";
