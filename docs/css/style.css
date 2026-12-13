@@ -248,11 +248,11 @@ code, pre {
 }
 
 .hero-icon {
-  width: 190px;
+  width: 128px;
   height: auto;
   margin-inline: auto;
   margin-bottom: 1.5rem;
-  filter: drop-shadow(0 0 18px rgba(125, 170, 30, 0.3));
+  filter: drop-shadow(0 0 18px rgba(39, 168, 90, 0.3));
 }
 
 .hero h1 {
