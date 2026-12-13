@@ -50,6 +50,65 @@
 #endif
 
 
+#ifndef Q_OS_WASM
+namespace {
+
+// The previews' top bar: Pause, the ride time, the gear, the radio.
+void showPreviewTopBar(RaceView &view)
+{
+    RaceView::TopBar bar = view.topBar();
+    bar.start = RaceView::TopBar::Start::Pause;
+    bar.startText = QStringLiteral("Pause");
+    bar.rideTime = QStringLiteral("10:00");
+    view.setTopBar(bar);
+    view.setTopBarShown(true);
+    view.setGear(7, 24, true);
+    view.setRadioStatus(QStringLiteral("<b>Radio Paradise</b>"));
+}
+
+// The previews' workout: an interval at \a targetWatts (of a 250 W FTP)
+// under way, \a seconds into the preview (its clocks run on from 16:00 in).
+void showPreviewWorkout(RaceView &view, double seconds, int targetWatts = 238)
+{
+    constexpr double kFtpWatts = 250.0;
+    constexpr int kThresholdPct = 91;
+    constexpr int kElapsedSec = 960;
+    constexpr int kIntervalLeftSec = 102;
+    constexpr int kTotalSec = 2340;
+    if (!view.workoutMode()) {
+        auto step = [](double share, int stepSeconds) {
+            Interval interval;
+            interval.setTime(QTime(0, 0, 0).addSecs(stepSeconds));
+            interval.setPowerStepType(Interval::FLAT);
+            interval.setTargetFTP_start(share);
+            interval.setTargetFTP_end(share);
+            return interval;
+        };
+        const Workout workout(QStringLiteral("preview.workout"), Workout::USER_MADE,
+                              {step(0.55, 600), step(targetWatts / kFtpWatts, 480), step(0.55, 180), step(1.05, 480), step(0.5, 600)},
+                              QStringLiteral("MT4 Opener"), QStringLiteral("MaximumTrainer"), QString(), QStringLiteral("Base"),
+                              Workout::T_THRESHOLD);
+        view.setWorkoutMode(true);
+        view.setWorkoutProfile(workout);
+        RaceView::TopBar bar = view.topBar();
+        bar.title = QStringLiteral("MT4 Opener");
+        view.setTopBar(bar);
+    }
+    const int ran = static_cast<int>(seconds);
+    const int elapsed = kElapsedSec + ran;
+    const int pct = static_cast<int>(std::lround(targetWatts * 100.0 / kFtpWatts));
+    const bool threshold = pct >= kThresholdPct;
+    view.setWorkoutCard({2, 5, threshold ? QStringLiteral("Z4 THRESHOLD") : QStringLiteral("Z3 TEMPO"), threshold ? 3 : 2,
+                         targetWatts, pct, std::max(0, kIntervalLeftSec - ran),
+                         QStringLiteral("Next 3:00 @ 55 %"), static_cast<double>(elapsed) / kTotalSec, elapsed, kTotalSec});
+    RaceView::TopBar bar = view.topBar();
+    bar.rideTime = QStringLiteral("%1:%2").arg(elapsed / 60).arg(elapsed % 60, 2, 10, QLatin1Char('0'));
+    view.setTopBar(bar);
+}
+
+} // namespace
+#endif
+
 int main(int argc, char *argv[]) {
 
     QElapsedTimer startupTimer;
@@ -399,36 +458,10 @@ int main(int argc, char *argv[]) {
             race.step(0.25);
             view.addRideTime(0.25);
         }
-        if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR")) {
-            RaceView::TopBar bar;
-            bar.start = RaceView::TopBar::Start::Pause;
-            bar.startText = QStringLiteral("Pause");
-            bar.rideTime = QStringLiteral("10:00");
-            view.setTopBar(bar);
-            view.setTopBarShown(true);
-            view.setGear(7, 24, true);
-            view.setRadioStatus(QStringLiteral("<b>Radio Paradise</b>"));
-        }
-        if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT")) {
-            auto step = [](double share, int seconds) {
-                Interval interval;
-                interval.setTime(QTime(0, 0, 0).addSecs(seconds));
-                interval.setPowerStepType(Interval::FLAT);
-                interval.setTargetFTP_start(share);
-                interval.setTargetFTP_end(share);
-                return interval;
-            };
-            const Workout workout(QStringLiteral("preview.workout"), Workout::USER_MADE,
-                                  {step(0.55, 600), step(0.95, 480), step(0.55, 180), step(1.05, 480), step(0.5, 600)},
-                                  QStringLiteral("MT4 Opener"), QStringLiteral("MaximumTrainer"), QString(), QStringLiteral("Base"),
-                                  Workout::T_THRESHOLD);
-            view.setWorkoutMode(true);
-            view.setWorkoutProfile(workout);
-            view.setWorkoutCard({2, 5, QStringLiteral("Z4 THRESHOLD"), 3, 238, 95, 102, QStringLiteral("Next 3:00 @ 55 %"), 0.41, 960, 2340});
-            RaceView::TopBar bar = view.topBar();
-            bar.title = QStringLiteral("MT4 Opener");
-            view.setTopBar(bar);
-        }
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR"))
+            showPreviewTopBar(view);
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
+            showPreviewWorkout(view, 0.0);
         view.resize(1350, 640);
         constexpr int kSettleFrames = 50;   // dots glide to their place frame by frame
         for (int frame = 0; frame < kSettleFrames; ++frame) {
@@ -497,6 +530,10 @@ int main(int argc, char *argv[]) {
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
         view.setRiderName(qEnvironmentVariable("MT_RACE_VIDEO_NAME"));
+        // MT_PREVIEW_TOPBAR / MT_PREVIEW_WORKOUT: as --race-shot, the workout's
+        // clocks running and its target the rider's power (set at each frame).
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR"))
+            showPreviewTopBar(view);
         if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIZE")) {
             const QStringList size = qEnvironmentVariable("MT_RACE_VIDEO_SIZE").split(QLatin1Char('x'));
             view.resize(size.value(0).toInt(), size.value(1).toInt());
@@ -524,7 +561,8 @@ int main(int argc, char *argv[]) {
             for (int settle = 0; settle < 3; ++settle)
                 QCoreApplication::processEvents();
         }
-        // MT_RACE_VIDEO_CADENCE: a cadence sensor reading every frame (0 = coasting).
+        // MT_RACE_VIDEO_CADENCE: a cadence sensor reading every frame (0 = coasting),
+        // with MT_RACE_VIDEO_HR the heart rate beside it.
         const bool cadenceGiven = qEnvironmentVariableIsSet("MT_RACE_VIDEO_CADENCE");
         const int cadenceRpm = qEnvironmentVariableIntValue("MT_RACE_VIDEO_CADENCE");
         int frame = 0;
@@ -532,8 +570,10 @@ int main(int argc, char *argv[]) {
         double grabWorstMs = 0.0;
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
+            if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
+                showPreviewWorkout(view, frame * kFrameSec, static_cast<int>(std::lround(power)));
             if (cadenceGiven) {
-                view.setLiveMetrics(cadenceRpm, 0);
+                view.setLiveMetrics(cadenceRpm, qEnvironmentVariableIntValue("MT_RACE_VIDEO_HR"));
                 view.noteCadenceReading();
             }
             grabTimer.start();

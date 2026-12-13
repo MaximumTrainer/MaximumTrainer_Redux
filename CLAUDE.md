@@ -183,6 +183,8 @@ Validation checklist:
   on a throwaway profile (defaults, no personal data) and overwrites the docs
   screenshots in place. Pass the release AppImage as the argument if the local
   build draws the desktop font instead of Inter (happens with a patched distro Qt).
+  The landing page's "Ride Real Roads" video (`docs/assets/videos/course_workout.mp4`) comes from
+  `scripts/update-landing-video.sh` (`--race-video` frames, then ffmpeg from the PATH or `$FFMPEG`).
 
 ---
 
