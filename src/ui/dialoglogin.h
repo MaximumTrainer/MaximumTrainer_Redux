@@ -25,7 +25,8 @@ public:
     /// @param testMode  When true the constructor skips all network requests
     ///                  and immediately shows the form in an "offline
     ///                  ready" state.  Only use this in unit/integration tests.
-    explicit DialogLogin(QWidget *parent = nullptr, bool testMode = false);
+    /// \a pickAccount opens on the list of this computer's accounts (Switch Account).
+    explicit DialogLogin(QWidget *parent = nullptr, bool testMode = false, bool pickAccount = false);
 
     void changeEvent(QEvent *event) override;
 
@@ -89,6 +90,18 @@ private:
 
     /// Abort and discard the current system-browser OAuth flow, if any.
     void resetOAuthFlow();
+    void cancelPendingRequests();
+    void startSilentAuth();
+    /// The list of accounts on this computer, built once.
+    void showAccountPicker();
+    void pickAccount(const QString &id);
+    void addAccount();
+    /// Reads and writes \a id's data from now on, reloading the account if that changes it.
+    void useAccount(const QString &id);
+    /// A sign-in puts what it saves aside until it knows whose it is.
+    void beginSignIn();
+    void abandonSignIn();
+    void showReturningUser(const QString &name);
 
     Ui::DialogLogin          *ui;
 
@@ -109,6 +122,9 @@ private:
     int  m_pendingIntervalsIcuReplies;
 
     bool m_loggingInViaIntervalsIcu = false;
+    QWidget *m_pickerPage = nullptr;
+    QWidget *m_pickerRows = nullptr;
+    QString m_accountBeforeSignIn;
 
 
 #ifdef Q_OS_WASM

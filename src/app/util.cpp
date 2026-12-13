@@ -1,4 +1,5 @@
 #include "util.h"
+#include "account_scope.h"
 #include "setting_keys.h"
 #include <memory>
 #include <QDebug>
@@ -308,7 +309,7 @@ QString Util::getSystemPathHelperReturnDefaultLoc(QString docType) {
 
     ///---
     QString writableLocation = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    QString appFolderWorkout = writableLocation + QDir::separator() + "MaximumTrainer" + QDir::separator() + folderName;
+    QString appFolderWorkout = AccountScope::folder(writableLocation + QDir::separator() + "MaximumTrainer") + QDir::separator() + folderName;
 
     QDir dir(appFolderWorkout);
     bool status = Util::checkFolderPathIsValidForWrite(dir.absolutePath() );

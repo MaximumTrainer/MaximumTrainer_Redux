@@ -337,6 +337,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     dconfig = new SettingsPage(ui->stackedWidget_menu);
     ui->stackedWidget_menu->addWidget(dconfig);   // page 6
     connect(dconfig, &SettingsPage::logoutRequested, this, &MainWindow::on_actionLogout_triggered);
+    connect(dconfig, &SettingsPage::switchAccountRequested, this, &MainWindow::on_actionSwitch_Account_triggered);
     connect(dconfig, &SettingsPage::keyboardShortcutsRequested, this, &MainWindow::on_actionKeyboard_Shortcuts_triggered);
     connect(dconfig, &SettingsPage::userGuideRequested, this, &MainWindow::on_actionRequest_Help_triggered);
     connect(dconfig, &SettingsPage::aboutRequested, this, &MainWindow::on_actionAbout_MT_triggered);
@@ -783,6 +784,14 @@ void MainWindow::on_actionLogout_triggered()
         this, tr("Log Out"),
         tr("Log out of Intervals.icu and return to the login screen?"),
         [this]() { performLogout(); });
+}
+
+void MainWindow::on_actionSwitch_Account_triggered()
+{
+    // Nobody is signed out: the login opens on this computer's accounts.
+    m_switchingAccount = true;
+    m_loggingOut = true;
+    this->close();
 }
 
 void MainWindow::performLogout()

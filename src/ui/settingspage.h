@@ -53,6 +53,7 @@ signals:
     /// swap the Workout tab icon and the Devices tab's FTMS slot live.
     void rowingModeChanged();
     void logoutRequested();
+    void switchAccountRequested();
     void keyboardShortcutsRequested();
     void userGuideRequested();
     void aboutRequested();

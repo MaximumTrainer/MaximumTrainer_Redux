@@ -1,4 +1,5 @@
 #include "courserecords.h"
+#include "account_scope.h"
 
 #include <QDir>
 #include <QFile>
@@ -63,7 +64,7 @@ QString CourseRecords::directory()
 {
     if (!s_directoryOverride.isEmpty())
         return s_directoryOverride;
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/course-records");
+    return AccountScope::folder(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)) + QStringLiteral("/course-records");
 }
 
 void CourseRecords::setDirectoryForTesting(const QString &directory)

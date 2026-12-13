@@ -84,12 +84,15 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 
 #include "live_service.h"
 #include "app_settings.h"
 #include "setting_keys.h"
+#include "account_profiles.h"
+#include "account_scope.h"
 #include <QJsonObject>
 #include <QEventLoop>
 #include <QCheckBox>
@@ -1300,6 +1303,78 @@ private slots:
         }
 
         qDebug().noquote() << "[IntervalsIcuOAuthFlowLoopback] PASS";
+    }
+
+    // Two people on this computer: the login opens on their accounts and
+    // connects nothing until one is picked; each comes back as itself.
+    void testAccountPicker()
+    {
+        // Without an organisation QSettings neither reads nor writes on Windows and macOS.
+        const QString savedOrganisation = QCoreApplication::organizationName();
+        const QString savedApplication = QCoreApplication::applicationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("MaximumTrainerTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("LoginScreenTest"));
+        const auto restoreNames = qScopeGuard([&]() {
+            QSettings().remove(QStringLiteral("accounts"));
+            QSettings().remove(QStringLiteral("accountsSharedDataOwner"));
+            QSettings().remove(QStringLiteral("accountsCurrent"));
+            AccountProfiles::activate(QString());
+            QCoreApplication::setOrganizationName(savedOrganisation);
+            QCoreApplication::setApplicationName(savedApplication);
+        });
+        QSettings settings;
+        settings.remove(QStringLiteral("accounts"));
+        settings.remove(QStringLiteral("accountsSharedDataOwner"));
+        AccountProfiles::activate(QString());
+        AccountProfiles::ensure(QStringLiteral("icu_i1"), QStringLiteral("i1"), QStringLiteral("Ana"));
+        AccountProfiles::ensure(QStringLiteral("icu_i2"), QStringLiteral("i2"), QStringLiteral("Ben"));
+        m_account->intervals_icu_access_token.clear();
+        m_account->intervals_icu_athlete_id.clear();
+        QStringList ids;
+        for (const AccountProfiles::Profile &profile : AccountProfiles::all())
+            ids << profile.id;
+        QCOMPARE(ids.size(), 2);
+
+        auto dlg = std::make_unique<DialogLogin>(nullptr, /*testMode=*/false);
+        dlg->show();
+        auto *stack = dlg->findChild<QStackedWidget *>(QStringLiteral("stackedWidget_main"));
+        QVERIFY(stack);
+        QCOMPARE(stack->currentWidget()->objectName(), QStringLiteral("accountPicker"));
+        auto *ben = dlg->findChild<QPushButton *>(QStringLiteral("accountButton_icu_i2"));
+        QVERIFY(ben);
+        QVERIFY(ben->text().startsWith(QStringLiteral("Ben")));
+        QVERIFY(dlg->findChild<QPushButton *>(QStringLiteral("accountButton_icu_i1")));
+        QTest::qWait(50);
+        QVERIFY(dlg->grab().save(m_outDir + QStringLiteral("/login_account_picker.png")));
+
+        // Ben was signed out: picking him asks him to sign in, on his own data.
+        ben->click();
+        QCOMPARE(stack->currentIndex(), 0);
+        QCOMPARE(AccountProfiles::current(), QStringLiteral("icu_i2"));
+        const std::optional<AccountProfiles::Profile> picked = AccountProfiles::find(QStringLiteral("icu_i2"));
+        QVERIFY(picked.has_value() && (!AccountScope::current().settingsPrefix.isEmpty() || picked->ownsSharedData));
+        dlg.reset();
+
+        // With only one account it signs in by itself, as it always has.
+        AccountProfiles::forget(QStringLiteral("icu_i2"));
+        AccountProfiles::activate(QString());
+        {
+            DialogLogin single(nullptr, /*testMode=*/false);
+            auto *singleStack = single.findChild<QStackedWidget *>(QStringLiteral("stackedWidget_main"));
+            QVERIFY(singleStack->currentWidget()->objectName() != QStringLiteral("accountPicker"));
+            QCOMPARE(AccountProfiles::current(), QStringLiteral("icu_i1"));
+        }
+
+        // Switch Account opens on the list even with one.
+        {
+            DialogLogin switching(nullptr, /*testMode=*/false, /*pickAccount=*/true);
+            QCOMPARE(switching.findChild<QStackedWidget *>(QStringLiteral("stackedWidget_main"))->currentWidget()->objectName(),
+                     QStringLiteral("accountPicker"));
+        }
+
+        settings.remove(QStringLiteral("accounts"));
+        settings.remove(QStringLiteral("accountsSharedDataOwner"));
+        AccountProfiles::activate(QString());
     }
 };
 

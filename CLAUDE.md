@@ -248,6 +248,15 @@ you check a feature without hardware or a GUI session:
 - **Workout dialog timer**: a `Clock` QObject on a worker `QThread` ticking
   every 25 ms, elapsed time from a monotonic clock (no drift). The bottom
   mini-graphs (`WorkoutPlotZoomer`) are throttled to ~20 fps.
+- **Accounts** (several riders on one PC): `AccountScope` (`src/app/account_scope.h`,
+  header-only) scopes each rider's settings (`SettingKey::pathString()` adds
+  `accounts/<id>/data/` to the account groups listed in `isAccountSetting`),
+  credential-store services (`-<id>`), data folders (`Accounts/<id>`) and the
+  workout browser profile. `AccountProfiles` keeps the list; the account signed
+  in before the feature owns the unprefixed data (nothing moved). A new sign-in
+  writes to a pending scope until the athlete is known (`adoptPending`). Picker
+  in `DialogLogin`; tests in `tests/accounts/`. New settings: decide whether the
+  key belongs to the rider or to the computer.
 - **Startup**: `--startup-check` (quits after the login dialog; CI's
   `scripts/startup-smoke.sh` checks its log), `--stall-check`.
 

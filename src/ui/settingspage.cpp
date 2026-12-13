@@ -397,6 +397,10 @@ void SettingsPage::addSignInRow()
     row->addWidget(m_signInStatus);
     row->addSpacing(12);
     row->addWidget(m_logoutButton);
+    auto *switchAccount = new QPushButton(tr("Switch Account"), ui->groupBox_intervals);
+    switchAccount->setObjectName(QStringLiteral("settingsSwitchAccount"));
+    connect(switchAccount, &QPushButton::clicked, this, &SettingsPage::switchAccountRequested);
+    row->addWidget(switchAccount);
     row->addStretch(1);
     ui->formLayout_intervals->insertRow(0, row);
 }

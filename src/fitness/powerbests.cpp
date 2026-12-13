@@ -1,4 +1,5 @@
 #include "powerbests.h"
+#include "account_scope.h"
 
 #include <QDir>
 #include <QFile>
@@ -140,7 +141,7 @@ QString cacheFilePath()
 {
     if (!s_cachePathOverride.isEmpty())
         return s_cachePathOverride;
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+    return AccountScope::folder(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
         + QStringLiteral("/power-bests-cache.json");
 }
 

@@ -110,13 +110,22 @@ mt_add_test(workout_export_tests
     INCLUDES "${TST}/intervals_icu" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/file"
         "${SRC}/persistence/db")
 
+if(TARGET Qwt::Qwt)
+mt_add_test(accounts_tests QWT
+    SOURCES ${APP_MODEL} ${LOGGER} "${SRC}/app/account_profiles.cpp"
+        "${SRC}/fitness/achievements/achievementstore.cpp"
+        accounts/tst_accounts.cpp
+    QT Gui Widgets Network
+    INCLUDES ${APP_INCLUDES})
+endif()
+
 mt_add_test(achievements_tests
     SOURCES "${SRC}/fitness/achievements/achievement.cpp"
         "${SRC}/fitness/achievements/achievementcatalog.cpp"
         "${SRC}/fitness/achievements/achievementlivetracker.cpp"
         "${SRC}/fitness/achievements/achievementstore.cpp"
         achievements/tst_achievements.cpp
-    INCLUDES "${SRC}/fitness/achievements" "${SRC}/model")
+    INCLUDES "${SRC}/fitness/achievements" "${SRC}/model" "${SRC}/app")
 
 mt_add_test(workout_logic_tests
     SOURCES "${SRC}/workout/sensorsecondaccumulator.cpp" "${SRC}/workout/maptesttracker.cpp"
@@ -141,7 +150,7 @@ mt_add_test(history_tests
         history/tst_history.cpp
     QT Gui
     LIBS mt_fit
-    INCLUDES "${TST}/history" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/fitness" "${SRC}/ui")
+    INCLUDES "${TST}/history" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/fitness" "${SRC}/ui" "${SRC}/app")
 
 mt_add_test(strava_tests
     SOURCES ${LOGGER} "${SRC}/persistence/db/strava_service.cpp" strava/tst_strava_service.cpp
@@ -177,7 +186,7 @@ endif()
 mt_add_test(race_tests
     SOURCES "${SRC}/race/racecourse.cpp" "${SRC}/race/racescenery.cpp" "${SRC}/race/racebot.cpp" "${SRC}/race/racesimulation.cpp" "${SRC}/race/raceghost.cpp" "${SRC}/race/courserecords.cpp" "${SRC}/race/climbsplits.cpp" "${SRC}/race/courseridesummary.cpp" "${SRC}/race/graphicsquality.cpp"
         race/tst_race.cpp
-    INCLUDES "${SRC}/race" "${SRC}/fitness" "${SRC}/btle/zwift"
+    INCLUDES "${SRC}/race" "${SRC}/fitness" "${SRC}/btle/zwift" "${SRC}/app"
     DEFINES MT_COURSES_DIR="${CMAKE_SOURCE_DIR}/resources/courses")
 
 # ── Intervals.icu / ZWO ──────────────────────────────────────────────────────
@@ -284,7 +293,7 @@ mt_add_test(login_screen_tests QWT
     SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB} ${REPEAT_WIDGET}
         "${SRC}/btle/simulator_hub.cpp"
         "${SRC}/persistence/db/intervals_icu_oauth_flow.cpp"
-        "${SRC}/ui/dialoglogin.cpp" "${SRC}/ui/dialoglogin.ui"
+        "${SRC}/ui/dialoglogin.cpp" "${SRC}/ui/dialoglogin.ui" "${SRC}/app/account_profiles.cpp"
         "${SRC}/app/updatenotifier.cpp"
         integration/tst_login_screen.cpp
     QT Gui Widgets Network

@@ -1,4 +1,5 @@
 #include "account.h"
+#include "account_scope.h"
 #include "credential_store.h"
 #include "config_defaults.h"
 #include "setting_keys.h"
@@ -34,6 +35,37 @@ Account::Account(QObject *parent) : QObject(parent)  {
 
     userCda = 0.35;
 
+    //-------------------------- not in DB ----------------------
+    isOffline = false;
+#ifdef Q_OS_WIN32
+    os = "win";
+#endif
+#ifdef Q_OS_MAC
+    os = "mac";
+#endif
+
+    email_clean = "user1";
+
+    load();
+}
+
+void Account::clearIdentity()
+{
+    id = -1;
+    isOffline = false;
+    email.clear();
+    email_clean = QStringLiteral("user1");
+    first_name.clear();
+    last_name.clear();
+    display_name.clear();
+    intervals_icu_athlete_id.clear();
+    intervals_icu_access_token.clear();
+    strava_access_token.clear();
+    strava_refresh_token.clear();
+}
+
+void Account::load()
+{
     namespace Keys = SettingKeys::Account;
     QSettings settings;
     nb_sec_show_interval        = AppSettings::read(settings, Keys::NbSecShowInterval);
@@ -54,13 +86,13 @@ Account::Account(QObject *parent) : QObject(parent)  {
     // remove the plain-text entry so the token is protected going forward.
     {
         StartupStep step("Account: CredentialStore load (intervals_icu)");
-        intervals_icu_access_token  = CredentialStore::load("intervals_icu", "access_token");
+        intervals_icu_access_token  = CredentialStore::load(AccountScope::credentialService(QStringLiteral("intervals_icu")), "access_token");
     }
     if (intervals_icu_access_token.isEmpty()) {
         const QString legacy = AppSettings::read(settings, Keys::LegacyIntervalsIcuAccessToken);
         if (!legacy.isEmpty()) {
             intervals_icu_access_token = legacy;
-            CredentialStore::store("intervals_icu", "access_token", legacy);
+            CredentialStore::store(AccountScope::credentialService(QStringLiteral("intervals_icu")), "access_token", legacy);
             AppSettings::remove(settings, Keys::LegacyIntervalsIcuAccessToken);
         }
     }
@@ -72,8 +104,8 @@ Account::Account(QObject *parent) : QObject(parent)  {
     // Load encrypted third-party service credentials from the platform credential store.
     {
         StartupStep step("Account: CredentialStore load (strava)");
-        strava_access_token         = CredentialStore::load("strava",        "access_token");
-        strava_refresh_token        = CredentialStore::load("strava",        "refresh_token");
+        strava_access_token         = CredentialStore::load(AccountScope::credentialService(QStringLiteral("strava")),        "access_token");
+        strava_refresh_token        = CredentialStore::load(AccountScope::credentialService(QStringLiteral("strava")),        "refresh_token");
     }
 
     erg_smoothing_duration_s = qBound(0, erg_smoothing_duration_s, 30);
@@ -94,17 +126,6 @@ Account::Account(QObject *parent) : QObject(parent)  {
 
     strava_token_expires_at = AppSettings::readWithFallback(settings, Keys::StravaTokenExpiresAt,
                                                             SettingKeys::Legacy::DisplayPrefsStravaTokenExpiresAt);
-
-    //-------------------------- not in DB ----------------------
-    isOffline = false;
-#ifdef Q_OS_WIN32
-    os = "win";
-#endif
-#ifdef Q_OS_MAC
-    os = "mac";
-#endif
-
-    email_clean = "user1";
 
     // Display, sound and trainer preferences (defaults in SettingKeys::DisplayPrefs).
     loadDisplayPrefs();
@@ -326,14 +347,14 @@ void Account::saveIntervalsIcuCredentials() {
     AppSettings::write(settings, SettingKeys::Account::IntervalsIcuAutoUpload, intervals_icu_auto_upload);
 
     // OAuth2 tokens — persisted in the platform credential store (encrypted).
-    CredentialStore::store("intervals_icu", "access_token",  intervals_icu_access_token);
+    CredentialStore::store(AccountScope::credentialService(QStringLiteral("intervals_icu")), "access_token",  intervals_icu_access_token);
 }
 
 void Account::logout()
 {
     // OAuth tokens (encrypted store).
-    CredentialStore::remove("intervals_icu", "access_token");
-    CredentialStore::remove("intervals_icu", "refresh_token");
+    CredentialStore::remove(AccountScope::credentialService(QStringLiteral("intervals_icu")), "access_token");
+    CredentialStore::remove(AccountScope::credentialService(QStringLiteral("intervals_icu")), "refresh_token");
     intervals_icu_access_token.clear();
 
     // The athlete id is what auto-logs the app in.
@@ -346,8 +367,8 @@ void Account::logout()
 
 void Account::saveStravaCredentials()
 {
-    CredentialStore::store("strava", "access_token",  strava_access_token);
-    CredentialStore::store("strava", "refresh_token", strava_refresh_token);
+    CredentialStore::store(AccountScope::credentialService(QStringLiteral("strava")), "access_token",  strava_access_token);
+    CredentialStore::store(AccountScope::credentialService(QStringLiteral("strava")), "refresh_token", strava_refresh_token);
     // Persist the expiry too so refresh-if-expired survives a restart.
     AppSettings::write(SettingKeys::Account::StravaTokenExpiresAt, qlonglong(strava_token_expires_at));
 }

@@ -20,6 +20,9 @@
 #include <QApplication>
 
 #include "logger.h"
+#include "account_scope.h"
+
+#include <QHash>
 
 namespace {
 constexpr int kToolbarHideMs = 3000;
@@ -27,13 +30,17 @@ constexpr int kCursorPollMs  = 200;
 
 #ifndef GC_WASM_BUILD
 // Qt 6's default profile is off the record, so a YouTube sign-in was lost on
-// every restart. One on-disk profile is shared by all workout browsers.
+// every restart. One on-disk profile per account, shared by its workout
+// browsers: a sign-in stays with the account that made it.
 QWebEngineProfile *workoutBrowserProfile()
 {
-    static QWebEngineProfile *profile =
-        QWebEngineProfileBuilder()
-            .setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies)
-            .createProfile(QStringLiteral("WorkoutBrowser"), qApp);
+    static QHash<QString, QWebEngineProfile *> profiles;
+    const QString name = QStringLiteral("WorkoutBrowser") + AccountScope::current().credentialSuffix;
+    QWebEngineProfile *&profile = profiles[name];
+    if (!profile)
+        profile = QWebEngineProfileBuilder()
+                      .setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies)
+                      .createProfile(name, qApp);
     return profile;
 }
 
