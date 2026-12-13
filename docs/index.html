@@ -51,7 +51,7 @@
       </div>
       <div class="hero-badges">
         <span class="badge">GPL-3.0</span>
-        <span class="badge">C++20 · Qt</span>
+        <span class="badge">No account needed</span>
         <span class="badge">Bluetooth LE</span>
         <span class="badge">Cross-Platform</span>
       </div>
@@ -113,25 +113,15 @@
   <!-- ═════════════════════════════════════ FEATURES ═══════════════════════════════════ -->
   <section class="section section--dark" id="features">
     <div class="container">
-      <h2 class="section-title">Technical Features</h2>
+      <h2 class="section-title">Features</h2>
 
       <div class="features-grid">
 
-        <!-- Architecture -->
-        <div class="feature-card">
-          <div class="feature-icon">🏗️</div>
-          <h3>Architecture</h3>
-          <p>Built in <strong>C++20 (≈ 95 %)</strong> using the <strong>Qt Framework</strong> and CMake,
-             with QWT plots, QtMultimedia and QtWebEngine.</p>
-        </div>
-
-        <!-- BLE -->
         <div class="feature-card">
           <div class="feature-icon"><img src="assets/images/fa-bolt.png" alt="" class="feature-img" /></div>
-          <h3>Bluetooth Smart (BLE)</h3>
-          <p>One of the early adopters of open trainer standards. Supports
-             <strong>FTMS (0x1826)</strong> for automatic ERG resistance, plus Heart Rate (0x180D),
-             Cycling Power (0x1818), Speed &amp; Cadence (0x1816) and Moxy muscle oxygen monitors.</p>
+          <h3>Bluetooth Sensors</h3>
+          <p>Works with <strong>smart trainers</strong> (FTMS), <strong>power meters</strong>, <strong>heart rate straps</strong>,
+             cadence and speed sensors, and Moxy muscle oxygen monitors. Pair them once; they connect on their own.</p>
         </div>
 
         <!-- ERG Mode -->
@@ -169,6 +159,15 @@
           <p>Built-in <strong>20-minute</strong>, <strong>8-minute</strong> and <strong>ramp (MAP)</strong> tests show your
              new FTP as soon as the test ends. After each ride the app checks your best 20 minutes of the last
              6 weeks and offers to raise your FTP, here and on Intervals.icu.</p>
+        </div>
+
+        <!-- Calendar -->
+        <div class="feature-card">
+          <div class="feature-icon">📅</div>
+          <h3>Calendar &amp; Intervals.icu Sync</h3>
+          <p>Your <strong>Intervals.icu</strong> plan comes straight into the app: the <strong>Calendar</strong> shows your
+             planned workouts and past rides by week or month. Double-click a planned workout to ride it, and the
+             ride goes back to Intervals.icu when you finish.</p>
         </div>
 
         <!-- Plans -->
@@ -294,27 +293,6 @@
 
       </div>
 
-      <!-- Tech Specs table -->
-      <div class="specs-table-wrap">
-        <h3 class="subsection-title">Technical Specifications</h3>
-        <table class="specs-table">
-          <thead>
-            <tr><th>Item</th><th>Detail</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Language</td><td>C++20 (≈ 95 %)</td></tr>
-            <tr><td>Framework</td><td>Qt 6 (6.11+) - Windows · Linux · macOS · WebAssembly (browser)</td></tr>
-            <tr><td>Build system</td><td>CMake (<code>CMakeLists.txt</code>) + Ninja</td></tr>
-            <tr><td>Trainer protocol</td><td>Bluetooth LE FTMS (0x1826) - ERG automatic resistance control</td></tr>
-            <tr><td>Controllers</td><td>Zwift Click v2 (virtual shifting; works with a Zwift Cog or any single-cog trainer)</td></tr>
-            <tr><td>Sensor profiles</td><td>Heart Rate (0x180D) · CSC (0x1816) · Power (0x1818) · Moxy NIRS (0xAAB0)</td></tr>
-            <tr><td>Workout formats</td><td><code>.erg</code> · <code>.mrc</code> · <code>.zwo</code> · <code>.fit</code> (native XML) · Intervals.icu calendar sync</td></tr>
-            <tr><td>Cloud integrations</td><td>Strava · Intervals.icu</td></tr>
-            <tr><td>Group workouts</td><td>Up to 20 riders per room over WebSockets, via a self-hostable Cloudflare Worker relay</td></tr>
-            <tr><td>License</td><td>GPL-3.0</td></tr>
-          </tbody>
-        </table>
-      </div>
     </div>
   </section>
 
@@ -386,10 +364,9 @@
   <!-- ════════════════════════════════════ DOWNLOAD ════════════════════════════════════ -->
   <section class="section section--dark" id="download">
     <div class="container">
-      <h2 class="section-title">Download &amp; Build</h2>
+      <h2 class="section-title">Download</h2>
       <p class="section-subtitle">
-        Pre-built binaries are produced by GitHub Actions on every tagged release.
-        Choose your platform below, or browse
+        Free for Windows, Linux and macOS. Choose your platform below, or browse
         <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux/releases" target="_blank" rel="noopener">all releases on GitHub</a>.
       </p>
 
@@ -399,45 +376,20 @@
         <div class="download-card">
           <div class="download-icon">🪟</div>
           <h3>Windows</h3>
-          <p class="download-desc">Windows 10/11 - 64-bit (MSVC build)</p>
-          <ul class="download-deps">
-            <li>Qt 6.11.3 (win64_msvc2022_64)</li>
-            <li>QWT 6.3.0 (from source)</li>
-          </ul>
+          <p class="download-desc">Windows 10 or 11, 64-bit</p>
           <a id="win-download-btn" class="btn btn-primary btn-disabled" href="#" aria-disabled="true" title="Not yet available - coming soon">
             Download .zip
           </a>
-          <details class="build-details">
-            <summary>Build from source</summary>
-            <pre><code>cmake -S . -B build -G Ninja -DQWT_INSTALL=C:/qwt
-cmake --build build</code></pre>
-          </details>
         </div>
 
         <!-- Linux -->
         <div class="download-card">
           <div class="download-icon">🐧</div>
           <h3>Linux</h3>
-          <p class="download-desc">Ubuntu 22.04+ / Debian-based distros</p>
-          <ul class="download-deps">
-            <li>Qt 6.11.3 (Qt Installer or aqtinstall)</li>
-            <li>QWT 6.3.0 (from source)</li>
-          </ul>
+          <p class="download-desc">Ubuntu 22.04 or later, and similar</p>
           <a id="linux-download-btn" class="btn btn-primary btn-disabled" href="#" aria-disabled="true" title="Not yet available - coming soon">
             Download .AppImage
           </a>
-          <details class="build-details">
-            <summary>Build from source</summary>
-            <pre><code>sudo apt-get install -y \
-  qt6-base-dev qt6-webengine-dev \
-  qt6-connectivity-dev qt6-multimedia-dev \
-  qt6-webchannel-dev qt6-positioning-dev \
-  qt6-websockets-dev qt6-declarative-dev \
-  cmake ninja-build build-essential
-
-cmake -S . -B build -G Ninja -DQWT_INSTALL=/tmp/qwt6
-cmake --build build</code></pre>
-          </details>
         </div>
 
         <!-- macOS -->
@@ -445,43 +397,34 @@ cmake --build build</code></pre>
           <div class="download-icon">🍎</div>
           <h3>macOS</h3>
           <p class="download-desc">macOS 13 (Ventura) or later - Apple Silicon</p>
-          <ul class="download-deps">
-            <li>Qt 6.11.3 (via Qt Installer)</li>
-            <li>QWT 6.3.0 (from source)</li>
-          </ul>
           <a id="mac-download-btn" class="btn btn-primary btn-disabled" href="#" aria-disabled="true" title="Not yet available - coming soon">
             Download .dmg
           </a>
-          <details class="build-details">
-            <summary>Build from source</summary>
-            <pre><code>cmake -S . -B build -G Ninja \
-  -DQWT_INSTALL=/usr/local/qwt-6.3.0
-cmake --build build</code></pre>
-          </details>
         </div>
 
       </div>
+
+      <p class="download-note">
+        Building from source? See the
+        <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux#building" target="_blank" rel="noopener">README on GitHub</a>.
+      </p>
 
       <p id="no-release-note" class="download-note" style="display:none">
         No release has been published yet - the download links above will activate after the first
         tagged build completes on GitHub Actions.
         Browse the <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux/releases" target="_blank" rel="noopener">GitHub Releases page</a>
-        for the latest status, or build from source using the instructions above.
-        For full build instructions see the
-        <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux#building" target="_blank" rel="noopener">README on GitHub</a>.
+        for the latest status.
       </p>
 
       <div class="download-card" style="margin-top:2rem;text-align:center;">
         <div class="download-icon">🌐</div>
         <h3>Browser (Beta)</h3>
-        <p class="download-desc">WebAssembly + WebBluetooth - no install needed</p>
+        <p class="download-desc">No install needed</p>
         <ul class="download-deps">
-          <li>Chrome 85+ or Edge 85+ (desktop)</li>
-          <li>Bluetooth LE hardware required</li>
+          <li>Chrome or Edge on a computer with Bluetooth</li>
         </ul>
         <a href="app/" class="btn btn-primary" title="Run MaximumTrainer in your browser - Chrome / Edge required (WebBluetooth)">Launch in Browser</a>
         <p style="font-size:0.8rem;color:#888;margin-top:0.75rem;">
-          WebBluetooth is supported on Chrome &amp; Edge only.<br>
           Not available in Firefox or Safari.
         </p>
       </div>

@@ -44,7 +44,7 @@ RUN=("$BIN")
 
 PROFILE="$SHOTS/profile"
 mkdir -p "$PROFILE/.config/MaximumTrainer" "$SHOTS/out"
-printf '[General]\napp_theme=1\n' > "$PROFILE/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
+printf '[General]\napp_theme=1\n\n[courses]\ngraphics=high\n' > "$PROFILE/.config/MaximumTrainer/MaximumTrainer_Redux.conf"
 # English day and month names whatever this computer's language.
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 LANGUAGE=en
 export HOME="$PROFILE" XDG_CONFIG_HOME="$PROFILE/.config" \

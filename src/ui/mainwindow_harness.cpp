@@ -501,10 +501,10 @@ void MainWindow::screenshotNextStep()
                  {SettingsPage::Section::Profile, "settings_profile"},
                  {SettingsPage::Section::Accounts, "settings_accounts"},
                  {SettingsPage::Section::Ride, "settings_ride"},
-                 {SettingsPage::Section::RideScreen, "settings"},
+                 {SettingsPage::Section::RideScreen, "settings_ride_screen"},
                  {SettingsPage::Section::Sounds, "settings_sounds"},
                  {SettingsPage::Section::Media, "settings_media"},
-                 {SettingsPage::Section::Courses, "settings_courses"},
+                 {SettingsPage::Section::Courses, "settings"},
                  {SettingsPage::Section::General, "settings_general"},
                  {SettingsPage::Section::Logs, "settings_logs"},
                  {SettingsPage::Section::Help, "settings_help"}}) {
