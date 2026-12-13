@@ -5211,6 +5211,19 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         int index;
     };
     QVector<WetRider> wetRiders;
+    // Each rider's shapes are built on their own, so all at once on the
+    // processor's cores, then added in order: the same frame, sooner.
+    struct RiderBuild {
+        QVector3D ground, forward, right, up;
+        RiderLook look;
+        double opacity = 1.0;
+        double pxPerM = 0.0;
+        bool tagged = false;
+        QString name;
+        QVector<GpuVertex> body, shadows;
+        RiderMarks marks;
+    };
+    QVector<RiderBuild> riderBuilds;
     const bool raining = weatherOn(course.id(), m_weatherChoice) == Weather::Rain;
     // On a loop a rider laps apart is on this same road: drawn where they are on it.
     const double lapM = course.lapDistanceM();
@@ -5381,12 +5394,40 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double opacity = rider.isYou ? 1.0 : (gapM(index) < 0.0 && !oncoming ? 0.35 : 1.0) * nearCamera;
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
         const bool tagged = !rider.isYou && aheadM > 0.0 && aheadM <= kNameRangeM;
-        const QString name = rider.name;
-        const RiderMarks marks = buildRider(opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders, ground, forward,
-                                            right, up, look, opacity, pxPerM > 25.0, &m_gpuShadows, sunShare, eye,
-                                            pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f, pxPerM < 10.0);
+        RiderBuild build;
+        build.ground = ground;
+        build.forward = forward;
+        build.right = right;
+        build.up = up;
+        build.look = look;
+        build.opacity = opacity;
+        build.pxPerM = pxPerM;
+        build.tagged = tagged;
+        build.name = rider.name;
+        riderBuilds.append(std::move(build));
         if (raining && pxPerM > 4.0)
             wetRiders.append({ground, forward, right, rider.speedMps, opacity, index});
+    }
+    auto buildOne = [&](RiderBuild &build) {
+        build.marks = buildRider(build.body, build.ground, build.forward, build.right, build.up, build.look, build.opacity,
+                                 build.pxPerM > 25.0, &build.shadows, sunShare, eye,
+                                 build.pxPerM > 20.0 ? static_cast<float>(2.4 / build.pxPerM) : 0.0f, build.pxPerM < 10.0);
+    };
+#ifndef GC_WASM_BUILD
+    if (riderBuilds.size() > 1)
+        QtConcurrent::blockingMap(riderBuilds, buildOne);
+    else
+#endif
+        std::for_each(riderBuilds.begin(), riderBuilds.end(), buildOne);
+    for (const RiderBuild &build : std::as_const(riderBuilds)) {
+        (build.opacity < 1.0 ? m_gpuRidersSeeThrough : m_gpuRiders).append(build.body);
+        m_gpuShadows.append(build.shadows);
+        const RiderMarks &marks = build.marks;
+        const double opacity = build.opacity;
+        const double pxPerM = build.pxPerM;
+        const RiderLook &look = build.look;
+        const bool tagged = build.tagged;
+        const QString &name = build.name;
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
             constexpr float kHalfWidthM = 0.112f;
             constexpr float kHalfHeightM = 0.08f;

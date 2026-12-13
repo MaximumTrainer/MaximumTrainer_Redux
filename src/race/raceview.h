@@ -505,6 +505,9 @@ private:
     int currentZone() const;   // -1 without an FTP
     QRectF nowCardRect(const QRectF &mapArea) const;
     void paintNowPanel(QPainter &painter, const QRectF &mapArea) const;
+    /// The now panel from its cached picture, drawn live while a button flashes.
+    void paintNowPanelCached(QPainter &painter, const QRectF &mapArea) const;
+    void easeDashSaving() const;
     void paintBoatGapLine(QPainter &painter, const QRectF &card) const;
     void paintStandings(QPainter &painter, const QRectF &area) const;
     QRectF standingsRect(const QRectF &mapArea) const;
@@ -514,10 +517,13 @@ private:
         QImage image;
         QRect outer;
         QElapsedTimer age;
+        std::size_t key = 0;
     };
+    /// Repainted at once when \a key changes, else every tenth of a second.
     void paintCardCached(QPainter &painter, CardCache &cache, const QRectF &area,
-                         const std::function<void(QPainter &)> &paint) const;
+                         const std::function<void(QPainter &)> &paint, std::size_t key = 0) const;
     mutable CardCache m_standingsCard;
+    mutable CardCache m_nowCard;
     mutable CardCache m_overviewCard;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;

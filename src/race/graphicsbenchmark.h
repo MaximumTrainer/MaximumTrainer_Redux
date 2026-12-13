@@ -16,6 +16,7 @@ struct Run {
     double framesPerSecond = 0.0;
     double paintMs = 0.0;    // the cards over the view, on the CPU
     double recordMs = 0.0;   // the GPU frame recorded, on the CPU
+    double sceneMs = 0.0;    // of which the riders, signs and banners built
     double drawMs = 0.0;     // on the GPU (0 when the API cannot tell)
 };
 

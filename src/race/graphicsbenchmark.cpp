@@ -109,7 +109,7 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         GraphicsQuality::setForcedLevel(std::nullopt);
         if (stopped)
             return std::nullopt;
-        Run run{level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuDrawMs()};
+        Run run{level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuSceneMs(), view.gpuDrawMs()};
         return run;
     };
     constexpr std::array kLevels{GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low};
@@ -140,9 +140,11 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
     QVector<QPair<GraphicsQuality::Level, double>> rates;
     for (const Run &run : std::as_const(result.runs)) {
         rates.append({run.level, run.framesPerSecond});
-        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor, %5 ms on the graphics card), target %6 fps")
+        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor, riders %5 ms of it, "
+                                            "%6 ms on the graphics card), target %7 fps")
                                  .arg(GraphicsQuality::key(run.level)).arg(run.framesPerSecond, 0, 'f', 1).arg(run.paintMs, 0, 'f', 1)
-                                 .arg(run.recordMs, 0, 'f', 1).arg(run.drawMs, 0, 'f', 1).arg(result.targetFps, 0, 'f', 0);
+                                 .arg(run.recordMs, 0, 'f', 1).arg(run.sceneMs, 0, 'f', 1).arg(run.drawMs, 0, 'f', 1)
+                                 .arg(result.targetFps, 0, 'f', 0);
     }
     result.suggested = GraphicsQuality::suggest(rates, result.targetFps);
     return result;
