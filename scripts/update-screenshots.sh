@@ -65,15 +65,16 @@ for src in "$SHOTS"/out/*.png; do
   fi
 done
 
-# A course ride, the whole window at 1280x720: up Alpe d'Huez at 3.9 km, the
-# road climbing to La Garde's white church, the fans at the fence. Warped
-# x32 to 3870 m (a distance, the same spot on any computer), then real speed;
-# the app's own window grab at 110 s.
+# A course ride, the whole window at 1280x720: up Alpe d'Huez at 8.5 km,
+# "ALLEZ ALLEZ" painted on the road, the fans along the climb, the valley
+# behind. Warped x64 to 8350 m (a distance, the same spot on any computer),
+# then real speed; the app's own window grab at 140 s (a frame either side
+# may suit better: the grabs run on the clock).
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
   MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair \
-    MT_COURSE_CHECK_SIZE=1280x720 MT_COURSE_CHECK_WARP=5 MT_COURSE_CHECK_WARP_TO_M=3870 \
-    "${RUN[@]}" --ride-course alpe-dhuez "$SHOTS/race" 115
-  cp "$SHOTS/race/ride-22.png" "$DEST/screenshot_course_race.png"
+    MT_COURSE_CHECK_SIZE=1280x720 MT_COURSE_CHECK_WARP=6 MT_COURSE_CHECK_WARP_TO_M=8350 \
+    "${RUN[@]}" --ride-course alpe-dhuez "$SHOTS/race" 145
+  cp "$SHOTS/race/ride-28.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
