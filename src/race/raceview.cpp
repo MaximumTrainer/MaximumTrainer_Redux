@@ -577,8 +577,7 @@ void RaceView::paintScene(QPaintDevice *device)
 
     const QRectF map = rect();
 
-    paintRoad(painter, map);
-    paintProgressPanel(painter, map);
+    paintRoad(painter, map);   // its course card ends with the progress panel
     paintNowPanel(painter, map);
     paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
