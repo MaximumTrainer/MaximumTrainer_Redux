@@ -19,10 +19,10 @@
       </a>
       <button class="nav-toggle" id="navToggle" aria-label="Open menu">&#9776;</button>
       <ul class="nav-links" id="navLinks">
-        <li><a href="#story">Story</a></li>
         <li><a href="#features">Features</a></li>
         <li><a href="#gallery">Gallery</a></li>
         <li><a href="#download">Download</a></li>
+        <li><a href="#story">Story</a></li>
         <li><a href="#license">License</a></li>
         <li><a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux/discussions" target="_blank" rel="noopener">Community</a></li>
         <li><a href="user-guide.html">User Guide</a></li>
@@ -103,45 +103,6 @@
         <div class="showcase-actions">
           <a href="#download" class="btn btn-primary">Download</a>
           <a href="user-guide.html#group-workouts" class="btn btn-outline">How group rides work</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════════════════════════════════ STORY ═════════════════════════════════════ -->
-  <section class="section" id="story">
-    <div class="container">
-      <h2 class="section-title">The Story</h2>
-      <div class="story-grid">
-        <div class="story-card story-card--origin">
-          <div class="story-card-icon">🚴</div>
-          <h3>The Origin</h3>
-          <p>
-            Maximum Trainer was a pioneering <strong>free</strong> indoor cycling platform developed primarily by
-            <strong>Maxime Blais (Max)</strong>. It offered advanced features typically found only in paid applications
-            like TrainerRoad or Zwift - ERG resistance control, real-time power balance, and native Moxy
-            muscle-oxygen sensor support - all at no cost to the rider.
-          </p>
-        </div>
-        <div class="story-card story-card--closure">
-          <div class="story-card-icon">📅</div>
-          <h3>The Closure - 7 September 2019</h3>
-          <p>
-            On September&nbsp;7,&nbsp;2019, the project officially ceased operations and support. According to
-            <a href="https://www.smartbiketrainers.com/maximumtrainer-is-closing-8971" target="_blank" rel="noopener">SmartBikeTrainers.com</a>,
-            the developer cited a <strong>lack of external developer help</strong> and
-            <strong>insufficient donations</strong> to cover server hosting costs as the primary reasons for shutdown.
-          </p>
-        </div>
-        <div class="story-card story-card--rebirth">
-          <div class="story-card-icon">⚡</div>
-          <h3>The Rebirth - Maximum Trainer Redux</h3>
-          <p>
-            This repository is the rebirth of Maximum Trainer. The codebase has been modernised to
-            <strong>C++20 and Qt 6</strong>, the build system updated for all three platforms, and the project
-            re-launched as a fully open-source interval trainer for indoor cycling and, in Beta, indoor rowing. The legacy lives
-            on - and it is open to contributions from every developer.
-          </p>
         </div>
       </div>
     </div>
@@ -462,8 +423,47 @@ cmake --build build</code></pre>
     </div>
   </section>
 
+  <!-- ═══════════════════════════════════════ STORY ═════════════════════════════════════ -->
+  <section class="section" id="story">
+    <div class="container">
+      <h2 class="section-title">The Story</h2>
+      <div class="story-grid">
+        <div class="story-card story-card--origin">
+          <div class="story-card-icon">🚴</div>
+          <h3>The Origin</h3>
+          <p>
+            Maximum Trainer was a pioneering <strong>free</strong> indoor cycling platform developed primarily by
+            <strong>Maxime Blais (Max)</strong>. It offered advanced features typically found only in paid applications
+            like TrainerRoad or Zwift - ERG resistance control, real-time power balance, and native Moxy
+            muscle-oxygen sensor support - all at no cost to the rider.
+          </p>
+        </div>
+        <div class="story-card story-card--closure">
+          <div class="story-card-icon">📅</div>
+          <h3>The Closure - 7 September 2019</h3>
+          <p>
+            On September&nbsp;7,&nbsp;2019, the project officially ceased operations and support. According to
+            <a href="https://www.smartbiketrainers.com/maximumtrainer-is-closing-8971" target="_blank" rel="noopener">SmartBikeTrainers.com</a>,
+            the developer cited a <strong>lack of external developer help</strong> and
+            <strong>insufficient donations</strong> to cover server hosting costs as the primary reasons for shutdown.
+          </p>
+        </div>
+        <div class="story-card story-card--rebirth">
+          <div class="story-card-icon">⚡</div>
+          <h3>The Rebirth - Maximum Trainer Redux</h3>
+          <p>
+            This repository is the rebirth of Maximum Trainer. The codebase has been modernised to
+            <strong>C++20 and Qt 6</strong>, the build system updated for all three platforms, and the project
+            re-launched as a fully open-source interval trainer for indoor cycling and, in Beta, indoor rowing. The legacy lives
+            on - and it is open to contributions from every developer.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ═════════════════════════════════════ LICENSE ════════════════════════════════════ -->
-  <section class="section" id="license">
+  <section class="section section--dark" id="license">
     <div class="container">
       <h2 class="section-title">License</h2>
       <div class="license-box">
