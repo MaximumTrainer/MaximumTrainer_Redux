@@ -619,6 +619,7 @@ private:
     mutable QRectF m_overviewBox;
     mutable int m_overviewLeg = -1;
     mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
+    mutable QString m_weatherLoggedFor;            // the course whose weather the log has
     mutable double m_weatherGrey = 0.0;           // the last frame's cloud cover, 0..1, for what is lit on the CPU
     bool m_avatarWoman = false;                  // your rider's body, as picked in Settings > Courses
     QString m_weatherChoice;                     // as picked on the Courses page: random, fair, grey or rain

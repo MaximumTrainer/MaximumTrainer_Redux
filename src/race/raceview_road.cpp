@@ -6,6 +6,7 @@
 #include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
+#include "raceweather.h"
 
 #ifndef GC_WASM_BUILD
 #include <QtConcurrent/QtConcurrentMap>
@@ -416,24 +417,30 @@ double hourOfDay()
     return now.hour() + now.minute() / 60.0;
 }
 
-// The day's weather on a course: most days fair, some grey, a few with
-// light rain; one course keeps its weather all day. The rider can pick one
-// on the Courses page; MT_RACE_WEATHER (fair, grey or rain) overrides both.
-enum class Weather { Fair, Grey, Rain };
-Weather weatherOn(const QString &courseId, const QString &choice)
+// The weather where you are: the day's (see RaceWeather), a shower that
+// comes and goes along the ride included. Mountain courses: a climb of 4 km
+// at 5 % or more.
+RaceWeather::State weatherAt(const RaceCourse &course, const QString &choice, double distanceM)
 {
-    const QString forced = qEnvironmentVariableIsSet("MT_RACE_WEATHER") ? qEnvironmentVariable("MT_RACE_WEATHER") : choice;
-    if (forced == QLatin1String("fair"))
-        return Weather::Fair;
-    if (forced == QLatin1String("grey"))
-        return Weather::Grey;
-    if (forced == QLatin1String("rain"))
-        return Weather::Rain;
-    quint32 seed = 2166136261U ^ static_cast<quint32>(QDate::currentDate().toJulianDay());
-    for (const QChar letter : courseId)
-        seed = (seed ^ letter.unicode()) * 16777619U;
-    const double roll = static_cast<double>(seed % 1000U) / 1000.0;
-    return roll < 0.72 ? Weather::Fair : roll < 0.9 ? Weather::Grey : Weather::Rain;
+    constexpr double kMountainClimbM = 4000.0;
+    constexpr double kMountainGrade = 0.05;
+    const bool mountains = std::any_of(course.climbs().cbegin(), course.climbs().cend(), [](const RaceCourse::NamedClimb &climb) {
+        return climb.lengthM >= kMountainClimbM && climb.grade >= kMountainGrade;
+    });
+    const RaceWeather::Kind kind = RaceWeather::kindOn(course.id(), choice);
+    return RaceWeather::stateAt(kind, RaceWeather::showerOn(course.id(), choice, course.totalDistanceM(), mountains), distanceM);
+}
+
+QString weatherNote(const RaceCourse &course, const QString &choice)
+{
+    const RaceWeather::Kind kind = RaceWeather::kindOn(course.id(), choice);
+    const QString name = kind == RaceWeather::Kind::Fair ? QStringLiteral("fair") : kind == RaceWeather::Kind::Grey ? QStringLiteral("grey") : QStringLiteral("rain");
+    const bool mountains = std::any_of(course.climbs().cbegin(), course.climbs().cend(), [](const RaceCourse::NamedClimb &climb) {
+        return climb.lengthM >= 4000.0 && climb.grade >= 0.05;
+    });
+    const auto shower = RaceWeather::showerOn(course.id(), choice, course.totalDistanceM(), mountains);
+    return shower ? QStringLiteral("%1, a shower from %2 to %3 km").arg(name).arg(shower->startM / 1000.0, 0, 'f', 1).arg(shower->endM / 1000.0, 0, 'f', 1)
+                  : name;
 }
 
 QVector3D skyDirection(double azimuthDeg, double elevationDeg)
@@ -3973,9 +3980,13 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // A grey day: a pale grey sky, soft shadows, a dimmer sun; in the rain
     // darker still, the road wet. Early in the morning a mist lies over the
     // land, lifting by half past nine.
-    const Weather weather = weatherOn(course.id(), m_weatherChoice);
-    const double grey = weather == Weather::Fair ? 0.0 : weather == Weather::Grey ? 0.85 : 1.0;
-    const double rain = weather == Weather::Rain ? 1.0 : 0.0;
+    const RaceWeather::State weather = weatherAt(course, m_weatherChoice, yourDistance);
+    if (m_weatherLoggedFor != course.id()) {
+        m_weatherLoggedFor = course.id();
+        qInfo().noquote() << QStringLiteral("Course weather on %1: %2").arg(course.id(), weatherNote(course, m_weatherChoice));
+    }
+    const double grey = weather.grey;
+    const double rain = weather.rain;
     const double hour = hourOfDay();
     const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
     if (grey > 0.0) {
@@ -3999,7 +4010,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // After dark the clouds are only a little lighter than the sky, not lit white.
     frame.cloudTop = fade(frame.cloudTop, frame.skyHorizon.lighter(125), 0.85 * frame.night);
     frame.cloudUnder = fade(frame.cloudUnder, frame.skyTop.lighter(115), 0.85 * frame.night);
-    frame.weather = QVector4D(static_cast<float>(rain), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
+    frame.weather = QVector4D(static_cast<float>(weather.wet), static_cast<float>(rain), static_cast<float>(mist), static_cast<float>(grey));
     const double sceneSec = this->sceneSec();
     for (std::size_t cloud = 0; cloud < GpuFrame::kClouds; ++cloud) {
         const int seed = static_cast<int>(cloud);
@@ -5224,7 +5235,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         RiderMarks marks;
     };
     QVector<RiderBuild> riderBuilds;
-    const bool raining = weatherOn(course.id(), m_weatherChoice) == Weather::Rain;
+    const bool raining = weatherAt(course, m_weatherChoice, yourDistance).wet > 0.5;   // spray off the wheels
     // On a loop a rider laps apart is on this same road: drawn where they are on it.
     const double lapM = course.lapDistanceM();
     auto onThisRoad = [&](double distanceM) {
