@@ -17,6 +17,8 @@
 #include "courseridesummary.h"
 #include "virtual_gear.h"
 
+#include "raceweather.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -53,6 +55,69 @@ class TstRace : public QObject
     Q_OBJECT
 
 private slots:
+    // A weather picked by name holds for the whole ride: no shower.
+    void weather_pickedHoldsTheWholeRide()
+    {
+        qunsetenv("MT_RACE_WEATHER");
+        const QDate day(2026, 12, 13);
+        for (const char *choice : {"fair", "grey", "rain"}) {
+            for (int offset = 0; offset < 60; ++offset)
+                QVERIFY(!RaceWeather::showerOn(QStringLiteral("alpe-dhuez"), QLatin1String(choice), 14000.0, true, day.addDays(offset)));
+        }
+        QCOMPARE(RaceWeather::kindOn(QStringLiteral("alpe-dhuez"), QStringLiteral("grey"), day), RaceWeather::Kind::Grey);
+    }
+
+    // Grey sky before the rain, the drops for the shower, the road soaked
+    // and then drying for a while after.
+    void weather_showerComesAndGoes()
+    {
+        const RaceWeather::Shower shower{5000.0, 8000.0};
+        auto at = [&](double metres) { return RaceWeather::stateAt(RaceWeather::Kind::Fair, shower, metres); };
+        QCOMPARE(at(1000.0).grey, 0.0);
+        QCOMPARE(at(1000.0).rain, 0.0);
+        QCOMPARE(at(1000.0).wet, 0.0);
+        QVERIFY(at(4600.0).grey > 0.3);
+        QCOMPARE(at(4600.0).rain, 0.0);
+        QCOMPARE(at(6500.0).rain, 1.0);
+        QCOMPARE(at(6500.0).wet, 1.0);
+        QCOMPARE(at(6500.0).grey, 1.0);
+        QCOMPARE(at(8500.0).rain, 0.0);
+        QVERIFY(at(8500.0).wet > 0.5);
+        QVERIFY(at(8500.0).grey > 0.3);
+        QCOMPARE(at(11000.0).wet, 0.0);
+        QCOMPARE(at(11000.0).grey, 0.0);
+        // A grey day keeps its cloud cover after the shower.
+        QCOMPARE(RaceWeather::stateAt(RaceWeather::Kind::Grey, shower, 11000.0).grey, 0.85);
+    }
+
+    // On Random some days bring a shower, not most; the mountains more often;
+    // never on a day of rain; always well inside the ride.
+    void weather_showersOnSomeRandomDays()
+    {
+        qunsetenv("MT_RACE_WEATHER");
+        const QDate first(2026, 1, 1);
+        constexpr int kDays = 730;
+        constexpr double kRideM = 30000.0;
+        int mountainShowers = 0;
+        int flatShowers = 0;
+        for (int offset = 0; offset < kDays; ++offset) {
+            const QDate day = first.addDays(offset);
+            for (const bool mountains : {true, false}) {
+                const auto shower = RaceWeather::showerOn(QStringLiteral("milan-sanremo"), QStringLiteral("random"), kRideM, mountains, day);
+                if (!shower)
+                    continue;
+                (mountains ? mountainShowers : flatShowers) += 1;
+                QVERIFY(RaceWeather::kindOn(QStringLiteral("milan-sanremo"), QStringLiteral("random"), day) != RaceWeather::Kind::Rain);
+                QVERIFY(shower->startM >= 0.2 * kRideM);
+                QVERIFY(shower->endM <= 0.8 * kRideM + 1.0);
+                QVERIFY(shower->endM - shower->startM >= 1500.0);
+            }
+        }
+        QVERIFY2(flatShowers > kDays / 10 && flatShowers < kDays * 3 / 10, qPrintable(QString::number(flatShowers)));
+        QVERIFY2(mountainShowers > flatShowers, qPrintable(QStringLiteral("%1 vs %2").arg(mountainShowers).arg(flatShowers)));
+        QVERIFY(!RaceWeather::showerOn(QStringLiteral("milan-sanremo"), QStringLiteral("random"), 2000.0, true, first));
+    }
+
     void graphicsQuality_levelsDrawLessAndKeepTheirNames()
     {
         using GraphicsQuality::Level;
