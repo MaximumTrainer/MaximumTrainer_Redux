@@ -19,8 +19,8 @@ static constexpr int kStatusMarginBottom  = 8;   // gap between label and bar
 // ── "REDUX" tag drawn directly in drawContents() ────────────────────────────
 static constexpr int kReduxY = 260;   // vertical position of the tag text
 
-// ── Neon green used for progress bar chunk ───────────────────────────────────
-static const QColor kNeonGreen { 0x39, 0xFF, 0x14 };  // #39FF14
+// ── The logo's green, for the progress bar and the REDUX tag ─────────────────
+static const QColor kNeonGreen { 0x3C, 0xC4, 0x6E };  // #3CC46E
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -108,9 +108,8 @@ SplashScreen::SplashScreen()
         "QProgressBar::chunk {"
         "  background-color: qlineargradient("
         "      x1:0, y1:0, x2:1, y2:0,"
-        "      stop:0   #00cc00,"
-        "      stop:0.5 #39FF14,"
-        "      stop:1.0 #00FF41);"
+        "      stop:0   #27A85A,"
+        "      stop:1.0 #3CC46E);"
         "}");
 
     // ── Centre on the primary screen ─────────────────────────────────────────
