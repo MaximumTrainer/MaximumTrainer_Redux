@@ -308,7 +308,7 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────────
   test_gui:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     needs: build_mac
     permissions:
       contents: read
@@ -371,6 +371,11 @@ jobs:
       if: always()
       run: cp "$HOME/Library/Application Support/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log" build/tests/startup-macos.log || true
 
+    - name: Course graphics check - High on Metal, Auto detect (#751)
+      # The runner's paravirtualised Metal GPU shows the course loads and draws;
+      # its frame rates say nothing about a real Mac, so they are only logged.
+      run: scripts/course-graphics-check.sh build/release/MaximumTrainer.app/Contents/MacOS/MaximumTrainer build/tests/course-graphics-macos
+
     - name: Upload GUI test evidence
       uses: actions/upload-artifact@v7
       if: always()
@@ -378,6 +383,7 @@ jobs:
         name: gui-test-artifacts-macos
         path: |
           build/tests/startup-macos.log
+          build/tests/course-graphics-macos/
           build/tests/screenshot-macos-*.png
           build/tests/offline-mode-macos-*.png
           build/tests/activity-macos-*.tsv
