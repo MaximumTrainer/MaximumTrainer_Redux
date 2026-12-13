@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <cmath>
 #include <QApplication>
 #include <QRegularExpression>
 
@@ -15,6 +16,7 @@ private slots:
     void apply_lightAndDarkDiffer();
     void darkStylesheet_hasDarkWindowBackground();
     void stylesheets_containNoInvalidColours();
+    void links_readableInBothThemes();
 };
 
 // Explicit Light/Dark must resolve to themselves (only System is OS-dependent).
@@ -79,6 +81,35 @@ void TstAppTheme::stylesheets_containNoInvalidColours()
                 QVERIFY(v >= 0 && v <= 255);
             }
         }
+    }
+}
+
+
+namespace {
+double luminance(const QColor &colour)
+{
+    auto channel = [](double value) { return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4); };
+    return 0.2126 * channel(colour.redF()) + 0.7152 * channel(colour.greenF()) + 0.0722 * channel(colour.blueF());
+}
+double contrast(const QColor &a, const QColor &b)
+{
+    const double lighter = std::max(luminance(a), luminance(b));
+    const double darker = std::min(luminance(a), luminance(b));
+    return (lighter + 0.05) / (darker + 0.05);
+}
+} // namespace
+
+// Links (Intervals.icu settings, Register here...) must stand out from the
+// window in both themes: WCAG AA asks 4.5:1 for text.
+void TstAppTheme::links_readableInBothThemes()
+{
+    for (const AppTheme::Mode mode : {AppTheme::Light, AppTheme::Dark}) {
+        AppTheme::apply(qApp, mode);
+        const QPalette palette = qApp->palette();
+        for (const QPalette::ColorRole role : {QPalette::Link, QPalette::LinkVisited})
+            QVERIFY2(contrast(palette.color(role), palette.color(QPalette::Window)) >= 4.5,
+                     qPrintable(QStringLiteral("mode %1 role %2: %3 on %4").arg(int(mode)).arg(int(role))
+                                    .arg(palette.color(role).name(), palette.color(QPalette::Window).name())));
     }
 }
 

@@ -54,6 +54,15 @@ public:
     /// Apply the stylesheet for the given mode to the application.
     static void apply(QApplication *app, Mode mode)
     {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && !defined(Q_OS_WASM)
+        // The native style (Windows 11 above all) draws its controls for the
+        // scheme it is told, not for the palette: an empty checkbox drawn for
+        // a light window was all but invisible on the dark one. Unknown
+        // follows the system again (and must be set before resolving System).
+        QGuiApplication::styleHints()->setColorScheme(mode == Dark    ? Qt::ColorScheme::Dark
+                                                      : mode == Light ? Qt::ColorScheme::Light
+                                                                      : Qt::ColorScheme::Unknown);
+#endif
         const Mode resolved = resolveMode(mode);
 
         // Force an explicit palette for the chosen mode. Without this the app
@@ -108,6 +117,8 @@ public:
         p.setColor(QPalette::ToolTipBase, base);
         p.setColor(QPalette::ToolTipText, text);
         p.setColor(QPalette::PlaceholderText, QColor(120, 120, 120));
+        p.setColor(QPalette::Link, QColor(0x0b, 0x57, 0xd0));
+        p.setColor(QPalette::LinkVisited, QColor(0x6b, 0x3f, 0xa0));
         p.setColor(QPalette::Highlight, highlight);
         p.setColor(QPalette::HighlightedText, Qt::white);
         p.setColor(QPalette::Disabled, QPalette::Text, QColor(150, 150, 150));
@@ -136,6 +147,8 @@ public:
         p.setColor(QPalette::ToolTipBase, QColor(58, 58, 58));
         p.setColor(QPalette::ToolTipText, text);
         p.setColor(QPalette::PlaceholderText, QColor(140, 140, 140));
+        p.setColor(QPalette::Link, QColor(0x6e, 0xa8, 0xfe));
+        p.setColor(QPalette::LinkVisited, QColor(0xb3, 0x9d, 0xf5));
         p.setColor(QPalette::Highlight, highlight);
         p.setColor(QPalette::HighlightedText, Qt::white);
         p.setColor(QPalette::Disabled, QPalette::Text, QColor(119, 119, 119));
