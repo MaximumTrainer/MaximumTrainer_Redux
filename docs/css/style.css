@@ -678,9 +678,16 @@ code, pre {
 /* ── Ride Together showcase ───────────────────────────────────────────────── */
 .showcase-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3rem;
+  grid-template-columns: 3fr 5fr;
+  gap: 2.5rem;
   align-items: center;
+}
+.showcase-grid.container {
+  max-width: 1360px;
+}
+/* Ride Together's tall screenshot first: an even split. */
+.showcase-grid:has(> .showcase-shot:first-child) {
+  grid-template-columns: 1fr 1fr;
 }
 
 .showcase-shot {
