@@ -43,6 +43,11 @@ using RaceColours::kRoad;
 using RaceColours::kSprint;
 using RaceColours::kYou;
 const QColor kProgress = RaceColours::kDraft;
+// The controls on the road: dark see-through chips with light glyphs (the
+// close, settings and radio buttons); green with dark ink while on or pressed.
+const QColor kControlFill(16, 18, 22, 190);
+const QColor kControlGlyph(0xf0, 0xf0, 0xf0);
+const QColor kControlInk(0x1d, 0x1d, 0x1d);
 
 constexpr double kStandingsWidth = 250.0;
 constexpr double kRowHeight = 30.0;
@@ -1671,10 +1676,9 @@ void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double 
     m_wattsLockRect = QRectF(powerBox.center().x() - labelWidth / 2 - 8 - kLock, powerBox.top() - 5, kLock, kLock);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    const QColor ink(0x1d, 0x1d, 0x1d);
+    const QColor ink = m_wattsLockOn ? kControlInk : kControlGlyph;
     painter.setPen(Qt::NoPen);
-    const QColor unlocked(0xe6, 0xea, 0xf0);
-    painter.setBrush(m_wattsLockOn ? kProgress : unlocked);
+    painter.setBrush(m_wattsLockOn ? kProgress : kControlFill);
     painter.drawRoundedRect(m_wattsLockRect, 7, 7);
     const QRectF body(m_wattsLockRect.left() + 7, m_wattsLockRect.top() + 13.5, 14, 10);
     painter.setBrush(ink);
@@ -1705,14 +1709,13 @@ void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double 
     const QRectF label(m_wattsLockMinusRect.right(), top, labelRoom, kButton);
     m_wattsLockPlusRect = QRectF(label.right(), top, kButton, kButton);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    // Light chips like the lock, the sign drawn bold in dark ink.
     auto drawButton = [&](const QRectF &button, int direction) {
         const bool lit = m_wattsLockHeldDirection == direction
             || (direction == m_wattsLockFlashDirection && now - m_wattsLockNudgeAtMs < kWattsLockFlashMs);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(lit ? kProgress : QColor(0xe6, 0xea, 0xf0));
+        painter.setBrush(lit ? kProgress : kControlFill);
         painter.drawRoundedRect(button, 6, 6);
-        painter.setPen(QPen(QColor(0x1d, 0x1d, 0x1d), 3.0, Qt::SolidLine, Qt::RoundCap));
+        painter.setPen(QPen(lit ? kControlInk : kControlGlyph, 2.2, Qt::SolidLine, Qt::RoundCap));
         const QPointF centre = button.center();
         constexpr double kArmPx = 6.0;
         painter.drawLine(centre - QPointF(kArmPx, 0), centre + QPointF(kArmPx, 0));
@@ -2418,8 +2421,8 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
     constexpr double kIcon = 30.0;
     constexpr double kGap = 6.0;
     double right = mapArea.right() - 12;
-    const QColor iconFill(16, 18, 22, 190);
-    const QColor glyph(0xf0, 0xf0, 0xf0);
+    const QColor &iconFill = kControlFill;
+    const QColor &glyph = kControlGlyph;
     auto iconButton = [&](TopBarButton which, double left, double y, bool filled) {
         const QRectF box(left, y, kIcon, kIcon);
         if (filled) {
@@ -2549,17 +2552,21 @@ void RaceView::paintGearButtons(QPainter &painter, const QPointF &centre) const
     const QRectF label(m_gearDownRect.right(), m_gearDownRect.top(), labelWidth, kButton);
     m_gearUpRect = QRectF(label.right(), m_gearDownRect.top(), kButton, kButton);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
+    auto drawButton = [&](const QRectF &button, int direction) {
         const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kGearFlashMs;
         painter.setPen(Qt::NoPen);
-        painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
+        painter.setBrush(lit ? kProgress : kControlFill);
         painter.drawRoundedRect(button, 6, 6);
-        painter.setFont(font());
-        painter.setPen(lit ? QColor(0x1d, 0x1d, 0x1d) : palette().color(QPalette::Text));
-        painter.drawText(button, Qt::AlignCenter, arrow);
+        painter.setPen(QPen(lit ? kControlInk : kControlGlyph, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        const QPointF centre = button.center();
+        constexpr double kArmPx = 6.0;
+        const double tipY = direction > 0 ? -kArmPx / 2 : kArmPx / 2;
+        const std::array<QPointF, 3> chevron{centre + QPointF(-kArmPx, -tipY), centre + QPointF(0, tipY), centre + QPointF(kArmPx, -tipY)};
+        painter.drawPolyline(chevron.data(), static_cast<int>(chevron.size()));
     };
-    drawButton(m_gearDownRect, QStringLiteral("▼"), -1);
-    drawButton(m_gearUpRect, QStringLiteral("▲"), 1);
+    drawButton(m_gearDownRect, -1);
+    drawButton(m_gearUpRect, 1);
     painter.setFont(gearFont);
     painter.setPen(palette().color(QPalette::Text));
     painter.drawText(label, Qt::AlignCenter, gearText);
