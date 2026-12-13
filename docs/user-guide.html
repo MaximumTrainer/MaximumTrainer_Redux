@@ -402,7 +402,7 @@
 
         <li class="toc-section">App</li>
         <li><a href="#settings">Settings</a></li>
-        <li><a href="#log-files">Log Files &amp; Troubleshooting</a></li>
+        <li><a href="#log-files">Troubleshooting</a></li>
         <li><a href="#tips">Tips &amp; Shortcuts</a></li>
         <li><a href="#platform-requirements">Platform Requirements</a></li>
         <li><a href="#faq">FAQ</a></li>
@@ -417,33 +417,31 @@
       <section class="guide-section" id="overview">
         <h2>🚴 Overview</h2>
         <p>
-          Maximum Trainer is a free, open-source indoor cycling training application. It
-          connects to smart trainers, power meters, heart rate monitors, and cadence sensors over
-          <strong>Bluetooth LE (BLE)</strong>, runs structured interval workouts in automatic
-          <strong>ERG mode</strong>, and exports completed activities to the Garmin FIT format for
-          upload to Strava and Intervals.icu.
+          Maximum Trainer is a free, open-source indoor cycling app. It connects to your smart trainer
+          and sensors over <strong>Bluetooth</strong>, runs structured workouts in <strong>ERG mode</strong>,
+          and uploads your rides to Strava and Intervals.icu.
         </p>
 
         <div class="guide-cards">
           <div class="guide-card">
             <div class="card-icon">📡</div>
-            <h4>BLE Sensors</h4>
-            <p>Heart rate, power, cadence, speed, and muscle oxygen via standard BLE profiles.</p>
+            <h4>Sensors</h4>
+            <p>Trainer, power, cadence and heart rate over Bluetooth.</p>
           </div>
           <div class="guide-card">
             <div class="card-icon">⚡</div>
             <h4>ERG Mode</h4>
-            <p>Automatic resistance control - just pedal at the right cadence and hit your target power.</p>
+            <p>The trainer holds your target power; you just pedal.</p>
           </div>
           <div class="guide-card">
             <div class="card-icon">📋</div>
             <h4>Workout Library</h4>
-            <p>Sync structured workouts (.zwo) from <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a>, plus import your own .erg / .mrc files.</p>
+            <p>Plans included, your <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a> calendar, or your own files.</p>
           </div>
           <div class="guide-card">
             <div class="card-icon">☁️</div>
             <h4>Activity Upload</h4>
-            <p>Post-workout upload to Strava and Intervals.icu - directly from the app.</p>
+            <p>Every ride goes to Strava and Intervals.icu.</p>
           </div>
           <div class="guide-card">
             <div class="card-icon">👥</div>
@@ -457,21 +455,9 @@
           </div>
         </div>
 
-        <p>
-          This guide assumes Maximum Trainer is already installed on your computer. If you need
-          installation instructions, see the
-          <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux#building" target="_blank" rel="noopener">README on GitHub</a>.
-        </p>
-
         <div class="callout">
-          <strong>Browser version available:</strong> Maximum Trainer also runs directly in Chrome or Edge
-          via <strong>WebAssembly (WASM)</strong> - no installation required. Open
-          <a href="app/" target="_blank">Try in Browser</a> to launch it. The browser version
-          supports BLE sensor connections via the
-          <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API" target="_blank" rel="noopener">Web Bluetooth API</a>,
-          but has no access to local files, no internet radio, and no video playback.
-          The browser must be served over HTTPS and the device must be paired via a user gesture
-          (clicking <strong>Start Workout</strong>).
+          <strong>No install?</strong> <a href="app/" target="_blank">Try it in your browser</a> (Chrome or Edge).
+          The browser version has no local files, radio or video.
         </div>
       </section>
 
@@ -479,133 +465,65 @@
       <section class="guide-section" id="first-launch">
         <h2>🚀 First Launch &amp; Login</h2>
         <p>
-          On first launch, Maximum Trainer displays a <strong>login screen</strong>. You can
-          sign in with your <strong>Intervals.icu</strong> account, or choose
-          <strong>Offline Mode</strong> to train without an internet connection.
+          On first launch, sign in with <strong>Intervals.icu</strong> (recommended) or choose
+          <strong>Work Offline</strong>.
         </p>
 
         <h3>Option A - Sign in with Intervals.icu (recommended)</h3>
         <ol class="steps">
-          <li>Launch <strong>MaximumTrainer</strong> from your Start Menu, Applications folder, or desktop shortcut.</li>
-          <li>On the login screen, click <strong>Sign in with Intervals.icu</strong>.</li>
-          <li>Your web browser opens the Intervals.icu sign-in page - log in (email, Google, or Apple) and click <strong>Authorise</strong>.</li>
-          <li>Return to MaximumTrainer - the <strong>Main Window</strong> opens, ready to use.</li>
+          <li>Click <strong>Sign in with Intervals.icu</strong>.</li>
+          <li>Log in in your browser and click <strong>Authorise</strong>.</li>
+          <li>Back in the app, the main window opens. You stay signed in from then on.</li>
         </ol>
-        <p>
-          You stay signed in on later launches. If Intervals.icu is unreachable at startup,
-          MaximumTrainer still opens with your saved account, so you can train as usual;
-          calendar sync and uploads work again once Intervals.icu is back.
-        </p>
 
         <h3>Option B - Offline Mode</h3>
-        <ol class="steps">
-          <li>Launch <strong>MaximumTrainer</strong>.</li>
-          <li>On the login screen, click <strong>Work Offline</strong>.</li>
-          <li>The Main Window opens. All core features - ERG control, sensor recording, and workout playback from your local library - work without an internet connection. Intervals.icu calendar sync and cloud upload are not available in offline mode; to sign in later, click <strong>Sign In</strong> in <strong>Settings → Accounts</strong>.</li>
-        </ol>
+        <p>
+          Click <strong>Work Offline</strong>. Everything works except calendar sync and uploads. To sign in later,
+          use <strong>Sign In</strong> in <strong>Settings → Accounts</strong>.
+        </p>
 
         <h3 id="accounts">Several riders on one computer</h3>
         <p>
-          Each Intervals.icu account (and the offline one) keeps its own rides, achievements, FTP,
-          preferences, course options, Strava and Concept2 sign-ins, and its own sign-ins in the workout
-          browser (YouTube, for example). The computer's own settings - paired sensors, window layout,
-          graphics level and theme - are shared.
+          Each account keeps its own rides, achievements, FTP and settings; paired sensors and the graphics level
+          are shared.
         </p>
         <ol class="steps">
-          <li>To add someone, choose <strong>MaximumTrainer → Switch Account…</strong> (or <strong>Switch Account</strong>
-              in <strong>Settings → Accounts</strong>), then <strong>Add another account</strong>, and sign in with their Intervals.icu account.</li>
-          <li>With two or more accounts, the app opens on <strong>Who's riding?</strong>: click your name. Nothing
-              connects to Intervals.icu until you choose, and you stay signed in from one ride to the next.</li>
-          <li><strong>Remove</strong> beside an account takes it off the list and signs it out; its rides and settings
-              stay on the computer and come back if it is added again.</li>
+          <li>To add someone, choose <strong>Switch Account…</strong> (in the app menu or <strong>Settings → Accounts</strong>),
+              then <strong>Add another account</strong>.</li>
+          <li>With two or more accounts, the app opens on <strong>Who's riding?</strong>: click your name.</li>
+          <li><strong>Remove</strong> takes an account off the list; its rides stay on the computer.</li>
         </ol>
-        <p>
-          The account that used the app before keeps everything exactly as it was. With a single account the app
-          still signs in by itself at startup.
-        </p>
-
       </section>
 
       <!-- ── User Profile ───────────────────────────────────────── -->
       <section class="guide-section" id="user-profile">
         <h2>👤 User Profile &amp; FTP</h2>
         <p>
-          Maximum Trainer uses your <strong>Functional Threshold Power (FTP)</strong> and
-          <strong>body weight</strong> to calculate training zones and relative power (W/kg).
-          Setting these values correctly ensures ERG targets and zone boundaries are accurate.
-        </p>
-
-        <ol class="steps">
-          <li>Click <strong>Settings</strong> in the left bar (or press <kbd>Ctrl</kbd>+<kbd>,</kbd>).</li>
-          <li>Select <strong>Profile</strong>.</li>
-          <li>Enter your <strong>FTP</strong> (watts), <strong>LTHR</strong> (lactate-threshold heart rate, bpm), and <strong>weight</strong> (kg). Changes apply right away.</li>
-        </ol>
-
-        <p>
-          When you sign in with <strong>Intervals.icu</strong>, FTP, LTHR and weight come from your
-          Intervals.icu profile and are copied at every sign-in, so the Profile page shows them
-          read-only with a link to your Intervals.icu settings - change them there. You can edit
-          them in the app when you use <em>Work Offline</em>.
+          Your <strong>FTP</strong> and <strong>weight</strong> set your training zones, ERG targets and W/kg.
+          Set them in <strong>Settings → Profile</strong> (<kbd>Ctrl</kbd>+<kbd>,</kbd>), with your LTHR.
+          When you're signed in with Intervals.icu, they come from your Intervals.icu profile: change them there.
         </p>
 
         <h3>Don't know your FTP?</h3>
         <p>
-          Use one of the built-in tests (shown in <strong>amber</strong> in the workout list):
-          the <strong>FTP Test</strong> (20-minute protocol; FTP = 95 % of your test average),
-          the shorter <strong>FTP 8min Test</strong>, or the <strong>MAP Test</strong> (ramp to
-          failure; FTP is estimated as 75 % of your MAP). Your result appears on screen
-          <strong>as soon as the test interval ends</strong> - no need to finish the cooldown.
-          (Until you've tested, 200 W is a reasonable placeholder.)
+          Ride one of the built-in tests (in <strong>amber</strong> in the workout list): the 20-minute
+          <strong>FTP Test</strong>, the <strong>FTP 8min Test</strong> or the <strong>MAP Test</strong> (a ramp).
+          Your new FTP shows as soon as the test ends and is saved to your profile.
         </p>
 
         <h3>FTP detection from your rides</h3>
         <p>
-          You rarely need to test. After each workout, MaximumTrainer looks at your rides from the
-          last 6 weeks; when your best 20 minutes show a higher FTP (95 % of that power, at least
-          2 % and 5 W above your current FTP), the <strong>Workout Complete!</strong> panel shows
-          <em>New FTP detected</em>. <strong>Update FTP</strong> saves it to your profile and to your
-          Intervals.icu cycling settings (so the next login keeps it); <strong>Not now</strong> hides it
-          until a higher estimate comes along. It only ever suggests an increase: ERG workouts hold
-          your power at the target, so they cannot show a decline - use a test for that.
+          You rarely need to test. When your recent rides show a higher FTP, the <strong>Workout Complete!</strong>
+          panel offers <strong>Update FTP</strong>. It only ever suggests an increase; use a test to check a drop.
         </p>
-
-        <div class="callout">
-          <strong>Tip:</strong> Every test writes your new FTP (and LTHR, if you wear a heart rate
-          strap) straight into your profile, so all future workout targets and difficulty
-          adjustments scale correctly without any manual update. When you are signed in with
-          Intervals.icu the result is saved there too (so the next sign-in keeps it), and the
-          <em>Workout Complete!</em> panel confirms it.
-        </div>
       </section>
 
       <!-- ── Connecting Devices ─────────────────────────────────── -->
       <section class="guide-section" id="connecting-devices">
         <h2>📡 Connecting Your Devices</h2>
         <p>
-          Maximum Trainer communicates with cycling hardware over <strong>Bluetooth Low Energy (BLE)</strong>.
-          Before connecting, make sure your devices are awake and within range (typically 10 m).
-        </p>
-
-        <h3>Waking up your devices</h3>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Device</th><th>How to wake it</th></tr></thead>
-            <tbody>
-              <tr><td>Smart trainer</td><td>Start pedalling for a few seconds</td></tr>
-              <tr><td>Power meter</td><td>Start pedalling</td></tr>
-              <tr><td>Heart rate strap</td><td>Moisten the electrode contacts and put it on</td></tr>
-              <tr><td>Cadence sensor</td><td>Spin the crank</td></tr>
-              <tr><td>Moxy muscle-oxygen sensor</td><td>Press the activation button or begin exercise</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>Pairing sensors in the app</h3>
-        <p>
-          Sensors are paired on the <strong>Devices</strong> tab in the left sidebar of the main
-          window. It has one slot per sensor role - <strong>Trainer</strong>, <strong>Power</strong>,
-          <strong>Cadence</strong>, <strong>Heart Rate</strong>, and
-          <strong>Muscle Oxygen</strong> - and you assign one device to each role.
+          Pair your trainer and sensors once on the <strong>Devices</strong> tab. They connect when the app starts
+          and stay connected between rides.
         </p>
 
         <figure class="guide-screenshot">
@@ -613,213 +531,61 @@
                alt="Devices tab - saved sensors per role, plus trainer ERG and simulated sensors" />
           <figcaption>The Devices tab - pair a device per role with <strong>Scan…</strong>, toggle ERG control, or use simulated sensors</figcaption>
         </figure>
+
         <ol class="steps">
-          <li>Wake the sensor you want to pair (see the table above).</li>
-          <li>On the <strong>Devices</strong> tab, click <strong>Scan…</strong> next to that role. A scanner lists the nearby Bluetooth LE devices.</li>
-          <li>Pick your device - it's assigned to that slot right away. To swap or remove it later, click <strong>Clear</strong>.</li>
-          <li>For a smart trainer, tick <strong>Control trainer resistance (ERG / FTMS)</strong> in the Smart Trainer section to enable automatic ERG resistance.</li>
-          <li>Optional: pair a <strong>2nd power meter</strong> to dual record. Each ride then also saves a second
-              <code>.fit</code> file with that meter's power, named after it, in <code>History/Dual recording</code>
-              (only the main file is uploaded and counted in your stats). During the ride it is the orange line in the
-              power card, named with its reading and the gap to the main power (+3 W = 3 W higher).</li>
+          <li>Wake the device: pedal, spin the crank, or put on the heart rate strap.</li>
+          <li>On the <strong>Devices</strong> tab, click <strong>Scan…</strong> next to its role (Trainer, Power, Cadence,
+              Heart Rate…) and pick it from the list. <strong>Clear</strong> removes it.</li>
+          <li>For a smart trainer, tick <strong>Control trainer resistance (ERG / FTMS)</strong>.</li>
+          <li>Optional: pair a <strong>2nd power meter</strong> to compare it with your trainer. It shows as an orange
+              line and is saved in a second file.</li>
         </ol>
         <p>
-          Saved sensors connect <strong>when the app starts</strong> and stay connected between
-          workouts and courses. The bar at the bottom of the window shows a chip per device:
-          grey <em>Searching…</em>, yellow <em>Connecting…</em>, green <em>Connected</em>. A red chip
-          (<em>Not found</em> or <em>Lost</em>) can be clicked to try again; missing devices are also
-          retried on their own. Right-click a chip to <strong>Disconnect</strong> that device (e.g. to let
-          another app use the trainer) and again to <strong>Reconnect</strong> it. In a workout the same chips sit at the top left of the graph
-          (on the map in a course) and step aside once everything is connected.
-          The workout waits for its start trigger, so nothing runs before your sensors are in.
-          If nothing is paired yet, starting a workout or a course offers <strong>Go to Devices</strong>,
-          <strong>Use simulated sensors</strong> (turns the simulator on, as below, and starts the ride on it)
-          or <strong>Continue without sensors</strong>.
+          The bar at the bottom shows a chip per device: green when connected. Click a red one to try again;
+          right-click one to disconnect it (to let another app use it). If a device drops during a ride, the
+          workout pauses until it is back.
         </p>
-
-        <p>The app matches each role to the right Bluetooth LE service automatically:</p>
-
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead>
-              <tr>
-                <th>Sensor role</th>
-                <th>BLE service</th>
-                <th>Data provided</th>
-                <th>ERG control</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Trainer (FTMS)</strong></td>
-                <td><code>0x1826</code></td>
-                <td>Speed · Cadence · Power</td>
-                <td>✅ Yes - automatic resistance</td>
-              </tr>
-              <tr>
-                <td>Cycling Power</td>
-                <td><code>0x1818</code></td>
-                <td>Power (W) · L/R Balance</td>
-                <td>❌ No</td>
-              </tr>
-              <tr>
-                <td>Heart Rate Monitor</td>
-                <td><code>0x180D</code></td>
-                <td>Heart rate (bpm)</td>
-                <td>❌ No</td>
-              </tr>
-              <tr>
-                <td>Cycling Speed &amp; Cadence</td>
-                <td><code>0x1816</code></td>
-                <td>Cadence (rpm)</td>
-                <td>❌ No</td>
-              </tr>
-              <tr>
-                <td>Moxy Muscle Oxygen</td>
-                <td><code>0xAAB0</code></td>
-                <td>SmO₂ (%) · tHb (g/dL)</td>
-                <td>❌ No</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
 
         <h3 id="zwift-click">Zwift Click v2 controller</h3>
         <p>
-          You can shift and control the workout with a <strong>Zwift Click v2</strong> controller. It
-          connects over its own Bluetooth link (separate from the trainer), so ERG/FTMS is unaffected.
-          Enable <strong>Use Zwift Click v2 controller (right side only)</strong> in the
-          <em>Smart Trainer</em> section of the <strong>Devices</strong> tab (off by default).
+          Turn on <strong>Use Zwift Click v2 controller</strong> in the Smart Trainer section of the
+          <strong>Devices</strong> tab, then press a button on each controller when the ride opens. The right
+          controller shifts gears, changes the radio station and starts or pauses the ride
+          (<a href="#tips">buttons</a>); the left one only needs to be on. If it won't connect, bring the computer closer to the bike.
         </p>
-        <ul>
-          <li><strong>Wake both controllers</strong> once the workout window opens - press a button on
-              each. The <strong>Zwift Click</strong> chip at the top left of the graph shows
-              <em>Searching…</em> until the right controller connects, then <em>Connected</em>. The
-              left (-) controller only needs to be connected to keep the pair's link stable; you
-              control everything from the right.</li>
-          <li>The Click transmits more weakly than a trainer: if it never shows as connected, move the
-              computer (or a USB Bluetooth adapter on an extension cable) closer to the bike.</li>
-          <li><strong>Only the right (+) controller is mapped:</strong>
-              <strong>Y</strong> = gear up, <strong>B</strong> = gear down,
-              <strong>A / Z</strong> = next / previous radio station,
-              <strong>+ paddle</strong> = start / pause the workout.</li>
-          <li>The <strong>left (-) controller is not supported yet</strong> - it currently has a
-              connection-drop issue that will be investigated in a later release. For now it serves only
-              to anchor the link so the right side stays solid.</li>
-        </ul>
-
-        <div class="callout callout--warn">
-          <strong>Important:</strong> For automatic ERG resistance, pair your smart trainer in the
-          <strong>Trainer</strong> slot (it uses FTMS) and tick <strong>Control trainer resistance
-          (ERG / FTMS)</strong>. A trainer paired only as a plain Power sensor sends data but won't
-          accept resistance commands.
-        </div>
-
-        <div class="callout callout--warn">
-          <strong>Reconnection:</strong> If your BLE device drops mid-workout (e.g. low battery),
-          Maximum Trainer <strong>pauses the session</strong> and tries to reconnect automatically,
-          so you're not penalised while it re-establishes the link.
-          <br /><br />
-          In the <strong>browser (WASM) version</strong>, if it can't reconnect on its own a
-          <strong>Reconnect</strong> overlay appears - click it to trigger a new Web Bluetooth scan
-          and re-pair your trainer.
-        </div>
-
       </section>
 
       <!-- ── Simulation Mode ───────────────────────────────────── -->
       <section class="guide-section" id="simulation-mode">
         <h2>🎮 Simulation Mode</h2>
         <p>
-          If you have no Bluetooth hardware available - or simply want to preview a new workout -
-          turn on <strong>Devices &rarr; Simulated Sensors</strong>. The built-in simulator
-          generates realistic, gently drifting sensor values, shifts gear and freewheels now and then, and responds to ERG load commands,
-          giving you a full end-to-end test of the training logic without any physical devices.
+          No trainer at hand? Tick <strong>Use simulated sensors</strong> on the <strong>Devices</strong> tab and start
+          any workout or course: the simulator rides it for you, following ERG targets. A simulated ride uploads
+          nothing. Untick it to go back to your sensors.
         </p>
-
-        <ol class="steps">
-          <li>Open the <strong>Devices</strong> tab and tick <strong>Use simulated sensors</strong>.</li>
-          <li>Choose a workout and start it. No Bluetooth device is connected; the workout window
-              shows <em>Using simulated data</em> in the middle of the graph as a reminder.</li>
-          <li>The simulator immediately begins emitting data. Untick the option to go back to your real sensors.</li>
-        </ol>
-        <p>A simulated ride uploads nothing on its own.</p>
-
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Channel</th><th>Base value</th><th>Range</th></tr></thead>
-            <tbody>
-              <tr><td>Heart rate</td><td>140 bpm</td><td>125–165 bpm</td></tr>
-              <tr><td>Cadence</td><td>90 rpm</td><td>80–100 rpm</td></tr>
-              <tr><td>Speed</td><td>28 km/h</td><td>23–33 km/h</td></tr>
-              <tr><td>Power</td><td>200 W</td><td>170–260 W</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="callout callout--success">
-          <strong>Good to know:</strong> The simulator responds to ERG load commands. When an
-          interval target changes, the simulated power output adjusts accordingly - letting you
-          verify the full workout flow before your first real ride.
-        </div>
       </section>
 
       <!-- ── Rowing (Beta) ─────────────────────────────────────── -->
       <section class="guide-section" id="rowing-beta">
         <h2>🚣 Rowing (Beta)</h2>
         <p>
-          Maximum Trainer can drive workouts from an <strong>FTMS-compatible rowing
-          machine</strong>. Enable <strong>Rowing mode (Beta)</strong> in
-          <strong>Settings → General</strong>:
+          Train on an <strong>FTMS rowing machine</strong> or a <strong>Concept2 PM5</strong>. Turn on
+          <strong>Rowing mode (Beta)</strong> in <strong>Settings → General</strong>:
         </p>
         <ul>
-          <li>The <strong>Devices</strong> tab shows a <strong>Rower</strong> slot in place of the
-              Trainer slot. The two pairings are saved <strong>separately</strong>, so switching
-              between cycling and rowing never re-pairs your devices. With a rower paired, the
-              Power and Cadence/Speed slots show <strong>Provided by rower</strong>, as they do
-              with a smart trainer when cycling.</li>
-          <li>The workout dashboard adapts: the cadence box shows
-              <strong>Stroke Rate (spm)</strong> and the workout card shows
-              <strong>Pace per 500&nbsp;m</strong> (e.g. <code>2:05</code>). Distance is shown in
-              meters and comes from the rower itself (counted from the start of the workout, so
-              meters already on the monitor don't count); the activity file also records your
-              total strokes.</li>
-          <li>Workout power targets and ERG control work as for cycling - rowing ergometer
-              watts are real watts.</li>
-          <li>Workouts are marked <strong>Cycling</strong> or <strong>Rowing</strong> (the workout list shows
-              <em>Rowing - …</em> in the Type column). A rowing workout's cadence targets are stroke
-              rates (spm). A cycling workout ridden in Rowing mode keeps its power targets, but its rpm
-              cadence targets are ignored (a note on the graph says so). With Rowing mode off, the app
-              shows nothing about rowing: rowing workouts are hidden from the workout list.</li>
-          <li>The workout list adds the <a href="#included-plans">Row Base</a> plan: 4 weeks of
-              rowing sessions with stroke-rate and power targets.</li>
-          <li><strong>Courses</strong> lists the rowing courses (the 2 km Olympic Basin in Montréal):
-              race other boats in their lanes, with your stroke rate and pace per 500 m on the card.</li>
-          <li>Completed activities are saved (and uploaded) as <strong>rowing</strong>, so
-              Strava and Intervals.icu classify them correctly.</li>
-          <li><strong>Concept2 PM5:</strong> pair it as the rower and the app reads the PM5's
-              own data service: the dashboard shows the drag factor and your drive/recovery
-              times, and the monitor's serial number is saved with the device. The PM5 sets its
-              own resistance (damper), so ERG and slope control don't apply - the app shows a
-              one-time notice instead.</li>
-          <li>The <strong>browser version</strong> supports rowing too: turn on the same setting
-              there and pick your rower in Chrome's Bluetooth chooser when the workout starts.</li>
+          <li>The <strong>Devices</strong> tab gets a <strong>Rower</strong> slot (your bike pairing is kept).</li>
+          <li>The dashboard shows <strong>stroke rate</strong> and <strong>pace per 500&nbsp;m</strong>; power targets and ERG work as on the bike.</li>
+          <li>Rowing workouts, the <a href="#included-plans">Row Base</a> plan and a 2&nbsp;km rowing course appear.</li>
+          <li>Rides are saved and uploaded as rowing.</li>
+          <li>A PM5 sets its own resistance (damper), so ERG doesn't apply there.</li>
         </ul>
         <div class="callout callout--warn">
-          <strong>Beta:</strong> tested against the FTMS Rower Data profile and the built-in
-          simulator, not yet on many real rowers. PM5 splits as activity laps are not
-          supported yet. Feedback welcome.
+          <strong>Beta:</strong> not yet tested on many real rowers. Feedback welcome.
         </div>
         <h3>Concept2 Logbook</h3>
         <p>
-          On the desktop app, with Rowing mode on, <strong>Settings → Accounts → Concept2
-          Logbook</strong> has <strong>Connect Concept2 Logbook</strong>: sign in to Concept2 in
-          your browser and the app shows the account it is linked to. After a rowing workout the
-          summary screen has <strong>Upload to Concept2 Logbook</strong> (or tick
-          <strong>Upload rowing workouts automatically</strong>). Each workout goes up once, with
-          its intervals, stroke rate and heart rate. If an upload fails, right-click the workout in
-          <strong>History</strong> and choose <strong>Upload to Concept2 Logbook</strong>.
-          Cycling workouts are never sent to the Logbook.
+          With Rowing mode on, connect your Logbook in <strong>Settings → Accounts</strong>. After a rowing workout,
+          click <strong>Upload to Concept2 Logbook</strong>, or turn on automatic uploads.
         </p>
       </section>
 
@@ -835,57 +601,34 @@
 
         <h3>Option A - Intervals.icu calendar sync</h3>
         <p>
-          Maximum Trainer integrates directly with
-          <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a>
-          - the popular free training platform - to pull your scheduled workouts into the app.
-        </p>
-        <ol class="steps">
-          <li>Connect your account: sign in with Intervals.icu on the login screen.</li>
-          <li>Click <strong>Calendar</strong> in the left bar of the main window.</li>
-          <li>Each day is a box: your rides in green (✔) with their power, planned workouts in blue with their steps. <strong>Week</strong> or
-              <strong>Month</strong> switches the view; the arrows move on. Without Intervals.icu the calendar shows your rides only.</li>
-          <li>Click a planned workout and click <strong>Load Selected Workout</strong> (or double-click it) to download it to your local library.</li>
-          <li>The workout appears in your library list immediately, ready to start.</li>
-        </ol>
-
-        <p>
-          Sync needs an internet connection. To send finished rides back to Intervals.icu, see
-          <a href="#uploading">Uploading</a>.
+          Signed in with Intervals.icu, click <strong>Calendar</strong> in the left bar to see your planned workouts
+          (blue) and your rides (green). Double-click a planned workout to add it to your library.
         </p>
 
         <h3>Option B - Browse existing library</h3>
         <p>
-          Previously downloaded workouts are listed in the <strong>Workouts</strong> tab of the main
-          window. Type in the search field at the top (<kbd>Ctrl</kbd>+<kbd>F</kbd>) to find a session by name, plan, creator, type or description; the dropdown narrows it by length.
-          Right-click a workout to <strong>Add to Favourites</strong>; <strong>Favourites only</strong> lists the starred ones.
-          The <strong>Ridden</strong> column shows when you last rode each workout.
+          The <strong>Workouts</strong> tab lists your workouts. Search by name or plan (<kbd>Ctrl</kbd>+<kbd>F</kbd>),
+          filter by length, and right-click to <strong>Add to Favourites</strong>.
         </p>
 
         <h3 id="included-plans">Option C - Included training plans</h3>
-        <p>
-          Maximum Trainer ships with several ready-made training plans. Type a plan name into the
-          search field at the top of the workout list to see its sessions in order
-          (workouts are named <em>week-ride</em>, e.g. "Kickstart 2-1").
-        </p>
+        <p>Type a plan's name in the search box to see its sessions in order.</p>
         <div class="guide-table-wrap">
           <table class="guide-table">
             <thead><tr><th>Plan</th><th>Length</th><th>What it is</th></tr></thead>
             <tbody>
-              <tr><td><strong>Base Camp</strong></td><td>4 weeks, 3 rides/week</td><td>Gentle aerobic base for beginners or riders returning from a break - zone 2, cadence drills and a first taste of tempo, ending ready for the FTP Test.</td></tr>
-              <tr><td><strong>FTP Kickstart</strong></td><td>3 weeks, 3 rides/week</td><td>Sweet spot, tempo and over-unders building up to the built-in FTP Test - a fast way to raise (and measure) your FTP.</td></tr>
-              <tr><td><strong>Polarized 3x</strong></td><td>Weekly trio, repeat 3-4 weeks</td><td>Classic 80/20 polarized week: a long Zone 2 ride, over-unders, and 30/30 VO2max intervals. By Robin Ingelbrecht.</td></tr>
-              <tr><td><strong>VO2 Shock Block</strong></td><td>2 weeks, 3 rides/week</td><td>Short high-intensity block - 30/30s, 40/20s and classic 4x4s with easy spins in between - to spike your top-end fitness.</td></tr>
-              <tr><td><strong>Lunch Crunch</strong></td><td>3 weeks, 3 rides/week</td><td>Time-crunched training: every ride fits in 30-45 minutes - compact sweet spot, micro-intervals and tempo for busy weeks.</td></tr>
-              <tr><td><strong>Heart Rate Base</strong></td><td>3 weeks, 3 rides/week</td><td>Aerobic base guided by heart rate instead of power (targets as % of LTHR, no ERG) - ideal when your FTP is unknown or you prefer training by feel. Requires a heart rate sensor.</td></tr>
-              <tr><td><strong>Row Base</strong> (rowing)</td><td>4 weeks, 2 sessions/week</td><td>A first rowing plan for <a href="#rowing-beta">Rowing mode (Beta)</a>: 25-45 minute sessions of steady strokes, rate ladders and short pushes, with stroke-rate (spm) and power targets. Listed only while Rowing mode is on.</td></tr>
+              <tr><td><strong>Base Camp</strong></td><td>4 weeks, 3 rides/week</td><td>Gentle aerobic base for beginners or riders returning from a break, ending ready for the FTP Test.</td></tr>
+              <tr><td><strong>FTP Kickstart</strong></td><td>3 weeks, 3 rides/week</td><td>Sweet spot, tempo and over-unders building up to the FTP Test.</td></tr>
+              <tr><td><strong>Polarized 3x</strong></td><td>Weekly trio, repeat 3-4 weeks</td><td>A long Zone 2 ride, over-unders and 30/30 VO2max intervals. By Robin Ingelbrecht.</td></tr>
+              <tr><td><strong>VO2 Shock Block</strong></td><td>2 weeks, 3 rides/week</td><td>30/30s, 40/20s and 4x4s to lift your top-end fitness.</td></tr>
+              <tr><td><strong>Lunch Crunch</strong></td><td>3 weeks, 3 rides/week</td><td>Every ride fits in 30-45 minutes, for busy weeks.</td></tr>
+              <tr><td><strong>Heart Rate Base</strong></td><td>3 weeks, 3 rides/week</td><td>Aerobic base guided by heart rate instead of power. Needs a heart rate sensor.</td></tr>
+              <tr><td><strong>Row Base</strong> (rowing)</td><td>4 weeks, 2 sessions/week</td><td>A first rowing plan, shown in <a href="#rowing-beta">Rowing mode</a>.</td></tr>
             </tbody>
           </table>
         </div>
         <p>
-          New to structured training? Ride them in this order:
-          <strong>Base Camp → FTP Kickstart → VO2 Shock Block</strong>, with
-          <strong>Polarized 3x</strong> as a repeatable maintenance week and
-          <strong>Lunch Crunch</strong> for weeks when time is short.
+          New to structured training? Try <strong>Base Camp → FTP Kickstart → VO2 Shock Block</strong>.
         </p>
       </section>
 
@@ -893,53 +636,22 @@
       <section class="guide-section" id="importing-workouts">
         <h2>📂 Importing Workouts</h2>
         <p>
-          If you already have workout files from another application (TrainerRoad, Zwift Companion,
-          Intervals.icu, etc.), you can import them directly into Maximum Trainer.
+          On the <strong>Workout</strong> tab, click <strong>Import → Single Workout</strong> or
+          <strong>Import → Multiple Workouts</strong> and pick your <code>.erg</code> or <code>.mrc</code> files
+          (from TrainerRoad and others). They're added to your library.
         </p>
-
-        <h3>Supported import formats</h3>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Format</th><th>Extension</th><th>Source applications</th></tr></thead>
-            <tbody>
-              <tr><td>CyclingPeaks / TrainerRoad ERG</td><td><code>.erg</code></td><td>TrainerRoad, custom scripts</td></tr>
-              <tr><td>CyclingPeaks MRC</td><td><code>.mrc</code></td><td>TrainerRoad, PerfPro, various</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>Importing a single workout file</h3>
-        <ol class="steps">
-          <li>On the <strong>Workout</strong> tab, click <strong>Import → Single Workout</strong>.</li>
-          <li>Navigate to your <code>.erg</code> or <code>.mrc</code> file and click <strong>Open</strong>.</li>
-          <li>Maximum Trainer converts the file to its native XML format and adds it to your library.</li>
-        </ol>
-
-        <h3>Importing multiple workout files</h3>
-        <ol class="steps">
-          <li>On the <strong>Workout</strong> tab, click <strong>Import → Multiple Workouts</strong>.</li>
-          <li>Select one or more <code>.erg</code> / <code>.mrc</code> files.</li>
-          <li>All selected files are converted and batch-imported at once.</li>
-        </ol>
 
         <h3>Exporting a workout to a bike computer</h3>
         <p>
-          Right-click a workout and choose <strong>Export for Bike Computer (.fit)…</strong> to save it as a
-          FIT workout for Garmin, Wahoo or Hammerhead devices, to ride it outdoors. On a Garmin, copy the file to
-          the device's <code>NewFiles</code> folder (USB) or import it in Garmin Connect; on Wahoo or Hammerhead,
-          import it in the companion app. Power targets are saved as % of FTP, so they follow the FTP set on the
-          device; ramps become short steps. (Desktop only; not available for free rides.)
+          Right-click a workout and choose <strong>Export for Bike Computer (.fit)…</strong> to ride it outdoors on a
+          Garmin, Wahoo or Hammerhead. Copy the file to a Garmin's <code>NewFiles</code> folder, or import it in the
+          device's app.
         </p>
       </section>
 
       <!-- ── Creating Workouts ─────────────────────────────────── -->
       <section class="guide-section" id="creating-workouts">
         <h2>✏️ Creating Custom Workouts</h2>
-        <p>
-          The built-in <strong>Workout Creator</strong> lets you design your own structured interval
-          sessions - specify target power (as absolute watts or % FTP), cadence, or heart rate for
-          every segment, add repeats, and save for immediate use.
-        </p>
 
         <figure class="guide-screenshot">
           <img src="assets/screenshots/screenshot_workout_editor.png" width="1280" height="720"
@@ -948,102 +660,42 @@
         </figure>
 
         <ol class="steps">
-          <li>Open the <strong>Editor</strong> tab at the top of the main window (next to <strong>List</strong>).</li>
-          <li>Fill in the <strong>Name</strong>, <strong>Type</strong>, and optional <strong>Plan</strong>, <strong>Creator</strong>, and <strong>Description</strong>.
-              With <a href="#rowing-beta">Rowing mode (Beta)</a> on, the <strong>Cycling / Rowing</strong> selector
-              under <strong>Save</strong> sets what the workout is for:
-              cadence targets are in rpm for cycling and stroke rate (spm, 10-50) for rowing.</li>
-          <li>
-            Build the session in the interval table:
-            <ul>
-              <li><strong>Add</strong> - appends an interval; set its <strong>Duration</strong>, <strong>Target - Power</strong> (W or % FTP), <strong>Cadence</strong>, <strong>Heart Rate</strong>, and an optional <strong>Display Message</strong>.</li>
-              <li><strong>Repeat</strong> - repeats a block of intervals (set the <strong># Repeat</strong> count, plus an optional <strong>Repeat Change</strong> to step the target on each pass).</li>
-              <li><strong>Copy</strong> / <strong>Delete</strong> - duplicate or remove the selected interval.</li>
-            </ul>
-          </li>
-          <li>The graph preview at the bottom updates live as you edit.</li>
-          <li>Click <strong>Save</strong>. The workout is added to your library immediately.</li>
+          <li>Open the <strong>Editor</strong> tab (next to <strong>List</strong>) and give the workout a name.</li>
+          <li><strong>Add</strong> intervals and set each one's duration and target power (watts or % FTP), and
+              optionally cadence or heart rate. <strong>Repeat</strong> repeats a block.</li>
+          <li>Click <strong>Save</strong>. The workout is in your library right away.</li>
         </ol>
-
         <div class="callout">
-          <strong>Tip:</strong> Set power targets as <strong>% FTP</strong> rather than absolute watts -
-          the workout then scales automatically whenever your FTP changes.
+          <strong>Tip:</strong> use <strong>% FTP</strong> so the workout follows your FTP as it changes.
         </div>
       </section>
 
       <!-- ── Workout Modes ─────────────────────────────────────── -->
       <section class="guide-section" id="workout-modes">
         <h2>⚙️ ERG vs Slope Mode</h2>
+        <ul>
+          <li><strong>ERG</strong> holds your power on the interval's target, whatever your cadence. Used for
+              structured intervals.</li>
+          <li><strong>Slope</strong> sets a gradient, so it gets harder as you go faster, like a real hill. Used
+              for free rides, FTP tests and intervals without a power target.</li>
+        </ul>
         <p>
-          Maximum Trainer supports two resistance modes when connected to a smart trainer.
-          Understanding the difference is key to getting the most out of your sessions.
+          In ERG, the <strong>+ / −</strong> buttons make every target 1&nbsp;% harder or easier (the <kbd>+</kbd> /
+          <kbd>-</kbd> keys: 5&nbsp;%).
         </p>
-
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead>
-              <tr>
-                <th>Mode</th>
-                <th>How it works</th>
-                <th>Best for</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>ERG</strong></td>
-                <td>
-                  The app continuously adjusts trainer resistance so your actual power output
-                  matches the interval target. You only need to control cadence.
-                </td>
-                <td>Structured interval workouts with power targets</td>
-              </tr>
-              <tr>
-                <td><strong>Slope / Manual</strong></td>
-                <td>
-                  The app sends a constant simulated incline (grade %) to the trainer. Resistance
-                  increases naturally with speed, just like riding a hill outdoors.
-                </td>
-                <td>Free-riding and outdoor-style efforts</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="callout">
-          <strong>Note:</strong> The workout player switches to Slope mode automatically for
-          <strong>free rides</strong>, <strong>test intervals</strong> (FTP / MAP tests), and any
-          interval <strong>without a power target</strong> (e.g. the Heart Rate Base plan). The
-          <strong>+ / − Difficulty</strong> buttons never change the mode - in ERG they raise or
-          lower every interval target by 1 % per press, and in Slope mode with
-          <a href="#workout-modes">Virtual shifting</a> enabled the same controls change the
-          virtual gear instead.
-        </div>
 
         <h3>Virtual shifting</h3>
         <p>
-          On-screen gears set the resistance on free rides and FTP tests, so a <strong>single cog</strong>
-          (e.g. a Zwift Cog) works as well as a cassette. Virtual shifting is <strong>on by default</strong>
-          for new users; if you prefer to shift with a real cassette, turn it off in the
-          <em>Smart Trainer</em> section of the <strong>Devices</strong> tab. Upgrading keeps your existing setting.
+          In Slope mode, 30 virtual gears set the resistance, so a single cog (such as a Zwift Cog) rides like a
+          cassette. Shift with <kbd>↑</kbd> / <kbd>↓</kbd>, the on-screen ▲ / ▼ or a
+          <a href="#zwift-click">Zwift Click</a>. It's on by default; turn it off on the <strong>Devices</strong> tab
+          to shift with your real gears.
         </p>
-        <ul>
-          <li>A <strong>gear indicator (▼ N / 30 ▲)</strong> appears on the workout top bar (on a course, in the card at the top).</li>
-          <li>Shift with the <strong>Up / Down arrow keys</strong> or by clicking the on-screen
-              <strong>▲ / ▼</strong> arrows (or a <a href="#zwift-click">Zwift Click</a>) - a harder gear
-              instantly raises resistance, like a real drivetrain.</li>
-          <li>During an ERG power interval the indicator is hidden (the target power is in
-              control); it reappears on free rides and test intervals, where the gears drive
-              the resistance.</li>
-        </ul>
 
         <h3>ERG tips</h3>
         <ul>
-          <li>Maintain a <strong>smooth, consistent cadence</strong> (85–95 rpm is typical). Abrupt cadence changes
-              cause the trainer to momentarily over- or under-correct resistance.</li>
-          <li>When a new interval starts, give the trainer 5–10 seconds to settle at the new target.</li>
-          <li>If a target feels too hard or too easy, use <strong>Adjust Difficulty</strong> to scale
-              the entire session without stopping - ±1 % FTP per press on the on-screen
-              <strong>+ / −</strong> buttons, or ±5 % with the <kbd>+</kbd> / <kbd>-</kbd> keys.</li>
+          <li>Keep a steady cadence (85–95 rpm); sudden changes make the trainer over-correct.</li>
+          <li>Give the trainer a few seconds to settle when a new interval starts.</li>
         </ul>
       </section>
 
@@ -1058,28 +710,10 @@
         </figure>
 
         <p>
-          The workout player is the central screen during a training session. It combines a real-time
-          power graph, live sensor metrics, interval information, and playback controls all in one view.
+          The graph shows each interval's target in its zone colour with your power drawn over it. The cards along
+          the bottom show power, cadence and heart rate against their targets, turning red when you're below and
+          amber when above. The workout card shows time, speed, distance, TSS and calories.
         </p>
-
-        <h3>Display elements</h3>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Element</th><th>Description</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Interval graph</strong></td><td>Target-power blocks with your live wattage overlaid as a line. Each block takes the colour of its power zone: your own Intervals.icu zones when signed in, otherwise the standard 7 zones (Z1 grey, Z2 blue, Z3 green, Z4 yellow, Z5 orange, Z6 red, Z7 purple). A ramp switches colour where its target crosses into the next zone. Cadence and heart-rate targets show as dotted lines. The workout list and the editor use the same colours.</td></tr>
-              <tr><td><strong>Interval countdown</strong></td><td>Time remaining in the current interval, displayed prominently at the top.</td></tr>
-              <tr><td><strong>Workout time</strong></td><td>Total elapsed time and total remaining time for the full session.</td></tr>
-              <tr><td><strong>Power</strong></td><td>Live power output in watts from your trainer or power meter.</td></tr>
-              <tr><td><strong>Heart rate</strong></td><td>Live beats per minute from your HR strap. Metric boxes colour against the interval target: on target, too low, or too high.</td></tr>
-              <tr><td><strong>Cadence</strong></td><td>Live pedalling cadence in rpm.</td></tr>
-              <tr><td><strong>Speed</strong></td><td>Virtual speed in km/h, worked out from your power and weight (in the workout card).</td></tr>
-              <tr><td><strong>L/R Balance</strong></td><td>Left/right power split (%) - only shown when a dual-sided power meter is connected.</td></tr>
-              <tr><td><strong>SmO₂ / tHb</strong></td><td>Muscle oxygen saturation and total haemoglobin - only shown when a Moxy sensor is connected.</td></tr>
-              <tr><td><strong>Calories</strong></td><td>Estimated kilojoules / kcal burned, calculated from power data.</td></tr>
-            </tbody>
-          </table>
-        </div>
       </section>
 
       <!-- ── During a Workout ──────────────────────────────────── -->
@@ -1088,14 +722,10 @@
 
         <h3>Starting a workout</h3>
         <ol class="steps">
-          <li>Select a workout in the main window and click <strong>Start Workout</strong> (or double-click it).</li>
-          <li>Starting it asks <strong>Graph only</strong> or <strong>A course</strong>: on a course the workout
-              still sets the trainer, with the road and bots (you can also pick a
-              <strong>Workout</strong> at the top of the Courses page). A card under the map shows the target,
-              the interval time left, what comes next and how far through you are, with <strong>− / +</strong> difficulty and <strong>Next</strong> along its bottom; <strong>Hide</strong> folds it to one line.
-              Tick <strong>Bots ride the workout too</strong> (beside the bot count) on the Courses page to have the bots follow its efforts.</li>
-          <li>The workout player opens and waits at the start line.</li>
-          <li>It begins according to your <strong>start trigger</strong> (below) - by default, when you press <strong>Start</strong> (or <kbd>Space</kbd>), which works with every trigger.</li>
+          <li>Select a workout and click <strong>Start Workout</strong> (or double-click it).</li>
+          <li>Choose <strong>Graph only</strong> or <strong>A course</strong>: on a course you ride the workout on a real road,
+              with a card showing the target and what's next.</li>
+          <li>Press <strong>Start</strong> (or <kbd>Space</kbd>).</li>
         </ol>
 
         <figure class="guide-screenshot">
@@ -1104,92 +734,44 @@
           <figcaption>A workout on Milan-San Remo, in the draft with the bunch</figcaption>
         </figure>
 
-        <h3>How the workout starts</h3>
         <p>
-          Choose the trigger in <strong>Settings → Start &amp; alerts</strong> under
-          <strong>Start workout when:</strong>
+          To start and pause just by pedalling, pick <strong>Cadence</strong> or <strong>Power</strong> under
+          <strong>Start workout when</strong> in <strong>Settings → Start &amp; alerts</strong>.
         </p>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Trigger</th><th>Starts the workout when…</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Cadence</strong></td><td>your cadence rises above a set value (default 40 rpm)</td></tr>
-              <tr><td><strong>Power</strong></td><td>your power rises above a set wattage</td></tr>
-              <tr><td><strong>Button press</strong> (default for new users)</td><td>only when you press <strong>Start</strong> (or <kbd>Space</kbd>) - no auto-start</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>Cadence and Power also pause the workout when you drop below the value; with Button press, you pause it yourself.</p>
 
         <h3>Playback controls</h3>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Control</th><th>Action</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Pause / Resume</strong></td><td>Temporarily pauses the workout timer and data recording. Press again to resume.</td></tr>
-              <tr><td><strong>Skip / jump interval</strong></td><td>Press <kbd>→</kbd> to skip to the next interval, or <strong>click any block in the interval graph</strong> to jump straight to it (the intervals in between are skipped); on a course, <strong>Next</strong> on the workout card asks, then moves on. Not available during tests.</td></tr>
-              <tr><td><strong>+ Difficulty</strong></td><td>Raises every interval's power (and HR) target by 1 % of FTP per press (stacks). The <kbd>+</kbd> key steps 5 % at a time.</td></tr>
-              <tr><td><strong>− Difficulty</strong></td><td>Lowers every interval's power (and HR) target by 1 % of FTP per press (stacks). The <kbd>-</kbd> key steps 5 % at a time.</td></tr>
-              <tr><td><strong>Exit</strong></td><td>Leaves the session - see <a href="#saving-activity">Saving Your Activity</a> for what happens on a normal finish vs. an early exit.</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>Metric cards</h3>
-        <p>
-          The bottom of the workout window shows one card per metric. Power, cadence and heart rate
-          show the value, the target, the interval and workout averages and maximums, and a live
-          graph of the last seconds over the target band (the power band takes its zone colour). When
-          you are off target the card gets a coloured bar on its left edge and the graph a tinted
-          background: <strong>red</strong> below, <strong>amber</strong> above (the value takes the
-          same colour); on target the card stays plain and says <em>on target</em>. Power balance and
-          muscle oxygen show a live 30-second trend; the workout card shows NP, IF, TSS, kcal,
-          distance and speed. The power card also tags the current target with its zone (for example
-          <em>Z4 Threshold</em>) in the zone's colour.
-        </p>
-
-        <h3>Settings during a workout</h3>
-        <p>
-          Press the <strong>Settings</strong> gear in the workout player to change options without
-          interrupting the session (radio, sounds, panels, graph, video, start and alerts). In a course it
-          shows only radio and sounds. See <a href="#workout-config">Workout settings (in the player)</a> for the full list.
-        </p>
+        <ul>
+          <li><strong>Pause / Resume:</strong> <kbd>Space</kbd>.</li>
+          <li><strong>Skip:</strong> <kbd>→</kbd> goes to the next interval; click any block in the graph to jump to it.</li>
+          <li><strong>Difficulty:</strong> <strong>+ / −</strong> make every target 1&nbsp;% harder or easier.</li>
+          <li><strong>Exit:</strong> see <a href="#saving-activity">Saving Your Activity</a>.</li>
+        </ul>
 
         <h3>The media panel</h3>
         <p>
-          The large panel beside the power graph can show one of two things. Choose which in
-          <strong>Settings → Video &amp; radio</strong>, or in the workout's <strong>Settings</strong> under
-          <strong>Video</strong>:
+          The panel beside the graph plays your own <strong>video</strong> (right-click it to open a file) or shows a
+          <strong>web page</strong> such as YouTube. Choose in <strong>Settings → Video &amp; radio</strong>.
         </p>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Type</th><th>What it shows</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Standard</strong></td><td>A built-in video player (QtMultimedia) for local video files - training footage or virtual rides. <strong>Right-click</strong> the video area to open a file and adjust volume. (Desktop only.)</td></tr>
-              <tr><td><strong>Web Browser</strong></td><td>An embedded browser (QtWebEngine) opened to the <strong>Home Page</strong> URL you set below the dropdown - handy for YouTube, a live event, or your own dashboard. (Desktop only.)</td></tr>
-            </tbody>
-          </table>
-        </div>
 
         <h3>Radio Player</h3>
         <p>
-          Internet radio is separate from the panel above and plays on any mode. Its controls sit at
-          the <strong>top-right of the workout player</strong>; try stations, add your own and reorder them (<strong>Up</strong> / <strong>Down</strong>) in
-          <strong>Settings → Video &amp; radio</strong>. You can also play, pause,
-          or skip with the <a href="#tips">radio shortcuts</a>.
+          Internet radio plays in every mode, courses included. Its controls are at the top right of the player;
+          add and order stations in <strong>Settings → Video &amp; radio</strong>.
         </p>
 
+        <h3 id="workout-config">Settings during a workout</h3>
+        <p>
+          The <strong>Settings</strong> gear in the player changes radio, sounds, panels and alerts without stopping
+          the ride.
+        </p>
       </section>
 
       <!-- ── Group Workouts ────────────────────────────────────── -->
       <section class="guide-section" id="group-workouts">
         <h2>👥 Group Workouts</h2>
         <p>
-          Ride the same structured workout with friends over the internet. Everyone rides at
-          home on their own trainer, and each trainer runs the workout at <strong>its rider's
-          own FTP</strong>: a 90 % interval is 225 W for a 250 W rider and 162 W for a 180 W
-          rider, so everyone works equally hard. A column in the workout player shows everyone's
-          live numbers. No account or subscription is needed.
+          Ride the same workout with friends over the internet, each at <strong>their own FTP</strong>, and see
+          everyone's live numbers. No account needed.
         </p>
 
         <figure class="guide-screenshot">
@@ -1200,68 +782,25 @@
 
         <h3>Hosting a group workout</h3>
         <ol class="steps">
-          <li>In the <strong>Workout</strong> tab, right-click a workout and choose
-              <strong>Host Group Workout…</strong> (or select it and use
-              <strong>Group → Host Group Workout…</strong> at the top right).</li>
-                    <li>The workout player opens with a <strong>Group ride</strong> column on the right.
-              Click <strong>Copy</strong> next to the room code (for example
-              <code>7KQ2</code>) and send it to your friends.</li>
-          <li>Riders appear in the column as they join. Someone still pairing their sensors shows
-              <em>connecting sensors…</em> under their name.</li>
-          <li>When everyone is in, click <strong>Start group ride</strong>. Everyone gets the same 10-second countdown and starts together.</li>
+          <li>Right-click a workout and choose <strong>Host Group Workout…</strong>.</li>
+          <li>Click <strong>Copy</strong> next to the room code and send it to your friends.</li>
+          <li>When everyone is in, click <strong>Start group ride</strong>: you all start together.</li>
         </ol>
 
         <h3>Joining a group workout</h3>
         <ol class="steps">
-          <li>On the <strong>Workout</strong> tab, choose <strong>Group → Join Group Workout…</strong> (<kbd>Ctrl</kbd>+<kbd>J</kbd>).</li>
-          <li>Enter the room code from the host and the name the other riders will see, then click
-              <strong>Join</strong>. The host's workout downloads automatically.</li>
-          <li>Wait in the workout player. Pedalling doesn't start the workout in a group ride:
-              the host starts it for everyone.</li>
+          <li>Choose <strong>Group → Join Group Workout…</strong> (<kbd>Ctrl</kbd>+<kbd>J</kbd>).</li>
+          <li>Enter the code and your name, then click <strong>Join</strong>. The host starts the ride.</li>
         </ol>
-
-        <h3>The riders column</h3>
-        <p>
-          You are always at the top, then riders in the order they joined. Each row shows power
-          and heart rate on the right, and % of FTP, cadence and how far behind or ahead of you
-          they are (when more than 5 seconds) underneath. The stripe on the left shows each
-          rider's state:
-        </p>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead><tr><th>Stripe</th><th>Meaning</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Green</strong></td><td>On target (within 5 % of the target power)</td></tr>
-              <tr><td><strong>Amber</strong></td><td>More than 5 % above or below the target</td></tr>
-              <tr><td><strong>Grey</strong></td><td>Paused, still connecting sensors, or no data for 5 seconds (<em>connection lost</em>)</td></tr>
-              <tr><td><strong>Blue</strong></td><td>Finished the workout</td></tr>
-            </tbody>
-          </table>
-        </div>
 
         <h3>Good to know</h3>
         <ul>
-          <li><strong>Pausing is personal.</strong> Pausing or skipping an interval only affects
-              you; the others keep riding and see how far behind you are.</li>
-          <li><strong>Your trainer never depends on the internet.</strong> If your connection
-              drops, your workout keeps running and the app reconnects to the group on its own.</li>
-          <li>A rider who joins after the start begins the workout from the beginning.</li>
-          <li>Up to <strong>20 riders</strong> per room.</li>
-          <li><strong>Chat:</strong> press <kbd>T</kbd> (or click the box under the riders), type and press
-              <kbd>Enter</kbd>. Up to 60 messages an hour per rider; messages are logged for 3 days
-              for safety.</li>
-          <li>Each rider's activity is saved and uploaded to Strava or Intervals.icu as for a solo
-              ride (see <a href="#uploading">Uploading</a>).</li>
-          <li>Group workouts are available in the desktop app. They aren't available for Free Ride
-              or in the browser version yet.</li>
+          <li>The riders column shows each rider's power and heart rate; a green stripe means on target.</li>
+          <li>Pausing only pauses you. Up to <strong>20 riders</strong> per room.</li>
+          <li><strong>Chat:</strong> press <kbd>T</kbd>, type and press <kbd>Enter</kbd>.</li>
+          <li>Others only see your name and live numbers, never your FTP or account.</li>
+          <li>Desktop app only.</li>
         </ul>
-
-        <div class="callout">
-          <strong>Privacy:</strong> the other riders only see the name you entered and your live
-          numbers (power, % of FTP, heart rate, cadence). Your FTP, email and account are never
-          sent. Messages pass through a small relay that stores nothing about your ride; a room
-          disappears 30 minutes after the last rider leaves.
-        </div>
       </section>
 
       <!-- ── Courses ───────────────────────────────────────────── -->
@@ -1320,161 +859,66 @@
       <!-- ── Saving ────────────────────────────────────────────── -->
       <section class="guide-section" id="saving-activity">
         <h2>💾 Saving Your Activity</h2>
-        <p>How the session ends - and whether it's saved - depends on whether you finish the workout or leave early.</p>
 
         <h3>Finishing the workout normally</h3>
         <p>
-          When the workout reaches its end, a <strong>Workout Complete!</strong> panel appears over
-          the player. On the left is the ride: time, average power, NP, IF, TSS, heart rate, cadence
-          and calories, plus the time you spent in each power zone. If you have done the same workout
-          before, a <em>vs last time</em> line compares it with your last full ride of it. In ERG the
-          watts follow the workout, so it compares your <strong>average heart rate</strong> and your
-          <strong>efficiency</strong> (watts per heartbeat), green when better, and notes whether your
-          FTP changed in between; without a heart-rate sensor it compares NP and TSS. On the right are
-          any achievements earned, a new-FTP suggestion when one is detected, the
-          <strong>Upload activity</strong> section (see <a href="#uploading">Uploading</a>) and
-          <strong>Heart rate on this workout</strong>: your average heart rate on the last six rides of
-          it, with your lowest marked, and where today's efficiency ranks. The activity is written as a
-          <code>.fit</code> file to your history folder; its numbers match the Stats tab.
+          At the end, the <strong>Workout Complete!</strong> panel shows your ride: time, power, TSS, heart rate,
+          your time in each zone, how it compares with last time, and any achievements.
         </p>
         <p>
-          <strong>Keep riding:</strong> once the workout finishes, a controlled trainer leaves ERG so you
-          can keep pedaling to cool down. With <strong>Virtual shifting</strong> on, the gears drive the
-          resistance (shift with <kbd>↑</kbd> / <kbd>↓</kbd>, the ▲ / ▼ toolbar buttons or a Zwift Click);
-          otherwise the trainer rides a flat road. Press <strong>Keep riding</strong> on the panel to fold
-          the summary into a <strong>Workout summary</strong> tab at the bottom of the window; click the tab
-          to bring it back, with its upload status and links (uploads already in progress still finish).
-          The finish does not end the activity: the extra riding is recorded in it as one more lap. Press
-          <strong>Save ride</strong> on the panel, or <strong>End ride</strong> in the top bar (or <kbd>Esc</kbd>, or close the
-          window) when you are done: the ride is saved and uploaded, and <strong>Close</strong> closes the window.
-          On a course nobody stops at the line: you and the bots ride on (more laps of a loop, or back the way
-          you came on a point-to-point road) behind the summary, and the results stand.
+          You can keep pedalling to cool down; the extra riding is saved too. Click <strong>Save ride</strong>
+          (or <strong>End ride</strong>, or <kbd>Esc</kbd>) when you're done: the ride is saved and uploaded.
         </p>
 
         <h3>Leaving before the end</h3>
         <p>
-          If you <strong>Exit</strong> before the workout finishes, Maximum Trainer asks
-          <em>"Workout is not completed. Save your progress?"</em> with three choices:
+          <strong>Exit</strong> asks whether to save the ride so far: <strong>Yes</strong> saves it,
+          <strong>No</strong> throws it away, <strong>Cancel</strong> returns to the ride.
         </p>
-        <ul>
-          <li><strong>Yes</strong> - ends the ride and saves it so far as a <code>.fit</code> file, then shows the
-              summary so you can still upload it.</li>
-          <li><strong>No</strong> - discards the ride; nothing is written. This cannot be undone.</li>
-          <li><strong>Cancel</strong> - returns to the workout.</li>
-        </ul>
 
         <div class="callout">
-          <strong>Where are my files?</strong> Activity files are saved to your system's
-          Documents folder under <code>MaximumTrainer / History</code>. Open it from <strong>Settings → Files &amp; logs</strong>.
+          <strong>Where are my files?</strong> In <code>Documents / MaximumTrainer / History</code>. Open it from
+          <strong>Settings → Files &amp; logs</strong>.
         </div>
 
-        <p>
-          The <strong>Stats</strong> tab shows your weekly goal, this week's
-          rides, time, TSS and distance (each compared with last week) and a bar chart of your
-          weekly TSS over the last 12 weeks - hover a bar for that week's totals. Below, <strong>History</strong>
-          lists every saved ride: double-click a ride to see its graphs, laps and the achievements you earned on it.
-        </p>
-        <p>
-          <strong>Weekly goal:</strong> click <em>Set a weekly goal</em> (or <em>change</em>) on the
-          goal tile, or on the goal line at the bottom of the Workouts list, and pick the riding hours
-          you aim for each week (Monday to Sunday). Both show this week's time against it and your
-          streak of weeks in a row that reached it; a week still in progress never breaks the streak.
-          After each ride the <em>Workout Complete!</em> panel tells you how much is left, or that the
-          goal is reached.
-        </p>
-        <p>
-          <strong>Power Curve</strong> shows your best average power for every duration from
-          1 second to 2 hours. Pick a period (last 30 days, last 90 days, last year or all time):
-          the solid line is the period, the dashed line your all-time curve, so you can see how close
-          your current form is to your best. The table below lists your 5 s, 1, 5, 20 and 60 minute
-          bests with the date and workout they came from (★ = also your all-time best), and the
-          Critical Power and W' fitted on your 2 to 30 minute efforts. The first opening reads every
-          ride; after that only new rides are read, so it opens instantly.
-          <strong>Performance Chart</strong> plots your fitness, fatigue and form (CTL, ATL, TSB) from your TSS.
-        </p>
-
+        <h3>Stats</h3>
+        <ul>
+          <li><strong>This week</strong> against your <strong>weekly goal</strong> (click <em>Set a weekly goal</em>), and your weekly TSS over 12 weeks.</li>
+          <li><strong>History</strong> lists every ride: double-click one for its graphs and laps.</li>
+          <li><strong>Power Curve</strong>: your best power for every duration, for a period against all time.</li>
+          <li><strong>Performance Chart</strong>: your fitness, fatigue and form.</li>
+        </ul>
       </section>
 
       <!-- ── Achievements ──────────────────────────────────────── -->
       <section class="guide-section" id="achievements">
         <h2>🏆 Achievements</h2>
         <p>
-          MaximumTrainer awards 64 achievements, saved on your computer. Open the
-          <strong>Achievements</strong> tab (trophy icon in the left sidebar) to see them by
-          category - Milestones, Endurance, Consistency, Fitness, Power &amp; Cadence, Courses and Special: earned ones show the
-          date, locked ones show how to earn them and your progress (for example
-          <em>7 / 10 workouts</em>).
+          Earn <strong>64 achievements</strong>: milestones, endurance, streaks, power, cadence, courses and more.
+          See them in the <strong>Achievements</strong> tab (trophy icon). Your past rides count from the start.
         </p>
         <ul>
-          <li><strong>Your past rides count:</strong> totals, longest ride, best week and streaks are
-              worked out from your History, so you start with everything you have already earned.</li>
-          <li><strong>During a ride</strong>, an <em>Achievement unlocked</em> banner slides in at the top
-              of the workout window the moment you earn one (ride 1, 2 or 3 hours; 100 TSS; 30, 50 or
-              100 km; MAP test steps), with a sound you can turn off in Workout settings &gt; Sounds.</li>
-          <li><strong>Power &amp; Cadence</strong> achievements are earned mid-ride too, the second the
-              effort is done: sprints (600, 800, 1,000 and 1,200 W for 5 seconds),
-              efforts relative to your FTP (150% for 1 minute, 120% for 5 minutes, 100% for 20 minutes,
-              90% for an hour) and cadence (120 rpm for 30 seconds, 140 rpm for 10 seconds, 100 rpm for
-              10 minutes). Each is an average over that time. ERG holds your power on the target, so go
-              for them in free rides, slope or test intervals. Riding on after the finish
-              (<em>Keep riding</em>) does not count, as the workout is already saved.</li>
-          <li><strong>Personal bests:</strong> when you beat your best 5-second, 1, 5 or 20 minute
-              power, a banner tells you, for example <em>New 90-day 5 min best: 312 W</em>
-              (<em>your best of the last 90 days was 298 W</em>) or <em>New all-time 5 min best</em>.
-              It appears a few seconds after the effort ends, with its peak value, and each record
-              is announced at most once per ride. Your first ride has nothing to beat, so it is quiet.
-              See them at the top of the Achievements tab and in Stats &gt; <a href="#saving-activity">Power Curve</a>.</li>
-          <li><strong>After the ride</strong>, new achievements are listed on the <em>Workout Complete!</em>
-              panel (workout counts, total hours and distance, streaks, W/kg, group workouts you hosted or joined, your first test, a raised FTP...).</li>
+          <li>A banner tells you the moment you earn one, or beat your best 5 s, 1, 5 or 20 minute power.</li>
+          <li>Power and cadence achievements need you in control of the power: go for them on free rides or in Slope mode.</li>
         </ul>
       </section>
 
       <!-- ── Uploading ─────────────────────────────────────────── -->
       <section class="guide-section" id="uploading">
         <h2>☁️ Uploading to Strava &amp; More</h2>
-        <p>
-          Maximum Trainer can upload completed activities directly to third-party platforms from the
-          post-workout screen - no need to open a web browser or manually transfer files.
-        </p>
-
-        <h3>Supported platforms</h3>
-        <div class="guide-cards">
-          <div class="guide-card">
-            <div class="card-icon">🟠</div>
-            <h4>Strava</h4>
-            <p>Authenticate once via your system browser (OAuth). Once linked, every completed ride uploads to your Strava feed on its own.</p>
-          </div>
-          <div class="guide-card">
-            <div class="card-icon">📅</div>
-            <h4>Intervals.icu</h4>
-            <p>Sync your planned workouts and optionally auto-upload completed activities once you've signed in with Intervals.icu.</p>
-          </div>
-        </div>
-
-        <h3>Linking a platform (one-time setup)</h3>
-        <ol class="steps">
-          <li>Open <strong>Settings → Accounts</strong>.</li>
-          <li>Click <strong>Connect to Strava</strong>.</li>
-          <li>Your system browser opens for you to authorise Maximum Trainer. Log in, click <strong>Authorise</strong>, then return to the app.</li>
-          <li>Maximum Trainer now shows Strava as <em>linked</em> with a green tick.</li>
-        </ol>
-
-        <h3>Uploading after a workout</h3>
-        <p>Uploads start when the ride is saved (<strong>Save ride</strong>, <strong>End ride</strong> or closing the window after the finish), with everything ridden since the finish:</p>
         <ul>
-          <li><strong>Strava</strong> - a linked Strava always uploads on its own and the panel shows the status; if it fails, a <strong>Retry upload to Strava</strong> button appears. To stop uploading, unlink Strava.</li>
-          <li><strong>Intervals.icu</strong> - with auto-upload on it uploads on its own; with it off the panel shows an <strong>Upload to Intervals.icu</strong> button. Toggle it in <strong>Settings → Accounts</strong>.</li>
+          <li><strong>Strava:</strong> click <strong>Connect to Strava</strong> in <strong>Settings → Accounts</strong> and
+              authorise in your browser. Every ride then uploads on its own.</li>
+          <li><strong>Intervals.icu:</strong> signed in, rides upload on their own, or with the
+              <strong>Upload to Intervals.icu</strong> button if you turn auto-upload off in <strong>Settings → Accounts</strong>.</li>
         </ul>
-
+        <p>Uploads start when the ride is saved. If one fails, the summary has a <strong>Retry</strong> button.</p>
       </section>
 
       <!-- ── Settings ──────────────────────────────────────────── -->
       <section class="guide-section" id="settings">
         <h2>⚙️ Settings</h2>
-        <p>
-          Every option is in the <strong>Settings</strong> tab of the left bar
-          (<kbd>Ctrl</kbd>+<kbd>,</kbd>). Changes apply right away.
-        </p>
+        <p>Everything is in the <strong>Settings</strong> tab (<kbd>Ctrl</kbd>+<kbd>,</kbd>); changes apply right away.</p>
 
         <figure class="guide-screenshot">
           <img src="assets/screenshots/screenshot_settings.png" width="1280" height="720"
@@ -1484,158 +928,23 @@
 
         <div class="guide-table-wrap">
           <table class="guide-table">
-            <thead><tr><th>Section</th><th>What you can configure</th></tr></thead>
+            <thead><tr><th>Plan</th><th>Length</th><th>What it is</th></tr></thead>
             <tbody>
-              <tr><td><strong>Profile</strong></td><td>Your FTP (W), LTHR (bpm), and weight (kg) - used for training zones, W/kg, and ERG targets. Read-only when signed in with Intervals.icu (they come from your Intervals.icu profile).</td></tr>
-              <tr><td><strong>Accounts</strong></td><td>Sign In / Log Out, Switch Account, Intervals.icu (with its auto-upload), Strava, and the Concept2 Logbook in Rowing mode</td></tr>
-              <tr><td><strong>Start &amp; alerts</strong></td><td>How a workout starts, interval messages and summary, sensor dropout, battery warning</td></tr>
-              <tr><td><strong>Ride screen</strong></td><td>Top bar, bottom panels and graph lines</td></tr>
-              <tr><td><strong>Sounds</strong></td><td>Workout sounds, off-target alerts and volume</td></tr>
-              <tr><td><strong>Video &amp; radio</strong></td><td>The <a href="#workout-player">video / web</a> panel, and the radio stations</td></tr>
-              <tr><td><strong>Courses</strong></td><td>Your rider: male or female. Graphics: Low, Medium or High, set from your graphics card on the first ride; <strong>Auto detect</strong> measures each level, in fair weather and in the rain, and picks the best one that runs smoothly in both</td></tr>
-              <tr><td><strong>General</strong></td><td>Distance unit, app theme, "force the workout window to stay on top", and <a href="#rowing-beta">Rowing mode (Beta)</a></td></tr>
-              <tr><td><strong>Files &amp; logs</strong></td><td>Open the rides and workouts folders; log level and log file. See <a href="#log-files">Log Files &amp; Troubleshooting</a>.</td></tr>
-              <tr><td><strong>Help &amp; about</strong></td><td>User guide, keyboard shortcuts, version</td></tr>
+              <tr><td><strong>Base Camp</strong></td><td>4 weeks, 3 rides/week</td><td>Gentle aerobic base for beginners or riders returning from a break, ending ready for the FTP Test.</td></tr>
+              <tr><td><strong>FTP Kickstart</strong></td><td>3 weeks, 3 rides/week</td><td>Sweet spot, tempo and over-unders building up to the FTP Test.</td></tr>
+              <tr><td><strong>Polarized 3x</strong></td><td>Weekly trio, repeat 3-4 weeks</td><td>A long Zone 2 ride, over-unders and 30/30 VO2max intervals. By Robin Ingelbrecht.</td></tr>
+              <tr><td><strong>VO2 Shock Block</strong></td><td>2 weeks, 3 rides/week</td><td>30/30s, 40/20s and 4x4s to lift your top-end fitness.</td></tr>
+              <tr><td><strong>Lunch Crunch</strong></td><td>3 weeks, 3 rides/week</td><td>Every ride fits in 30-45 minutes, for busy weeks.</td></tr>
+              <tr><td><strong>Heart Rate Base</strong></td><td>3 weeks, 3 rides/week</td><td>Aerobic base guided by heart rate instead of power. Needs a heart rate sensor.</td></tr>
+              <tr><td><strong>Row Base</strong> (rowing)</td><td>4 weeks, 2 sessions/week</td><td>A first rowing plan, shown in <a href="#rowing-beta">Rowing mode</a>.</td></tr>
             </tbody>
           </table>
         </div>
-
-        <h3 id="workout-config">Workout settings (in the player)</h3>
-        <p>
-          The <strong>Settings</strong> gear in the workout player opens the same ride options while you
-          ride: radio, sounds, panels, graph, video, start and alerts.
-        </p>
       </section>
 
-      <!-- ── Log Files & Troubleshooting ──────────────────────── -->
+      <!-- ── Troubleshooting ──────────────────────────────────── -->
       <section class="guide-section" id="log-files">
-        <h2>🗒️ Log Files &amp; Troubleshooting</h2>
-        <p>
-          Maximum Trainer writes diagnostic messages to a log file. File logging is
-          <strong>on by default</strong>; the log captures network request errors, BLE connection
-          events, and OAuth login steps, making it the first place to look when something goes wrong.
-        </p>
-
-        <h3>Logging settings</h3>
-        <p>
-          In <strong>Settings → Files &amp; logs</strong> you can set the <strong>Minimum level</strong>
-          (Verbose, Debug, Info, Warning, Error; Info is the default), turn
-          <strong>Write log to file</strong> off or back on, and pick another file with
-          <strong>Browse…</strong>. The line under the path shows the default file for your computer.
-          Debug adds developer diagnostics; Verbose also records every trainer command and
-          acknowledgement and each second of the workout clock, so use it only while reproducing an issue.
-        </p>
-        <p>
-          Use the <strong>Open log folder</strong> button to open the folder that holds the log.
-        </p>
-
-        <h3>Default log file locations</h3>
-        <div class="guide-table-wrap">
-          <table class="guide-table">
-            <thead>
-              <tr>
-                <th>Platform</th>
-                <th>Default log file path</th>
-                <th>Fallback if the default folder is not writable</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Windows</strong></td>
-                <td>
-                  <code>%APPDATA%\MaximumTrainer\MaximumTrainer_Redux\MaximumTrainer.log</code><br/>
-                  <small>e.g. <code>C:\Users\YourName\AppData\Roaming\MaximumTrainer\MaximumTrainer_Redux\MaximumTrainer.log</code></small>
-                </td>
-                <td>
-                  <code>%TEMP%\MaximumTrainer.log</code><br/>
-                  <small>e.g. <code>C:\Users\YourName\AppData\Local\Temp\MaximumTrainer.log</code></small>
-                </td>
-              </tr>
-              <tr>
-                <td><strong>macOS</strong></td>
-                <td>
-                  <code>~/Library/Application Support/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log</code><br/>
-                  <small>Hold <kbd>⌥ Option</kbd> and click <strong>Go</strong> in Finder to reveal the hidden <code>Library</code> folder.</small>
-                </td>
-                <td>
-                  <code>$TMPDIR/MaximumTrainer.log</code><br/>
-                  <small>A per-user folder under <code>/var/folders/…/T/</code>. Run <code>echo $TMPDIR</code> in Terminal to see it, or <code>open $TMPDIR</code> to show it in Finder.</small>
-                </td>
-              </tr>
-              <tr>
-                <td><strong>Linux</strong></td>
-                <td>
-                  <code>~/.local/share/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log</code><br/>
-                  <small>Follows the <a href="https://specifications.freedesktop.org/basedir-spec/latest/" target="_blank" rel="noopener">XDG Base Directory</a> specification. When <code>$XDG_DATA_HOME</code> is set, the log is at <code>$XDG_DATA_HOME/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log</code>.</small>
-                </td>
-                <td>
-                  <code>$TMPDIR/MaximumTrainer.log</code><br/>
-                  <small><code>/tmp/MaximumTrainer.log</code> when <code>$TMPDIR</code> is not set.</small>
-                </td>
-              </tr>
-              <tr>
-                <td><strong>Browser (WASM)</strong></td>
-                <td>No log file. Messages go to the browser's developer console.</td>
-                <td>n/a</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>When the app will not start</h3>
-        <p>
-          The log file is opened before the splash screen appears, and every startup step
-          (loading configuration, account, sound, network, theme, login screen) is logged as it
-          begins and ends. If Maximum Trainer hangs or closes while starting, the last line of the
-          log names the step that failed. If the default folder cannot be written, the log is
-          written to the fallback file in the system temp folder shown in the table above, and its
-          first lines record the fallback. Launch with <code>--debug</code> (or <code>/debug</code> on Windows) for
-          Debug-level detail from the first line.
-        </p>
-        <p>
-          If you chose a custom log file path, the app switches to it once the configuration has
-          loaded. Anything logged before that point, including the startup banner and the
-          configuration steps, is still in the default file, so check both when the app fails early.
-        </p>
-
-        <h3>Log size, crashes and bug reports</h3>
-        <p>
-          The log is capped: when it reaches 5 MB it is renamed to <code>MaximumTrainer.log.1</code>
-          (replacing the previous one) and a new file starts, so logs never use more than about 10 MB.
-          When reporting a bug that happened a while ago, attach both files.
-        </p>
-        <p>
-          On Windows, the log starts with each graphics adapter and its driver version. A crash also
-          logs the DLL and offset that faulted, the call stack (with function names and source lines
-          for the app's own code), and the graphics-driver and third-party DLLs loaded in the process,
-          such as overlays and antivirus hooks. It also writes <code>MaximumTrainer-crash.dmp</code>
-          next to the log file. Attach both to the bug report.
-        </p>
-        <p>
-          If the app crashes while the embedded web engine starts (the last log line reads
-          <code>during GlobalVars: QWebEngineProfile init</code>), the next launch starts it with GPU
-          acceleration off ("safe graphics") and keeps doing so until the app is updated; the first
-          launch of a new version tries the GPU again. That launch also saves the web engine's own log
-          in <code>MaximumTrainer-webengine.log</code> next to the app log; attach it too. Set
-          <code>MT_WEBENGINE_SAFE_MODE=0</code> to turn safe graphics off again,
-          <code>MT_WEBENGINE_SAFE_MODE=1</code> to force it on, or launch with
-          <code>--safe-graphics</code> to try it once. <code>MT_WEBENGINE_LOG=1</code> saves the web
-          engine's log on any launch.
-        </p>
-        <p>
-          The Windows build ships its own Visual C++ runtime (<code>msvcp140.dll</code>,
-          <code>vcruntime140*.dll</code>) next to <code>MaximumTrainer.exe</code>, because Qt 6.11
-          needs version 14.40 or newer and an older copy in <code>System32</code> makes the app crash
-          at startup with a fault in <code>MSVCP140.dll</code>. The log's <code>C++ runtime:</code>
-          line shows which copy was loaded.
-        </p>
-
-        <div class="callout">
-          <strong>Tip:</strong> Set the log level to <strong>Debug</strong> or <strong>Verbose</strong>
-          before reproducing an issue, then send the log file when reporting a bug. Reset the level
-          back to <strong>Info</strong> afterwards to keep the file small.
-        </div>
-
+        <h2>🗒️ Troubleshooting</h2>
         <h3>Troubleshooting</h3>
         <div class="guide-table-wrap">
           <table class="guide-table">
@@ -1643,47 +952,50 @@
             <tbody>
               <tr>
                 <td>Sensor not appearing in BLE scanner</td>
-                <td>Wake the device (pedal / moisten HR strap), bring it closer, and click <strong>Rescan</strong>.</td>
+                <td>Wake the device (pedal, or wet the heart rate strap), bring it closer and scan again.</td>
               </tr>
               <tr>
                 <td>ERG resistance not changing</td>
-                <td>Ensure the trainer is connected with the <strong>FTMS (0x1826)</strong> profile, not a plain Power profile. A plain Power profile provides data but does not accept load commands.</td>
-              </tr>
-              <tr>
-                <td>ERG not working in browser (WASM) version</td>
-                <td>The browser version sends an FTMS Request Control handshake automatically after connection. If ERG commands are still ignored, disconnect and reconnect your trainer - some trainers require a fresh GATT connection to accept the control handshake.</td>
+                <td>Pair the trainer in the <strong>Trainer</strong> slot (not Power) and tick <strong>Control trainer resistance</strong> on the Devices tab.</td>
               </tr>
               <tr>
                 <td>Power readings seem inaccurate</td>
-                <td>Spin-down / calibrate the trainer from its own app, then reconnect in Maximum Trainer.</td>
+                <td>Calibrate (spin down) the trainer in its own app.</td>
               </tr>
               <tr>
                 <td>App won't connect after a BLE disconnect</td>
-                <td>Maximum Trainer pauses and retries automatically. If it can't reconnect, toggle Bluetooth off/on in your OS and use the <strong>Reconnect</strong> option.</td>
+                <td>The app retries on its own. If it can't, turn Bluetooth off and on and click the device's chip.</td>
               </tr>
               <tr>
                 <td>Upload to Strava fails</td>
-                <td>Unlink and link Strava again in Settings → Accounts. Unlinking only affects this computer; to remove Maximum Trainer from Strava altogether, use My Apps in your Strava settings.</td>
+                <td>Unlink and link Strava again in Settings → Accounts.</td>
               </tr>
               <tr>
                 <td>No sound / internet radio silent on a fresh Windows install</td>
-                <td>Windows <strong>N editions</strong> ship without Media Foundation, which audio and video playback require. Install the free <strong>Media Feature Pack</strong> (Settings → Apps → Optional features) and restart the app.</td>
+                <td>Windows <strong>N editions</strong> need the free <strong>Media Feature Pack</strong> (Settings → Apps → Optional features).</td>
               </tr>
               <tr>
                 <td>Windows says "Windows protected your PC"</td>
-                <td>The release builds are not code-signed, so SmartScreen warns on first launch. Click <strong>More info → Run anyway</strong>.</td>
+                <td>Click <strong>More info → Run anyway</strong> (the app isn't code-signed).</td>
               </tr>
               <tr>
                 <td>macOS won't open the app</td>
-                <td>The app is not notarized, so Gatekeeper blocks it the first time. Open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>, or run <code>xattr -dr com.apple.quarantine /Applications/MaximumTrainer.app</code>.</td>
+                <td>Open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</td>
               </tr>
               <tr>
                 <td>Linux AppImage doesn't start</td>
-                <td>AppImages need FUSE 2. Install <code>libfuse2t64</code> (Ubuntu 24.04+) or <code>libfuse2</code> (22.04), or run the AppImage with <code>--appimage-extract-and-run</code>.</td>
+                <td>Install <code>libfuse2t64</code> (Ubuntu 24.04+) or <code>libfuse2</code>.</td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <h3>Reporting a problem</h3>
+        <p>
+          Attach the log file, <code>MaximumTrainer.log</code>, to your bug report. Open its folder with
+          <strong>Open log folder</strong> in <strong>Settings → Files &amp; logs</strong>, or see
+          <a href="#faq">where it is</a>. If the app won't start, launch it once with <code>--debug</code> first.
+        </p>
 
         <div class="callout">
           <strong>Need more help?</strong> Visit the
@@ -1692,7 +1004,6 @@
           <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux/issues" target="_blank" rel="noopener">issue</a>
           if you believe you've found a bug.
         </div>
-
       </section>
 
       <!-- ── Tips & Shortcuts ──────────────────────────────────── -->
@@ -1709,7 +1020,7 @@
             <tbody>
               <tr><td><kbd>Space</kbd></td><td>Start / Pause workout</td></tr>
               <tr><td><kbd>→</kbd></td><td>Skip to next interval</td></tr>
-              <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Virtual gear up / down when Virtual shifting is driving the resistance (free / test intervals); otherwise nudges difficulty ±1 %</td></tr>
+              <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Gear up / down (difficulty ±1 % in ERG)</td></tr>
               <tr><td><kbd>+</kbd> / <kbd>=</kbd></td><td>Increase difficulty +5 %</td></tr>
               <tr><td><kbd>-</kbd></td><td>Decrease difficulty −5 %</td></tr>
               <tr><td><kbd>F6</kbd> / <kbd>F7</kbd> / <kbd>F8</kbd></td><td>Radio: previous / play-pause / next track</td></tr>
@@ -1720,7 +1031,6 @@
             </tbody>
           </table>
         </div>
-        <p>While you type in a text field (for example the web browser's address bar or a search box on a web page), the arrow keys go to that field instead of the workout.</p>
 
         <p><strong>Main Window</strong></p>
         <div class="guide-table-wrap">
@@ -1737,7 +1047,7 @@
           </table>
         </div>
 
-        <p><strong>Zwift Click (right controller)</strong> - when paired (Bluetooth settings).</p>
+        <p><strong>Zwift Click (right controller)</strong></p>
         <div class="guide-table-wrap">
           <table class="guide-table">
             <thead><tr><th>Button</th><th>Action</th></tr></thead>
@@ -1753,95 +1063,27 @@
 
         <h3>General tips</h3>
         <ul>
-          <li>
-            <strong>Warm up your trainer</strong> before a serious workout.
-            Most direct-drive trainers need 10–15 minutes of easy riding at 100–150 W to reach
-            operating temperature and produce accurate power readings.
-          </li>
-          <li>
-            <strong>Use simulation mode</strong> to preview new workouts and verify that the
-            interval structure is what you expect before committing to the real effort.
-          </li>
-          <li>
-            <strong>Adjust difficulty on the fly</strong> - if a workout is designed at 100 % FTP
-            and you're having a bad day, knock it down by 1–2 presses (−5–10 %) rather than
-            stopping. You'll still get a training benefit and keep the streak alive.
-          </li>
-          <li>
-            <strong>Set accurate FTP and weight</strong>. Incorrect values shift all zone
-            boundaries and make ERG targets too easy or too hard. Run the built-in FTP test when your
-            fitness changes - it updates your profile for you.
-          </li>
-          <li>
-            <strong>Keep the app up to date</strong>. It checks for a newer release automatically at
-            startup and offers the update when one is available. New trainer profiles and BLE
-            improvements are shipped frequently.
-          </li>
+          <li><strong>Warm up your trainer</strong> for 10 minutes before a hard workout, for accurate power.</li>
+          <li><strong>Having a bad day?</strong> Lower the difficulty a few percent instead of stopping.</li>
+          <li><strong>Keep your FTP current</strong>: it sets every target.</li>
         </ul>
-
       </section>
 
       <!-- ── Platform Requirements ─────────────────────────────── -->
       <section class="guide-section" id="platform-requirements">
         <h2>🖥️ Platform Requirements</h2>
-        <p>
-          Maximum Trainer is supported on Windows, macOS, and Linux. The BLE requirements differ
-          slightly per operating system.
-        </p>
-
         <div class="guide-table-wrap">
           <table class="guide-table">
-            <thead>
-              <tr>
-                <th>Platform</th>
-                <th>Minimum OS</th>
-                <th>Notes</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Platform</th><th>Needs</th></tr></thead>
             <tbody>
-              <tr>
-                <td><strong>Windows</strong></td>
-                <td>Windows 10 version 1809 or later</td>
-                <td>
-                  Requires a Bluetooth 4.0+ adapter with a WDM-compatible driver.
-                  Windows 7, 8, and 8.1 are not supported.
-                  No special permissions or manifest entries are needed.
-                </td>
-              </tr>
-              <tr>
-                <td><strong>Linux</strong></td>
-                <td>Ubuntu 22.04+ / kernel 5.x+</td>
-                <td>
-                  Needs a Bluetooth 4.0+ adapter. Works out of the box on a modern desktop
-                  (recent Ubuntu, Fedora) - no special setup required.
-                </td>
-              </tr>
-              <tr>
-                <td><strong>macOS</strong></td>
-                <td>macOS 13 (Ventura) or later</td>
-                <td>
-                  On first connection, macOS will prompt for Bluetooth permission
-                  (<em>NSBluetoothAlwaysUsageDescription</em>). Click <strong>Allow</strong> to
-                  grant access. This permission can be reviewed in
-                  <strong>System Settings → Privacy &amp; Security → Bluetooth</strong>.
-                  Requires a Mac with built-in Bluetooth or a BT 4.0+ adapter.
-                </td>
-              </tr>
-              <tr>
-                <td><strong>Browser (WASM)</strong></td>
-                <td>Chrome 85+ or Edge 85+</td>
-                <td>
-                  Requires the
-                  <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API" target="_blank" rel="noopener">Web Bluetooth API</a>
-                  - available in Chrome and Edge (not Firefox or Safari). The page must be served
-                  over HTTPS. BLE pairing must be triggered by a user gesture (clicking
-                  <strong>Start Workout</strong>). No local file access; activities cannot be
-                  exported to a local <code>.fit</code> file in the browser version.
-                </td>
-              </tr>
+              <tr><td><strong>Windows</strong></td><td>Windows 10 (1809) or later, Bluetooth 4.0+</td></tr>
+              <tr><td><strong>macOS</strong></td><td>macOS 13 (Ventura) or later; allow Bluetooth when asked</td></tr>
+              <tr><td><strong>Linux</strong></td><td>Ubuntu 22.04 or a similar recent desktop, Bluetooth 4.0+</td></tr>
+              <tr><td><strong>Browser</strong></td><td>Chrome or Edge on desktop (not Firefox or Safari)</td></tr>
             </tbody>
           </table>
         </div>
+        <p>Courses also need a recent graphics chip; see <a href="#courses">Courses</a>.</p>
       </section>
 
       <!-- ── FAQ ───────────────────────────────────────────────── -->
@@ -1849,30 +1091,18 @@
         <h2>❓ FAQ</h2>
 
         <h3>Where is the log file on my computer?</h3>
-        <p>The log file is named <code>MaximumTrainer.log</code>. Its location depends on your operating system:</p>
         <ul>
-          <li><strong>Windows:</strong> <code>%APPDATA%\MaximumTrainer\MaximumTrainer_Redux\MaximumTrainer.log</code>.
-            Paste <code>%APPDATA%\MaximumTrainer\MaximumTrainer_Redux</code> into the File Explorer address bar to open the folder.</li>
-          <li><strong>macOS:</strong> <code>~/Library/Application Support/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log</code>.
-            In Finder choose <strong>Go → Go to Folder…</strong> and paste the folder path.</li>
-          <li><strong>Linux:</strong> <code>~/.local/share/MaximumTrainer/MaximumTrainer_Redux/MaximumTrainer.log</code>,
-            or under <code>$XDG_DATA_HOME</code> when that variable is set.</li>
-          <li><strong>Browser (WASM):</strong> there is no log file. Open the browser's developer console (<kbd>F12</kbd>) to see messages.</li>
+          <li><strong>Windows:</strong> paste <code>%APPDATA%\MaximumTrainer\MaximumTrainer_Redux</code> into the File Explorer address bar.</li>
+          <li><strong>macOS:</strong> in Finder, <strong>Go → Go to Folder…</strong> and paste <code>~/Library/Application Support/MaximumTrainer/MaximumTrainer_Redux</code>.</li>
+          <li><strong>Linux:</strong> <code>~/.local/share/MaximumTrainer/MaximumTrainer_Redux</code>.</li>
+          <li><strong>Browser:</strong> no file; press <kbd>F12</kbd> to see the console.</li>
         </ul>
-        <p>
-          If that folder cannot be written, the app writes the log to the system temp folder instead:
-          <code>%TEMP%\MaximumTrainer.log</code> on Windows, and <code>$TMPDIR/MaximumTrainer.log</code>
-          on macOS and Linux (on Linux that is usually <code>/tmp/MaximumTrainer.log</code>).
-          If you set a custom path in <strong>Settings → Files &amp; logs</strong>, the log moves there once the
-          configuration has loaded. See <a href="#log-files">Log Files &amp; Troubleshooting</a> for details.
-        </p>
 
         <h3>The app hangs or closes while starting. What should I send?</h3>
         <p>
-          Launch it once more with <code>--debug</code> (or <code>/debug</code> on Windows), then attach
-          <code>MaximumTrainer.log</code> from the location above to your
+          Launch it once with <code>--debug</code> (<code>/debug</code> on Windows) and attach
+          <code>MaximumTrainer.log</code> to your
           <a href="https://github.com/MaximumTrainer/MaximumTrainer_Redux/issues" target="_blank" rel="noopener">bug report</a>.
-          The last line of the log names the startup step that failed.
         </p>
       </section>
 
