@@ -242,7 +242,7 @@ room hosted in the app, to check the riders column with a full room.
 MaximumTrainer writes a diagnostic log (network errors, BLE events, OAuth login steps), enabled by
 default. Where to find it, how it rotates, what a crash writes and what to attach to a bug report
 are covered in the
-[User Guide - Log Files & Troubleshooting](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#log-files).
+[User Guide - Troubleshooting](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#log-files).
 Launch with `--debug` (or `/debug` on Windows) for Debug-level detail from the first line.
 
 ## Credits
