@@ -1811,7 +1811,8 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
 }
 
 QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::GpuFrame &frame,
-                                                               const QMatrix4x4 &viewProjection) const
+                                                               const QMatrix4x4 &viewProjection, int cascade,
+                                                               float sunHeight) const
 {
     const ViewSides sides(viewProjection);
     const QPointF origin = frame.originMap;
@@ -1823,6 +1824,16 @@ QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::Gp
         const double nearM = std::hypot(nearEast - eye.x(), nearNorth - eye.y());
         const double farM = std::hypot(std::max(std::abs(block.minEastM - eye.x()), std::abs(block.maxEastM - eye.x())),
                                        std::max(std::abs(block.minNorthM - eye.y()), std::abs(block.maxNorthM - eye.y())));
+        // As pickTrees(): a cascade lights only what is past the one before
+        // (shadow.glsl blends them over its last tenth), so a block whose
+        // shadow ends nearer casts nothing in it. In a town the far cascade
+        // drew every house again, six times the view's buildings.
+        if (cascade > 0 && sunHeight > 0.0f) {
+            constexpr double kDownhillM = 40.0;   // how far below the house its shadow may land
+            const double shadowEndsM = farM + (block.tallestM + kDownhillM) / sunHeight;
+            if (shadowEndsM < 0.9 * kCascadeFarM.at(static_cast<std::size_t>(cascade - 1)))
+                continue;
+        }
         // As building.vert lifts a wall: from a metre under its base.
         auto up = [&](double baseM, double overM, double distanceM) {
             return static_cast<float>((baseM - frame.originElevationM) * kElevationScale + overM
@@ -2354,7 +2365,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 use(m_sunBuildings);
                 const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
                 commands->setVertexInput(0, 1, &buildingInput);
-                for (const auto &[first, count] : pickBuildings(frame, fromSun))
+                for (const auto &[first, count] : pickBuildings(frame, fromSun, cascade, sunShadows ? toSun.y() : 0.0f))
                     commands->draw(count, 1, first);
             }
             if (m_landmarkVertexCount > 0) {

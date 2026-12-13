@@ -48,6 +48,9 @@ constexpr double kRowHeight = 30.0;
 constexpr double kGapRowHeight = 20.0;   // a "..." row standing for riders left out
 constexpr double kNowCardWidth = 600.0;
 constexpr double kNowCardHeight = 172.0;
+// How long a tapped gear or watts-lock button stays lit.
+constexpr qint64 kGearFlashMs = 350;
+constexpr qint64 kWattsLockFlashMs = 200;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kProfileHeight = 78.0;
 constexpr double kSplitsHeadPx = 15.0;   // the climb table: its titles, a kilometre, and what is under the last
@@ -578,7 +581,8 @@ void RaceView::paintScene(QPaintDevice *device)
     const QRectF map = rect();
 
     paintRoad(painter, map);   // its course card ends with the progress panel
-    paintNowPanel(painter, map);
+    easeDashSaving();
+    paintNowPanelCached(painter, map);
     paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
         paintWorkoutCard(painter, map);
@@ -1147,6 +1151,34 @@ double RaceView::gapM(int riderIndex) const
     return m_race->riders().at(riderIndex).distanceM - m_race->you().distanceM;
 }
 
+void RaceView::easeDashSaving() const
+{
+    // Eased in and out so a wheel changing, or a moment out of the wind, does
+    // not flicker the line.
+    if (m_race->youFinished() || m_race->course().onWater())
+        return;
+    const RaceSimulation::Rider &you = m_race->you();
+    const double draftSaving = you.draftingBehind >= 0 ? you.powerSaving : 0.0;
+    m_dashSaving += (draftSaving - m_dashSaving) * (draftSaving > m_dashSaving ? 0.15 : 0.04);
+}
+
+void RaceView::paintNowPanelCached(QPainter &painter, const QRectF &mapArea) const
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool flashing = m_wattsLockHeldDirection != 0 || now - m_wattsLockNudgeAtMs < kWattsLockFlashMs
+        || now - m_shiftAtMs < kGearFlashMs;
+    if (flashing || m_race->youFinished()) {
+        paintNowPanel(painter, mapArea);
+        return;
+    }
+    // What a tap changes shows at once; the numbers keep the card's pace.
+    const std::size_t key = qHashMulti(0, m_gear, m_gearCount, m_gearVisible, m_wattsLockOn, m_wattsLockOffered,
+                                       m_wattsLockWatts, m_targetWatts, m_topBarShown, currentZone(), m_workout != nullptr,
+                                       m_dashSaving >= 0.02);
+    paintCardCached(painter, m_nowCard, nowCardRect(mapArea).adjusted(-2, -2, 2, 2),
+                    [&](QPainter &card) { paintNowPanel(card, mapArea); }, key);
+}
+
 void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
 {
     const RaceSimulation::Rider &you = m_race->you();
@@ -1266,10 +1298,6 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         paintBoatGapLine(painter, card);
         return;
     }
-    // Eased in and out so a wheel changing, or a moment out of the wind, does
-    // not flicker the line.
-    const double draftSaving = you.draftingBehind >= 0 && !m_race->youFinished() ? you.powerSaving : 0.0;
-    m_dashSaving += (draftSaving - m_dashSaving) * (draftSaving > m_dashSaving ? 0.15 : 0.04);
     const bool inDraft = m_dashSaving >= 0.02;
     QFont draftFont = font();
     draftFont.setPointSizeF(font().pointSizeF() * 1.3);
@@ -1626,11 +1654,10 @@ void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double 
     const QRectF label(m_wattsLockMinusRect.right(), top, labelRoom, kButton);
     m_wattsLockPlusRect = QRectF(label.right(), top, kButton, kButton);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    constexpr qint64 kFlashMs = 200;
     // Light chips like the lock, the sign drawn bold in dark ink.
     auto drawButton = [&](const QRectF &button, int direction) {
         const bool lit = m_wattsLockHeldDirection == direction
-            || (direction == m_wattsLockFlashDirection && now - m_wattsLockNudgeAtMs < kFlashMs);
+            || (direction == m_wattsLockFlashDirection && now - m_wattsLockNudgeAtMs < kWattsLockFlashMs);
         painter.setPen(Qt::NoPen);
         painter.setBrush(lit ? kProgress : QColor(0xe6, 0xea, 0xf0));
         painter.drawRoundedRect(button, 6, 6);
@@ -1684,7 +1711,7 @@ QRectF RaceView::standingsRect(const QRectF &mapArea) const
 // view's whole scene. Each is painted into a picture at most every
 // kCardRefreshMs and the picture drawn in between.
 void RaceView::paintCardCached(QPainter &painter, CardCache &cache, const QRectF &area,
-                               const std::function<void(QPainter &)> &paint) const
+                               const std::function<void(QPainter &)> &paint, std::size_t key) const
 {
     constexpr qint64 kCardRefreshMs = 100;
     const QRect outer = area.toAlignedRect();
@@ -1693,13 +1720,14 @@ void RaceView::paintCardCached(QPainter &painter, CardCache &cache, const QRectF
     const qreal ratio = painter.device()->devicePixelRatioF();
     const QSize pixels = (QSizeF(outer.size()) * ratio).toSize();
     const bool stale = cache.image.isNull() || cache.outer != outer || cache.image.size() != pixels
-        || !cache.age.isValid() || cache.age.elapsed() >= kCardRefreshMs;
+        || !cache.age.isValid() || cache.age.elapsed() >= kCardRefreshMs || cache.key != key;
     if (stale) {
         if (cache.image.size() != pixels)
             cache.image = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
         cache.image.setDevicePixelRatio(ratio);
         cache.image.fill(Qt::transparent);
         cache.outer = outer;
+        cache.key = key;
         cache.age.start();
         QPainter card(&cache.image);
         card.setRenderHints(painter.renderHints());
@@ -2470,9 +2498,8 @@ void RaceView::paintGearButtons(QPainter &painter, const QPointF &centre) const
     const QRectF label(m_gearDownRect.right(), m_gearDownRect.top(), labelWidth, kButton);
     m_gearUpRect = QRectF(label.right(), m_gearDownRect.top(), kButton, kButton);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    constexpr qint64 kFlashMs = 350;
     auto drawButton = [&](const QRectF &button, const QString &arrow, int direction) {
-        const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kFlashMs;
+        const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kGearFlashMs;
         painter.setPen(Qt::NoPen);
         painter.setBrush(lit ? kProgress : palette().color(QPalette::Mid));
         painter.drawRoundedRect(button, 6, 6);

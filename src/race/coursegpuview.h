@@ -207,7 +207,9 @@ private:
     };
     QVector<BuildingBlock> m_buildingBlocks;
     /// The blocks \a viewProjection (the camera's or a cascade's) sees, as merged vertex ranges.
-    QVector<QPair<quint32, quint32>> pickBuildings(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection) const;
+    /// For a sun cascade past the first (\a sunHeight over 0), only those whose shadow reaches it.
+    QVector<QPair<quint32, quint32>> pickBuildings(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
+                                                   int cascade = 0, float sunHeight = 0.0f) const;
     quint32 m_buildingVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_propPipeline;
     std::unique_ptr<QRhiBuffer> m_propShapes;      // a post's shape, then a lamp's
