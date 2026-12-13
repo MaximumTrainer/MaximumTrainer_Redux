@@ -262,11 +262,10 @@ int main(int argc, char *argv[]) {
         Z_StyleSheet styleSheetDummy;
         const QString lightQss = styleSheetDummy.styleSheet();
         qApp->setProperty("lightStylesheet", lightQss);
-        // Force the light palette for the baseline/login UI too: otherwise, under an
-        // OS dark theme Qt hands the app a dark palette and the light stylesheet
-        // (which only sets a few backgrounds) renders light text on light widgets.
-        app.setPalette(AppTheme::lightPalette());
-        app.setStyleSheet(lightQss);
+        // The theme belongs to the computer, not the rider: the login and the
+        // account picker already wear it.
+        const auto *rider = qApp->property("Account").value<Account *>();
+        AppTheme::apply(qApp, rider ? static_cast<AppTheme::Mode>(rider->app_theme) : AppTheme::Light);
     }
 
     // --screenshots [dir] / /screenshots [dir]: bypass login, capture UI

@@ -21,6 +21,12 @@ class ManagerAchievement : public QObject
 public:
     explicit ManagerAchievement(QObject *parent = nullptr);
 
+    /// The manager the widgets look up (the main window's, one at a time).
+    /// Cleared when it is destroyed: a window made after switching account
+    /// must not reach the last window's manager.
+    static void publish(ManagerAchievement *manager);
+    static ManagerAchievement *current();
+
     /// Awards everything the ride history has reached. With \a announce false
     /// (startup catch-up) nothing is announced, they are just saved.
     void evaluateHistory(bool announce = true);

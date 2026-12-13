@@ -1,5 +1,7 @@
 #include "managerachievement.h"
 
+#include <QVariant>
+
 #include <QCoreApplication>
 #include <QDir>
 #ifndef GC_WASM_BUILD
@@ -237,4 +239,19 @@ void ManagerAchievement::announceBests(const QVector<PersonalBestTracker::Event>
         achievement.setRecordKey(QStringLiteral("power_best_%1").arg(event.seconds));
         emit achievementCompleted(achievement);
     }
+}
+
+void ManagerAchievement::publish(ManagerAchievement *manager)
+{
+    qApp->setProperty("ManagerAchievement", QVariant::fromValue(manager));
+    if (manager)
+        connect(manager, &QObject::destroyed, qApp, [manager]() {
+            if (current() == manager)
+                qApp->setProperty("ManagerAchievement", QVariant());
+        });
+}
+
+ManagerAchievement *ManagerAchievement::current()
+{
+    return qApp->property("ManagerAchievement").value<ManagerAchievement *>();
 }

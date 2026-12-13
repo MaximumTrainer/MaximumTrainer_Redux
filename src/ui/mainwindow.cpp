@@ -209,6 +209,9 @@ MainWindow::~MainWindow() {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow) {
 
+    // Before the pages: the weekly summary and others connect to it as they are made.
+    auto *achievementManager = new ManagerAchievement(this);
+    ManagerAchievement::publish(achievementManager);
     ui->setupUi(this);
     this->setEnabled(false);
     ui->widget_bottomMenu->setGeneralMessage(tr("Retrieving Data...")); //will be removed when response is received
@@ -264,8 +267,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 
 
-    ManagerAchievement *achievementManager = new ManagerAchievement(this);
-    qApp->setProperty("ManagerAchievement", QVariant::fromValue<ManagerAchievement*>(achievementManager));
     // Catch up on achievements the ride history already earned, without popups.
     QTimer::singleShot(0, achievementManager, [achievementManager]() { achievementManager->evaluateHistory(false); });
     m_achievementsPage = new AchievementsWidget(ui->stackedWidget_menu);
