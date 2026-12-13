@@ -188,9 +188,8 @@ code, pre {
 }
 .nav-logo img {
   display: block;
-  height: 36px;
+  height: 30px;
   width: auto;
-  filter: hue-rotate(195deg) saturate(1.3) brightness(1.1);
 }
 
 .nav-links {
@@ -249,12 +248,11 @@ code, pre {
 }
 
 .hero-icon {
-  width: 96px;
-  height: 96px;
-  object-fit: contain;
+  width: 190px;
+  height: auto;
   margin-inline: auto;
   margin-bottom: 1.5rem;
-  filter: drop-shadow(0 0 18px var(--clr-accent-glow)) hue-rotate(195deg) saturate(1.3) brightness(1.1);
+  filter: drop-shadow(0 0 18px rgba(125, 170, 30, 0.3));
 }
 
 .hero h1 {
@@ -839,9 +837,8 @@ button.btn:disabled {
   user-select: none;
 }
 
-/* ── Footer logo tint ────────────────────────────────────────────────────── */
+/* ── Footer logo ─────────────────────────────────────────────────────────── */
 .footer-logo img {
-  height: 28px;
+  height: 24px;
   width: auto;
-  filter: hue-rotate(195deg) saturate(1.3) brightness(1.1);
 }
