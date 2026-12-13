@@ -1827,13 +1827,15 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 
     // The same pipelines for the reflections' pass: one sample, its own target.
     auto mirrored = [&](const QRhiGraphicsPipeline *from, const QString &fragment = QString(),
-                        QRhiShaderResourceBindings *bindings = nullptr) {
+                        QRhiShaderResourceBindings *bindings = nullptr, const QString &vertex = QString()) {
         std::unique_ptr<QRhiGraphicsPipeline> made(m_rhi->newGraphicsPipeline());
         QVector<QRhiShaderStage> stages(from->cbeginShaderStages(), from->cendShaderStages());
-        if (!fragment.isEmpty())
-            for (QRhiShaderStage &stage : stages)
-                if (stage.type() == QRhiShaderStage::Fragment)
-                    stage = {QRhiShaderStage::Fragment, loadShader(fragment)};
+        for (QRhiShaderStage &stage : stages) {
+            if (!fragment.isEmpty() && stage.type() == QRhiShaderStage::Fragment)
+                stage = {QRhiShaderStage::Fragment, loadShader(fragment)};
+            if (!vertex.isEmpty() && stage.type() == QRhiShaderStage::Vertex)
+                stage = {QRhiShaderStage::Vertex, loadShader(vertex)};
+        }
         made->setShaderStages(stages.cbegin(), stages.cend());
         made->setVertexInputLayout(from->vertexInputLayout());
         made->setShaderResourceBindings(bindings ? bindings : from->shaderResourceBindings());
@@ -1854,7 +1856,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_mirrorTerrainPipeline = mirrored(m_terrainPipeline.get(), QStringLiteral("terrainmirror.frag"), m_terrainBindings.get());
     m_mirrorBuildingPipeline = mirrored(m_buildingPipeline.get());
     m_mirrorPropPipeline = mirrored(m_propPipeline.get());
-    m_mirrorTreePipeline = mirrored(m_treePipeline.get());
+    // The trees in their far shape (treemirror.vert): the near one's detail
+    // is lost at half size and in the blur.
+    m_mirrorTreePipeline = mirrored(m_treePipeline.get(), QString(), nullptr, QStringLiteral("treemirror.vert"));
     m_mirrorLandmarkPipeline = mirrored(m_landmarkPipeline.get());
     m_mirrorPanelPipeline = mirrored(m_panelPipeline.get());
     m_mirrorRiderPipeline = mirrored(m_riderPipeline.get());
@@ -1876,6 +1880,7 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
     for (int cascade = 0; cascade < sunCascades; ++cascade)
         sunSides.emplace_back(sunViewProjections.at(static_cast<std::size_t>(cascade)));
     m_viewTreeRuns.clear();
+    m_mirrorTreeRuns.clear();
     for (QVector<TreeRun> &runs : m_sunTreeRuns)
         runs.clear();
     auto add = [](QVector<TreeRun> &runs, const TreeBlock &block, quint8 shapes) {
@@ -1934,8 +1939,15 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
             if ((cascade + 1 < kSunCascades || nearM < kFarCasterM) && nearM < kTreeShadowM && sunSides.at(cascade).sees(low, high))
                 add(m_sunTreeRuns.at(cascade), block, sunHeight > 0.0f && cascade >= kPlainTreeCascade ? plainShape : shape);
         }
-        if (sides.sees(low, high))
+        if (sides.sees(low, high)) {
             add(m_viewTreeRuns, block, shape);
+            // Reflected only near, half size and blurred: further off a tree's
+            // reflection is a few smeared pixels, and the woods' instances cost
+            // the pass 3 ms a frame in Central Park.
+            constexpr double kMirrorTreeM = 250.0;
+            if (nearM < kMirrorTreeM)
+                add(m_mirrorTreeRuns, block, FarShape);
+        }
     }
 }
 
@@ -2627,7 +2639,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         if (anyTrees) {
             commands->setGraphicsPipeline(m_mirrorTreePipeline.get());
             commands->setShaderResources();
-            drawTrees(commands, m_viewTreeRuns);
+            drawTrees(commands, m_mirrorTreeRuns);
         }
         if (m_landmarkVertexCount > 0) {
             commands->setGraphicsPipeline(m_mirrorLandmarkPipeline.get());
