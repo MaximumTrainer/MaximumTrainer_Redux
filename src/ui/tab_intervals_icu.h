@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 
 #include "intervalsicuservice.h"
+#include "calendargrid.h"
 
 class QLabel;
 class QPushButton;
@@ -47,6 +48,10 @@ public:
     /// file.  Results are communicated via syncFinished() / syncFailed().
     /// Non-blocking — the current week view is not affected.
     void startBatchSync(const QDate &from, const QDate &to);
+
+    /// For screenshots: \a entries show in the calendar alongside your rides,
+    /// as if Intervals.icu had planned them, with no request made.
+    void showPreview(const QVector<CalendarGrid::Entry> &entries);
 
 signals:
     /// Emitted after a .zwo file has been written to disk.
@@ -101,6 +106,7 @@ private:
     QHash<QString, RideGraph> m_rideGraphs;
     QVector<float> rideGraph(const QString &fitPath, int ftp);
     QList<IntervalsIcuService::CalendarEvent> m_events;   ///< Intervals.icu's, for m_eventsStart
+    QVector<CalendarGrid::Entry> m_previewEntries;
     QDate m_eventsStart;
     void setStatus(const QString &msg);
     void setBusy(bool busy);
