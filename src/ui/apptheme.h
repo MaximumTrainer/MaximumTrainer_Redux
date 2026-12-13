@@ -6,7 +6,11 @@
 #include <QStyleHints>
 #include <QString>
 #include <QColor>
+#include <QPainter>
 #include <QPalette>
+#include <QProxyStyle>
+#include <QStyleFactory>
+#include <QStyleOption>
 
 #ifdef Q_OS_WASM
 #include <emscripten.h>
@@ -17,6 +21,38 @@
 ///
 /// Usage:
 ///   AppTheme::apply(qApp, static_cast<AppTheme::Mode>(account->app_theme));
+/// Fusion (the style on Linux) draws a checkbox's and a radio button's edge a
+/// shade darker than the window: on the dark theme an empty box all but
+/// vanished, and on the light one it reached 1.65:1. This draws an edge over
+/// Fusion's that stands out 3:1 from either window (WCAG, for controls).
+class FusionEdgeStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget = nullptr) const override
+    {
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton) || !option || !painter)
+            return;
+        const bool dark = option->palette.color(QPalette::Window).lightness() < 128;
+        const bool enabled = option->state.testFlag(State_Enabled);
+        const QColor edgeColour = dark ? (enabled ? QColor(150, 150, 150) : QColor(88, 88, 88))
+                                       : (enabled ? QColor(133, 133, 133) : QColor(192, 192, 192));
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(edgeColour, 1.0));
+        painter->setBrush(Qt::NoBrush);
+        const QRectF edge = QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (element == PE_IndicatorRadioButton)
+            painter->drawEllipse(edge);
+        else
+            painter->drawRoundedRect(edge, 2.0, 2.0);
+        painter->restore();
+    }
+};
+
 class AppTheme : public QObject
 {
     Q_OBJECT
@@ -54,7 +90,17 @@ public:
     /// Apply the stylesheet for the given mode to the application.
     static void apply(QApplication *app, Mode mode)
     {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && !defined(Q_OS_WASM)
+        // The native style (Windows 11 above all) draws its controls for the
+        // scheme it is told, not for the palette: an empty checkbox drawn for
+        // a light window was all but invisible on the dark one. Unknown
+        // follows the system again (and must be set before resolving System).
+        QGuiApplication::styleHints()->setColorScheme(mode == Dark    ? Qt::ColorScheme::Dark
+                                                      : mode == Light ? Qt::ColorScheme::Light
+                                                                      : Qt::ColorScheme::Unknown);
+#endif
         const Mode resolved = resolveMode(mode);
+        installEdgeStyle(app);
 
         // Force an explicit palette for the chosen mode. Without this the app
         // inherits the OS palette: under an OS dark theme, "Light" mode would
@@ -89,6 +135,26 @@ public:
         );
     }
 
+    /// Once, before the palette (a new style resets it): Fusion gets visible
+    /// checkbox and radio edges. The style is read with no stylesheet
+    /// on, since a stylesheet wraps it and hides its name.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): the application owns its style
+    static void installEdgeStyle(QApplication *app)
+    {
+        static bool done = false;
+        if (done)
+            return;
+        done = true;
+        const QString sheet = app->styleSheet();
+        if (!sheet.isEmpty())
+            app->setStyleSheet(QString());
+        if (app->style()->name().compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0)
+            app->setStyle(new FusionEdgeStyle(QStyleFactory::create(QStringLiteral("fusion"))));
+        if (!sheet.isEmpty())
+            app->setStyleSheet(sheet);
+    }
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+
     /// Standard light palette (independent of the OS colour scheme).
     static QPalette lightPalette()
     {
@@ -108,6 +174,8 @@ public:
         p.setColor(QPalette::ToolTipBase, base);
         p.setColor(QPalette::ToolTipText, text);
         p.setColor(QPalette::PlaceholderText, QColor(120, 120, 120));
+        p.setColor(QPalette::Link, QColor(0x0b, 0x57, 0xd0));
+        p.setColor(QPalette::LinkVisited, QColor(0x6b, 0x3f, 0xa0));
         p.setColor(QPalette::Highlight, highlight);
         p.setColor(QPalette::HighlightedText, Qt::white);
         p.setColor(QPalette::Disabled, QPalette::Text, QColor(150, 150, 150));
@@ -136,6 +204,8 @@ public:
         p.setColor(QPalette::ToolTipBase, QColor(58, 58, 58));
         p.setColor(QPalette::ToolTipText, text);
         p.setColor(QPalette::PlaceholderText, QColor(140, 140, 140));
+        p.setColor(QPalette::Link, QColor(0x6e, 0xa8, 0xfe));
+        p.setColor(QPalette::LinkVisited, QColor(0xb3, 0x9d, 0xf5));
         p.setColor(QPalette::Highlight, highlight);
         p.setColor(QPalette::HighlightedText, Qt::white);
         p.setColor(QPalette::Disabled, QPalette::Text, QColor(119, 119, 119));

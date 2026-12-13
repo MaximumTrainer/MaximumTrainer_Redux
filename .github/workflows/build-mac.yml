@@ -151,7 +151,8 @@ jobs:
         cmake --build build --target MaximumTrainer \
           runtime_validation_tests offline_mode_tests btle_api_tests online_mode_tests \
           login_screen_tests workout_ui_tests workout_parsing_tests ui_navigation_tests \
-          ui_screens_tests workout_io_tests workout_creator_tests intervals_icu_integration_tests
+          ui_screens_tests workout_io_tests workout_creator_tests intervals_icu_integration_tests \
+          apptheme_tests
 
     - name: Bundle QWT dylib into test artifact
       # The test runner job has no QWT installation. Copy the dylib next to the
@@ -262,7 +263,8 @@ jobs:
                  build/tests/intervals_icu_integration_tests \
                  build/tests/workout_io_tests \
                  build/tests/workout_creator_tests \
-                 build/tests/workout_parsing_tests
+                 build/tests/workout_parsing_tests \
+                 build/tests/apptheme_tests
 
     - name: BLE API smoke test
       run: ./build/tests/btle_api_tests -v2
@@ -275,6 +277,9 @@ jobs:
 
     - name: Workout parsing tests
       run: ./build/tests/workout_parsing_tests -v2
+
+    - name: Theme tests (links and checkboxes readable with the macOS style)
+      run: ./build/tests/apptheme_tests -v2
 
     - name: Run Intervals.icu live integration tests
       run: |
