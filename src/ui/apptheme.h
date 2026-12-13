@@ -6,7 +6,11 @@
 #include <QStyleHints>
 #include <QString>
 #include <QColor>
+#include <QPainter>
 #include <QPalette>
+#include <QProxyStyle>
+#include <QStyleFactory>
+#include <QStyleOption>
 
 #ifdef Q_OS_WASM
 #include <emscripten.h>
@@ -17,6 +21,35 @@
 ///
 /// Usage:
 ///   AppTheme::apply(qApp, static_cast<AppTheme::Mode>(account->app_theme));
+/// Fusion (the style on Linux) draws a checkbox's and a radio button's edge a
+/// shade darker than the window: on a dark window an empty box all but
+/// vanished. This draws a visible edge over Fusion's when the window is dark.
+class FusionEdgeStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget = nullptr) const override
+    {
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton) || !option || !painter
+            || option->palette.color(QPalette::Window).lightness() >= 128)
+            return;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        const bool enabled = option->state.testFlag(State_Enabled);
+        painter->setPen(QPen(enabled ? QColor(150, 150, 150) : QColor(88, 88, 88), 1.0));
+        painter->setBrush(Qt::NoBrush);
+        const QRectF edge = QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (element == PE_IndicatorRadioButton)
+            painter->drawEllipse(edge);
+        else
+            painter->drawRoundedRect(edge, 2.0, 2.0);
+        painter->restore();
+    }
+};
+
 class AppTheme : public QObject
 {
     Q_OBJECT
@@ -64,6 +97,7 @@ public:
                                                                       : Qt::ColorScheme::Unknown);
 #endif
         const Mode resolved = resolveMode(mode);
+        installEdgeStyle(app);
 
         // Force an explicit palette for the chosen mode. Without this the app
         // inherits the OS palette: under an OS dark theme, "Light" mode would
@@ -96,6 +130,24 @@ public:
 "QMenu { background-color: #ffffff; color: #202020; border: 1px solid #b0b0b0; }"
 "QMenu::item:selected { background-color: #4a7ab5; color: white; }"
         );
+    }
+
+    /// Once, before the palette (a new style resets it): Fusion gets visible
+    /// checkbox edges on dark windows. The style is read with no stylesheet
+    /// on, since a stylesheet wraps it and hides its name.
+    static void installEdgeStyle(QApplication *app)
+    {
+        static bool done = false;
+        if (done)
+            return;
+        done = true;
+        const QString sheet = app->styleSheet();
+        if (!sheet.isEmpty())
+            app->setStyleSheet(QString());
+        if (app->style()->name().compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0)
+            app->setStyle(new FusionEdgeStyle(QStyleFactory::create(QStringLiteral("fusion"))));
+        if (!sheet.isEmpty())
+            app->setStyleSheet(sheet);
     }
 
     /// Standard light palette (independent of the OS colour scheme).
