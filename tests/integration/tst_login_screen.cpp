@@ -84,6 +84,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 
@@ -1308,6 +1309,19 @@ private slots:
     // connects nothing until one is picked; each comes back as itself.
     void testAccountPicker()
     {
+        // Without an organisation QSettings neither reads nor writes on Windows and macOS.
+        const QString savedOrganisation = QCoreApplication::organizationName();
+        const QString savedApplication = QCoreApplication::applicationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("MaximumTrainerTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("LoginScreenTest"));
+        const auto restoreNames = qScopeGuard([&]() {
+            QSettings().remove(QStringLiteral("accounts"));
+            QSettings().remove(QStringLiteral("accountsSharedDataOwner"));
+            QSettings().remove(QStringLiteral("accountsCurrent"));
+            AccountProfiles::activate(QString());
+            QCoreApplication::setOrganizationName(savedOrganisation);
+            QCoreApplication::setApplicationName(savedApplication);
+        });
         QSettings settings;
         settings.remove(QStringLiteral("accounts"));
         settings.remove(QStringLiteral("accountsSharedDataOwner"));
