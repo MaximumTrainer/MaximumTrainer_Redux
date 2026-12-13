@@ -1316,6 +1316,10 @@ private slots:
         AccountProfiles::ensure(QStringLiteral("icu_i2"), QStringLiteral("i2"), QStringLiteral("Ben"));
         m_account->intervals_icu_access_token.clear();
         m_account->intervals_icu_athlete_id.clear();
+        QStringList ids;
+        for (const AccountProfiles::Profile &profile : AccountProfiles::all())
+            ids << profile.id;
+        QCOMPARE(ids.size(), 2);
 
         auto dlg = std::make_unique<DialogLogin>(nullptr, /*testMode=*/false);
         dlg->show();
