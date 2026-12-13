@@ -7,13 +7,15 @@
 
 class QScreen;
 
-/// Auto detect: the busiest scene drawn nonstop at each level, best first,
-/// until one holds the frame rate.
+/// Auto detect: the busiest scene drawn nonstop at each level, in fair weather
+/// then in the rain, best first, until one holds the frame rate in both.
 namespace GraphicsBenchmark {
 
 struct Run {
     GraphicsQuality::Level level = GraphicsQuality::Level::High;
-    double framesPerSecond = 0.0;
+    double framesPerSecond = 0.0;   // the slower of the two below
+    double fairFps = 0.0;
+    double rainFps = 0.0;            // the same scene in the rain: the wet road and its reflection
     double paintMs = 0.0;    // the cards over the view, on the CPU
     double recordMs = 0.0;   // the GPU frame recorded, on the CPU
     double sceneMs = 0.0;    // of which the riders, signs and banners built

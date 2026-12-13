@@ -26,6 +26,8 @@ constexpr double kRiderKg = 72.0;
 constexpr double kWatts = 216.0;
 constexpr int kLoadingLimitMs = 30000;
 constexpr int kWarmUpMs = 800;
+constexpr int kRainWarmUpMs = 400;
+constexpr double kRainShare = 2.0 / 3.0;
 
 QString levelName(GraphicsQuality::Level level)
 {
@@ -86,30 +88,39 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         while (!stopped && (view.courseLoading() || view.gpuFrames() == 0) && clock.elapsed() < kLoadingLimitMs)
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
         // Drawn nonstop: each frame asked for as soon as the last was shown.
-        double framesPerSecond = 0.0;
-        quint64 firstFrame = 0;
-        QElapsedTimer counting;
         QElapsedTimer step;
         step.start();
-        clock.restart();
-        while (!stopped && clock.elapsed() < kWarmUpMs + static_cast<qint64>(secondsEach * 1000.0)) {
-            if (!counting.isValid() && clock.elapsed() >= kWarmUpMs) {
-                counting.start();
-                firstFrame = view.gpuFrames();
+        auto framesPerSecondFor = [&](qint64 warmUpMs, double seconds) {
+            quint64 firstFrame = 0;
+            QElapsedTimer counting;
+            clock.restart();
+            while (!stopped && clock.elapsed() < warmUpMs + static_cast<qint64>(seconds * 1000.0)) {
+                if (!counting.isValid() && clock.elapsed() >= warmUpMs) {
+                    counting.start();
+                    firstFrame = view.gpuFrames();
+                }
+                const double stepSec = static_cast<double>(step.restart()) / 1000.0;
+                race.setYourPower(kWatts);
+                race.step(stepSec);
+                view.addRideTime(stepSec);
+                view.nextFrame();
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
             }
-            const double seconds = static_cast<double>(step.restart()) / 1000.0;
-            race.setYourPower(kWatts);
-            race.step(seconds);
-            view.addRideTime(seconds);
-            view.nextFrame();
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-        }
-        if (counting.isValid() && counting.elapsed() > 0)
-            framesPerSecond = static_cast<double>(view.gpuFrames() - firstFrame) * 1000.0 / static_cast<double>(counting.elapsed());
+            return counting.isValid() && counting.elapsed() > 0
+                ? static_cast<double>(view.gpuFrames() - firstFrame) * 1000.0 / static_cast<double>(counting.elapsed())
+                : 0.0;
+        };
+        view.setWeatherChoice(QStringLiteral("fair"));
+        const double fairFps = framesPerSecondFor(kWarmUpMs, secondsEach);
+        // Rain costs most on Low (5.8 to 8.6 ms a frame on the GPU on Alpe d'Huez):
+        // the same scene again, already loaded, for a shorter run.
+        view.setWeatherChoice(QStringLiteral("rain"));
+        const double rainFps = stopped ? 0.0 : framesPerSecondFor(kRainWarmUpMs, secondsEach * kRainShare);
         GraphicsQuality::setForcedLevel(std::nullopt);
         if (stopped)
             return std::nullopt;
-        Run run{level, framesPerSecond, view.recentPaintMs(), view.gpuRecordMs(), view.gpuSceneMs(), view.gpuDrawMs()};
+        Run run{level, std::min(fairFps, rainFps), fairFps, rainFps,
+                view.recentPaintMs(), view.gpuRecordMs(), view.gpuSceneMs(), view.gpuDrawMs()};
         return run;
     };
     constexpr std::array kLevels{GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low};
@@ -140,9 +151,10 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
     QVector<QPair<GraphicsQuality::Level, double>> rates;
     for (const Run &run : std::as_const(result.runs)) {
         rates.append({run.level, run.framesPerSecond});
-        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (cards %3 ms, scene %4 ms on the processor, riders %5 ms of it, "
-                                            "%6 ms on the graphics card), target %7 fps")
-                                 .arg(GraphicsQuality::key(run.level)).arg(run.framesPerSecond, 0, 'f', 1).arg(run.paintMs, 0, 'f', 1)
+        qInfo().noquote() << QStringLiteral("Graphics check: %1 %2 fps (fair %3, rain %4; cards %5 ms, scene %6 ms on the processor, "
+                                            "riders %7 ms of it, %8 ms on the graphics card), target %9 fps")
+                                 .arg(GraphicsQuality::key(run.level)).arg(run.framesPerSecond, 0, 'f', 1)
+                                 .arg(run.fairFps, 0, 'f', 1).arg(run.rainFps, 0, 'f', 1).arg(run.paintMs, 0, 'f', 1)
                                  .arg(run.recordMs, 0, 'f', 1).arg(run.sceneMs, 0, 'f', 1).arg(run.drawMs, 0, 'f', 1)
                                  .arg(result.targetFps, 0, 'f', 0);
     }
