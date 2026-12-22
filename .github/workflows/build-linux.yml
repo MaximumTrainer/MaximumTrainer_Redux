@@ -130,7 +130,7 @@ jobs:
           build-essential
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+      uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
       with:
         key: linux-jammy-qt${{ env.QT_VERSION }}
         max-size: 400M
@@ -287,7 +287,7 @@ jobs:
         sudo apt-get install -y libssl-dev ninja-build
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+      uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
       with:
         key: linux-unit-qt${{ env.QT_VERSION }}
         max-size: 400M
