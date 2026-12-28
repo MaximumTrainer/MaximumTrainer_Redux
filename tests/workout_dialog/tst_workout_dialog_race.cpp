@@ -1041,6 +1041,18 @@ private slots:
         QCOMPARE(RaceView::standingsPlaces(12, 11, rows).constLast(), 11);
     }
 
+    void standings_threeDigitPlacesClearTheName()
+    {
+        QFont rowFont;
+        rowFont.setPointSizeF(rowFont.pointSizeF() * 1.15);
+        QFont yourFont = rowFont;
+        yourFont.setBold(true);
+        const double offset = RaceView::standingsNameOffsetPx(rowFont, 152);
+        for (const int place : {100, 128, 152})
+            QVERIFY(8.0 + QFontMetricsF(yourFont).horizontalAdvance(QString::number(place)) + 4.0 <= offset);
+        QVERIFY(RaceView::standingsNameOffsetPx(rowFont, 52) <= offset);
+    }
+
     void standings_dontFlickerInABunch()
     {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));
