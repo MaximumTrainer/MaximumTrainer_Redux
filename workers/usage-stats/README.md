@@ -1,0 +1,35 @@
+# Usage counts
+
+Daily totals of the features MaximumTrainer's users use, to decide what to work on or remove, and a
+dashboard to read them. Cloudflare Worker + one SQLite Durable Object (Free plan).
+
+**Dashboard:** <https://mt-usage-stats.intervals-login.workers.dev/> - asks for the key (the
+`USAGE_DASHBOARD_KEY` repository secret). To set or change it: `gh secret set USAGE_DASHBOARD_KEY`, then
+run the *Deploy usage-stats Worker* workflow.
+
+## What is stored
+
+One table: day, event, system (`windows`, `mac`, `linux`, `web`), count. No identifier, IP address,
+account, workout name or time of day, and Worker logs are off. "People per day" works without an
+identifier because each install sends `app_open` and the page events at most once a day.
+
+- **Completed** rides: `workout_graph`, `workout_course`, `course_ride` (course without a workout) and
+  `free_ride` (counted when saved). A ride cut short and saved is `ride_ended_early`; one thrown away or
+  only opened is not counted. Rides on simulated sensors are only `ride_simulated`.
+- Only CI builds count, only after sign-in, and only once the rider has seen the notice. Settings >
+  General > *Send anonymous usage counts* turns it off.
+
+## Adding an event
+
+Add it to `src/app/usage_stats.h`, to `EVENTS` in `worker.js` (a test checks they agree) and to `NAMES`
+in `dashboard.html`.
+
+## Local copy
+
+```bash
+cd workers/usage-stats
+echo 'DASHBOARD_KEY=testkey' > .dev.vars
+npx wrangler@4 dev --port 8788
+node test/usage.smoke.mjs http://127.0.0.1:8788 testkey
+MT_USAGE_URL=http://127.0.0.1:8788/count ./build/release/MaximumTrainer    # from the repo root
+```

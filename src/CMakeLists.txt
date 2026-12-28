@@ -25,7 +25,7 @@ endforeach()
 
 target_sources(mt_core PRIVATE
     # app
-    app/logger.cpp app/account_profiles.cpp app/config_bootstrap.cpp app/startup_trace.cpp app/stallwatchdog.cpp app/webengine_safe_mode.cpp
+    app/logger.cpp app/usage_stats.cpp app/account_profiles.cpp app/config_bootstrap.cpp app/startup_trace.cpp app/stallwatchdog.cpp app/webengine_safe_mode.cpp
     app/util.cpp app/keepawake.cpp app/updatenotifier.cpp app/globalvars.cpp app/simplecrypt.cpp app/networkmonitor.cpp
     app/qtmediaplayer.h
     # fitness
@@ -73,7 +73,7 @@ target_sources(mt_core PRIVATE
     ui/components/delegaterowhover.cpp
     ui/components/shapefactory.cpp ui/components/infowidget.cpp
     ui/components/bottombar.cpp ui/components/topmenuworkout.cpp ui/components/balancewidget.cpp
-    ui/components/postworkoutpanel.cpp ui/components/stravarelink.cpp ui/components/achievementtoast.cpp ui/components/metriccard.cpp ui/components/trendchart.cpp ui/components/sensorstatusstrip.cpp
+    ui/components/postworkoutpanel.cpp ui/components/stravarelink.cpp ui/components/usagenotice.cpp ui/components/achievementtoast.cpp ui/components/metriccard.cpp ui/components/trendchart.cpp ui/components/sensorstatusstrip.cpp
     ui/components/idlecursor.cpp ui/components/sidebaricons.cpp ui/components/clickablelabel.cpp ui/components/fancytab.cpp ui/components/fancytabbar.cpp
     ui/components/stylehelper.cpp ui/components/faderlabel.cpp
     ui/components/tableviewhover.cpp ui/components/clock.cpp

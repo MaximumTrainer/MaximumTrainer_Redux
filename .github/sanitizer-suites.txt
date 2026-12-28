@@ -19,3 +19,4 @@ btle/btle_tests
 integration/btle_api_tests
 integration/workout_parsing_tests
 integration/workout_creator_tests
+usage_stats/usage_stats_tests

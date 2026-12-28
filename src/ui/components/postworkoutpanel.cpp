@@ -30,6 +30,7 @@
 #include "weeklysummary.h"
 #include "intervalsicuftpsync.h"
 #include "setting_keys.h"
+#include "usage_stats.h"
 #include "intervalsicuservice.h"
 #include "logger.h"
 #include "strava_service.h"
@@ -882,6 +883,7 @@ void PostWorkoutPanel::slotPostStravaUploadDone()
         return;
     }
 
+    UsageStats::note(UsageStats::Each::UploadStrava);
     setStravaPostStatus(tr("Uploading to Strava…"), false);
     timerPostStravaStatus = new QTimer(this);
     connect(timerPostStravaStatus, &QTimer::timeout, this, &PostWorkoutPanel::slotPostStravaCheckStatus);
@@ -1004,6 +1006,8 @@ void PostWorkoutPanel::slotPostIntervalsIcuUploadDone()
         return;
     }
 
+    UsageStats::note(UsageStats::Each::UploadIntervals);
+
     // HTTP 201 returns the created activity object; deep-link to it like the
     // Strava panel does (link colour ≈ the intervals.icu logo red).
     const QJsonObject activity = QJsonDocument::fromJson(reply->readAll()).object();
@@ -1063,6 +1067,8 @@ void PostWorkoutPanel::uploadToConcept2()
                 const bool done = outcome == Concept2Uploader::Outcome::Uploaded
                                   || outcome == Concept2Uploader::Outcome::AlreadyUploaded;
                 QString text = message;
+                if (outcome == Concept2Uploader::Outcome::Uploaded)
+                    UsageStats::note(UsageStats::Each::UploadConcept2);
                 if (done)
                     text += QStringLiteral(" <a href=\"https://%1/log\">%2</a>").arg(Concept2::host(), tr("Open your Logbook"));
                 label->setText(text);

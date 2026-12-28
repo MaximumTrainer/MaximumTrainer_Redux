@@ -120,3 +120,26 @@ jobs:
     if: needs.check_group_relay.outputs.healthy == 'false'
     uses: ./.github/workflows/deploy-group-relay.yml
     secrets: inherit
+
+  check_usage_stats:
+    name: Probe usage counts
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outputs.healthy }}
+    steps:
+      - id: probe
+        run: |
+          URL="https://mt-usage-stats.intervals-login.workers.dev"
+          BODY=$(curl -s --compressed -m 25 "$URL/health" || true)
+          echo "Response: $BODY"
+          case "$BODY" in
+            *'"ok":true'*) echo "healthy=true"  >> "$GITHUB_OUTPUT"; echo "Usage counts healthy" ;;
+            *)             echo "healthy=false" >> "$GITHUB_OUTPUT"; echo "Usage counts DOWN - will redeploy" ;;
+          esac
+
+  heal_usage_stats:
+    name: Redeploy usage counts
+    needs: check_usage_stats
+    if: needs.check_usage_stats.outputs.healthy == 'false'
+    uses: ./.github/workflows/deploy-usage-stats.yml
+    secrets: inherit

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MaximumTrainer usage</title>
+<style>
+:root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.1);
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.1);
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:24px 16px 48px; }
+h1 { font-size:20px; margin:0 0 16px; } h2 { font-size:15px; margin:0; }
+.sub { color:var(--ink2); margin:2px 0 12px; font-size:13px; }
+.filters { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+select, input, button { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--axis); border-radius:6px; padding:6px 10px; }
+button { cursor:pointer; }
+.card { background:var(--surface); border:1px solid var(--ring); border-radius:10px; padding:16px; min-width:0; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:12px; }
+.tile span { color:var(--ink2); font-size:13px; } .tile strong { display:block; font-size:28px; font-weight:600; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); gap:12px; }
+.legend { display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink2); font-size:13px; margin-bottom:8px; }
+.legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; }
+svg { display:block; width:100%; height:auto; overflow:visible; } svg text { fill:var(--ink2); font-size:11px; font-variant-numeric:tabular-nums; }
+.hit { fill:transparent; } .hit:hover, .hit:focus { fill:var(--ink); fill-opacity:.06; outline:none; }
+.bar { display:grid; grid-template-columns:170px 1fr 52px; align-items:center; gap:10px; width:100%; padding:4px 6px; border:0; background:none; text-align:left; border-radius:6px; }
+.bar:hover, .bar:focus-visible, .bar[aria-pressed=true] { background:var(--grid); outline:none; }
+.bar div { height:12px; } .bar i { display:block; height:100%; background:var(--s1); border-radius:0 4px 4px 0; }
+.bar b { font-weight:500; font-variant-numeric:tabular-nums; text-align:right; }
+details { margin-top:12px; color:var(--ink2); } .scroll { max-height:260px; overflow:auto; }
+table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; } th,td { text-align:right; padding:3px 8px; border-bottom:1px solid var(--grid); } th:first-child,td:first-child { text-align:left; }
+#tip { position:fixed; pointer-events:none; background:var(--surface); border:1px solid var(--axis); border-radius:8px; padding:8px 10px; box-shadow:0 4px 14px rgba(0,0,0,.15); font-size:13px; z-index:9; }
+#tip i { display:inline-block; width:12px; height:3px; margin-right:6px; vertical-align:middle; } #tip b { margin-right:6px; }
+.busy { opacity:.5; } [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MaximumTrainer usage</h1>
+  <form id="login" class="card" hidden>
+    <p id="loginText">Enter the dashboard key.</p>
+    <input id="key" type="password" autocomplete="current-password" aria-label="Dashboard key"> <button>Open</button>
+  </form>
+  <div id="board" hidden>
+    <div class="filters">
+      <select id="days" aria-label="Period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select>
+      <select id="system" aria-label="Version"><option value="">Every version</option><option value="desktop">Desktop only</option><option value="web">Web only</option><option value="windows">Windows</option><option value="mac">macOS</option><option value="linux">Linux</option></select>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="grid" id="charts"></div>
+  </div>
+  <div id="tip" role="status" hidden></div>
+</main>
+<script>
+'use strict';
+const NAMES = {
+  app_open: 'Opened the app', page_courses: 'Courses page', page_calendar: 'Calendar page', page_stats: 'Stats page',
+  page_achievements: 'Achievements page', page_devices: 'Devices page', page_settings: 'Settings page',
+  workout_editor: 'Workout editor', workout_import: 'Workout import',
+  workout_graph: 'Workout with graph', workout_course: 'Workout on a course', course_ride: 'Course, no workout', free_ride: 'Free ride',
+  ride_ended_early: 'Ended early, saved', ride_simulated: 'Simulated ride',
+  ride_rowing: 'Rowing', ride_group: 'Group workout', ride_test: 'FTP / CP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
+  ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio',
+  upload_strava: 'Strava upload', upload_intervals: 'Intervals.icu upload', upload_concept2: 'Concept2 upload',
+};
+const RIDES = ['workout_graph', 'workout_course', 'course_ride', 'free_ride'];
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+const svg = (tag, attributes) => { const node = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const name in attributes) node.setAttribute(name, attributes[name]); return node; };
+const number = (value) => value.toLocaleString('en', { maximumFractionDigits: value < 10 ? 1 : 0 });
+const percent = (part, whole) => (whole ? `${Math.round(100 * part / whole)}%` : '–');
+const dayName = (day) => new Date(`${day}T00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+let data = null;
+let picked = 'ride_rowing';
+
+const storedKey = () => { try { return localStorage.getItem('usageKey') || ''; } catch { return ''; } };
+const storeKey = (key) => { try { localStorage.setItem('usageKey', key); } catch { /* private window */ } };
+let key = storedKey();
+
+async function load() {
+  $('board').classList.add('busy');
+  let answer = {};
+  let status = 0;
+  try {
+    const response = await fetch(`stats?days=${$('days').value}`, { headers: { Authorization: `Bearer ${key}` } });
+    status = response.status;
+    answer = await response.json();
+  } catch { /* told below */ }
+  $('board').classList.remove('busy');
+  const open = status === 200;
+  $('login').hidden = open;
+  $('board').hidden = !open;
+  if (!open) {
+    $('loginText').textContent = status === 503 ? 'No dashboard key is set on the server yet (repository secret USAGE_DASHBOARD_KEY).'
+      : status === 401 ? (key ? 'That key is not right.' : 'Enter the dashboard key.') : 'The server did not answer. Try again.';
+    return;
+  }
+  storeKey(key);
+  data = answer;
+  draw();
+}
+
+function daysShown() {
+  const days = [];
+  for (let at = Date.parse(data.from); at <= Date.parse(data.to); at += 86400000) days.push(new Date(at).toISOString().slice(0, 10));
+  return days;
+}
+
+function draw() {
+  const system = $('system').value;
+  const rows = data.rows.filter((row) => !system || (system === 'desktop' ? row.os !== 'web' : row.os === system));
+  const days = daysShown();
+  const total = (event) => rows.reduce((sum, row) => sum + (row.event === event ? row.count : 0), 0);
+  const perDay = (test) => { const byDay = Object.fromEntries(days.map((day) => [day, 0])); for (const row of rows) if (test(row) && row.day in byDay) byDay[row.day] += row.count; return days.map((day) => byDay[day]); };
+
+  const people = total('app_open');
+  const completed = RIDES.reduce((sum, event) => sum + total(event), 0);
+  const rides = completed + total('ride_ended_early');
+  const web = rows.reduce((sum, row) => sum + (row.event === 'app_open' && row.os === 'web' ? row.count : 0), 0);
+  const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));
+  $('tiles').replaceChildren(
+    tile('People per day, average', number(people / days.length)),
+    tile('Rides completed', number(completed)),
+    tile('Of those, on a course', percent(total('workout_course') + total('course_ride'), completed)),
+    tile('People on the web version', percent(web, people)),
+    tile('Simulated rides, not counted', number(total('ride_simulated'))));
+
+  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import)/.test(event));
+  const extras = data.events.filter((event) => /^(ride_|upload_)/.test(event) && event !== 'ride_simulated');
+  $('charts').replaceChildren(
+    columns('People per day', 'Installs that opened the app that day', days, [
+      { name: 'Desktop', colour: '--s1', values: perDay((row) => row.event === 'app_open' && row.os !== 'web') },
+      { name: 'Web', colour: '--s2', values: perDay((row) => row.event === 'app_open' && row.os === 'web') }]),
+    columns('Rides completed per day', 'Finished, not just opened. A free ride counts when it is saved.', days, RIDES.map((event, index) => (
+      { name: NAMES[event], colour: `--s${index + 1}`, values: perDay((row) => row.event === event) }))),
+    bars('Pages and tools', 'Share of each day’s people who used it. Click one to see it over time.', pages, total, people),
+    bars('Rides and uploads', 'Share of all rides, ended early included. Click one to see it over time.', extras, total, rides),
+    columns(`${NAMES[picked] || picked} per day`, 'The feature picked above', days, [{ name: NAMES[picked] || picked, colour: '--s1', values: perDay((row) => row.event === picked) }]));
+}
+
+function table(head, body) {
+  const row = (cells, tag) => el('tr', {}, ...cells.map((cell) => el(tag, { textContent: cell })));
+  return el('details', {}, el('summary', { textContent: 'Show as a table' }),
+    el('div', { className: 'scroll' }, el('table', {}, row(head, 'th'), ...body.map((cells) => row(cells, 'td')))));
+}
+
+function columns(title, subtitle, days, series) {
+  const card = el('section', { className: 'card' }, el('h2', { textContent: title }), el('p', { className: 'sub', textContent: subtitle }));
+  if (series.length > 1)
+    card.append(el('div', { className: 'legend' }, ...series.map((one) => { const swatch = el('i'); swatch.style.background = `var(${one.colour})`; return el('span', {}, swatch, one.name); })));
+  const width = 520, height = 220, left = 34, bottom = 22, top = 8;
+  const totals = days.map((_, at) => series.reduce((sum, one) => sum + one.values[at], 0));
+  const most = Math.max(4, ...totals);
+  const power = 10 ** Math.floor(Math.log10(most / 4));
+  const step = Math.max(1, [1, 2, 5, 10].map((times) => times * power).find((size) => size * 4 >= most));
+  const y = (value) => height - bottom - (height - bottom - top) * value / (step * 4);
+  const band = (width - left) / days.length;
+  const thick = Math.max(1, Math.min(24, band - 2));
+  const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': title });
+  for (let tick = 0; tick <= 4; ++tick) {
+    chart.append(svg('line', { x1: left, x2: width, y1: y(tick * step), y2: y(tick * step), stroke: tick ? 'var(--grid)' : 'var(--axis)' }));
+    const label = svg('text', { x: left - 6, y: y(tick * step) + 4, 'text-anchor': 'end' });
+    label.textContent = number(tick * step);
+    chart.append(label);
+  }
+  const every = Math.ceil(days.length / 6);
+  days.forEach((day, at) => {
+    const x = left + band * at + (band - thick) / 2;
+    let base = 0;
+    const topmost = series.findLastIndex((one) => one.values[at] > 0);
+    series.forEach((one, index) => {
+      const value = one.values[at];
+      if (!value) return;
+      const from = y(base) - (base ? 2 : 0);
+      const to = Math.min(y(base + value), from - 1);
+      const round = index === topmost ? Math.min(4, thick / 2, from - to) : 0;
+      chart.append(svg('path', { fill: `var(${one.colour})`, d: `M${x},${from}V${to + round}Q${x},${to} ${x + round},${to}H${x + thick - round}Q${x + thick},${to} ${x + thick},${to + round}V${from}Z` }));
+      base += value;
+    });
+    if (at % every === 0) {
+      const label = svg('text', { x: left + band * (at + 0.5), y: height - 6, 'text-anchor': 'middle' });
+      label.textContent = dayName(day);
+      chart.append(label);
+    }
+    const hit = svg('rect', { class: 'hit', x: left + band * at, y: top, width: band, height: height - bottom - top, tabindex: 0,
+      'aria-label': `${dayName(day)}: ${series.map((one) => `${one.name} ${one.values[at]}`).join(', ')}` });
+    const show = () => tip(hit, dayName(day), series.map((one) => [one.values[at], one.name, one.colour]));
+    hit.addEventListener('pointerenter', show); hit.addEventListener('focus', show);
+    hit.addEventListener('pointerleave', hideTip); hit.addEventListener('blur', hideTip);
+    chart.append(hit);
+  });
+  card.append(chart, table(['Day', ...series.map((one) => one.name)], days.map((day, at) => [day, ...series.map((one) => one.values[at])]).reverse()));
+  return card;
+}
+
+function bars(title, subtitle, events, total, whole) {
+  const card = el('section', { className: 'card' }, el('h2', { textContent: title }), el('p', { className: 'sub', textContent: subtitle }));
+  const ranked = events.map((event) => ({ event, count: total(event) })).sort((a, b) => b.count - a.count);
+  for (const { event, count } of ranked) {
+    const fill = el('i');
+    fill.style.width = `${whole ? Math.min(100, 100 * count / whole) : 0}%`;
+    const row = el('button', { className: 'bar', type: 'button' }, el('span', { textContent: NAMES[event] || event }), el('div', {}, fill), el('b', { textContent: percent(count, whole) }));
+    row.setAttribute('aria-pressed', event === picked);
+    const show = () => tip(row, NAMES[event] || event, [[count, 'times', '--s1']]);
+    row.addEventListener('pointerenter', show); row.addEventListener('focus', show);
+    row.addEventListener('pointerleave', hideTip); row.addEventListener('blur', hideTip);
+    row.addEventListener('click', () => { picked = event; hideTip(); draw(); });
+    card.append(row);
+  }
+  card.append(table(['Feature', 'Times', 'Share'], ranked.map(({ event, count }) => [NAMES[event] || event, count, percent(count, whole)])));
+  return card;
+}
+
+function tip(target, title, lines) {
+  const box = $('tip');
+  box.replaceChildren(el('div', { textContent: title }), ...lines.map(([value, name, colour]) => {
+    const line = el('i'); line.style.background = `var(${colour})`;
+    return el('div', {}, line, el('b', { textContent: number(value) }), name);
+  }));
+  box.hidden = false;
+  const at = target.getBoundingClientRect();
+  box.style.left = `${Math.max(8, Math.min(at.left + at.width / 2 - box.offsetWidth / 2, innerWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${at.top - box.offsetHeight - 6 < 8 ? at.bottom + 6 : at.top - box.offsetHeight - 6}px`;
+}
+function hideTip() { $('tip').hidden = true; }
+
+$('login').addEventListener('submit', (event) => { event.preventDefault(); key = $('key').value.trim(); load(); });
+$('days').addEventListener('change', load);
+$('system').addEventListener('change', draw);
+load();
+</script>
+</body>
+</html>

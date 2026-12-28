@@ -29,7 +29,11 @@ endfunction()
 # whole app instead of the one file that reads it. file(CONFIGURE) only
 # rewrites the header when the version actually changes.
 function(mt_write_app_version_header output_dir)
+    # Built by CI for release: counts usage (src/app/usage_stats.h).
+    if(NOT "$ENV{GIT_TAG}" STREQUAL "")
+        set(MT_RELEASE_DEFINE "#define APP_RELEASE_BUILD 1")
+    endif()
     file(CONFIGURE OUTPUT "${output_dir}/app_version.h"
-        CONTENT "#pragma once\n#define APP_VERSION \"@MT_GIT_VERSION@\"\n"
+        CONTENT "#pragma once\n#define APP_VERSION \"@MT_GIT_VERSION@\"\n@MT_RELEASE_DEFINE@\n"
         @ONLY)
 endfunction()

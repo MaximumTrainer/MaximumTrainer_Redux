@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "stravarelink.h"
+#include "usage_stats.h"
 
 #include <QDebug>
 #include <QMessageBox>
@@ -786,6 +787,8 @@ int main(int argc, char *argv[]) {
             mainWindow->startDevices();
             if (auto *account = qApp->property("Account").value<Account *>())
                 StravaRelink::showOnceAtStartup(mainWindow, *account);
+            UsageStats::start(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), UsageStats::countUrl());
+            UsageStats::showNoticeOnce(mainWindow);
             loginDlg->deleteLater();
         });
         QObject::connect(loginDlg, &QDialog::rejected, loginDlg, [loginDlg]() {

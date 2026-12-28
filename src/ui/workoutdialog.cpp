@@ -457,6 +457,7 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     connect(achievementManager, &ManagerAchievement::achievementCompleted, this, &WorkoutDialog::achievementReceived);
     // Video
     connect(this, &WorkoutDialog::playPlayer, ui->widgetVideo, &QtMediaPlayer::resume);
+    connect(ui->widgetVideo, &QtMediaPlayer::playing, this, [this]() { m_used.videoFile = true; });
     connect(this, &WorkoutDialog::pausePlayer, ui->widgetVideo, &QtMediaPlayer::pause);
 
 
@@ -549,6 +550,7 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     connect(dconfig, &DialogConfig::signal_volumeRadioChanged, radioPlayer, &QtMediaPlayer::changeVolume);
     connect(dconfig, &DialogConfig::signal_stopPlayingRadio, radioPlayer, &QtMediaPlayer::stop);
 
+    connect(radioPlayer, &QtMediaPlayer::playing, this, [this]() { m_used.radio = true; });
     connect(radioPlayer, &QtMediaPlayer::playing, dconfig, &DialogConfig::radioStartedPlaying);
     connect(radioPlayer, &QtMediaPlayer::paused, dconfig, &DialogConfig::radioStoppedPlaying);
     connect(radioPlayer, &QtMediaPlayer::stopped, dconfig, &DialogConfig::radioStoppedPlaying);
@@ -1403,6 +1405,7 @@ void WorkoutDialog::workoutOver() {
     achievementManager->workoutCompleted(workout);
     if (m_groupRide)
         achievementManager->recordEvent(AchievementCatalog::Events::GroupRide);
+    countRide(true);
 
 
     keepRecordingPastTheFinish();
@@ -1412,6 +1415,22 @@ void WorkoutDialog::workoutOver() {
     showTestResult();
 
 
+}
+
+
+void WorkoutDialog::countRide(bool completed) const
+{
+    UsageStats::Ride ride = m_used;
+    ride.completed = completed;
+    ride.simulated = m_simulatedDataNotice;
+    ride.course = isCourseRide();
+    ride.workoutOnCourse = m_workoutOnCourse;
+    ride.freeRide = workout.getWorkoutNameEnum() == Workout::OPEN_RIDE;
+    ride.rowing = account->rowing_mode;
+    ride.group = m_groupRide != nullptr;
+    ride.test = isTestWorkout;
+    ride.videoWeb = account->display_video == 1 && !m_raceView;
+    UsageStats::noteRide(ride);
 }
 
 
@@ -1432,6 +1451,7 @@ void WorkoutDialog::endRideEarly() {
     if (m_raceView)
         m_raceView->setMessage(QString());
     achievementManager->finishLiveRide();
+    countRide(false);
 
     const int intervalPausedTime_msec = totalTimePausedWorkout_msec - lastIntervalTotalTimePausedWorkout_msec;
     changeIntervalsDataWorkout(lastIntervalEndTime_msec, timeElapsed_sec, intervalPausedTime_msec, true, false);
@@ -2247,8 +2267,8 @@ void WorkoutDialog::useZwiftClickManager(ZwiftClickManager *manager)
 void WorkoutDialog::connectZwiftClick()
 {
 #ifndef Q_OS_WASM
-    connect(m_clickManager, &ZwiftClickManager::shiftUp,   this, [this]{ shiftGear(+1); });
-    connect(m_clickManager, &ZwiftClickManager::shiftDown, this, [this]{ shiftGear(-1); });
+    connect(m_clickManager, &ZwiftClickManager::shiftUp,   this, [this]{ m_used.zwiftClick = true; shiftGear(+1); });
+    connect(m_clickManager, &ZwiftClickManager::shiftDown, this, [this]{ m_used.zwiftClick = true; shiftGear(-1); });
     connect(m_clickManager, &ZwiftClickManager::radioNext, this, &WorkoutDialog::F8next);
     connect(m_clickManager, &ZwiftClickManager::radioPrev, this, &WorkoutDialog::F6previous);
     connect(m_clickManager, &ZwiftClickManager::startPauseWorkout,
@@ -2277,6 +2297,7 @@ void WorkoutDialog::shiftGear(int delta) {
     if (!gearsDriveNow())
         return;
     const int g = qBound(1, m_virtualGear + delta, kVirtualGearCount);
+    m_used.gears = true;
     if (g == m_virtualGear)
         return;
     m_virtualGear = g;

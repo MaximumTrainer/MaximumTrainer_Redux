@@ -233,6 +233,17 @@ inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses
 
+/// The anonymous usage counts (usage_stats.h), one set per computer.
+namespace Usage {
+inline constexpr SettingKey<bool> Enabled     {"usage/enabled",      true};
+/// The rider has seen what is counted; nothing is sent before.
+inline constexpr SettingKey<bool> NoticeShown {"usage/notice_shown", false};
+/// Not sent yet: "yyyy-MM-dd event".
+inline const SettingKey<QStringList> Queue      {"usage/queue",       QStringList()};
+/// The day, then the once-a-day events counted that day.
+inline const SettingKey<QStringList> NotedToday {"usage/noted_today", QStringList()};
+} // namespace Usage
+
 namespace Legacy {
 /// Strava token expiry was also written under displayPrefs/ (and only read from
 /// there); read as a fallback so the value survives the move to account/.
