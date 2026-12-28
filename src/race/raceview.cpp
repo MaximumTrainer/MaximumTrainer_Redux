@@ -50,6 +50,7 @@ const QColor kControlGlyph(0xf0, 0xf0, 0xf0);
 const QColor kControlInk(0x1d, 0x1d, 0x1d);
 
 constexpr double kStandingsWidth = 250.0;
+constexpr double kStandingsPlaceLeftPx = 8.0;
 constexpr double kRowHeight = 30.0;
 constexpr double kGapRowHeight = 20.0;   // a "..." row standing for riders left out
 constexpr double kNowCardWidth = 600.0;
@@ -1752,6 +1753,16 @@ QVector<int> RaceView::standingsPlaces(int riders, int yourPlace, int rowsThatFi
     return places;
 }
 
+double RaceView::standingsNameOffsetPx(const QFont &rowFont, int riders)
+{
+    constexpr double kTwoDigitOffsetPx = 32.0;
+    constexpr double kSpacePx = 8.0;
+    QFont yourFont = rowFont;
+    yourFont.setBold(true);   // the widest: your own row
+    const QString widestPlace(QString::number(riders).size(), QLatin1Char('0'));
+    return std::max(kTwoDigitOffsetPx, kStandingsPlaceLeftPx + QFontMetricsF(yourFont).horizontalAdvance(widestPlace) + kSpacePx);
+}
+
 QRectF RaceView::standingsRect(const QRectF &mapArea) const
 {
     // Rows floating over the road on the right, under the window buttons.
@@ -1852,11 +1863,12 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
         constexpr double kWkgWidth = 62.0;
         const QRectF gapCell(row.right() - 8 - kGapWidth, row.top(), kGapWidth, row.height());
         const QRectF wkgCell(gapCell.left() - 6 - kWkgWidth, row.top(), kWkgWidth, row.height());
-        const QRectF nameCell(row.left() + 32, row.top(), wkgCell.left() - 16 - (row.left() + 32), row.height());
+        const double nameLeft = row.left() + standingsNameOffsetPx(rowFont, static_cast<int>(order.size()));
+        const QRectF nameCell(nameLeft, row.top(), wkgCell.left() - 16 - nameLeft, row.height());
 
         painter.setFont(rowFont);
         painter.setPen(text);
-        painter.drawText(row.adjusted(8, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, QString::number(place + 1));
+        painter.drawText(row.adjusted(kStandingsPlaceLeftPx, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, QString::number(place + 1));
         const QString name = rider.isYou ? tr("You") : rider.name;
         const QString shown = QFontMetrics(rowFont).elidedText(name, Qt::ElideRight, static_cast<int>(nameCell.width()));
         painter.drawText(nameCell, Qt::AlignVCenter | Qt::AlignLeft, shown);
