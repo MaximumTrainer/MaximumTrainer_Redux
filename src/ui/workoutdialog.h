@@ -5,6 +5,7 @@
 
 #include "courseridesummary.h"
 #include "racebot.h"
+#include "usage_stats.h"
 #include <QElapsedTimer>
 #include <memory>
 #include <QTime>
@@ -332,6 +333,9 @@ private:
     void startWorkout();
     void workoutOver();
     void endRideEarly();
+    /// The finished or saved ride, for the usage counts.
+    void countRide(bool completed) const;
+    UsageStats::Ride m_used;   // the features used so far
     void moveToNextInterval();
 
     void targetPowerChanged_f(double percentageTarget, int range);

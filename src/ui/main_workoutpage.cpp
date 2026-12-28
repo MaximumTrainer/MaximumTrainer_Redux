@@ -142,6 +142,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
         m_matchCount = new QLabel(this);
         m_matchCount->setObjectName(QStringLiteral("label_filter_matches"));
         m_matchCount->setEnabled(false);
+        m_matchCount->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         row->addWidget(m_matchCount);
         row->addWidget(ui->pushButton_filter_clear);
         row->addWidget(ui->label_planGuide);
@@ -580,6 +581,9 @@ void Main_WorkoutPage::updateFilterState()
     if (m_matchCount) {
         const QString count = shown == 1 ? tr("1 workout") : tr("%1 workouts").arg(shown);
         m_matchCount->setText(filtered ? tr("%1 found").arg(count) : count);
+        // As wide as the longest count can be, so the row doesn't shift as it changes.
+        const QString widest = tr("%1 found").arg(tr("%1 workouts").arg(9999));
+        m_matchCount->setMinimumWidth(m_matchCount->fontMetrics().horizontalAdvance(widest));
     }
     ui->pushButton_filter_clear->setEnabled(filtered);
     if (!m_noMatch) {

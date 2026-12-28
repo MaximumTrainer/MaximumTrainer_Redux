@@ -197,6 +197,7 @@ MaximumTrainer has a multi-tier test suite covering BLE parsing, service APIs, U
 | Course race tests | `tests/race/` | Bundled courses, lap wrapping, grades and next climb, speed from power/weight/grade, drafting, bots, standings; a 3 W/kg rider can stay with the 3 W/kg pace bots |
 | Group workout tests | `tests/group/` | Room-code parsing, message encode/decode, clock-offset estimate, rider-row states, group-ride start and telemetry; live relay test when `GROUP_RELAY_URL` is set |
 | Workout logic tests | `tests/workout/` | Per-second sensor averaging per rider, MAP ramp-test failure rules and result formula |
+| Usage count tests | `tests/usage_stats/` | Once-a-day events, nothing sent before the notice or when turned off, failed sends kept, ride kinds, the worker knowing every event |
 | Achievement tests | `tests/achievements/` | Achievement list (unique keys, categories), history stats (totals, streaks, 7-day windows, time of day), unlock rules, live peak-effort tracker (sprints, FTP efforts, cadence) and local storage |
 | Login screen tests | `tests/integration/` | OAuth dialog state, offline login path, Intervals.icu OAuth URL generation, the account picker |
 | Accounts tests | `tests/accounts/` | Each account's own settings, achievements, sign-ins and folders; the account from before keeping its data; a new sign-in landing in its account |
@@ -236,6 +237,13 @@ LD_LIBRARY_PATH=/tmp/qwt6/lib ./build/release/MaximumTrainer --group-sim 20 30  
 
 `--group-sim 19 600 --join XXXX --relay <url>` adds 19 simulated riders to a
 room hosted in the app, to check the riders column with a full room.
+
+### Usage counts
+
+Released builds send anonymous daily totals of the features used to a Cloudflare Worker
+(`workers/usage-stats/`, deployed by `deploy-usage-stats.yml`; what is stored, the dashboard and how to
+add an event are in [its README](workers/usage-stats/README.md)). Your own builds send nothing unless
+`MT_USAGE_URL` points them at a worker.
 
 ## Log Files
 

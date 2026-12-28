@@ -47,6 +47,8 @@ public:
     static constexpr int kMostStandingsRows = kStandingsHead + 2 * kStandingsAround + 1 + 2;
     // The places shown, from 0; -1 then a count stands for a "... n more" row.
     static QVector<int> standingsPlaces(int riders, int yourPlace, int rowsThatFit);
+    /// From a row's left edge to its name: past the widest place number of a field of \a riders.
+    static double standingsNameOffsetPx(const QFont &rowFont, int riders);
     ~RaceView() override;
     /// While the course's 3D world is being built: how far it is, over the road view.
     void setCourseLoading(bool loading);

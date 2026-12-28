@@ -130,7 +130,7 @@ jobs:
           build-essential
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+      uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
       with:
         key: linux-jammy-qt${{ env.QT_VERSION }}
         max-size: 400M
@@ -287,7 +287,7 @@ jobs:
         sudo apt-get install -y libssl-dev ninja-build
 
     - name: Set up ccache
-      uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+      uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
       with:
         key: linux-unit-qt${{ env.QT_VERSION }}
         max-size: 400M
@@ -304,12 +304,12 @@ jobs:
           logger_tests apptheme_tests intervals_icu_tests importer_workout_zwo_tests \
           intervals_icu_dao_bearer_tests intervals_icu_oauth_exchange_tests strava_tests concept2_tests concept2_upload_tests \
           group_tests race_tests credential_store_tests config_bootstrap_tests settings_tests \
-          webengine_safe_mode_tests history_tests workout_export_tests rowing_tests \
+          webengine_safe_mode_tests history_tests workout_export_tests rowing_tests usage_stats_tests \
           intervals_icu_integration_tests
 
     - name: Run unit suites
       run: |
-        ctest --test-dir build --output-on-failure -j"$(nproc)" -R '^(logger|apptheme|intervals_icu|importer_workout_zwo|intervals_icu_dao_bearer|intervals_icu_oauth_exchange|strava|concept2|concept2_upload|group|race|credential_store|config_bootstrap|settings|webengine_safe_mode|history|workout_export|rowing)_tests$'
+        ctest --test-dir build --output-on-failure -j"$(nproc)" -R '^(logger|apptheme|intervals_icu|importer_workout_zwo|intervals_icu_dao_bearer|intervals_icu_oauth_exchange|strava|concept2|concept2_upload|group|race|credential_store|config_bootstrap|settings|webengine_safe_mode|history|workout_export|rowing|usage_stats)_tests$'
 
     - name: Run Intervals.icu live integration tests
       run: |

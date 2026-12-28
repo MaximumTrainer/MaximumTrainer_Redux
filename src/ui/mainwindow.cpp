@@ -22,6 +22,7 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include "updatenotifier.h"
+#include "usage_stats.h"
 #include "achievementswidget.h"
 #include <QDir>
 #include <QFile>
@@ -254,6 +255,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     ftb->setCurrentIndex(0);
     connect(ftb, &FancyTabBar::currentChanged, this, &MainWindow::leftMenuChanged);
+    connect(ui->tabWidget_workout, &QTabWidget::currentChanged, this, [](int tab) {
+        constexpr int kEditorTab = 1;
+        if (tab == kEditorTab)
+            UsageStats::noteDaily(UsageStats::Daily::WorkoutEditor);
+    });
 
 
     ui->tabWidget_workout->tabBar()->setObjectName("tabBarWorkout");
@@ -518,6 +524,13 @@ void MainWindow::leftMenuChanged(int tabSelected) {
         return;
     ui->stackedWidget_menu->setCurrentIndex(m_tabToPage.at(tabSelected));
     currentIndexLeftMenu = tabSelected;
+    const std::initializer_list<std::pair<int, const char *>> countedPages{
+        {m_tabs.courses, UsageStats::Daily::PageCourses},           {m_tabs.intervals, UsageStats::Daily::PageCalendar},
+        {m_tabs.history, UsageStats::Daily::PageStats},             {m_tabs.achievements, UsageStats::Daily::PageAchievements},
+        {m_tabs.devices, UsageStats::Daily::PageDevices},           {m_tabs.settings, UsageStats::Daily::PageSettings}};
+    for (const auto &[tab, event] : countedPages)
+        if (tab == tabSelected)
+            UsageStats::noteDaily(event);
 #ifndef GC_WASM_BUILD
     // Settings may have changed on the page just left (paired sensors, Zwift
     // Click, simulated sensors); reconnects only when they did.
@@ -1403,6 +1416,7 @@ void MainWindow::on_actionSingle_Workout_triggered()
     Workout importedWorkout = ImporterWorkout::importWorkoutFromFile(file, account->FTP);
 
     savePathImport(file);
+    UsageStats::noteDaily(UsageStats::Daily::WorkoutImport);
 
 
     //open workout editor with Workout
@@ -1430,6 +1444,7 @@ void MainWindow::on_actionMultiple_Workouts_triggered()
     bool result = ImporterWorkout::batchImportWorkoutFromFolder(folder, account->FTP);
 
     if (result) {
+        UsageStats::noteDaily(UsageStats::Daily::WorkoutImport);
         //Open Folder in explorer (finder)
         QDesktopServices::openUrl(QUrl("file:///" + folder + "/MT Workouts/"));
     }

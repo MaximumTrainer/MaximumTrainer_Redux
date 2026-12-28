@@ -7,6 +7,7 @@
 #include <QAbstractSpinBox>
 #include <QLocale>
 #include "setting_keys.h"
+#include "usage_stats.h"
 #include "ui_settingspage.h"
 #include "asyncdialogs.h"
 
@@ -168,6 +169,15 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     addSection(Section::Logs, QIcon(QStringLiteral(":/image/icon/gear")), tr("Files && logs"), {createFoldersGroup(), createLoggingPage()});
     addSection(Section::Help, QIcon(QStringLiteral(":/image/icon/main_icon")), tr("Help && about"), {createHelpPage()});
 
+    auto *usage = new QCheckBox(tr("Send anonymous usage counts"), generalPage);
+    usage->setObjectName(QStringLiteral("checkBox_usageStats"));
+    usage->setToolTip(tr("Daily totals of the features used, such as workouts completed, to choose what to improve. "
+                         "Nothing about you, your rides or your computer."));
+    usage->setChecked(UsageStats::enabled());
+    connect(usage, &QCheckBox::clicked, this, [](bool checked) { UsageStats::setEnabled(checked); });
+    m_usageStats = usage;
+    ui->verticalLayout_7->addWidget(usage);
+
     connect(ui->listWidget_settings, &QListWidget::currentRowChanged, this, &SettingsPage::currentListViewSelectionChanged);
     showSection(Section::Profile);
 
@@ -209,6 +219,7 @@ void SettingsPage::initUI() {
 
     ui->checkBox_forceOnTop->setChecked(account->force_workout_window_on_top);
     ui->checkBox_rowingMode->setChecked(account->rowing_mode);
+    m_usageStats->setChecked(UsageStats::enabled());   // the startup notice may have turned it off
 
     ui->comboBox_theme->setCurrentIndex(themeComboIndexFromMode(account->app_theme));
 
