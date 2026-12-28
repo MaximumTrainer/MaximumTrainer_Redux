@@ -1,0 +1,19 @@
+name               = "mt-usage-stats"
+main               = "worker.js"
+compatibility_date = "2026-11-17"
+
+[[durable_objects.bindings]]
+name       = "COUNTS"
+class_name = "UsageCounts"
+
+# SQLite-backed Durable Objects are the only kind available on the Workers Free plan.
+[[migrations]]
+tag                = "v1"
+new_sqlite_classes = ["UsageCounts"]
+
+# DASHBOARD_KEY (opens the dashboard) is a worker secret, set by
+# .github/workflows/deploy-usage-stats.yml - never put it here.
+#
+# No logs: the worker keeps daily totals and nothing about who sent them.
+[observability]
+enabled = false

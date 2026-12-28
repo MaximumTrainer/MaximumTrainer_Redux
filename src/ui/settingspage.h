@@ -132,6 +132,7 @@ private:
 
     // Logging settings page widgets (owned by the page widget, not directly by us)
     QComboBox   *m_comboLogLevel    = nullptr;
+    QCheckBox   *m_usageStats       = nullptr;
     QCheckBox   *m_checkFileLogging = nullptr;
     QLineEdit   *m_editLogFilePath  = nullptr;
     QPushButton *m_btnBrowseLog     = nullptr;

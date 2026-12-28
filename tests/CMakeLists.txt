@@ -95,6 +95,12 @@ mt_add_test(settings_tests
     SOURCES ${WORKOUT_MODEL} ${LOGGER} ${CRED_STUB} settings/tst_settings.cpp
     INCLUDES "${TST}/intervals_icu" "${SRC}/app" "${SRC}/model" "${SRC}/persistence/db")
 
+mt_add_test(usage_stats_tests
+    SOURCES ${LOGGER} "${SRC}/app/usage_stats.cpp" usage_stats/tst_usage_stats.cpp
+    QT Network
+    INCLUDES "${SRC}/app"
+    DEFINES MT_USAGE_WORKER="${CMAKE_SOURCE_DIR}/workers/usage-stats/worker.js" MT_USAGE_HEADER="${SRC}/app/usage_stats.h")
+
 mt_add_test(rowing_tests
     SOURCES "${SRC}/persistence/file/fitactivitycreator.cpp" "${SRC}/btle/simulator_hub.cpp"
         rowing/tst_rowing.cpp

@@ -1,0 +1,94 @@
+#ifndef USAGE_STATS_H
+#define USAGE_STATS_H
+
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+
+class QNetworkAccessManager;
+class QWidget;
+
+///
+/// Counts which features are used, to decide what to work on or remove. Only
+/// totals leave the computer: an event's name, its day and the system. No
+/// identifier, account, workout or sensor data (workers/usage-stats/).
+///
+/// Events queue in the settings, so rides done offline are counted later.
+/// Nothing is sent until start(), which only a released app calls once signed
+/// in, until the rider has seen the notice, or when Settings turns it off.
+///
+namespace UsageStats {
+
+/// Sent at most once a day per computer, so its daily total is a number of people.
+namespace Daily {
+inline constexpr const char *AppOpen          = "app_open";
+inline constexpr const char *PageCourses      = "page_courses";
+inline constexpr const char *PageCalendar     = "page_calendar";
+inline constexpr const char *PageStats        = "page_stats";
+inline constexpr const char *PageAchievements = "page_achievements";
+inline constexpr const char *PageDevices      = "page_devices";
+inline constexpr const char *PageSettings     = "page_settings";
+inline constexpr const char *WorkoutEditor    = "workout_editor";
+inline constexpr const char *WorkoutImport    = "workout_import";
+} // namespace Daily
+
+/// Sent each time.
+namespace Each {
+inline constexpr const char *WorkoutGraph   = "workout_graph";
+inline constexpr const char *WorkoutCourse  = "workout_course";
+inline constexpr const char *CourseRide     = "course_ride";
+inline constexpr const char *FreeRide       = "free_ride";
+inline constexpr const char *EndedEarly     = "ride_ended_early";
+inline constexpr const char *Simulated      = "ride_simulated";
+inline constexpr const char *Rowing         = "ride_rowing";
+inline constexpr const char *Group          = "ride_group";
+inline constexpr const char *Test           = "ride_test";
+inline constexpr const char *Gears          = "ride_gears";
+inline constexpr const char *ZwiftClick     = "ride_zwift_click";
+inline constexpr const char *VideoWeb       = "ride_video_web";
+inline constexpr const char *VideoFile      = "ride_video_file";
+inline constexpr const char *Radio          = "ride_radio";
+inline constexpr const char *UploadStrava   = "upload_strava";
+inline constexpr const char *UploadIntervals = "upload_intervals";
+inline constexpr const char *UploadConcept2 = "upload_concept2";
+} // namespace Each
+
+/// A finished or saved ride, for rideEvents().
+struct Ride {
+    bool completed = false;
+    bool simulated = false;
+    bool course = false;            // on a course without a workout
+    bool workoutOnCourse = false;
+    bool freeRide = false;
+    bool rowing = false;
+    bool group = false;
+    bool test = false;
+    bool gears = false;
+    bool zwiftClick = false;
+    bool videoWeb = false;
+    bool videoFile = false;
+    bool radio = false;
+};
+QStringList rideEvents(const Ride &ride);
+
+/// Where to count: MT_USAGE_URL, else the live worker for a released app; empty: nowhere.
+QUrl countUrl();
+
+/// From here on events are counted and sent; without it every call below does nothing.
+void start(QNetworkAccessManager *network, const QUrl &url);
+void stop();
+
+void noteDaily(const char *event);
+void note(const char *event);
+void noteRide(const Ride &ride);
+
+bool enabled();
+void setEnabled(bool enabled);   // off also forgets what was not sent yet
+
+/// Once per computer: what is counted, with a button to turn it off.
+void showNoticeOnce(QWidget *parent);
+void noticeSeen();
+
+} // namespace UsageStats
+
+#endif // USAGE_STATS_H
