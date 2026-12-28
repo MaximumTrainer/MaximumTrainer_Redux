@@ -21,6 +21,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRandomGenerator>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QTime>
@@ -279,10 +280,15 @@ void RaceView::setCourseLoading(bool loading)
     m_courseLoading = loading;
     if (loading) {
         m_loadingClock.start();
+        m_loadedPercent = 0;
+        m_shownLoadedPercent = 0.0;
+        m_firstLoadingLine = QRandomGenerator::global()->bounded(static_cast<int>(loadingLines(m_race->course().onWater()).size()));
         if (!m_loadingTicks) {
             m_loadingTicks = new QTimer(this);
             m_loadingTicks->setInterval(30);
             connect(m_loadingTicks, &QTimer::timeout, this, [this]() {
+                constexpr double kGlideShare = 0.2;
+                m_shownLoadedPercent += (loadedPercent() - m_shownLoadedPercent) * kGlideShare;
                 update();
                 if (m_overlay)
                     m_overlay->update();
@@ -293,6 +299,34 @@ void RaceView::setCourseLoading(bool loading)
         m_loadingTicks->stop();
     }
     update();
+}
+
+void RaceView::noteLoaded(int percent) const
+{
+    int before = m_loadedPercent.load(std::memory_order_relaxed);
+    while (before < percent && !m_loadedPercent.compare_exchange_weak(before, percent, std::memory_order_relaxed)) {
+    }
+}
+
+QStringList RaceView::loadingLines(bool onWater)
+{
+    if (onWater)
+        return {tr("Smoothing out the water"), tr("Shooing the ducks out of your lane"), tr("Lining up the buoys"),
+                tr("Waking up the cox"), tr("Greasing the seat rails"), tr("Asking the wind to sit this one out"),
+                tr("Bailing out the boat"), tr("Checking which way is backwards")};
+    return {tr("Pumping up the tyres"), tr("Planting the trees"), tr("Chalking the start line"),
+            tr("Moving the sheep off the road"), tr("Sweeping the gravel out of the corners"), tr("Filling the bottles"),
+            tr("Hiding the headwind"), tr("Handing out the cowbells"), tr("Looking for the other sock"),
+            tr("Oiling the chain"), tr("Teaching the birds to fly"), tr("Making the climbs a little steeper"),
+            tr("Mowing the verges"), tr("Pinning on your number"), tr("Eating one last banana"),
+            tr("Pretending it's a recovery ride")};
+}
+
+QString RaceView::loadingLine(bool onWater, int first, qint64 elapsedMs)
+{
+    constexpr qint64 kLineMs = 2000;
+    const QStringList lines = loadingLines(onWater);
+    return lines.at((first + elapsedMs / kLineMs) % lines.size());
 }
 
 void RaceView::nextFrame()

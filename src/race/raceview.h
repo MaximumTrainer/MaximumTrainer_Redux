@@ -11,10 +11,12 @@
 #include <QMatrix4x4>
 #include <QVector3D>
 #include <QPointF>
+#include <QStringList>
 #include <QVector>
 #include <QPixmap>
 #include <QWidget>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <functional>
@@ -48,8 +50,22 @@ public:
     /// From a row's left edge to its name: past the widest place number of a field of \a riders.
     static double standingsNameOffsetPx(const QFont &rowFont, int riders);
     ~RaceView() override;
-    /// While the course's 3D world is being built: a loading spinner over the road view.
+    /// While the course's 3D world is being built: how far it is, over the road view.
     void setCourseLoading(bool loading);
+    /// How much of the world is built, 0 to 100, as the steps of building it
+    /// report from their threads. Never goes back during a load.
+    void noteLoaded(int percent) const;
+    // Each step's share is about its share of the time, averaged over the courses.
+    static constexpr int kLoadedGroundPercent = 25;
+    static constexpr int kLoadedWoodsPercent = 42;
+    static constexpr int kLoadedPropsPercent = 50;
+    static constexpr int kLoadedGrassPercent = 80;
+    static constexpr int kLoadedScenePercent = 85;   // the rest: handing it to the graphics card
+    int loadedPercent() const { return m_loadedPercent.load(std::memory_order_relaxed); }
+    /// What the loading card says \a elapsedMs into a load: a new line every
+    /// two seconds, from line \a first on.
+    static QString loadingLine(bool onWater, int first, qint64 elapsedMs);
+    static QStringList loadingLines(bool onWater);
     bool courseLoading() const { return m_courseLoading; }
     const RaceSimulation *race() const { return m_race; }
 
@@ -496,6 +512,10 @@ private:
     void paintOverlayToGpu();
     bool m_courseLoading = false;
     QElapsedTimer m_loadingClock;
+    mutable std::atomic<int> m_loadedPercent{0};
+    double m_shownLoadedPercent = 0.0;   // glides after m_loadedPercent
+    int m_firstLoadingLine = 0;
+    void paintLoadingCard(QPainter &painter, const QRectF &area) const;
     // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
     mutable QElapsedTimer m_sceneClock;
     double sceneSec() const
