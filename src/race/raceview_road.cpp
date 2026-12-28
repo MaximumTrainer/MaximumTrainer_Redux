@@ -3028,7 +3028,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             return std::any_of(clearings.cbegin(), clearings.cend(),
                                [&](const QPointF &mark) { return QLineF(mark, point).length() < kClearingM; });
         };
-        for (qsizetype row = 0; row < rows; ++row)
+        for (qsizetype row = 0; row < rows; ++row) {
+            noteLoaded(kLoadedGroundPercent + static_cast<int>((kLoadedWoodsPercent - kLoadedGroundPercent) * row / rows));
             for (qsizetype column = 0; column < columns; ++column) {
                 const double roadM = fromRoadM.at(row * columns + column);
                 if (roadM >= kWoodsEndM)
@@ -3090,7 +3091,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                            static_cast<float>(heightM), static_cast<float>(picture)});
                     }
             }
+        }
     }
+    noteLoaded(kLoadedWoodsPercent);
     // The lie of the ground round each tree, for the shade under it to follow.
     for (GpuTree &tree : m_gpuTrees) {
         constexpr double kStepM = 3.0;
@@ -3762,10 +3765,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     QVector<qint64> stretchStarts;
     for (qint64 start = 0; start < grassMetres; start += kMetresAStretch)
         stretchStarts.append(start);
+    std::atomic<qsizetype> stretchesGrown = 0;
+    noteLoaded(kLoadedPropsPercent);
     auto growStretch = [&](qint64 start) {
         GrassOut out;
         for (qint64 metre = start; metre < std::min(grassMetres, start + kMetresAStretch); ++metre)
             growMetre(metre, out);
+        noteLoaded(kLoadedPropsPercent + static_cast<int>((kLoadedGrassPercent - kLoadedPropsPercent) * ++stretchesGrown / stretchStarts.size()));
         return out;
     };
 #ifndef GC_WASM_BUILD
@@ -5583,6 +5589,39 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     m_draftPxPerM = yourPxPerM;
 }
 
+// In the middle of the view: what is being got ready, how far it is, and a bar.
+void RaceView::paintLoadingCard(QPainter &painter, const QRectF &area) const
+{
+    const bool onWater = m_race->course().onWater();
+    QFont noteFont = font();
+    noteFont.setPixelSize(std::clamp(static_cast<int>(area.height() / 34.0), 13, 18));
+    painter.setFont(noteFont);
+    const QFontMetricsF metrics(noteFont);
+    // As wide as the longest line, so the card keeps its size from line to line.
+    double lineWidth = 0.0;
+    for (const QString &line : loadingLines(onWater))
+        lineWidth = std::max(lineWidth, metrics.horizontalAdvance(line));
+    constexpr double kMarginPx = 20.0;
+    constexpr double kBarPx = 6.0;
+    const double percentWidth = metrics.horizontalAdvance(tr("%1 %").arg(100));
+    const QSizeF cardSize(lineWidth + 24.0 + percentWidth + 2.0 * kMarginPx, metrics.height() + kBarPx + 12.0 + 2.0 * 16.0);
+    const QRectF card(area.center() - QPointF(cardSize.width() / 2.0, cardSize.height() / 2.0), cardSize);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0x1f, 0x22, 0x28, 215));
+    painter.drawRoundedRect(card, 10, 10);
+    const QRectF text(card.left() + kMarginPx, card.top() + 16.0, card.width() - 2.0 * kMarginPx, metrics.height());
+    const QRectF bar(text.left(), text.bottom() + 12.0, text.width(), kBarPx);
+    const double share = std::clamp(m_shownLoadedPercent / 100.0, 0.0, 1.0);
+    painter.setBrush(QColor(255, 255, 255, 50));
+    painter.drawRoundedRect(bar, kBarPx / 2.0, kBarPx / 2.0);
+    painter.setBrush(kDraft);
+    painter.drawRoundedRect(QRectF(bar.left(), bar.top(), std::max(kBarPx, bar.width() * share), kBarPx), kBarPx / 2.0, kBarPx / 2.0);
+    painter.setPen(QColor(0xf0, 0xf0, 0xf0));
+    painter.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, loadingLine(onWater, m_firstLoadingLine, m_loadingClock.elapsed()));
+    painter.drawText(text, Qt::AlignRight | Qt::AlignVCenter, tr("%1 %").arg(static_cast<int>(share * 100.0)));
+}
+
 // What lies over the GPU's road view: the draft readout under your wheel and
 // the course overview. Without a graphics card the course is not drawn.
 void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
@@ -5600,29 +5639,7 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                          tr("Courses need a graphics card. Ride your workout with the graph instead."));
     }
     if (m_gpuView && m_courseLoading) {
-        // A spinner and a word on a card in the middle of the view.
-        const double radius = std::clamp(area.height() / 32.0, 11.0, 20.0);
-        QFont noteFont = font();
-        noteFont.setPixelSize(std::clamp(static_cast<int>(area.height() / 34.0), 13, 18));
-        painter.setFont(noteFont);
-        const QString note = tr("Loading course");
-        const double textWidth = painter.fontMetrics().horizontalAdvance(note);
-        const QSizeF cardSize(textWidth + radius * 2.0 + 56.0, radius * 2.0 + 28.0);
-        const QRectF card(area.center() - QPointF(cardSize.width() / 2.0, cardSize.height() / 2.0), cardSize);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0x1f, 0x22, 0x28, 215));
-        painter.drawRoundedRect(card, 10, 10);
-        const QRectF ring(card.left() + 18.0, card.center().y() - radius, radius * 2.0, radius * 2.0);
-        const double penWidth = std::max(3.0, radius * 0.26);
-        painter.setPen(QPen(QColor(255, 255, 255, 50), penWidth));
-        painter.drawEllipse(ring);
-        const int turnDeg = static_cast<int>((m_loadingClock.elapsed() * 360 / 900) % 360);
-        painter.setPen(QPen(QColor(0xf5, 0xf5, 0xf5), penWidth, Qt::SolidLine, Qt::RoundCap));
-        painter.drawArc(ring, -turnDeg * 16, 100 * 16);
-        painter.setPen(QColor(0xf0, 0xf0, 0xf0));
-        painter.drawText(QRectF(ring.right() + 14.0, card.top(), textWidth + 8.0, card.height()), Qt::AlignLeft | Qt::AlignVCenter,
-                         note);
+        paintLoadingCard(painter, area);
         painter.restore();
         paintCardCached(painter, m_overviewCard, overviewCardRect(area), [&](QPainter &card) {
             paintOverview(card, area);

@@ -1041,6 +1041,33 @@ private slots:
         QCOMPARE(RaceView::standingsPlaces(12, 11, rows).constLast(), 11);
     }
 
+    void loading_percentFollowsTheWorldBeingBuilt()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, 8.0, 0.30);
+        RaceView view(&race);
+        view.setCourseLoading(true);
+        QCOMPARE(view.loadedPercent(), 0);
+        view.noteLoaded(RaceView::kLoadedGroundPercent);
+        view.noteLoaded(5);   // a late report from another thread
+        QCOMPARE(view.loadedPercent(), RaceView::kLoadedGroundPercent);
+        view.gpuTrees();
+        QCOMPARE(view.loadedPercent(), RaceView::kLoadedGrassPercent);
+        view.setCourseLoading(false);
+        view.setCourseLoading(true);
+        QCOMPARE(view.loadedPercent(), 0);
+    }
+
+    void loading_linesTakeTurns()
+    {
+        for (const bool onWater : {false, true}) {
+            const QStringList lines = RaceView::loadingLines(onWater);
+            const int last = static_cast<int>(lines.size()) - 1;
+            QCOMPARE(RaceView::loadingLine(onWater, last, 0), lines.constLast());
+            QCOMPARE(RaceView::loadingLine(onWater, last, 2500), lines.constFirst());
+        }
+    }
+
     void standings_dontFlickerInABunch()
     {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));

@@ -558,6 +558,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
             prepared.mesh = CourseTerrainMesh::build(*land);
             buildAprons(*land, prepared);
         }
+        view->noteLoaded(RaceView::kLoadedGroundPercent);
         prepared.trees = view->gpuTrees();
         std::stable_sort(prepared.trees.begin(), prepared.trees.end(),
                          [](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return a.picture < b.picture; });
@@ -566,6 +567,7 @@ void CourseGpuView::initialize(QRhiCommandBuffer *)
         view->gpuLandmarks();
         view->gpuProps();
         view->vergeRoomM(0.0, 1);
+        view->noteLoaded(RaceView::kLoadedScenePercent);
         return prepared;
     });
 }
