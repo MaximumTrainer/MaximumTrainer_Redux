@@ -104,7 +104,7 @@ inline CobbleJolt cobbleJolt(double sec, double speedMps, int riderIndex)
     jolt.bikeRollRad = shake * 0.009 * (std::sin(beat * 7.3) + 0.5 * std::sin(beat * 11.1));
     jolt.hipsM = 0.4 * jolt.backWheelM + 0.005 * body(beat);
     jolt.shouldersM = 0.15 * jolt.frontWheelM + 0.018 * body(beat - 0.25);
-    jolt.headM = 0.014 * body(beat - 0.5);
+    jolt.headM = 0.012 * body(beat - 0.5);
     return jolt;
 }
 

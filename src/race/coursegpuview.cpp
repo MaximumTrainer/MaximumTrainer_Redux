@@ -2528,9 +2528,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const auto u1 = static_cast<float>(place.right() / m_faces.width());
         const auto v0 = static_cast<float>(place.top() / m_faces.height());
         const auto v1 = static_cast<float>(place.bottom() / m_faces.height());
-        QVector3D front = QVector3D::crossProduct(panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]);
+        const QVector3D across = panel.corners[1] - panel.corners[0];
+        QVector3D front = QVector3D::crossProduct(across, panel.corners[3] - panel.corners[0]).normalized();
         // Lying on the road (painted words), it has no back: always its front.
-        if (std::abs(front.y()) > 0.9f * front.length())
+        if (std::abs(front.y()) > 0.9f)
             front = QVector3D();
         const std::array<std::array<float, 2>, 4> uvs = {{{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}}};
         for (const int corner : {0, 1, 2, 0, 2, 3})
