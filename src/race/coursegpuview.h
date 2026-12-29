@@ -181,12 +181,15 @@ private:
     struct TreeBlock {
         quint32 kind = 0, first = 0, count = 0;
         float minEastM = 0, maxEastM = 0, minNorthM = 0, maxNorthM = 0, lowM = 0, highM = 0, tallestM = 0;
+        quint32 firstCell = 0, cellCount = 0;   // the block's own small cells in m_treeCells
     };
     QVector<TreeBlock> m_treeBlocks;
+    QVector<TreeBlock> m_treeCells;   // the same trees in smaller squares, for the blocks near by
     enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4 };
     struct TreeRun {
         quint32 kind = 0, first = 0, count = 0;   // instances in m_treeInstances
         quint8 shapes = 0;                        // TreeShape bits, always a run of them
+        float nearM = 0;                          // the nearest of its blocks
     };
     QVector<TreeRun> m_viewTreeRuns;
     QVector<TreeRun> m_inkTreeRuns;      // the ones near enough for ink lines

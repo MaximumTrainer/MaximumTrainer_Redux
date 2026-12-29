@@ -94,6 +94,7 @@ constexpr float kCascadeDepthM = 400.0f;
 // distant one, where a texel is half a metre or more: the shadow looks the
 // same there at a fraction of the triangles.
 constexpr std::size_t kPlainTreeCascade = 1;
+constexpr double kDetailCasterM = 40.0;   // and in the first one, past this far from the eye
 constexpr std::size_t kSimplestTreeCascade = 2;
 // A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
 constexpr float kLampHeadM = 4.55f;
@@ -481,6 +482,7 @@ void CourseGpuView::releaseResources()
     m_treeShapes.reset();
     m_trees.clear();
     m_treeBlocks.clear();
+    m_treeCells.clear();
     m_treeInstances.reset();
     m_treeCount = 0;
     m_grassPipeline.reset();
@@ -726,12 +728,13 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         m_apronVertices->create();
         uploads->uploadStaticBuffer(m_apronVertices.get(), prepared.aprons.constData());
     }
-    // By kind, then by 128 m block (in Z order, so neighbouring blocks in
-    // view run on in the buffer and draw together).
-    constexpr float kTreeBlockM = 128.0f;
+    // By kind, then by 32 m cell (in Z order, so neighbouring cells in view
+    // run on in the buffer and draw together); sixteen cells make a 128 m block.
+    constexpr float kTreeCellM = 32.0f;
+    constexpr int kCellsToBlockBits = 4;
     auto blockKey = [&](const RaceView::GpuTree &tree) {
-        const auto east = static_cast<quint32>(std::clamp(tree.eastM / kTreeBlockM + 32768.0f, 0.0f, 65535.0f));
-        const auto north = static_cast<quint32>(std::clamp(tree.northM / kTreeBlockM + 32768.0f, 0.0f, 65535.0f));
+        const auto east = static_cast<quint32>(std::clamp(tree.eastM / kTreeCellM + 32768.0f, 0.0f, 65535.0f));
+        const auto north = static_cast<quint32>(std::clamp(tree.northM / kTreeCellM + 32768.0f, 0.0f, 65535.0f));
         quint64 morton = 0;
         for (int bit = 0; bit < 16; ++bit)
             morton |= (static_cast<quint64>((east >> bit) & 1U) << (2 * bit)) | (static_cast<quint64>((north >> bit) & 1U) << (2 * bit + 1));
@@ -741,21 +744,29 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     std::stable_sort(m_trees.begin(), m_trees.end(),
                      [&](const RaceView::GpuTree &a, const RaceView::GpuTree &b) { return blockKey(a) < blockKey(b); });
     m_treeBlocks.clear();
+    m_treeCells.clear();
     for (qsizetype index = 0; index < m_trees.size(); ++index) {
         const RaceView::GpuTree &tree = m_trees.at(index);
         const quint64 key = blockKey(tree);
-        if (index == 0 || key != blockKey(m_trees.at(index - 1)))
-            m_treeBlocks.append({static_cast<quint32>(key >> 32), static_cast<quint32>(index), 0, tree.eastM, tree.eastM, tree.northM,
-                                 tree.northM, tree.elevationM, tree.elevationM, tree.heightM});
-        TreeBlock &block = m_treeBlocks.last();
-        ++block.count;
-        block.minEastM = std::min(block.minEastM, tree.eastM);
-        block.maxEastM = std::max(block.maxEastM, tree.eastM);
-        block.minNorthM = std::min(block.minNorthM, tree.northM);
-        block.maxNorthM = std::max(block.maxNorthM, tree.northM);
-        block.lowM = std::min(block.lowM, tree.elevationM);
-        block.highM = std::max(block.highM, tree.elevationM);
-        block.tallestM = std::max(block.tallestM, tree.heightM);
+        const quint64 before = index > 0 ? blockKey(m_trees.at(index - 1)) : 0;
+        const TreeBlock fresh{static_cast<quint32>(key >> 32), static_cast<quint32>(index), 0, tree.eastM, tree.eastM, tree.northM,
+                              tree.northM, tree.elevationM, tree.elevationM, tree.heightM, static_cast<quint32>(m_treeCells.size()), 0};
+        if (index == 0 || (key >> kCellsToBlockBits) != (before >> kCellsToBlockBits))
+            m_treeBlocks.append(fresh);
+        if (index == 0 || key != before) {
+            m_treeCells.append(fresh);
+            ++m_treeBlocks.last().cellCount;
+        }
+        for (TreeBlock *block : {&m_treeBlocks.last(), &m_treeCells.last()}) {
+            ++block->count;
+            block->minEastM = std::min(block->minEastM, tree.eastM);
+            block->maxEastM = std::max(block->maxEastM, tree.eastM);
+            block->minNorthM = std::min(block->minNorthM, tree.northM);
+            block->maxNorthM = std::max(block->maxNorthM, tree.northM);
+            block->lowM = std::min(block->lowM, tree.elevationM);
+            block->highM = std::max(block->highM, tree.elevationM);
+            block->tallestM = std::max(block->tallestM, tree.heightM);
+        }
     }
     if (!m_trees.isEmpty()) {
         const auto bytes = static_cast<quint32>(m_trees.size() * static_cast<qsizetype>(sizeof(RaceView::GpuTree)));
@@ -1660,7 +1671,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                            m_terrainBindings.get());
     m_shaftBuildingPipeline = shaftPipeline(QStringLiteral("building"), QStringLiteral("shaftmask"), buildingLayout,
                                             m_shaftMaskPass.get(), ownBindings());
-    m_shaftTreePipeline = shaftPipeline(QStringLiteral("treemirror"), QStringLiteral("shaftmask"), treeLayout, m_shaftMaskPass.get(), ownBindings());
+    m_shaftTreePipeline = shaftPipeline(QStringLiteral("treeshaft"), QStringLiteral("shaftmask"), treeLayout, m_shaftMaskPass.get(), ownBindings());
     m_shaftRaysPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftmarch"), skyLayout, m_shaftRaysPass.get(),
                                         m_shaftRaysBindings.get());
     m_shaftAddPipeline = shaftPipeline(QStringLiteral("sky"), QStringLiteral("shaftadd"), skyLayout, scenePass(),
@@ -1888,24 +1899,29 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
     m_mirrorTreeRuns.clear();
     for (QVector<TreeRun> &runs : m_sunTreeRuns)
         runs.clear();
-    auto add = [](QVector<TreeRun> &runs, const TreeBlock &block, quint8 shapes) {
+    auto add = [](QVector<TreeRun> &runs, const TreeBlock &block, quint8 shapes, double nearM = 0.0) {
         if (!runs.isEmpty()) {
             TreeRun &last = runs.last();
             if (last.kind == block.kind && last.shapes == shapes && last.first + last.count == block.first) {
                 last.count += block.count;
+                last.nearM = std::min(last.nearM, static_cast<float>(nearM));
                 return;
             }
         }
-        runs.append({block.kind, block.first, block.count, shapes});
+        runs.append({block.kind, block.first, block.count, shapes, static_cast<float>(nearM)});
     };
     const QPointF origin = frame.originMap;
     const QPointF eye = frame.eyeMap;
-    for (const TreeBlock &block : std::as_const(m_treeBlocks)) {
+    auto pick = [&](const TreeBlock &block, bool whole) {
         const double nearEast = std::clamp(eye.x(), static_cast<double>(block.minEastM), static_cast<double>(block.maxEastM));
         const double nearNorth = std::clamp(eye.y(), static_cast<double>(block.minNorthM), static_cast<double>(block.maxNorthM));
         const double nearM = std::hypot(nearEast - eye.x(), nearNorth - eye.y());
         if (nearM > m_budget.treeRangeM)
-            continue;
+            return true;
+        // Near by a whole block is mostly out of a pass that shows some of it.
+        constexpr double kCellsWithinM = 250.0;
+        if (whole && block.cellCount > 1 && nearM < kCellsWithinM)
+            return false;
         const double farM = std::hypot(std::max(std::abs(block.minEastM - eye.x()), std::abs(block.maxEastM - eye.x())),
                                        std::max(std::abs(block.minNorthM - eye.y()), std::abs(block.maxNorthM - eye.y())));
         auto up = [&](double groundM, double overM, double distanceM) {
@@ -1944,20 +1960,23 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
                 continue;
             if ((cascade + 1 < kSunCascades || nearM < kFarCasterM) && nearM < m_budget.treeShadowM && sunSides.at(cascade).sees(low, high))
                 add(m_sunTreeRuns.at(cascade), block, sunHeight <= 0.0f ? shape
+                        : cascade == 0 ? shapesShown(kDetailCasterM, m_budget.distantTreeM)
                         : cascade >= kSimplestTreeCascade ? simplestShape
                         : cascade >= kPlainTreeCascade    ? plainShape
                                                           : shape);
         }
         if (sides.sees(low, high)) {
-            add(m_viewTreeRuns, block, shape);
+            add(m_viewTreeRuns, block, shape, nearM);
             constexpr double kInkM = 90.0;   // treeoutline.vert
             if (nearM < kInkM)
                 add(m_inkTreeRuns, block, NearShape);
             constexpr double kContactShadowM = 180.0;   // treeshadow.vert
             if (nearM < kContactShadowM)
                 add(m_contactTreeRuns, block, NearShape);
-            if (m_budget.sunShafts)
-                add(m_shaftTreeRuns, block, plainShape);
+            constexpr double kShaftTreeM = 1000.0;        // past it a pixel or two of the shafts' mask
+            constexpr double kShaftDistantM = 150.0;      // treeshaft.vert
+            if (m_budget.sunShafts && nearM < kShaftTreeM)
+                add(m_shaftTreeRuns, block, shapesShown(0.0, kShaftDistantM));
             // Reflected only near, half size and blurred: further off a tree's
             // reflection is a few smeared pixels, and the woods' instances cost
             // the pass 3 ms a frame in Central Park.
@@ -1965,7 +1984,14 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
             if (nearM < kMirrorTreeM)
                 add(m_mirrorTreeRuns, block, FarShape);
         }
-    }
+        return true;
+    };
+    for (const TreeBlock &block : std::as_const(m_treeBlocks))
+        if (!pick(block, true))
+            for (quint32 cell = 0; cell < block.cellCount; ++cell)
+                pick(m_treeCells.at(block.firstCell + cell), false);
+    // The nearest first: in the woods they hide most of those behind, which then cost no shading.
+    std::sort(m_viewTreeRuns.begin(), m_viewTreeRuns.end(), [](const TreeRun &a, const TreeRun &b) { return a.nearM < b.nearM; });
 }
 
 QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::GpuFrame &frame,
@@ -2322,8 +2348,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             fromSun.shadow[2] = 1.0f;
             fromSun.shadow[3] = m_rhi->isClipDepthZeroToOne() ? 0.0f : -1.0f;   // the near side's depth
             // Posts and lamps further off than the cascade reaches fold away.
-            if (cascade >= kPlainTreeCascade)
-                fromSun.props[2] = 0.0f;
+            fromSun.props[2] = cascade >= kPlainTreeCascade ? 0.0f : static_cast<float>(kDetailCasterM);
             if (cascade >= kSimplestTreeCascade)
                 fromSun.props[3] = 0.0f;
             fromSun.props[0] = std::min(kPropRangeM, 1.2f * kCascadeFarM.at(cascade) + 40.0f);
