@@ -294,7 +294,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 
     // connect Workout Dialog done with refresh Training Data page
-    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::executeWorkoutFromList);
+    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::askRideOn);
 
 #ifndef GC_WASM_BUILD
     connect(ui->tab_workout1, &Main_WorkoutPage::hostGroupWorkout, this, &MainWindow::hostGroupWorkout);
@@ -408,20 +408,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(ui->tab_intervals_icu, &TabIntervalsIcu::workoutDownloaded,
             this, &MainWindow::goToWorkoutNameFilterFromIntervals);
 
-    // Wire batch sync feedback
-    connect(ui->tab_intervals_icu, &TabIntervalsIcu::syncFinished,
-            this, [this](int count) {
-                ui->tab_workout1->refreshUserWorkout();
-                ui->widget_bottomMenu->setGeneralMessage(
-                    count > 0
-                        ? tr("Intervals.icu sync complete — %1 workout(s) imported.").arg(count)
-                        : tr("Intervals.icu sync complete — no new workouts found."),
-                    6000);
-            });
-    connect(ui->tab_intervals_icu, &TabIntervalsIcu::syncFailed,
-            this, [this](const QString &err) {
-                AsyncDialogs::warning(this, tr("Intervals.icu Sync Failed"), err);
-            });
+    connect(ui->tab_intervals_icu, &TabIntervalsIcu::startRequested, this, [this](const Workout &workout) {
+        m_plannedWorkout = workout;
+        askRideOn(workout);
+    });
 
 #ifdef GC_WASM_BUILD
     // Expose the demo-workout test hook so Playwright can drive the app into
@@ -1562,6 +1552,9 @@ void MainWindow::rideCourse(const RaceCourse &course, const RaceBot::FieldSettin
 
 void MainWindow::refreshCourseWorkouts() {
     m_courseWorkouts = ui->tab_workout1->allWorkouts();
+    // Last, so the library's workouts keep their places in the Courses page's choice.
+    if (m_plannedWorkout)
+        m_courseWorkouts.append(*m_plannedWorkout);
     QStringList names;
     names.reserve(m_courseWorkouts.size());
     for (const Workout &workout : std::as_const(m_courseWorkouts))
@@ -1569,9 +1562,9 @@ void MainWindow::refreshCourseWorkouts() {
     m_coursesPage->setWorkoutNames(names);
 }
 
-// Double-click on a workout: ride it on its graph, or on a course's road
+// A workout to start, from the list or the calendar: ride it on its graph, or on a course's road
 // (the Courses page opens with the workout chosen).
-void MainWindow::executeWorkoutFromList(const Workout &workout) {
+void MainWindow::askRideOn(const Workout &workout) {
     if (isInsideWorkout || m_launchingWorkout) return;
     auto *question = new QDialog(this);
     question->setObjectName(QStringLiteral("rideOnDialog"));

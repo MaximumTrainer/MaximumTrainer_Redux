@@ -35,9 +35,11 @@
  */
 
 #include <QtTest/QtTest>
+#include <QStandardPaths>
 #include <QToolButton>
 #include "sensorstatusstrip.h"
 #include "calendargrid.h"
+#include "tab_intervals_icu.h"
 #include <QApplication>
 #include <QWidget>
 #include <QVBoxLayout>
@@ -293,6 +295,61 @@ private slots:
         QTest::qWait(50);
         if (const QByteArray out = qgetenv("MT_CALENDAR_SHOT"); !out.isEmpty())
             grid.grab().save(QString::fromLocal8Bit(out) + QStringLiteral("-month.png"));
+    }
+
+    void calendar_startsAPlannedWorkout()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        Interval effort;
+        effort.setTime(QTime(0, 20));
+        effort.setPowerStepType(Interval::FLAT);
+        effort.setTargetFTP_start(0.9);
+        effort.setTargetFTP_end(0.9);
+        auto planned = [&](const QDate &day, const QString &name, const QString &eventId) {
+            CalendarGrid::Entry entry;
+            entry.date = day;
+            entry.name = name;
+            entry.eventId = eventId;
+            entry.durationSec = 1200;
+            entry.plan = Workout(QString(), Workout::USER_MADE, {effort}, name, QString(), QString(), QString(), Workout::T_INTERVAL);
+            return entry;
+        };
+        const QDate today = QDate::currentDate();
+        const QDate other = today.dayOfWeek() == 1 ? today.addDays(1) : today.addDays(-1);   // the same week
+        CalendarGrid::Entry unreadable = planned(other, QStringLiteral("No steps"), QStringLiteral("3"));
+        unreadable.plan.reset();
+        unreadable.dimmed = true;
+
+        TabIntervalsIcu tab;
+        tab.resize(1120, 520);
+        QSignalSpy started(&tab, &TabIntervalsIcu::startRequested);
+        tab.findChild<QPushButton *>(QStringLiteral("pushButton_weekView"))->click();
+        tab.showPreview({planned(other, QStringLiteral("Other day"), QStringLiteral("1")),
+                         planned(today, QStringLiteral("Over & Under"), QStringLiteral("2")), unreadable});
+        tab.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&tab));
+
+        // Today's workout is picked already: one click starts it.
+        auto *start = tab.findChild<QPushButton *>(QStringLiteral("pushButton_startWorkout"));
+        QVERIFY(start && start->isEnabled());
+        QCOMPARE(start->text(), QStringLiteral("Start Over && Under"));
+        start->click();
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started.takeFirst().constFirst().value<Workout>().getName(), QStringLiteral("Over & Under"));
+
+        // Any other day: a click picks it for the button, a double-click starts it.
+        auto *grid = tab.findChild<CalendarGrid *>();
+        const QPoint card((other.dayOfWeek() - 1) * grid->width() / 7 + 40, 26 + 24 + 20);
+        QTest::mouseClick(grid, Qt::LeftButton, {}, card);
+        QCOMPARE(start->text(), QStringLiteral("Start Other day"));
+        QCOMPARE(started.size(), 0);
+        QTest::mouseDClick(grid, Qt::LeftButton, {}, card);
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started.takeFirst().constFirst().value<Workout>().getName(), QStringLiteral("Other day"));
+
+        // One Intervals.icu could not read has nothing to ride.
+        grid->select(QStringLiteral("3"));
+        QVERIFY(!start->isEnabled());
     }
 
     void calendarGrid_weekAndMonthCardsPickAndOpen()

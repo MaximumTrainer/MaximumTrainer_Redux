@@ -23,9 +23,9 @@ class TabIntervalsIcu;
 ///
 /// Native Qt widget that replaces the former TrainerDay WebView tab.
 ///
-/// Shows the user's Intervals.icu calendar for the selected week and allows
-/// downloading a planned workout as a .zwo file directly into the local
-/// workout folder.
+/// Shows the user's Intervals.icu calendar for a week or a month, kept up to
+/// date by itself. A planned workout starts from here; today's is picked
+/// already. Its right-click menu also saves it among the local workouts.
 ///
 class TabIntervalsIcu : public QWidget
 {
@@ -44,11 +44,6 @@ public:
     /// offline banner is shown.
     void setOnlineMode(bool isOnline);
 
-    /// Fetch calendar for [from, to] and import every event that has a workout
-    /// file.  Results are communicated via syncFinished() / syncFailed().
-    /// Non-blocking — the current week view is not affected.
-    void startBatchSync(const QDate &from, const QDate &to);
-
     /// For screenshots: \a entries show in the calendar alongside your rides,
     /// as if Intervals.icu had planned them, with no request made.
     void showPreview(const QVector<CalendarGrid::Entry> &entries);
@@ -58,24 +53,17 @@ signals:
     /// @param workoutName  base name (without extension) of the saved file.
     void workoutDownloaded(const QString &workoutName);
 
-    /// Emitted when a batch sync completes successfully.
-    /// @param count  number of workouts successfully imported.
-    void syncFinished(int count);
-
-    /// Emitted when a batch sync fails before any imports complete.
-    void syncFailed(const QString &errorMessage);
+    /// A planned workout is to be ridden.
+    void startRequested(const Workout &workout);
 
 private slots:
-    void onRefreshClicked();
+    void refresh();
     void onPrevWeekClicked();
     void onNextWeekClicked();
-    void onLoadWorkoutClicked();
+    void startPicked();
+    void addPickedToLibrary();
     void onCalendarFetchFinished();
     void onWorkoutDownloadFinished();
-
-    void onSyncAllClicked();
-    void onSyncCalendarFetched();
-    void onSyncWorkoutDownloaded();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -84,7 +72,7 @@ private:
     /// Loads the displayed week while the tab is on screen, unless it is
     /// already loaded and younger than \a maxAgeSeconds (0 = always).
     void autoRefresh(qint64 maxAgeSeconds);
-    /// "Updated 2 min ago" next to the reload button.
+    /// "Updated 2 min ago", at the end of the top row.
     void updateFreshnessLabel();
     void updateWeekLabel();
     /// Shows the week starting on \a monday and loads it.
@@ -114,7 +102,12 @@ private:
     void setCalendarAvailable(bool available, const QString &banner = QString());
     void abortCalendarRequests();
 
-    void downloadNextSyncWorkout();
+    /// Today's planned workout is picked when nothing else is.
+    void pickToday();
+    /// The bottom button names the workout it starts.
+    void updateStartButton();
+    void showPickedMenu(const QPoint &globalPos);
+    void downloadPicked(bool thenStart);
 
     Ui::TabIntervalsIcu *ui;
 
@@ -131,21 +124,14 @@ private:
     QDate m_fetchingStart;      ///< week of the calendar request in flight
     QDate m_loadedStart;        ///< week shown in the table
     QDateTime m_loadedAt;
+    QDateTime m_triedAt;        ///< the last request, answered or not
     QLabel *m_updatedLabel = nullptr;
     QPushButton *m_thisWeekButton = nullptr;
 
     QNetworkReply *m_calendarReply  = nullptr;
     QNetworkReply *m_downloadReply  = nullptr;
     QString        m_pendingWorkoutName; ///< name captured at download start
-
-
-    // Batch sync state
-    QNetworkReply *m_syncCalendarReply  = nullptr;
-    QNetworkReply *m_syncDownloadReply  = nullptr;
-    QList<IntervalsIcuService::CalendarEvent> m_syncQueue;
-    QString m_pendingSyncWorkoutName;
-    int m_syncCount  = 0;
-    int m_syncTotal  = 0;
+    bool           m_startDownloaded = false; ///< ride the download, or keep it in the library
 };
 
 #endif // TAB_INTERVALS_ICU_H

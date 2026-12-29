@@ -12,7 +12,7 @@
 
 /// A week or a month of days as boxes, as in a desk calendar: each day lists
 /// what you rode (green) and what is planned (blue) as cards. A planned
-/// workout's card is picked with a click and opened with a double-click.
+/// workout's card is picked with a click and started with a double-click.
 class CalendarGrid : public QWidget
 {
     Q_OBJECT
@@ -40,6 +40,7 @@ public:
     void setEntries(const QVector<Entry> &entries);
     /// The athlete's power zones (PowerZones::boundsPct) the graphs are coloured by.
     void setZoneBounds(const QVector<int> &bounds) { m_zoneBounds = bounds; update(); }
+    const QVector<Entry> &entries() const { return m_entries; }
     QDate firstDay() const { return m_firstDay; }
     int weeks() const { return m_weeks; }
 
@@ -48,6 +49,8 @@ public:
     /// The picked entry; nullptr if none.
     const Entry *selectedEntry() const;
     void clearSelection();
+    /// Picks the planned workout with this event id, if it is shown.
+    void select(const QString &eventId);
 
     QSize minimumSizeHint() const override;
 
@@ -55,6 +58,8 @@ signals:
     void selectionChanged();
     /// A planned workout's card was double-clicked.
     void activated(const QString &eventId);
+    /// A planned workout's card was right-clicked (and is now picked).
+    void menuRequested(const QPoint &globalPos);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -62,6 +67,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
     bool event(QEvent *event) override;
 
 private:
