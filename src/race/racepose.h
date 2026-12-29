@@ -83,10 +83,12 @@ inline PedalSway pedalSway(double drive, double effort)
     return {(0.006 + 0.008 * effort) * drive, shouldersM, 1.2 * shouldersM, (0.001 + 0.004 * effort) * (2.0 * drive * drive - 1.0)};
 }
 
-/// Whether a rider tucks down for a descent: fast, downhill and hardly
-/// pedalling; up again once slower, off the hill or back on the pedals.
-inline bool tucking(bool tuckedNow, double speedMps, double grade, double shareOfFtp)
+/// Whether a rider tucks down for a descent: fast, downhill and the pedals
+/// still; up again once slower, off the hill or pedalling, however lightly.
+inline bool tucking(bool tuckedNow, bool pedalling, double speedMps, double grade, double shareOfFtp)
 {
+    if (pedalling)
+        return false;
     if (tuckedNow)
         return speedMps > 10.5 && grade < -0.01 && shareOfFtp < 0.45;
     return speedMps > 12.5 && grade < -0.025 && shareOfFtp < 0.3;

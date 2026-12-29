@@ -5585,13 +5585,16 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.climbShare = smooth(shares.x()) * scale;
             look.sprintShare = smooth(shares.y()) * scale;
         }
+        bool pedalling = false;
         if (rider.isYou && (m_cadenceRpm > 0 || m_cadenceReadMs > 0)) {
+            pedalling = m_cadenceRpm > 0;
             look.pedalPhase = m_yourPedalPhase;   // still at 0 rpm: coasting
         } else {
             const RacePose::Effort effort = look.pose == Pose::Sprinting ? RacePose::Effort::Sprinting
                 : look.pose == Pose::Climbing                          ? RacePose::Effort::Climbing
                                                                        : RacePose::Effort::Seated;
             const int rpm = RacePose::botCadenceRpm(index, rider.powerW > 0.0 && !rider.finishTimeSec, effort);
+            pedalling = rpm > 0;
             double &phase = m_pedalPhases[index];
             const double offset = index * 1.7;
             phase = rpm > 0 ? std::fmod(phase - rpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI)
@@ -5645,7 +5648,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             ease(motion.cobbles, onCobbles ? 1.0 : 0.0, 0.15);
             const double grade = course.gradeAt(rider.distanceM);
             const bool riding = look.pose == Pose::Seated && !rider.finishTimeSec && !onCobbles;
-            motion.tucked = riding && RacePose::tucking(motion.tucked, rider.speedMps, grade, shareOfFtp);
+            motion.tucked = riding && RacePose::tucking(motion.tucked, pedalling, rider.speedMps, grade, shareOfFtp);
             motion.drops = riding && RacePose::inTheDrops(motion.drops, rider.speedMps, grade, shareOfFtp, raceSec, index);
             ease(motion.tuckShare, motion.tucked ? 1.0 : 0.0, 0.45);
             ease(motion.dropsShare, motion.drops && motion.drinkSec < 0.0 ? 1.0 : 0.0, 0.35);

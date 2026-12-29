@@ -2256,13 +2256,16 @@ void TstRace::pose_theBodyMovesWithTheEffort()
 void TstRace::pose_tucksOnlyCoastingDownFast()
 {
     using RacePose::tucking;
-    QVERIFY(tucking(false, 15.0, -0.06, 0.0));
-    QVERIFY(!tucking(false, 15.0, -0.06, 0.8));   // pedalling
-    QVERIFY(!tucking(false, 8.0, -0.06, 0.0));    // slow
-    QVERIFY(!tucking(false, 15.0, 0.0, 0.0));     // flat
+    QVERIFY(tucking(false, false, 15.0, -0.06, 0.0));
+    QVERIFY(!tucking(false, false, 15.0, -0.06, 0.8));   // still pushing
+    // Soft pedalling is pedalling too, and brings a tucked rider back up.
+    QVERIFY(!tucking(false, true, 15.0, -0.06, 0.1));
+    QVERIFY(!tucking(true, true, 15.0, -0.06, 0.1));
+    QVERIFY(!tucking(false, false, 8.0, -0.06, 0.0));    // slow
+    QVERIFY(!tucking(false, false, 15.0, 0.0, 0.0));     // flat
     // Once down it stays down over small changes, and not once the hill is over.
-    QVERIFY(tucking(true, 11.5, -0.02, 0.35));
-    QVERIFY(!tucking(true, 15.0, 0.0, 0.0));
+    QVERIFY(tucking(true, false, 11.5, -0.02, 0.35));
+    QVERIFY(!tucking(true, false, 15.0, 0.0, 0.0));
 }
 
 void TstRace::pose_dropsTakeTurnsWithTheHoods()
