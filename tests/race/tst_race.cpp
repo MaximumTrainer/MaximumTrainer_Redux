@@ -262,6 +262,9 @@ private slots:
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_cobblesShakeTheBikeMoreThanTheHead();
     void pose_theBodyMovesWithTheEffort();
+    void pose_tucksOnlyCoastingDownFast();
+    void pose_dropsTakeTurnsWithTheHoods();
+    void pose_drinkTakesTheBottleFromItsCage();
     void pose_botsPedalAtARealCadence();
     void start_ridersLineUpInRowsBehindTheLine();
     void surroundings_treesKnowWhereTheHousesAre();
@@ -2248,6 +2251,52 @@ void TstRace::pose_theBodyMovesWithTheEffort()
     // The neck doesn't bend with every stroke: the head stays over the shoulders.
     QVERIFY(std::abs(hard.headAcrossM - hard.shouldersAcrossM) < 0.005);
     QCOMPARE(RacePose::pedalSway(-1.0, 1.0).shouldersAcrossM, -hard.shouldersAcrossM);
+}
+
+void TstRace::pose_tucksOnlyCoastingDownFast()
+{
+    using RacePose::tucking;
+    QVERIFY(tucking(false, false, 15.0, -0.06, 0.0));
+    QVERIFY(!tucking(false, false, 15.0, -0.06, 0.8));   // still pushing
+    // Soft pedalling is pedalling too, and brings a tucked rider back up.
+    QVERIFY(!tucking(false, true, 15.0, -0.06, 0.1));
+    QVERIFY(!tucking(true, true, 15.0, -0.06, 0.1));
+    QVERIFY(!tucking(false, false, 8.0, -0.06, 0.0));    // slow
+    QVERIFY(!tucking(false, false, 15.0, 0.0, 0.0));     // flat
+    // Once down it stays down over small changes, and not once the hill is over.
+    QVERIFY(tucking(true, false, 11.5, -0.02, 0.35));
+    QVERIFY(!tucking(true, false, 15.0, 0.0, 0.0));
+}
+
+void TstRace::pose_dropsTakeTurnsWithTheHoods()
+{
+    int inDrops = 0;
+    for (int sec = 0; sec < 900; ++sec)
+        inDrops += RacePose::inTheDrops(false, 11.0, 0.0, 1.0, sec, 3) ? 1 : 0;
+    QCOMPARE(inDrops, 400);
+    QVERIFY(!RacePose::inTheDrops(false, 11.0, 0.0, 0.5, 0.0, 0));   // easy: on the hoods
+    QVERIFY(!RacePose::inTheDrops(false, 11.0, 0.06, 1.0, 0.0, 0));  // climbing
+}
+
+// The bottle leaves its cage and comes back to it with the hand there, and is up while the head is tipped back.
+void TstRace::pose_drinkTakesTheBottleFromItsCage()
+{
+    using RacePose::drinkAt;
+    QCOMPARE(drinkAt(0.0).toCage, 0.0);
+    QCOMPARE(drinkAt(RacePose::kDrinkSec).toCage, 0.0);
+    bool before = false;
+    int changes = 0;
+    for (double sec = 0.0; sec <= RacePose::kDrinkSec; sec += 0.01) {
+        const RacePose::Drink drink = drinkAt(sec);
+        if (drink.holding != before) {
+            QVERIFY(drink.toCage > 0.99 && drink.toMouth < 0.01);
+            before = drink.holding;
+            ++changes;
+        }
+        if (drink.tipBack > 0.5)
+            QVERIFY(drink.toMouth > 0.95);
+    }
+    QCOMPARE(changes, 2);
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.
