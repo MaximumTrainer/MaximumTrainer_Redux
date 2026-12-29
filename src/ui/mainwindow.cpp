@@ -217,7 +217,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->setupUi(this);
     this->setEnabled(false);
     ui->widget_bottomMenu->setGeneralMessage(tr("Retrieving Data...")); //will be removed when response is received
-    ui->actionOpen_Ride->setEnabled(true);
 
     this->settings = qApp->property("User_Settings").value<Settings*>();
     this->account = qApp->property("Account").value<Account*>();
@@ -904,8 +903,6 @@ void MainWindow::setupPageActions()
     import->setMenu(ui->menuImport);
     import->setPopupMode(QToolButton::InstantPopup);
 #endif
-    connect(addButton(tr("Free Ride"), tr("Ride without a workout")), &QToolButton::clicked,
-            this, &MainWindow::on_actionOpen_Ride_triggered);
     ui->tabWidget_workout->setCornerWidget(bar, Qt::TopRightCorner);
     bar->show();   // the window is already on screen here
 #ifndef GC_WASM_BUILD
@@ -934,23 +931,6 @@ void MainWindow::on_actionCreate_New_triggered()
     ui->tab_create->resetWorkout();
 
 
-}
-
-
-void MainWindow::on_actionOpen_Ride_triggered()
-{
-
-    qInfo() << "Free ride started";
-
-
-    QList<Interval> lstInterval;
-    Interval interval;
-    lstInterval.append(interval);
-
-    Workout freeRide("null", Workout::OPEN_RIDE, lstInterval,
-                     tr("Free Ride"), "MaximumTrainer", tr("Go and ride as long as you want"), "-", Workout::T_OTHERS);
-
-    executeWorkout(freeRide);
 }
 
 

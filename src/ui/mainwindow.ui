@@ -235,8 +235,6 @@
     </widget>
     <addaction name="actionCreate_New"/>
     <addaction name="menuImport"/>
-    <addaction name="separator"/>
-    <addaction name="actionOpen_Ride"/>
    </widget>
    <addaction name="menuMaximumTrainer"/>
    <addaction name="menuFolder"/>
@@ -299,14 +297,6 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+N</string>
-   </property>
-  </action>
-  <action name="actionOpen_Ride">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>Start Free Ride</string>
    </property>
   </action>
   <action name="actionExit">

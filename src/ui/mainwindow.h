@@ -188,7 +188,6 @@ private slots:
 
     void on_actionCreate_New_triggered();
 
-    void on_actionOpen_Ride_triggered();
     void on_actionExit_triggered();
     void on_actionLogout_triggered();
     void on_actionSwitch_Account_triggered();
