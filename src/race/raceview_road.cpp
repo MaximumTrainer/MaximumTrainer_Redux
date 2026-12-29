@@ -858,6 +858,55 @@ public:
             triangle(to, d, c, middle, colour);
         }
     }
+    /// One cross-section of a loft().
+    struct LoftRing {
+        QVector3D centre;
+        double halfWidth;    // along the loft's across
+        double halfDepth;    // at right angles to it
+        QColor colour;       // from this ring to the next
+    };
+    /// One smooth skin through \a rings, shaded round without edges: a limb
+    /// that bends, a shoe, a back. \a across is the first ring's width; the
+    /// others follow it round the bends.
+    void loft(std::initializer_list<LoftRing> rings, const QVector3D &across, int sides = 12)
+    {
+        const auto ringCount = static_cast<int>(rings.size());
+        const LoftRing *ring = rings.begin();
+        const int stride = sides + 1;
+        QVarLengthArray<QVector3D, 192> points, normals;
+        QVarLengthArray<QVector3D, 192> lights;
+        QVector3D width = across;
+        for (int index = 0; index < ringCount; ++index) {
+            const QVector3D along = (ring[std::min(index + 1, ringCount - 1)].centre - ring[std::max(index - 1, 0)].centre).normalized();
+            width = (width - along * QVector3D::dotProduct(width, along)).normalized();
+            const QVector3D depth = QVector3D::crossProduct(along, width);
+            for (int step = 0; step <= sides; ++step) {
+                const double angle = 2.0 * M_PI * step / sides;
+                points.append(ring[index].centre + width * static_cast<float>(std::cos(angle) * ring[index].halfWidth)
+                              + depth * static_cast<float>(std::sin(angle) * ring[index].halfDepth));
+            }
+        }
+        const double golden = g_goldenHour.load();
+        for (int index = 0; index < ringCount; ++index)
+            for (int step = 0; step <= sides; ++step) {
+                const QVector3D &point = points[index * stride + step];
+                const QVector3D round = points[index * stride + (step + 1) % sides] - points[index * stride + (step + sides - 1) % sides];
+                const QVector3D along = points[std::min(index + 1, ringCount - 1) * stride + step] - points[std::max(index - 1, 0) * stride + step];
+                QVector3D normal = QVector3D::crossProduct(round, along).normalized();
+                const QVector3D out = point - ring[index].centre;
+                if (QVector3D::dotProduct(normal, out) < 0.0f)
+                    normal = -normal;
+                normals.append(normal);
+                lights.append(toonLight(normal, golden));
+            }
+        for (int index = 0; index + 1 < ringCount; ++index)
+            for (int step = 0; step < sides; ++step) {
+                const int a = index * stride + step, b = a + 1, c = b + stride, d = a + stride;
+                for (const std::array<int, 3> &face : {std::array{a, b, c}, std::array{a, c, d}})
+                    smoothFace(face, points.constData(), normals.constData(), lights.constData(), ring[index].colour);
+            }
+    }
+
     /// A ball, a little squashed along \a up by \a squash.
     // A shallow dome on a surface facing along \a normal: an oval \a acrossR
     // wide along \a across, \a upR tall at right angles to it, \a depth high.
@@ -945,7 +994,28 @@ public:
     }
 
 private:
+    void smoothFace(const std::array<int, 3> &face, const QVector3D *points, const QVector3D *normals, const QVector3D *lights,
+                    const QColor &colour)
+    {
+        const QVector3D middle = (points[face[0]] + points[face[1]] + points[face[2]]) / 3.0f;
+        const QVector3D normal = (normals[face[0]] + normals[face[1]] + normals[face[2]]).normalized();
+        auto lit = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
+        for (const int corner : face)
+            addCorner(points[corner], lit(colour.red(), lights[corner].x()), lit(colour.green(), lights[corner].y()),
+                      lit(colour.blue(), lights[corner].z()), colour.alphaF());
+        const QVector3D toEye = m_eye - middle;
+        const float turnedAway = QVector3D::dotProduct(normal, toEye);
+        if (m_inkM > 0.0f && turnedAway < 0.0f && turnedAway * turnedAway < 0.3f * toEye.lengthSquared())
+            for (const int corner : face)
+                addCorner(points[corner] + normals[corner] * m_inkM, colour.red() * 56 / 255, colour.green() * 56 / 255,
+                          colour.blue() * 64 / 255, 1.0f);
+    }
     void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, int red, int green, int blue, float alphaF)
+    {
+        for (const QVector3D *corner : {&a, &b, &c})
+            addCorner(*corner, red, green, blue, alphaF);
+    }
+    void addCorner(const QVector3D &corner, int red, int green, int blue, float alphaF)
     {
         if (m_glow) {
             red = m_glow->red();
@@ -959,8 +1029,7 @@ private:
         const double cover = m_glow ? 0.3 * alpha : alpha;
         const quint32 rgba = packRgba(channel(red), channel(green), channel(blue),
                                       std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
-        for (const QVector3D *corner : {&a, &b, &c})
-            m_out.append({corner->x(), corner->y(), corner->z(), rgba});
+        m_out.append({corner.x(), corner.y(), corner.z(), rgba});
     }
     QVector<RaceView::GpuVertex> &m_out;
     double m_opacity;
@@ -1212,7 +1281,7 @@ QVector3D limbJoint(const QVector3D &root, const QVector3D &target, double upper
 template <typename Mesh>
 void buildBottle(Mesh &mesh, const QVector3D &foot, const QVector3D &along)
 {
-    mesh.tube(foot, foot + along * 0.9f, 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 8);
+    mesh.tube(foot, foot + along * 0.9f, 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 12);
     mesh.tube(foot + along * 0.9f, foot + along, 0.018, 0.012, QColor(0x22, 0x23, 0x27), 6);
 }
 
@@ -1305,29 +1374,58 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
 
     // Wheels: a tyre round each hub, a lighter rim inside it, the hub.
     constexpr double kWheelR = 0.34;
-    const int wheelSteps = near ? 16 : far ? 8 : 10;
+    const int wheelSteps = near ? 28 : far ? 8 : 10;
     const QColor rim(0x6a, 0x6e, 0x76);
     for (const double hub : {-kAxleM, kAxleM}) {
         auto onWheel = [&](double radius, int step) {
             const double angle = 2.0 * M_PI * step / wheelSteps;
             return at(hub + radius * std::cos(angle), 0.0, kWheelR + radius * std::sin(angle));
         };
-        for (int step = 0; step < wheelSteps; ++step) {
-            mesh.tube(onWheel(kWheelR - 0.014, step), onWheel(kWheelR - 0.014, step + 1), 0.021, 0.021, kTyre, near ? 6 : far ? 3 : 4,
-                      false);
-            if (near)
-                mesh.tube(onWheel(kWheelR - 0.05, step), onWheel(kWheelR - 0.05, step + 1), 0.012, 0.012, rim, 4, false);
-        }
-        if (near)
-            for (int spoke = 0; spoke < 5; ++spoke) {
-                const double angle = 2.0 * M_PI * spoke / 5.0 - look.wheelAngle;
-                mesh.tube(at(hub, 0, kWheelR), at(hub + (kWheelR - 0.05) * std::cos(angle), 0.0, kWheelR + (kWheelR - 0.05) * std::sin(angle)),
-                          0.004, 0.004, rim, 3);
+        const double tyreM = near ? 0.017 : 0.021;
+        for (int step = 0; step < wheelSteps; ++step)
+            mesh.tube(onWheel(kWheelR - tyreM * 0.7, step), onWheel(kWheelR - tyreM * 0.7, step + 1), tyreM, tyreM, kTyre,
+                      near ? 6 : far ? 3 : 4, false);
+        if (near) {
+            // A deep rim, its flat sides lit as one, and spokes in pairs.
+            for (const double side : {-1.0, 1.0}) {
+                const QVector3D sideways = (at(hub, side, kWheelR) - at(hub, 0, kWheelR)).normalized();
+                for (int step = 0; step < wheelSteps; ++step) {
+                    const QVector3D out = sideways * 0.011f;
+                    const QVector3D a = onWheel(kWheelR - 0.024, step) + out, b = onWheel(kWheelR - 0.024, step + 1) + out;
+                    const QVector3D c = onWheel(kWheelR - 0.068, step + 1) + out * 0.4f, d = onWheel(kWheelR - 0.068, step) + out * 0.4f;
+                    const QVector3D inside = (a + c) / 2.0f - sideways;
+                    const float ink = mesh.inkWidth();
+                    mesh.setInkWidth(0.0f);
+                    mesh.triangle(a, b, c, inside, rim);
+                    mesh.triangle(a, c, d, inside, rim);
+                    mesh.setInkWidth(ink);
+                }
             }
+            constexpr int kPairs = 5;   // more would seem to turn backwards at speed
+            for (int spoke = 0; spoke < 2 * kPairs; ++spoke) {
+                const double angle = 2.0 * M_PI * (spoke / 2) / kPairs + (spoke % 2 ? 0.13 : -0.13) - look.wheelAngle;
+                const double offset = spoke % 2 ? 0.02 : -0.02;
+                mesh.tube(at(hub, offset, kWheelR), at(hub + (kWheelR - 0.06) * std::cos(angle), 0.0, kWheelR + (kWheelR - 0.06) * std::sin(angle)),
+                          0.0028, 0.0028, QColor(0x9a, 0x9e, 0xa6), 3, false);
+            }
+            // The brake disc on the left.
+            mesh.tube(at(hub, -0.036, kWheelR), at(hub, -0.04, kWheelR), 0.07, 0.07, QColor(0x86, 0x8a, 0x92), 16);
+        }
         mesh.tube(at(hub, -0.05, kWheelR), at(hub, 0.05, kWheelR), 0.02, 0.02, kTyre, 4);
     }
-    if (near)   // the cassette, on the right of the back wheel: what you see of the drivetrain from behind
-        mesh.tube(at(-kAxleM, 0.025, kWheelR), at(-kAxleM, 0.06, kWheelR), 0.07, 0.045, QColor(0x9a, 0x9e, 0xa6), 10);
+    if (near) {
+        // The drivetrain, on the right: cassette, chain and derailleur.
+        const QColor metal(0x9a, 0x9e, 0xa6);
+        const QColor chain(0x4a, 0x4d, 0x54);
+        mesh.tube(at(-kAxleM, 0.022, kWheelR), at(-kAxleM, 0.036, kWheelR), 0.056, 0.05, metal, 16);
+        mesh.tube(at(-kAxleM, 0.036, kWheelR), at(-kAxleM, 0.052, kWheelR), 0.036, 0.028, metal.darker(125), 14);
+        const QVector3D upperJockey = at(-kAxleM + 0.02, 0.044, kWheelR - 0.085);
+        const QVector3D lowerJockey = at(-kAxleM + 0.055, 0.044, kWheelR - 0.15);
+        mesh.tube(at(-kAxleM, 0.044, kWheelR + 0.042), at(-0.05, 0.07, 0.395), 0.005, 0.005, chain, 4);
+        mesh.tube(lowerJockey, at(-0.05, 0.07, 0.205), 0.005, 0.005, chain, 4);
+        mesh.tube(at(-kAxleM, 0.05, kWheelR), upperJockey, 0.009, 0.012, QColor(0x22, 0x23, 0x27), 5);
+        mesh.tube(upperJockey, lowerJockey, 0.014, 0.014, QColor(0x22, 0x23, 0x27), 6);
+    }
     // Frame, fork, seat post and saddle, bars.
     const RiderKit kit = riderKit(look);
     const QColor frame = kit.frame;
@@ -1337,24 +1435,61 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     // A road bike: the bars a little under the saddle, not above it like a town bike's.
     constexpr double kBarM = 0.86;
     const QVector3D headTop = at(0.42, 0, kBarM - 0.03);
-    for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
-             {at(-kAxleM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
-             {bottomBracket, headTop}, {headTop, at(kAxleM, 0, kWheelR)}, {at(-kAxleM, 0, kWheelR), seatTop},
-             {headTop, at(0.48, 0, kBarM)}})
-        mesh.tube(from, to, 0.02, 0.02, frame, sides);
-    mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
+    if (near) {
+        const QVector3D acrossBike = (at(0, 1, 0) - at(0, 0, 0)).normalized();
+        auto framePiece = [&](const QVector3D &from, const QVector3D &to, double fromM, double toM, const QColor &colour, double deeper = 1.0) {
+            mesh.loft({{from, fromM, fromM * deeper, colour}, {(from + to) / 2.0f, (fromM + toM) / 2.1, (fromM + toM) / 2.1 * deeper, colour},
+                       {to, toM, toM * deeper, colour}}, acrossBike, 8);
+        };
+        const QVector3D seatClamp = at(-0.183, 0, 0.77);
+        const QVector3D headLow = at(0.44, 0, 0.7);
+        framePiece(bottomBracket, seatClamp, 0.021, 0.017, frame, 1.3);
+        framePiece(seatClamp, at(-0.2, 0, 0.87), 0.013, 0.013, tape, 1.3);   // the seat post
+        framePiece(seatClamp, headTop, 0.015, 0.019, frame);
+        framePiece(bottomBracket, headLow, 0.026, 0.024, frame, 1.25);
+        framePiece(headLow, headTop, 0.024, 0.022, frame);
+        framePiece(headTop, at(0.42, 0, kBarM), 0.018, 0.018, tape);
+        framePiece(at(0.42, 0, kBarM), at(0.48, 0, kBarM), 0.017, 0.017, tape);   // the stem
+        mesh.tube(at(-0.05, -0.045, 0.3), at(-0.05, 0.05, 0.3), 0.027, 0.027, frame, 10);
+        for (const int side : {-1, 1}) {   // the stays and the fork pass either side of the wheels
+            const QVector3D rearHub = at(-kAxleM, side * 0.055, kWheelR);
+            framePiece(at(-0.07, side * 0.03, 0.3), rearHub, 0.012, 0.009, frame, 1.3);
+            framePiece(at(-0.178, side * 0.014, 0.71), rearHub, 0.008, 0.008, frame, 1.2);
+            mesh.loft({{at(0.443, side * 0.014, 0.71), 0.015, 0.02, frame}, {at(0.455, side * 0.038, 0.66), 0.013, 0.02, frame},
+                       {at(0.475, side * 0.045, 0.5), 0.011, 0.016, frame}, {at(kAxleM, side * 0.05, kWheelR), 0.008, 0.01, frame}},
+                      acrossBike, 8);
+        }
+        // The saddle: broad at the back, a narrow nose.
+        mesh.loft({{at(-0.335, 0, 0.895), 0.03, 0.006, tape}, {at(-0.325, 0, 0.893), 0.066, 0.016, tape}, {at(-0.26, 0, 0.885), 0.062, 0.02, tape},
+                   {at(-0.18, 0, 0.882), 0.03, 0.02, tape}, {at(-0.09, 0, 0.882), 0.019, 0.015, tape}, {at(-0.075, 0, 0.88), 0.006, 0.005, tape}},
+                  acrossBike, 12);
+    } else {
+        for (const auto &[from, to] : std::initializer_list<std::pair<QVector3D, QVector3D>>{
+                 {at(-kAxleM, 0, kWheelR), bottomBracket}, {bottomBracket, seatTop}, {seatTop, headTop},
+                 {bottomBracket, headTop}, {headTop, at(kAxleM, 0, kWheelR)}, {at(-kAxleM, 0, kWheelR), seatTop},
+                 {headTop, at(0.48, 0, kBarM)}})
+            mesh.tube(from, to, 0.02, 0.02, frame, sides);
+        mesh.tube(at(-0.32, 0, 0.88), at(-0.1, 0, 0.88), 0.035, 0.025, tape, 4);   // the saddle
+    }
     mesh.tube(at(0.48, -0.2, kBarM), at(0.48, 0.2, kBarM), 0.016, 0.016, tape, sides);
     for (const int side : {-1, 1}) {
         const QVector3D drop[] = {at(0.48, side * 0.2, kBarM), at(0.54, side * 0.2, kBarM + 0.02), at(0.57, side * 0.2, kBarM - 0.05),
                                   at(0.54, side * 0.2, kBarM - 0.12), at(0.47, side * 0.2, kBarM - 0.11)};
         for (int piece = 0; piece + 1 < 5; ++piece)
-            mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, 4);
+            mesh.tube(drop[piece], drop[piece + 1], 0.016, 0.016, tape, near ? 7 : 4);
         if (near)   // the brake hood the hand rests on
-            mesh.tube(at(0.525, side * 0.2, kBarM + 0.012), at(0.585, side * 0.2, kBarM + 0.045), 0.02, 0.016, tape, 6);
+        {
+            const QVector3D acrossBike = (at(0, 1, 0) - at(0, 0, 0)).normalized();
+            mesh.loft({{at(0.52, side * 0.2, kBarM + 0.012), 0.016, 0.018, tape}, {at(0.565, side * 0.2, kBarM + 0.025), 0.016, 0.02, tape},
+                       {at(0.59, side * 0.2, kBarM + 0.055), 0.013, 0.016, tape}, {at(0.592, side * 0.2, kBarM + 0.07), 0.004, 0.005, tape}},
+                      acrossBike, 8);
+            mesh.tube(at(0.585, side * 0.2, kBarM + 0.025), at(0.6, side * 0.205, kBarM - 0.06), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
+        }
     }
     if (near) {
         // The chainring on the right of the cranks, and a bottle in its cage on the down tube.
-        mesh.tube(at(-0.05, 0.062, 0.3), at(-0.05, 0.078, 0.3), 0.1, 0.1, QColor(0x2a, 0x2c, 0x31), 14);
+        mesh.tube(at(-0.05, 0.062, 0.3), at(-0.05, 0.078, 0.3), 0.098, 0.098, QColor(0x2a, 0x2c, 0x31), 24);
+        mesh.tube(at(-0.05, 0.078, 0.3), at(-0.05, 0.082, 0.3), 0.06, 0.055, QColor(0x5a, 0x5e, 0x66), 16);
         if (!look.drink.holding)
             buildBottle(mesh, at(0.057, 0, 0.489), at(0.222, 0, 0.676) - at(0.057, 0, 0.489));
     }
@@ -1385,6 +1520,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const double shoulderUp = stance.shoulderUp - 0.06 * drops - 0.07 * tuck - bob * 0.4 - sway.upperDownM + 0.003 * breathIn + look.jolt.shouldersM;
 
     const RiderBuild build = riderBuild(look);
+    constexpr double kBackArchM = 0.018;   // the race number lies on it
     // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
     constexpr double kCrankM = 0.17;
     const QColor skin = riderSkin(look);
@@ -1406,17 +1542,41 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             knee += (plantedKnee - knee) * share;
         }
         if (near) {
-            // Shorts to just above the knee, a calf that swells under it, a white sock and a black shoe.
-            const QVector3D hem = hip + (knee - hip) * 0.82f;
-            const QVector3D calf = knee + (foot - knee) * 0.32f;
-            const QVector3D ankle = knee + (foot - knee) * 0.86f;
-            mesh.ovalTube(hip, hem, 0.085, 0.064 * build.limbs, across, 0.95, kit.shorts, sides);
-            mesh.ovalTube(hem, knee, 0.064 * build.limbs, 0.05 * build.limbs, across, 0.9, skin, sides);
-            mesh.ovalTube(knee, calf, 0.05 * build.limbs, 0.058 * build.limbs, across, 1.1, skin, sides);
-            mesh.ovalTube(calf, ankle, 0.058 * build.limbs, 0.034, across, 1.05, skin, sides);
-            mesh.tube(ankle, foot, 0.034, 0.032, kit.socks, sides);
-            mesh.ovalTube(foot - forward * 0.07f + bikeUp * 0.01f, foot + forward * 0.12f - bikeUp * 0.005f, 0.045,
-                          0.035, bikeUp, 0.75, QColor(0x1b, 0x1c, 0x20), sides);
+            // One leg from hip to ankle: shorts to above the knee, the thigh
+            // full in front, the calf full behind, a sock and a shoe.
+            const double m = build.limbs;
+            const QVector3D thigh = knee - hip;
+            const QVector3D shin = foot - knee;
+            const QVector3D thighFront = QVector3D::crossProduct(thigh, across).normalized() * (QVector3D::dotProduct(QVector3D::crossProduct(thigh, across), forward) < 0.0f ? -1.0f : 1.0f);
+            const QVector3D shinFront = QVector3D::crossProduct(shin, across).normalized() * (QVector3D::dotProduct(QVector3D::crossProduct(shin, across), forward) < 0.0f ? -1.0f : 1.0f);
+            const QVector3D kneeFront = (thighFront + shinFront).normalized();
+            mesh.loft({{hip - thigh * 0.06f, 0.07, 0.07, kit.shorts},
+                       {hip + thigh * 0.12f, 0.083, 0.088, kit.shorts},
+                       {hip + thigh * 0.42f + thighFront * 0.012f, 0.076 * m, 0.082 * m, kit.shorts},
+                       {hip + thigh * 0.74f + thighFront * 0.008f, 0.062 * m, 0.064 * m, kit.shorts.darker(130)},
+                       {hip + thigh * 0.77f + thighFront * 0.008f, 0.061 * m, 0.063 * m, skin},
+                       {hip + thigh * 0.93f + thighFront * 0.004f, 0.053 * m, 0.055 * m, skin},
+                       {knee + kneeFront * 0.006f, 0.05 * m, 0.054 * m, skin},
+                       {knee + shin * 0.09f - shinFront * 0.002f, 0.049 * m, 0.05 * m, skin},
+                       {knee + shin * 0.3f - shinFront * 0.014f, 0.053 * m, 0.06 * m, skin},
+                       {knee + shin * 0.52f - shinFront * 0.008f, 0.044 * m, 0.048 * m, skin},
+                       {knee + shin * 0.7f, 0.035 * m, 0.037 * m, kit.socks},
+                       {knee + shin * 0.86f, 0.03, 0.034, kit.socks},
+                       {foot - shin.normalized() * 0.02f, 0.031, 0.036, kit.socks}},
+                      across);
+            const QColor shoe(0x24, 0x25, 0x2a);
+            const QColor sole(0x5a, 0x5e, 0x66);
+            const QVector3D toe = forward;
+            const QVector3D upper = bikeUp;
+            mesh.loft({{foot - toe * 0.088f + upper * 0.02f, 0.012, 0.012, shoe},
+                       {foot - toe * 0.078f + upper * 0.018f, 0.028, 0.03, shoe},
+                       {foot - toe * 0.035f + upper * 0.016f, 0.034, 0.038, shoe},
+                       {foot + toe * 0.02f + upper * 0.006f, 0.037, 0.03, shoe},
+                       {foot + toe * 0.09f - upper * 0.004f, 0.042, 0.021, shoe},
+                       {foot + toe * 0.135f - upper * 0.004f, 0.032, 0.016, shoe},
+                       {foot + toe * 0.155f - upper * 0.004f, 0.01, 0.007, shoe}},
+                      across, 10);
+            mesh.tube(foot + toe * 0.05f - upper * 0.032f - across * 0.045f, foot + toe * 0.05f - upper * 0.032f + across * 0.045f, 0.01, 0.01, sole, 5);
         } else {
             mesh.tube(hip, knee, 0.08, 0.055, kit.shorts, sides);
             mesh.tube(knee, foot, 0.05, 0.035, kit.shorts.lighter(130), sides);
@@ -1431,25 +1591,31 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QVector3D shoulderCentre = body(shoulderAlong, sway.shouldersAcrossM, shoulderUp);
     const QVector3D bodyAcross = QVector3D::crossProduct(forward, bodyUp).normalized();
     if (near) {
-        // A back wider than it is deep, narrow at the waist and broad at the
-        // shoulders; the shorts' waist under it, the pockets a darker band.
-        const QVector3D waist = hipCentre + (shoulderCentre - hipCentre) * 0.3f;
-        mesh.ovalTube(body(hipAlong, 0, hipUp - 0.02), hipCentre, build.hipM - 0.005, build.hipM, bodyAcross, 0.8, kit.shorts, 12);
-        mesh.ovalTube(hipCentre, waist, build.hipM, build.waistM, bodyAcross, 0.78, jersey.darker(118), 12);
-        auto widthAt = [&build](double share) { return build.waistM + (build.chestM - build.waistM) * share; };
-        if (kit.band) {
-            const QVector3D bandLow = waist + (shoulderCentre - waist) * 0.38f;
-            const QVector3D bandHigh = waist + (shoulderCentre - waist) * 0.56f;
-            mesh.ovalTube(waist, bandLow, build.waistM, widthAt(0.38), bodyAcross, 0.72, jersey, 12);
-            mesh.ovalTube(bandLow, bandHigh, widthAt(0.38), widthAt(0.56), bodyAcross, 0.72, *kit.band, 12);
-            mesh.ovalTube(bandHigh, shoulderCentre, widthAt(0.56), build.chestM, bodyAcross, 0.72, jersey, 12);
-        } else {
-            mesh.ovalTube(waist, shoulderCentre, build.waistM, build.chestM, bodyAcross, 0.72, jersey, 12);
-        }
-        // Rounded over the shoulders, not cut off flat.
-        mesh.ball(shoulderCentre, build.chestM - 0.04, jersey, (shoulderCentre - hipCentre).normalized(), 0.55, true);
-        mesh.ovalTube(shoulderCentre, shoulderCentre + (shoulderCentre - hipCentre).normalized() * 0.085f, 0.075, 0.06,
-                      bodyAcross, 0.9, jersey.darker(140), 10);   // the collar
+        // One back from the shorts to the collar: wider than it is deep,
+        // narrow at the waist, broad at the shoulders and a little arched.
+        const QVector3D spine = shoulderCentre - hipCentre;
+        QVector3D out = QVector3D::crossProduct(bodyAcross, spine).normalized();
+        if (QVector3D::dotProduct(out, bodyUp) < 0.0f)
+            out = -out;
+        const QVector3D upTheSpine = spine.normalized();
+        auto along = [&](double share) { return hipCentre + spine * static_cast<float>(share) + out * static_cast<float>(kBackArchM * std::sin(M_PI * std::clamp(share, 0.0, 1.0))); };
+        const double chest = build.chestM;
+        auto widthAt = [&](double share) { return build.waistM + (chest - build.waistM) * std::clamp((share - 0.3) / 0.6, 0.0, 1.0); };
+        const QColor pockets = jersey.darker(112);
+        const QColor middle = kit.band.value_or(jersey);
+        mesh.loft({{body(hipAlong - 0.05, 0, hipUp - 0.07), 0.05, 0.03, kit.shorts},
+                   {body(hipAlong - 0.035, 0, hipUp - 0.035), build.hipM - 0.025, 0.09, kit.shorts},
+                   {along(0.0), build.hipM, 0.118, kit.shorts},
+                   {along(0.03), build.hipM - 0.002, 0.119, pockets},
+                   {along(0.3), build.waistM, 0.115, jersey},
+                   {along(0.56), widthAt(0.56), 0.121, middle},
+                   {along(0.69), widthAt(0.69), 0.125, jersey},
+                   {along(0.9), chest - 0.006, 0.124, jersey},
+                   {along(1.02), chest - 0.035, 0.108, jersey},
+                   {along(1.09) , 0.105, 0.085, jersey},
+                   {along(1.14) , 0.07, 0.066, jersey.darker(140)},
+                   {along(1.18) + upTheSpine * 0.004f, 0.062, 0.058, jersey.darker(140)}},
+                  bodyAcross, 16);
     } else {
         mesh.tube(hipCentre, shoulderCentre, build.waistM, build.chestM - 0.02, jersey, 5);
     }
@@ -1457,9 +1623,11 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const double pull = side * roll;
         return body(shoulderAlong - 0.03 * pull, sway.shouldersAcrossM + side * build.shoulderM, shoulderUp - 0.01 + 0.03 * pull);
     };
-    mesh.tube(shoulderOn(-1), shoulderOn(1), build.shoulderBallM - 0.008, build.shoulderBallM - 0.008, jersey, sides);
-    for (const int side : {-1, 1})   // round shoulders, not the ends of a bar
-        mesh.ball(shoulderOn(side), near ? build.shoulderBallM : build.shoulderBallM - 0.006, kit.sleeves.value_or(jersey), bodyUp, 0.92, near);
+    if (!near)
+        mesh.tube(shoulderOn(-1), shoulderOn(1), build.shoulderBallM - 0.008, build.shoulderBallM - 0.008, jersey, sides);
+    if (!near)
+        for (const int side : {-1, 1})   // round shoulders, not the ends of a bar
+            mesh.ball(shoulderOn(side), build.shoulderBallM - 0.006, kit.sleeves.value_or(jersey), bodyUp, 0.92, false);
     // Working hard the head hangs a little lower. It moves with the shoulders,
     // but the neck keeps the cobbles' rattle out of it.
     const QVector3D head = point(shoulderAlong + stance.headAlong + 0.02 * tuck, sway.headAcrossM,
@@ -1509,19 +1677,61 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
         if (near) {
-            // A short sleeve, a bare forearm, a glove on the bar.
-            const QVector3D cuff = shoulder + (elbow - shoulder) * 0.55f;
-            mesh.tube(shoulder, cuff, 0.055 * build.limbs, 0.048 * build.limbs, kit.sleeves.value_or(jersey), sides);
-            mesh.tube(cuff, elbow, 0.042 * build.limbs, 0.038 * build.limbs, skin, sides);
-            mesh.tube(elbow, hand, 0.036 * build.limbs, 0.03 * build.limbs, skin, sides);
-            mesh.ball(hand, 0.034, QColor(0x22, 0x23, 0x27), bodyUp, 0.8, false);
+            // One arm from inside the shoulder to the wrist: a short sleeve,
+            // the forearm full below the elbow, then a gloved hand round the bar.
+            const double m = build.limbs;
+            const QColor sleeveColour = kit.sleeves.value_or(jersey);
+            const QVector3D upperArm = elbow - shoulder;
+            const QVector3D forearm = hand - elbow;
+            const QVector3D reach = forearm.normalized();
+            const QVector3D wrist = hand - reach * 0.045f;
+            const double ball = build.shoulderBallM;
+            mesh.loft({{shoulder - outward * 0.075f + bodyUp * 0.012f, ball * 0.8, ball * 0.8, sleeveColour},
+                       {shoulder - outward * 0.02f + bodyUp * 0.008f, ball * 0.9, ball * 0.92, sleeveColour},
+                       {shoulder + upperArm * 0.12f + outward * 0.008f, ball * 0.8, ball * 0.84, sleeveColour},
+                       {shoulder + upperArm * 0.34f, 0.055 * m, 0.058 * m, sleeveColour},
+                       {shoulder + upperArm * 0.58f, 0.05 * m, 0.052 * m, sleeveColour.darker(130)},
+                       {shoulder + upperArm * 0.61f, 0.043 * m, 0.045 * m, skin},
+                       {shoulder + upperArm * 0.9f, 0.037 * m, 0.038 * m, skin},
+                       {elbow, 0.036 * m, 0.037 * m, skin},
+                       {elbow + forearm * 0.12f, 0.038 * m, 0.039 * m, skin},
+                       {elbow + forearm * 0.3f, 0.038 * m, 0.04 * m, skin},
+                       {elbow + (wrist - elbow) * 0.75f, 0.029 * m, 0.028 * m, skin},
+                       {wrist, 0.026 * m, 0.022 * m, skin}},
+                      QVector3D::crossProduct(upperArm, forward).normalized());
+            const QColor glove(0x26, 0x27, 0x2c);
+            const QVector3D gripAcross = (outward - reach * QVector3D::dotProduct(outward, reach)).normalized();
+            QVector3D palmDown = QVector3D::crossProduct(reach, gripAcross).normalized();
+            if (QVector3D::dotProduct(palmDown, bikeUp) > 0.0f)
+                palmDown = -palmDown;
+            mesh.loft({{wrist - reach * 0.012f, 0.027, 0.024, glove}, {wrist + reach * 0.012f, 0.032, 0.024, glove},
+                       {hand + reach * 0.012f, 0.038, 0.023, glove}, {hand + reach * 0.036f + palmDown * 0.012f, 0.035, 0.02, skin},
+                       {hand + reach * 0.046f + palmDown * 0.036f, 0.031, 0.015, skin}, {hand + reach * 0.036f + palmDown * 0.055f, 0.024, 0.01, skin}},
+                      gripAcross, 10);
+            // The thumb, round the inside of the bar.
+            mesh.tube(hand - gripAcross * 0.028f, hand - gripAcross * 0.04f + reach * 0.03f + palmDown * 0.022f, 0.012, 0.009, skin, 6);
         } else {
             mesh.tube(shoulder, elbow, 0.05, 0.04, sleeve, sides);
             mesh.tube(elbow, hand, 0.035, 0.03, sleeve, sides);
         }
     }
-    mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
-    mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
+    if (near) {
+        const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
+        mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
+        // Skull, jaw, ears and nose; most of the skull is under the helmet.
+        mesh.ball(head, 0.107, skin, headUp, 1.0, true, true);
+        const QVector3D side = QVector3D::crossProduct(facing, headUp).normalized();
+        mesh.loft({{head + facing * 0.02f - headUp * 0.03f, 0.088, 0.085, skin}, {head + facing * 0.035f - headUp * 0.09f, 0.07, 0.064, skin},
+                   {head + facing * 0.045f - headUp * 0.123f, 0.04, 0.036, skin}, {head + facing * 0.047f - headUp * 0.13f, 0.01, 0.01, skin}},
+                  side, 12);
+        mesh.loft({{head + facing * 0.1f + headUp * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - headUp * 0.018f, 0.014, 0.017, skin},
+                   {head + facing * 0.104f - headUp * 0.034f, 0.011, 0.01, skin}}, side, 6);
+        for (const float sideSign : {-1.0f, 1.0f})
+            mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - headUp * 0.022f, 0.022, skin.darker(108), headUp, 1.25, false);
+    } else {
+        mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
+        mesh.ball(head, 0.11, skin, bodyUp, 1.0, false);
+    }
     const QColor helmet = kit.helmet;
     if (near)
         buildHelmet(mesh, head, facing, headUp, helmet, look.jersey);
@@ -1541,7 +1751,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         backOut = -backOut;
     marks.backOut = backOut;
     marks.backUp = backAlong;
-    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * 0.12f;
+    marks.backCentre = (hipCentre + shoulderCentre) / 2.0f + backOut * (near ? 0.108f + static_cast<float>(kBackArchM) : 0.12f);
     marks.headTop = head + bodyUp * 0.17f;
     return marks;
 }
@@ -5730,8 +5940,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const bool tagged = build.tagged;
         const QString &name = build.name;
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
-            constexpr float kHalfWidthM = 0.112f;
-            constexpr float kHalfHeightM = 0.08f;
+            constexpr float kHalfWidthM = 0.1f;
+            constexpr float kHalfHeightM = 0.072f;
             const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;
             const QVector3D across = marks.across * kHalfWidthM;
             const QVector3D along = marks.backUp * kHalfHeightM;
