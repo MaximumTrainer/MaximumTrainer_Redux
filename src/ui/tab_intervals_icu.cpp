@@ -37,6 +37,7 @@ constexpr qint64 kOpenRefreshSeconds = 300;
 #include "util.h"
 #include "importerworkoutzwo.h"
 #include "logger.h"
+#include "startbutton.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WASM test hooks: allow Playwright to inject credentials and trigger a
@@ -147,12 +148,11 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
             this, &TabIntervalsIcu::onPrevWeekClicked);
     connect(ui->pushButton_nextWeek, &QPushButton::clicked,
             this, &TabIntervalsIcu::onNextWeekClicked);
-    connect(ui->pushButton_startWorkout, &QPushButton::clicked, this, &TabIntervalsIcu::startPicked);
-    ui->pushButton_startWorkout->setMinimumHeight(36);
-    ui->pushButton_startWorkout->setStyleSheet(QStringLiteral(
-        "QPushButton { padding: 4px 18px; font-weight: bold; }"
-        "QPushButton:enabled { background: #3f86d0; color: white; border: none; border-radius: 4px; }"
-        "QPushButton:enabled:hover { background: #5297de; }"));
+    m_startWorkout = makeStartButton(tr("Start workout"), this);
+    m_startWorkout->setObjectName(QStringLiteral("pushButton_startWorkout"));
+    m_startWorkout->setEnabled(false);
+    ui->horizontalLayout_actions->addWidget(m_startWorkout, 0, Qt::AlignBottom);
+    connect(m_startWorkout, &QPushButton::clicked, this, &TabIntervalsIcu::startPicked);
     m_thisWeekButton = new QPushButton(tr("Today"), this);
     m_thisWeekButton->setToolTip(tr("Back to today"));
     ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_nextWeek) + 1,
@@ -313,7 +313,7 @@ void TabIntervalsIcu::setCalendarAvailable(bool available, const QString &banner
     ui->label_offline->setVisible(!available);
     // The week and your rides stay; what needs Intervals.icu goes.
     for (QWidget *control : std::initializer_list<QWidget *>{
-             ui->pushButton_startWorkout, ui->label_status, m_updatedLabel})
+             m_startWorkout, ui->label_status, m_updatedLabel})
         if (control)
             control->setVisible(available);
 }
@@ -726,18 +726,18 @@ void TabIntervalsIcu::pickToday()
 void TabIntervalsIcu::updateStartButton()
 {
     const CalendarGrid::Entry *picked = m_grid->selectedEntry();
-    ui->pushButton_startWorkout->setEnabled(picked && !picked->dimmed && !m_downloadReply);
+    m_startWorkout->setEnabled(picked && !picked->dimmed && !m_downloadReply);
     QString name = picked ? picked->name : QString();
     name.replace(QLatin1Char('&'), QLatin1String("&&"));
-    ui->pushButton_startWorkout->setText(picked ? tr("Start %1").arg(name) : tr("Start workout"));
-    ui->pushButton_startWorkout->setToolTip(picked ? picked->toolTip : tr("Click a planned workout first"));
+    m_startWorkout->setText(picked ? tr("Start %1").arg(name) : tr("Start workout"));
+    m_startWorkout->setToolTip(picked ? picked->toolTip : tr("Click a planned workout first"));
 }
 
 void TabIntervalsIcu::showPickedMenu(const QPoint &globalPos)
 {
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    const bool ready = ui->pushButton_startWorkout->isEnabled();
+    const bool ready = m_startWorkout->isEnabled();
     menu->addAction(tr("Start workout"), this, &TabIntervalsIcu::startPicked)->setEnabled(ready);
     menu->addAction(tr("Add to my workouts"), this, &TabIntervalsIcu::addPickedToLibrary)->setEnabled(ready);
     menu->popup(globalPos);
