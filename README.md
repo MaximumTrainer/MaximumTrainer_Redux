@@ -1,6 +1,6 @@
 # MaximumTrainer
 
-An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` / `.zwo` files. Ride **courses** on real roads, from Central Park, Mont-Royal and Longchamp in Paris to Alpe d'Huez, Mont Ventoux and the end of Milan-San Remo, against computer riders whose wheels you can draft, with your trainer following the road's slope. Ride the same workout with friends over the internet with **group workouts**. Train on an FTMS rowing machine or a Concept2 PM5 with **Rowing mode (Beta)** (see the User Guide's [Rowing section](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#rowing-beta)). No account or subscription needed.
+An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` files. Ride **courses** on real roads, from Central Park to Alpe d'Huez, with computer riders to draft and your trainer following the slope. Ride the same workout with friends over the internet with **group workouts**. Train on an FTMS rowing machine or a Concept2 PM5 with **Rowing mode (Beta)** (see the User Guide's [Rowing section](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#rowing-beta)). No account or subscription needed.
 
 > 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** - pairing sensors, finding & building workouts, training, group workouts, and more.
 
@@ -49,7 +49,7 @@ Prefer to compile it yourself? See [Building](#building) below.
 | **Qt modules** | core · gui · widgets · network · websockets · bluetooth · webenginewidgets · printsupport · concurrent · multimedia |
 | **Trainer protocol** | Bluetooth LE Fitness Machine Service (FTMS / 0x1826) for ERG resistance control |
 | **Sensor profiles** | Heart Rate (0x180D) · Cycling Speed & Cadence (0x1816) · Cycling Power (0x1818) · Moxy Muscle Oxygen (0xAAB0) |
-| **Workout formats** | `.erg`, `.mrc`, `.zwo` (imported and converted to the native XML format) · Intervals.icu calendar sync · export as `.fit` |
+| **Workout formats** | `.erg`, `.mrc` import (converted to the native XML format) · Intervals.icu calendar sync · export as `.fit` |
 | **Workout source** | Integrated intervals.icu for online workout plans |
 | **Group workouts** | Small relay on Cloudflare Workers (`workers/group-relay/`) passes room messages over WebSockets; trainer control stays local |
 
@@ -220,7 +220,7 @@ cmake --build build --target btle_tests
 
 Every suite is a CMake target of the same name; `ctest --test-dir build -R btle` runs it through CTest.
 
-The BLE suite has **51 test cases** across HR parsing, CSC, Power, FTMS, trainer simulations, SimulatorHub, battery, and interval summary. See the [CI run status](https://github.com/MaximumTrainer/MaximumTrainer_Redux/actions) for pass/fail counts on Linux, Windows, and macOS.
+The BLE suite covers HR parsing, CSC, Power, FTMS, trainer simulations, SimulatorHub, battery, and interval summary. See the [CI run status](https://github.com/MaximumTrainer/MaximumTrainer_Redux/actions) for pass/fail counts on Linux, Windows, and macOS.
 
 ### Group workout relay
 
