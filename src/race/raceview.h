@@ -659,6 +659,12 @@ private:
         double wheelAngle = 0.0;    // radians
         double headTurn = 0.0;      // radians, to the right
         double cobbles = 0.0;       // eased on and off them, 0..1
+        double tuckShare = 0.0;     // eased, 0..1
+        double dropsShare = 0.0;
+        double drinkSec = -1.0;     // into a drink; negative: not drinking
+        double sinceDrinkSec = 0.0;
+        bool tucked = false;
+        bool drops = false;
     };
     mutable QVector<RiderMotion> m_riderMotions;
     mutable QVector<double> m_footDownShares;   // per rider, eased: stopped with a foot on the road

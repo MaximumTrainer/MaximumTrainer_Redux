@@ -262,6 +262,9 @@ struct RiderLook {
     double wheelAngle = 0.0;   // radians
     double headTurn = 0.0;     // radians, to the right: into the bend
     RacePose::CobbleJolt jolt;
+    double tuckShare = 0.0;    // down for a descent (0..1)
+    double dropsShare = 0.0;   // seated with the hands in the drops (0..1)
+    RacePose::Drink drink;
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
 };
 
@@ -1190,6 +1193,29 @@ void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, co
 // How far each wheel's hub is from the middle of the bike.
 constexpr double kAxleM = 0.5;
 
+// A limb from \a root to \a target, \a upperM then \a lowerM long, bending
+// towards \a bendTowards; returns the joint (the knee, the elbow). Out of
+// reach, the limb points straight at the target.
+QVector3D limbJoint(const QVector3D &root, const QVector3D &target, double upperM, double lowerM, const QVector3D &bendTowards)
+{
+    const QVector3D toTarget = target - root;
+    const double reach = std::clamp(static_cast<double>(toTarget.length()), 1e-4, upperM + lowerM - 1e-4);
+    const QVector3D along = toTarget.normalized();
+    QVector3D bend = bendTowards - along * QVector3D::dotProduct(bendTowards, along);
+    bend = bend.lengthSquared() > 1e-8f ? bend.normalized() : QVector3D(0, 1, 0);
+    const double alongM = (upperM * upperM - lowerM * lowerM + reach * reach) / (2.0 * reach);
+    const double outM = std::sqrt(std::max(0.0, upperM * upperM - alongM * alongM));
+    return root + along * static_cast<float>(alongM) + bend * static_cast<float>(outM);
+}
+
+// A drink bottle from its foot along \a along, its nozzle at the end.
+template <typename Mesh>
+void buildBottle(Mesh &mesh, const QVector3D &foot, const QVector3D &along)
+{
+    mesh.tube(foot, foot + along * 0.9f, 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 8);
+    mesh.tube(foot + along * 0.9f, foot + along, 0.018, 0.012, QColor(0x22, 0x23, 0x27), 6);
+}
+
 // The rider drawRider paints, as solid shapes for the graphics card: the same
 // skeleton, poses and pedalling, seen from any side and lit by the sun. A
 // ghost is a glow of light in its colour.
@@ -1329,8 +1355,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     if (near) {
         // The chainring on the right of the cranks, and a bottle in its cage on the down tube.
         mesh.tube(at(-0.05, 0.062, 0.3), at(-0.05, 0.078, 0.3), 0.1, 0.1, QColor(0x2a, 0x2c, 0x31), 14);
-        mesh.tube(at(0.057, 0, 0.489), at(0.207, 0, 0.659), 0.034, 0.034, QColor(0xe8, 0xe6, 0xe0), 8);
-        mesh.tube(at(0.207, 0, 0.659), at(0.222, 0, 0.676), 0.018, 0.012, tape, 6);
+        if (!look.drink.holding)
+            buildBottle(mesh, at(0.057, 0, 0.489), at(0.222, 0, 0.676) - at(0.057, 0, 0.489));
     }
 
     struct Stance {
@@ -1338,6 +1364,9 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     };
     const Stance stance{blend(-0.2, 0.02, 0.0), blend(0.88, 1.0, 1.06), blend(0.23, 0.35, 0.45),
                         blend(1.11, 1.27, 1.13), blend(0.14, 0.15, 0.2), blend(0.15, 0.13, 0.1)};
+    // Hands in the drops the back comes down; tucked for a descent it is nearly flat.
+    const double tuck = look.tuckShare * seatedShare;
+    const double drops = std::max(tuck, look.dropsShare * seatedShare);
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
     const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * (look.pedalPhase + RacePose::kBodyLagRad));
     const double roll = blend(0.1 + 0.15 * look.effort, 0.35, 0.6) * drive * (1.0 - footDown);
@@ -1350,10 +1379,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     sway.headAcrossM += 0.014 * standingShare * drive;
     const double breathIn = std::sin(look.breath) * (0.5 + 0.5 * look.effort);
     // Off the front of the saddle to reach the road.
-    const double hipAlong = stance.hipAlong + 0.1 * footDown;
+    const double hipAlong = stance.hipAlong + 0.1 * footDown - 0.04 * tuck;
     const double hipUp = stance.hipUp - bob - 0.04 * footDown + look.jolt.hipsM;
-    const double shoulderAlong = stance.shoulderAlong;
-    const double shoulderUp = stance.shoulderUp - bob * 0.4 - sway.upperDownM + 0.003 * breathIn + look.jolt.shouldersM;
+    const double shoulderAlong = stance.shoulderAlong + 0.03 * drops + 0.03 * tuck;
+    const double shoulderUp = stance.shoulderUp - 0.06 * drops - 0.07 * tuck - bob * 0.4 - sway.upperDownM + 0.003 * breathIn + look.jolt.shouldersM;
 
     const RiderBuild build = riderBuild(look);
     // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
@@ -1431,14 +1460,50 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     mesh.tube(shoulderOn(-1), shoulderOn(1), build.shoulderBallM - 0.008, build.shoulderBallM - 0.008, jersey, sides);
     for (const int side : {-1, 1})   // round shoulders, not the ends of a bar
         mesh.ball(shoulderOn(side), near ? build.shoulderBallM : build.shoulderBallM - 0.006, kit.sleeves.value_or(jersey), bodyUp, 0.92, near);
+    // Working hard the head hangs a little lower. It moves with the shoulders,
+    // but the neck keeps the cobbles' rattle out of it.
+    const QVector3D head = point(shoulderAlong + stance.headAlong + 0.02 * tuck, sway.headAcrossM,
+                                 shoulderUp - look.jolt.shouldersM + look.jolt.headM + stance.headUp
+                                     - 0.02 * look.effort * seatedShare - 0.05 * tuck, bodyUp);
+    const QVector3D ahead = forward * static_cast<float>(std::cos(look.headTurn)) + bodyAcross * static_cast<float>(std::sin(look.headTurn));
+    // Tipped back to drink.
+    const double tipRad = 0.3 * look.drink.tipBack * seatedShare;
+    const QVector3D headUp = bodyUp * static_cast<float>(std::cos(tipRad)) - ahead * static_cast<float>(std::sin(tipRad));
+    const QVector3D facing = ahead * static_cast<float>(std::cos(tipRad)) + bodyUp * static_cast<float>(std::sin(tipRad));
+    const auto drinkShare = static_cast<float>(look.drink.toCage * seatedShare * (1.0 - footDown));
+    // The hand round the bottle, its nozzle at the lips.
+    constexpr float kHandToNozzleM = 0.115f;
+    const QVector3D intoMouth = (-facing * 0.9f - headUp * (0.45f * static_cast<float>(look.drink.tipBack)) - bodyAcross * 0.3f).normalized();
+    const QVector3D atMouth = head + facing * 0.105f - headUp * 0.05f - intoMouth * kHandToNozzleM;
     for (const int side : {-1, 1}) {
         const QVector3D shoulder = shoulderOn(side);
         // On the hoods, in the drops for a sprint.
-        const QVector3D hand = at(blend(0.55, 0.555, 0.53), side * 0.2, blend(kBarM + 0.02, kBarM + 0.03, kBarM - 0.1));
+        QVector3D hand = at(blend(0.55 - 0.02 * drops, 0.555, 0.53), side * 0.2, blend(kBarM + 0.02 - 0.12 * drops, kBarM + 0.03, kBarM - 0.1));
         const QColor sleeve = kit.sleeves.value_or(jersey).darker(115);
         const double pull = side * roll;
         // Standing, the arm on the pushing leg's side hauls the bar up, elbow flaring out.
-        const QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.06f + (shoulder - shoulderCentre).normalized() * 0.03f;
+        QVector3D seatedElbow = (shoulder + hand) / 2.0f - bodyUp * 0.06f + (shoulder - shoulderCentre).normalized() * 0.03f;
+        const QVector3D outward = bodyAcross * static_cast<float>(side);
+        constexpr double kUpperArmM = 0.29;
+        constexpr double kForearmM = 0.27;
+        if (drops > 0.0) {
+            const QVector3D bent = limbJoint(shoulder, hand, kUpperArmM, kForearmM, outward * 0.45f - forward * 0.6f - bodyUp * 0.6f);
+            seatedElbow += (bent - seatedElbow) * static_cast<float>(drops);
+        }
+        if (side > 0 && drinkShare > 0.0f) {
+            const QVector3D cage = at(0.16, 0.045, 0.62);
+            hand += (cage - hand) * drinkShare;
+            hand += (atMouth - hand) * static_cast<float>(look.drink.toMouth);
+            const QVector3D bent = limbJoint(shoulder, hand, kUpperArmM, kForearmM, outward - bodyUp * 0.5f);
+            seatedElbow += (bent - seatedElbow) * drinkShare;
+            if (near && look.drink.holding) {
+                // Nozzle first out of the cage and into the mouth.
+                const auto raised = static_cast<float>(look.drink.toMouth);
+                const QVector3D inCage = (at(0.222, 0, 0.676) - at(0.057, 0, 0.489)).normalized();
+                const QVector3D along = (inCage * (1.0f - raised) + (intoMouth + bodyUp * (1.2f * raised * (1.0f - raised))) * raised).normalized();
+                buildBottle(mesh, hand - along * (0.24f - kHandToNozzleM), along * 0.24f);
+            }
+        }
         const QVector3D climbElbow = body(0.45 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.07 + 0.02 * pull);
         const QVector3D sprintElbow = body(0.37 - 0.05 * pull, side * (0.3 + 0.08 * pull), 0.91 + 0.04 * pull);
         const QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
@@ -1455,23 +1520,17 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(elbow, hand, 0.035, 0.03, sleeve, sides);
         }
     }
-    // Working hard the head hangs a little lower. It moves with the shoulders,
-    // but the neck keeps the cobbles' rattle out of it.
-    const QVector3D head = point(shoulderAlong + stance.headAlong, sway.headAcrossM,
-                                 shoulderUp - look.jolt.shouldersM + look.jolt.headM + stance.headUp
-                                     - 0.02 * look.effort * seatedShare, bodyUp);
-    const QVector3D facing = forward * static_cast<float>(std::cos(look.headTurn)) + bodyAcross * static_cast<float>(std::sin(look.headTurn));
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);
     const QColor helmet = kit.helmet;
     if (near)
-        buildHelmet(mesh, head, facing, bodyUp, helmet, look.jersey);
+        buildHelmet(mesh, head, facing, headUp, helmet, look.jersey);
     else
         mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, helmet, bodyUp, 0.8, false);
     if (look.woman && !far) {
         // Swaying once a turn of the pedals, more out of the saddle.
         const double swing = (0.006 + 0.016 * standingShare) * std::cos(look.pedalPhase);
-        buildPonytail(mesh, head, -facing, bodyUp, (hipCentre - shoulderCentre).normalized(), bodyAcross, swing, riderHair(look), near);
+        buildPonytail(mesh, head, -facing, headUp, (hipCentre - shoulderCentre).normalized(), bodyAcross, swing, riderHair(look), near);
     }
 
     RiderMarks marks;
@@ -1535,21 +1594,6 @@ StrokePose strokePose(double phase, double strokeRateSpm)
         pose.featherShare = 1.0 - ease(0.82, 0.96, recovery);
     }
     return pose;
-}
-
-// A limb from \a root to \a target, \a upperM then \a lowerM long, bending
-// towards \a bendTowards; returns the joint (the knee, the elbow). Out of
-// reach, the limb points straight at the target.
-QVector3D limbJoint(const QVector3D &root, const QVector3D &target, double upperM, double lowerM, const QVector3D &bendTowards)
-{
-    const QVector3D toTarget = target - root;
-    const double reach = std::clamp(static_cast<double>(toTarget.length()), 1e-4, upperM + lowerM - 1e-4);
-    const QVector3D along = toTarget.normalized();
-    QVector3D bend = bendTowards - along * QVector3D::dotProduct(bendTowards, along);
-    bend = bend.lengthSquared() > 1e-8f ? bend.normalized() : QVector3D(0, 1, 0);
-    const double alongM = (upperM * upperM - lowerM * lowerM + reach * reach) / (2.0 * reach);
-    const double outM = std::sqrt(std::max(0.0, upperM * upperM - alongM * alongM));
-    return root + along * static_cast<float>(alongM) + bend * static_cast<float>(outM);
 }
 
 // What a boat looks like besides its rower's kit: the hull's paint and the blades'.
@@ -5308,8 +5352,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         m_poseShares = QVector<QPointF>(riders.size(), QPointF());
     if (m_riderMotions.size() != riders.size()) {
         m_riderMotions = QVector<RiderMotion>(riders.size());
-        for (qsizetype index = 0; index < riders.size(); ++index)
-            m_riderMotions[index].breath = 2.0 * M_PI * scatter(index, 63);   // nobody breathes in step
+        for (qsizetype index = 0; index < riders.size(); ++index) {   // nobody breathes or drinks in step
+            m_riderMotions[index].breath = 2.0 * M_PI * scatter(index, 63);
+            m_riderMotions[index].sinceDrinkSec = 200.0 * scatter(index, 65);
+        }
     }
     if (m_footDownShares.size() != riders.size())
         m_footDownShares = QVector<double>(riders.size(), 1.0);
@@ -5597,6 +5643,33 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             ease(motion.headTurn, std::clamp(-1.2 * (oncoming ? -turnLeft : turnLeft), -0.45, 0.45) + glance, 0.5);
             const bool onCobbles = course.surfaceAt(distance) == RaceCourse::Surface::Cobbles && !rider.finishTimeSec;
             ease(motion.cobbles, onCobbles ? 1.0 : 0.0, 0.15);
+            const double grade = course.gradeAt(rider.distanceM);
+            const bool riding = look.pose == Pose::Seated && !rider.finishTimeSec && !onCobbles;
+            motion.tucked = riding && RacePose::tucking(motion.tucked, rider.speedMps, grade, shareOfFtp);
+            motion.drops = riding && RacePose::inTheDrops(motion.drops, rider.speedMps, grade, shareOfFtp, raceSec, index);
+            ease(motion.tuckShare, motion.tucked ? 1.0 : 0.0, 0.45);
+            ease(motion.dropsShare, motion.drops && motion.drinkSec < 0.0 ? 1.0 : 0.0, 0.35);
+            // A sip every four minutes or so, once the road allows it.
+            constexpr double kBetweenDrinksSec = 240.0;
+            static const bool drinkNow = qEnvironmentVariableIsSet("MT_PREVIEW_DRINK");
+            motion.sinceDrinkSec += pedalStepSec;
+            if (motion.drinkSec >= 0.0) {
+                // Up out of the saddle or onto cobbles: the bottle goes back at once.
+                constexpr double kPutAwayFromSec = 3.5;
+                motion.drinkSec += pedalStepSec;
+                if (!riding && motion.drinkSec > 1.6)
+                    motion.drinkSec = std::max(motion.drinkSec, kPutAwayFromSec);
+                if (motion.drinkSec >= RacePose::kDrinkSec)
+                    motion.drinkSec = -1.0;
+            } else if (riding && !motion.tucked && RacePose::canDrink(rider.speedMps, grade, shareOfFtp)
+                       && (motion.sinceDrinkSec > kBetweenDrinksSec * (0.8 + 0.4 * scatter(index, 64)) || (drinkNow && rider.isYou))) {
+                motion.drinkSec = 0.0;
+                motion.sinceDrinkSec = 0.0;
+            }
+            look.tuckShare = motion.tuckShare;
+            look.dropsShare = motion.dropsShare;
+            if (motion.drinkSec >= 0.0)
+                look.drink = RacePose::drinkAt(motion.drinkSec);
             look.effort = motion.effort;
             look.breath = motion.breath;
             look.wheelAngle = motion.wheelAngle;

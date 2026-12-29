@@ -83,6 +83,56 @@ inline PedalSway pedalSway(double drive, double effort)
     return {(0.006 + 0.008 * effort) * drive, shouldersM, 1.2 * shouldersM, (0.001 + 0.004 * effort) * (2.0 * drive * drive - 1.0)};
 }
 
+/// Whether a rider tucks down for a descent: fast, downhill and hardly
+/// pedalling; up again once slower, off the hill or back on the pedals.
+inline bool tucking(bool tuckedNow, double speedMps, double grade, double shareOfFtp)
+{
+    if (tuckedNow)
+        return speedMps > 10.5 && grade < -0.01 && shareOfFtp < 0.45;
+    return speedMps > 12.5 && grade < -0.025 && shareOfFtp < 0.3;
+}
+
+/// Whether a seated rider holds the drops: riding hard and fast on the flat,
+/// for a while, then back on the hoods, each rider in their own time.
+inline bool inTheDrops(bool dropsNow, double speedMps, double grade, double shareOfFtp, double sec, int riderIndex)
+{
+    constexpr double kTurnSec = 90.0;
+    constexpr double kDropsSec = 40.0;
+    if (std::fmod(sec + riderIndex * 23.0, kTurnSec) >= kDropsSec || std::abs(grade) > 0.025)
+        return false;
+    return speedMps > (dropsNow ? 7.5 : 8.5) && shareOfFtp > (dropsNow ? 0.75 : 0.85);
+}
+
+/// A drink from the bottle: down to the cage, up to the mouth, back again.
+constexpr double kDrinkSec = 5.2;
+
+/// When it is quiet enough to drink: seated, not working hard, no steep road.
+inline bool canDrink(double speedMps, double grade, double shareOfFtp)
+{
+    return speedMps > 4.0 && speedMps < 12.0 && std::abs(grade) < 0.03 && shareOfFtp < 0.9;
+}
+
+struct Drink {
+    double toCage = 0.0;    // the hand from the bar to the bottle's cage, 0..1
+    double toMouth = 0.0;   // on from the cage to the mouth, 0..1
+    double tipBack = 0.0;   // head and bottle tipped back, 0..1
+    bool holding = false;   // the bottle is in the hand, not in its cage
+};
+
+inline Drink drinkAt(double sec)
+{
+    auto rise = [sec](double from, double to) {
+        const double share = std::clamp((sec - from) / (to - from), 0.0, 1.0);
+        return share * share * (3.0 - 2.0 * share);
+    };
+    Drink drink;
+    drink.toCage = rise(0.0, 0.7) - rise(4.4, kDrinkSec);
+    drink.toMouth = rise(0.8, 1.6) - rise(3.5, 4.3);
+    drink.tipBack = rise(1.5, 1.9) - rise(3.1, 3.5);
+    drink.holding = sec > 0.75 && sec < 4.35;
+    return drink;
+}
+
 /// What cobbles do to bike and rider, metres. The wheels jump from stone to
 /// stone; the legs, back and arms soak that up, so shoulders and head only
 /// bob, slower and together.
