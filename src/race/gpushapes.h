@@ -44,6 +44,10 @@ private:
     void add(const QVector3D &position, const QVector3D &normal, const QColor &colour);
 };
 
+/// Appends \a shape's distinct corners to \a corners and its triangles to
+/// \a indices: the card then works out each corner once, not once a triangle.
+void appendIndexed(const QVector<Vertex> &shape, QVector<Vertex> &corners, QVector<quint32> &indices);
+
 /// The tree of \a kind (RaceView's tree pictures, in order) one metre tall,
 /// standing on the origin: detailed when \a near, else a few shapes.
 QVector<Vertex> tree(int kind, bool near);

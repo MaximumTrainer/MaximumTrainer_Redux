@@ -155,6 +155,32 @@ QShader loadShader(const QString &name)
     return QShader::fromSerialized(file.readAll());
 }
 
+/// Sorts \a items by the 50 m square they stand in; the squares, in that order.
+template <typename Cell, typename Item>
+QVector<Cell> groupByCell(QVector<Item> &items)
+{
+    constexpr float kCellM = 50.0f;
+    auto square = [](const Item &item) {
+        return std::pair(static_cast<int>(std::floor(item.eastM / kCellM)), static_cast<int>(std::floor(item.northM / kCellM)));
+    };
+    std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b) { return square(a) < square(b); });
+    QVector<Cell> cells;
+    for (qsizetype at = 0; at < items.size(); ++at) {
+        const auto [east, north] = square(items.at(at));
+        if (at == 0 || square(items.at(at - 1)) != std::pair(east, north)) {
+            Cell cell;
+            cell.minEastM = static_cast<float>(east) * kCellM;
+            cell.maxEastM = cell.minEastM + kCellM;
+            cell.minNorthM = static_cast<float>(north) * kCellM;
+            cell.maxNorthM = cell.minNorthM + kCellM;
+            cell.first = static_cast<quint32>(at);
+            cells.append(cell);
+        }
+        ++cells.last().count;
+    }
+    return cells;
+}
+
 } // namespace
 
 CourseGpuView::CourseGpuView(RaceView *view) : QRhiWidget(view), m_view(view)
@@ -480,6 +506,7 @@ void CourseGpuView::releaseResources()
     m_rainDrops.reset();
     m_rainDropCount = 0;
     m_treeShapes.reset();
+    m_treeShapeIndices.reset();
     m_trees.clear();
     m_treeBlocks.clear();
     m_treeCells.clear();
@@ -494,11 +521,11 @@ void CourseGpuView::releaseResources()
     m_butterflyShape.reset();
     m_butterflyInstances.reset();
     m_butterflyVertexCount = 0;
-    m_butterflyCount = 0;
+    m_butterflyCells.clear();
     m_butterflyPipeline.reset();
     m_leafShape.reset();
     m_leafInstances.reset();
-    m_leafCount = 0;
+    m_leafCells.clear();
     m_leafVertexCount = 0;
     m_leafPipeline.reset();
     m_animalShape.reset();
@@ -507,7 +534,7 @@ void CourseGpuView::releaseResources()
     m_animalFirstInstance = {};
     m_animalPipeline.reset();
     m_groundBirdInstances.reset();
-    m_groundBirdCount = 0;
+    m_groundBirdCells.clear();
     m_groundBirdPipeline.reset();
     m_grassVertexCount = 0;
     if (m_pendingUploads) {
@@ -678,20 +705,19 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     const QVector<RaceView::GpuTree> &trees = prepared.trees;
     m_treeCount = static_cast<quint32>(trees.size());
     QVector<GpuShapes::Vertex> treeShapes;
+    QVector<quint32> treeIndices;
     for (int kind = 0; kind < GpuShapes::kTreeKinds; ++kind) {
         TreeKindDraw &draw = m_treeKinds.at(static_cast<std::size_t>(kind));
-        draw.firstVertex = static_cast<quint32>(treeShapes.size());
         TreeShapes &shapes = m_treeShapeRanges.at(static_cast<std::size_t>(kind));
-        shapes.nearFirst = static_cast<quint32>(treeShapes.size());
-        treeShapes += GpuShapes::tree(kind, true);
-        shapes.nearCount = static_cast<quint32>(treeShapes.size()) - shapes.nearFirst;
-        shapes.farFirst = static_cast<quint32>(treeShapes.size());
-        treeShapes += GpuShapes::tree(kind, false);
-        shapes.farCount = static_cast<quint32>(treeShapes.size()) - shapes.farFirst;
-        shapes.distantFirst = static_cast<quint32>(treeShapes.size());
-        treeShapes += GpuShapes::distantTree(kind);
-        shapes.distantCount = static_cast<quint32>(treeShapes.size()) - shapes.distantFirst;
-        draw.vertexCount = static_cast<quint32>(treeShapes.size()) - draw.firstVertex;
+        shapes.nearFirst = static_cast<quint32>(treeIndices.size());
+        GpuShapes::appendIndexed(GpuShapes::tree(kind, true), treeShapes, treeIndices);
+        shapes.nearCount = static_cast<quint32>(treeIndices.size()) - shapes.nearFirst;
+        shapes.farFirst = static_cast<quint32>(treeIndices.size());
+        GpuShapes::appendIndexed(GpuShapes::tree(kind, false), treeShapes, treeIndices);
+        shapes.farCount = static_cast<quint32>(treeIndices.size()) - shapes.farFirst;
+        shapes.distantFirst = static_cast<quint32>(treeIndices.size());
+        GpuShapes::appendIndexed(GpuShapes::distantTree(kind), treeShapes, treeIndices);
+        shapes.distantCount = static_cast<quint32>(treeIndices.size()) - shapes.distantFirst;
         const auto first = std::find_if(trees.cbegin(), trees.cend(), [&](const RaceView::GpuTree &tree) {
             return static_cast<int>(std::lround(tree.picture)) >= kind;
         });
@@ -705,6 +731,10 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                         static_cast<quint32>(treeShapes.size() * sizeof(GpuShapes::Vertex))));
     m_treeShapes->create();
     uploads->uploadStaticBuffer(m_treeShapes.get(), treeShapes.constData());
+    m_treeShapeIndices.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer,
+                                              static_cast<quint32>(treeIndices.size() * sizeof(quint32))));
+    m_treeShapeIndices->create();
+    uploads->uploadStaticBuffer(m_treeShapeIndices.get(), treeIndices.constData());
     // The shadow disc: a fan of triangles, one metre across; the shader
     // reads how far out a point is from its position.
     QVector<GpuShapes::Vertex> disc;
@@ -868,7 +898,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 
     // A butterfly: a thin dark body, a fore and a hind wing each side
     // (butterfly.vert beats them about the body).
-    const QVector<RaceView::GpuGrass> &butterflies = m_view->gpuButterflies();
+    QVector<RaceView::GpuGrass> butterflies = m_view->gpuButterflies();
     if (!butterflies.isEmpty()) {
         QVector<GpuShapes::Vertex> butterfly;
         auto face = [&butterfly](std::array<float, 3> a, std::array<float, 3> b, std::array<float, 3> c, quint32 rgba) {
@@ -885,7 +915,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                 static_cast<quint32>(butterfly.size() * sizeof(GpuShapes::Vertex))));
         m_butterflyShape->create();
         uploads->uploadStaticBuffer(m_butterflyShape.get(), butterfly.constData());
-        m_butterflyCount = static_cast<quint32>(butterflies.size());
+        m_butterflyCells = groupByCell<NearCell>(butterflies);
         m_butterflyInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                                     static_cast<quint32>(butterflies.size() * sizeof(RaceView::GpuGrass))));
         m_butterflyInstances->create();
@@ -893,7 +923,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     }
     // A leaf or petal: a pointed oval on a short stem, the one half a shade
     // darker as if folded on the midrib (leaf.vert sizes, tints and tumbles it).
-    const QVector<RaceView::GpuGrass> &leaves = m_view->gpuLeaves();
+    QVector<RaceView::GpuGrass> leaves = m_view->gpuLeaves();
     if (!leaves.isEmpty()) {
         QVector<GpuShapes::Vertex> leaf;
         constexpr std::array<std::array<float, 2>, 8> kRim{{{0.0f, 0.5f}, {0.19f, 0.3f}, {0.25f, 0.02f}, {0.17f, -0.28f},
@@ -913,7 +943,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                            static_cast<quint32>(leaf.size() * sizeof(GpuShapes::Vertex))));
         m_leafShape->create();
         uploads->uploadStaticBuffer(m_leafShape.get(), leaf.constData());
-        m_leafCount = static_cast<quint32>(leaves.size());
+        m_leafCells = groupByCell<NearCell>(leaves);
         m_leafInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                                static_cast<quint32>(leaves.size() * sizeof(RaceView::GpuGrass))));
         m_leafInstances->create();
@@ -1053,9 +1083,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         m_animalInstances->create();
         uploads->uploadStaticBuffer(m_animalInstances.get(), bySpecies.constData());
     }
-    const QVector<RaceView::GpuGrass> &groundBirds = m_view->gpuGroundBirds();
+    QVector<RaceView::GpuGrass> groundBirds = m_view->gpuGroundBirds();
     if (!groundBirds.isEmpty() && m_gullVertexCount > 0) {
-        m_groundBirdCount = static_cast<quint32>(groundBirds.size());
+        m_groundBirdCells = groupByCell<NearCell>(groundBirds);
         m_groundBirdInstances.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                                      static_cast<quint32>(groundBirds.size() * sizeof(RaceView::GpuGrass))));
         m_groundBirdInstances->create();
@@ -1064,6 +1094,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
 
     // The buildings' triangles grouped by the 250 m square their first corner is in.
     QVector<RaceView::GpuBuildingVertex> buildings;
+    QVector<quint32> buildingIndices;
     m_buildingBlocks.clear();
     {
         constexpr double kBlockM = 250.0;
@@ -1074,10 +1105,12 @@ void CourseGpuView::buildScene(PreparedScene prepared)
             blocks[{static_cast<int>(std::floor(at.eastM / kBlockM)), static_cast<int>(std::floor(at.northM / kBlockM))}]
                 .append(corner);
         }
-        buildings.reserve(all.size());
+        buildings.reserve(all.size() * 2 / 3);
+        buildingIndices.reserve(all.size());
         for (const QVector<qsizetype> &triangles : std::as_const(blocks)) {
             BuildingBlock block;
-            block.firstVertex = static_cast<quint32>(buildings.size());
+            block.firstIndex = static_cast<quint32>(buildingIndices.size());
+            const qsizetype blockCorners = buildings.size();
             const RaceView::GpuBuildingVertex &seed = all.at(triangles.front());
             block.minEastM = block.maxEastM = seed.eastM;
             block.minNorthM = block.maxNorthM = seed.northM;
@@ -1092,9 +1125,20 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                     block.minBaseM = std::min(block.minBaseM, vertex.baseM);
                     block.maxBaseM = std::max(block.maxBaseM, vertex.baseM);
                     block.tallestM = std::max(block.tallestM, vertex.upM);
-                    buildings.append(vertex);
+                    // A wall's or a roof's triangles come one after another: a corner
+                    // they share is among the last few.
+                    constexpr qsizetype kLookBack = 6;
+                    qsizetype known = buildings.size() - 1;
+                    const qsizetype oldest = std::max(blockCorners, buildings.size() - kLookBack);
+                    while (known >= oldest && !(buildings.at(known) == vertex))
+                        --known;
+                    if (known < oldest) {
+                        known = buildings.size();
+                        buildings.append(vertex);
+                    }
+                    buildingIndices.append(static_cast<quint32>(known));
                 }
-            block.vertexCount = static_cast<quint32>(buildings.size()) - block.firstVertex;
+            block.indexCount = static_cast<quint32>(buildingIndices.size()) - block.firstIndex;
             m_buildingBlocks.append(block);
         }
     }
@@ -1105,6 +1149,11 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_buildingVertices->create();
     if (!buildings.isEmpty())
         uploads->uploadStaticBuffer(m_buildingVertices.get(), buildings.constData());
+    m_buildingIndices.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer,
+                                             static_cast<quint32>(std::max<qsizetype>(1, buildingIndices.size()) * sizeof(quint32))));
+    m_buildingIndices->create();
+    if (!buildingIndices.isEmpty())
+        uploads->uploadStaticBuffer(m_buildingIndices.get(), buildingIndices.constData());
 
     const QVector<RaceView::GpuShapeVertex> &landmarks = m_view->gpuLandmarks();
     m_landmarkVertexCount = static_cast<quint32>(landmarks.size());
@@ -2028,7 +2077,7 @@ QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::Gp
         const QVector3D high(static_cast<float>(block.maxEastM - origin.x()), up(block.maxBaseM, block.tallestM, nearM),
                              static_cast<float>(-(block.minNorthM - origin.y())));
         if (sides.sees(low, high))
-            ranges.append({block.firstVertex, block.vertexCount});
+            ranges.append({block.firstIndex, block.indexCount});
     }
     QVector<QPair<quint32, quint32>> merged;
     for (const auto &range : std::as_const(ranges)) {
@@ -2416,16 +2465,15 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             if (wanted == 0)
                 continue;
             const TreeShapes &shapes = m_treeShapeRanges.at(run.kind);
-            const quint32 firstVertex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst : shapes.distantFirst;
-            const quint32 endVertex = (wanted & DistantShape) ? shapes.distantFirst + shapes.distantCount
+            const quint32 firstIndex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst : shapes.distantFirst;
+            const quint32 endIndex = (wanted & DistantShape) ? shapes.distantFirst + shapes.distantCount
                 : (wanted & FarShape)                         ? shapes.farFirst + shapes.farCount
                                                               : shapes.nearFirst + shapes.nearCount;
-            const quint32 vertexCount = endVertex - firstVertex;
             const QRhiCommandBuffer::VertexInput trees[] = {
-                {m_treeShapes.get(), firstVertex * static_cast<quint32>(sizeof(GpuShapes::Vertex))},
+                {m_treeShapes.get(), 0},
                 {m_treeInstances.get(), run.first * static_cast<quint32>(sizeof(RaceView::GpuTree))}};
-            on->setVertexInput(0, 2, trees);
-            on->draw(vertexCount, run.count);
+            on->setVertexInput(0, 2, trees, m_treeShapeIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+            on->drawIndexed(endIndex - firstIndex, run.count, firstIndex);
         }
     };
     updates->updateDynamicBuffer(m_frameUniforms.get(), 0, sizeof(uniforms), &uniforms);
@@ -2550,9 +2598,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             if (m_buildingVertexCount > 0) {
                 use(m_sunBuildings);
                 const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
-                commands->setVertexInput(0, 1, &buildingInput);
+                commands->setVertexInput(0, 1, &buildingInput, m_buildingIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
                 for (const auto &[first, count] : pickBuildings(frame, fromSun, cascade, sunShadows ? toSun.y() : 0.0f))
-                    commands->draw(count, 1, first);
+                    commands->drawIndexed(count, 1, first);
             }
             if (m_landmarkVertexCount > 0) {
                 use(m_sunLandmarks);
@@ -2630,9 +2678,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setGraphicsPipeline(m_shaftBuildingPipeline.get());
             commands->setShaderResources();
             const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
-            commands->setVertexInput(0, 1, &buildingInput);
+            commands->setVertexInput(0, 1, &buildingInput, m_buildingIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
             for (const auto &[first, count] : pickBuildings(frame, projection * frame.view))
-                commands->draw(count, 1, first);
+                commands->drawIndexed(count, 1, first);
         }
         if (anyTrees) {
             commands->setGraphicsPipeline(m_shaftTreePipeline.get());
@@ -2671,9 +2719,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setGraphicsPipeline(m_mirrorBuildingPipeline.get());
             commands->setShaderResources();
             const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
-            commands->setVertexInput(0, 1, &buildingInput);
+            commands->setVertexInput(0, 1, &buildingInput, m_buildingIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
             for (const auto &[first, count] : pickBuildings(frame, projection * frame.view))
-                commands->draw(count, 1, first);
+                commands->drawIndexed(count, 1, first);
         }
         if (m_propCount > 0) {
             commands->setGraphicsPipeline(m_mirrorPropPipeline.get());
@@ -2740,9 +2788,9 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setGraphicsPipeline(m_buildingPipeline.get());
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput buildingInput(m_buildingVertices.get(), 0);
-        commands->setVertexInput(0, 1, &buildingInput);
+        commands->setVertexInput(0, 1, &buildingInput, m_buildingIndices.get(), 0, QRhiCommandBuffer::IndexUInt32);
         for (const auto &[first, count] : pickBuildings(frame, projection * frame.view))
-            commands->draw(count, 1, first);
+            commands->drawIndexed(count, 1, first);
     }
     if (m_propCount > 0) {
         commands->setGraphicsPipeline(m_propPipeline.get());
@@ -2786,26 +2834,43 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setShaderResources();
         drawGrass();
     }
-    if (m_butterflyCount > 0) {
+    // Each shader hides what is past its kShownM; these reach a little further, as they wander.
+    auto drawNear = [&](const QVector<NearCell> &cells, QRhiBuffer *shape, quint32 shapeVertices, QRhiBuffer *instances, double reachM) {
+        const QPointF eye = frame.eyeMap;
+        for (qsizetype at = 0; at < cells.size();) {
+            const quint32 first = cells.at(at).first;
+            quint32 count = 0;
+            for (; at < cells.size(); ++at) {
+                const NearCell &cell = cells.at(at);
+                const double east = std::max({cell.minEastM - eye.x(), eye.x() - cell.maxEastM, 0.0});
+                const double north = std::max({cell.minNorthM - eye.y(), eye.y() - cell.maxNorthM, 0.0});
+                if (std::hypot(east, north) > reachM)
+                    break;
+                count += cell.count;
+            }
+            if (count == 0) {
+                ++at;
+                continue;
+            }
+            const QRhiCommandBuffer::VertexInput input[] = {{shape, 0}, {instances, first * static_cast<quint32>(sizeof(RaceView::GpuGrass))}};
+            commands->setVertexInput(0, 2, input);
+            commands->draw(shapeVertices, count);
+        }
+    };
+    if (!m_butterflyCells.isEmpty()) {
         commands->setGraphicsPipeline(m_butterflyPipeline.get());
         commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput butterflyInput[] = {{m_butterflyShape.get(), 0}, {m_butterflyInstances.get(), 0}};
-        commands->setVertexInput(0, 2, butterflyInput);
-        commands->draw(m_butterflyVertexCount, m_butterflyCount);
+        drawNear(m_butterflyCells, m_butterflyShape.get(), m_butterflyVertexCount, m_butterflyInstances.get(), 75.0);
     }
-    if (m_groundBirdCount > 0) {
+    if (!m_groundBirdCells.isEmpty()) {
         commands->setGraphicsPipeline(m_groundBirdPipeline.get());
         commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput birdInput[] = {{m_gullShape.get(), 0}, {m_groundBirdInstances.get(), 0}};
-        commands->setVertexInput(0, 2, birdInput);
-        commands->draw(m_gullVertexCount, m_groundBirdCount);
+        drawNear(m_groundBirdCells, m_gullShape.get(), m_gullVertexCount, m_groundBirdInstances.get(), 85.0);
     }
-    if (m_leafCount > 0) {
+    if (!m_leafCells.isEmpty()) {
         commands->setGraphicsPipeline(m_leafPipeline.get());
         commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput leafInput[] = {{m_leafShape.get(), 0}, {m_leafInstances.get(), 0}};
-        commands->setVertexInput(0, 2, leafInput);
-        commands->draw(m_leafVertexCount, m_leafCount);
+        drawNear(m_leafCells, m_leafShape.get(), m_leafVertexCount, m_leafInstances.get(), 50.0);
     }
     if (m_animalFirstInstance.at(3) > 0) {
         commands->setGraphicsPipeline(m_animalPipeline.get());

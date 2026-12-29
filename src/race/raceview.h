@@ -329,6 +329,7 @@ public:
         float floors, roofSlopeM, cornice, wallHeightM;
         quint32 shutterRgba;                 // 0: no shutters
         quint32 normalRgba;                  // the face's normal (world axes), each byte -1..1 as 0..255
+        bool operator==(const GpuBuildingVertex &) const = default;
     };
     /// Every building on the course as triangles, worked out once.
     const QVector<GpuBuildingVertex> &gpuBuildings() const;
