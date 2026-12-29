@@ -317,7 +317,7 @@ void DialogLogin::showAccountPicker()
         heading->setFont(headingFont);
         heading->setAlignment(Qt::AlignHCenter);
         layout->addWidget(heading);
-        auto *note = new QLabel(tr("Each account keeps its own rides, achievements and settings. "
+        auto *note = new QLabel(tr("Each account keeps its own rides, achievements and settings on this computer. "
                                    "Nothing connects until you choose."),
                                 m_pickerPage);
         note->setWordWrap(true);
