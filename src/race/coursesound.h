@@ -25,6 +25,8 @@ struct Scene {
     double nature = 0.0;       // birds by day, crickets by night
     double night = 0.0;
     double stroke = 0.0;       // on water: how far round the stroke the oars are drawn, 0..1 from the catch
+    bool bike = true;          // tyres, chain, cobbles, oars
+    bool wind = true;
 };
 
 class Mixer

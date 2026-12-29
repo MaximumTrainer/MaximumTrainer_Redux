@@ -103,6 +103,12 @@ private slots:
             QVERIFY(busy.loudness > plain.loudness * 1.03);
             QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
         }
+        // Without the bike and the wind an empty road is silent; the fans can still be heard.
+        CourseSound::Scene hushed = road;
+        hushed.bike = hushed.wind = false;
+        QVERIFY(hear(hushed, 100).loudness < plain.loudness * 0.01);
+        hushed.crowd = 1.0;
+        QVERIFY(hear(hushed, 100).loudness > plain.loudness * 0.05);
         CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
         // On the water each stroke stands out of the hull's wash.
         CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};

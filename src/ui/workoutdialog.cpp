@@ -4161,7 +4161,17 @@ void WorkoutDialog::hearCourse(bool riding) {
         m_used.courseSound = true;
     }
     m_courseSound->setVolume(volume);
-    m_courseSound->setScene(riding ? m_raceView->soundScene() : CourseSound::Scene());
+    CourseSound::Scene scene = riding ? m_raceView->soundScene() : CourseSound::Scene();
+    scene.bike = AppSettings::read(SettingKeys::Courses::SoundBike);
+    if (!AppSettings::read(SettingKeys::Courses::SoundWeather)) {
+        scene.wind = false;
+        scene.rain = 0.0;
+    }
+    if (!AppSettings::read(SettingKeys::Courses::SoundNature))
+        scene.nature = 0.0;
+    if (!AppSettings::read(SettingKeys::Courses::SoundFans))
+        scene.crowd = 0.0;
+    m_courseSound->setScene(scene);
 }
 
 void WorkoutDialog::pushCourseTopBar() {

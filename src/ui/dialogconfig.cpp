@@ -2,6 +2,8 @@
 #include "setting_keys.h"
 #include "ui_dialogconfig.h"
 
+#include <array>
+#include <utility>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGroupBox>
@@ -318,6 +320,15 @@ QList<QWidget *> DialogConfig::takePagesForSettings()
     return pages;
 }
 
+namespace {
+constexpr std::array<std::pair<const SettingKey<bool> *, const char *>, 4> kCourseSoundKinds{{
+    {&SettingKeys::Courses::SoundBike, "checkBox_soundBike"},
+    {&SettingKeys::Courses::SoundWeather, "checkBox_soundWeather"},
+    {&SettingKeys::Courses::SoundNature, "checkBox_soundNature"},
+    {&SettingKeys::Courses::SoundFans, "checkBox_soundFans"},
+}};
+} // namespace
+
 void DialogConfig::reloadFromAccount()
 {
     isHoldingSliderSound = true;   // no test sound while loading
@@ -329,14 +340,16 @@ void DialogConfig::reloadFromAccount()
     ui->slider_volumeRadio->setValue(AppSettings::read(SettingKeys::Media::RadioVolume));
     if (auto *courseSounds = ui->widget_soundOptions->findChild<QSlider *>(QStringLiteral("slider_courseSounds")))
         courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    for (const auto &[key, name] : kCourseSoundKinds)
+        if (auto *wanted = ui->widget_soundOptions->findChild<QCheckBox *>(QLatin1String(name)))
+            wanted->setChecked(AppSettings::read(*key));
 }
 
 
 void DialogConfig::addCourseSoundVolume()
 {
-    auto *box = new QGroupBox(tr("Courses"), this);
-    auto *row = new QHBoxLayout(box);
-    auto *label = new QLabel(tr("Road, weather and fans:"), box);
+    QWidget *box = ui->groupBox_volume;
+    auto *label = new QLabel(tr("Course sounds:"), box);
     auto *slider = new QSlider(Qt::Horizontal, box);
     slider->setObjectName(QStringLiteral("slider_courseSounds"));
     slider->setAccessibleName(tr("Course sounds volume"));
@@ -350,11 +363,31 @@ void DialogConfig::addCourseSoundVolume()
         show(percent);
         AppSettings::write(SettingKeys::Courses::SoundVolume, percent);
     });
-    row->addWidget(label);
-    row->addWidget(slider, 1);
-    row->addWidget(shown);
+    shown->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    QGridLayout *rows = ui->gridLayout_2;
+    const int row = rows->rowCount();
+    rows->addWidget(label, row, 0);
+    rows->addWidget(slider, row, 1);
+    rows->addWidget(shown, row, 2);
+    rows->setColumnStretch(1, 1);
+
+    // Which of them you want to hear, over the volumes.
+    auto *kinds = new QGroupBox(tr("Course sounds"), this);
+    kinds->setObjectName(QStringLiteral("groupBox_courseSounds"));
+    auto *list = new QVBoxLayout(kinds);
+    const std::array<QString, kCourseSoundKinds.size()> labels{tr("Bike, boat and road"), tr("Wind and rain"), tr("Birds and crickets"), tr("Fans")};
+    for (std::size_t index = 0; index < labels.size(); ++index) {
+        const auto &[key, name] = kCourseSoundKinds.at(index);
+        auto *wanted = new QCheckBox(labels.at(index), kinds);
+        wanted->setObjectName(QLatin1String(name));
+        wanted->setMinimumHeight(20);
+        wanted->setChecked(AppSettings::read(*key));
+        connect(wanted, &QCheckBox::toggled, this, [key = key](bool on) { AppSettings::write(*key, on); });
+        list->addWidget(wanted);
+    }
     auto *page = qobject_cast<QVBoxLayout *>(ui->widget_soundOptions->layout());
-    page->addWidget(box);
+    page->insertWidget(page->indexOf(ui->groupBox_volume), kinds);
+    page->addStretch();
 }
 
 void DialogConfig::sliderSoundPressed() {

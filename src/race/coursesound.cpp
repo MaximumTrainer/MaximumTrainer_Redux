@@ -151,7 +151,9 @@ void Mixer::events()
     const float step = 1.0f / m_rate;
     const double speed = m_scene.speedMps;
     const float pace = share(speed, 0.5, 12.0);
-    if (!m_scene.onWater) {
+    if (!m_scene.bike) {
+        // Not wanted: only the weather, the birds and the fans.
+    } else if (!m_scene.onWater) {
         // The freewheel's pawls, faster with the wheel; silent while you pedal.
         constexpr double kWheelM = 2.1;
         constexpr double kPawlTeeth = 18.0;
@@ -232,18 +234,18 @@ void Mixer::events()
 
 void Mixer::render(float *stereo, std::size_t frames)
 {
-    const double speed = m_scene.onWater ? 0.0 : m_scene.speedMps;
+    const double speed = m_scene.onWater || !m_scene.bike ? 0.0 : m_scene.speedMps;
     const bool pedalling = m_scene.cadenceRpm > 0.0 && speed > 0.5;
     const float pace = share(speed, 0.5, 13.0);
     // Where each steady sound is heading; they glide there, so nothing clicks on or off.
     Levels to;
     to.tyres = 0.18f * std::pow(pace, 0.7f);
-    to.wind = 0.45f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.06f;
+    to.wind = m_scene.wind ? 0.45f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.06f : 0.0f;
     to.chain = pedalling ? 0.05f + 0.05f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
     to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
     to.murmur = 0.1f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
-    to.lapping = m_scene.onWater ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
+    to.lapping = m_scene.onWater && m_scene.bike ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
     to.all = m_scene.riding ? 1.0f : 0.0f;
     m_tyre.tune(170.0f + 34.0f * static_cast<float>(std::min(speed, 22.0)), 0.7f, m_rate);
     const float windHz = 260.0f + 26.0f * static_cast<float>(std::min(m_scene.speedMps, 22.0));
@@ -265,7 +267,7 @@ void Mixer::render(float *stereo, std::size_t frames)
         m_volumeNow += (m_volume - m_volumeNow) * glide;
         // Gliding never quite arrives: nothing left is nothing, not ever smaller numbers, which are slow to work with.
         for (const auto &[level, target] : {std::pair{&m_now.chain, to.chain}, {&m_now.wet, to.wet}, {&m_now.rain, to.rain}, {&m_now.murmur, to.murmur},
-                                            {&m_now.tyres, to.tyres}, {&m_now.lapping, to.lapping}, {&m_now.all, to.all}, {&m_volumeNow, m_volume}})
+                                            {&m_now.tyres, to.tyres}, {&m_now.lapping, to.lapping}, {&m_now.wind, to.wind}, {&m_now.all, to.all}, {&m_volumeNow, m_volume}})
             if (target <= 0.0f && *level < 1e-7f)
                 *level = 0.0f;
         const float master = m_now.all * m_volumeNow;
