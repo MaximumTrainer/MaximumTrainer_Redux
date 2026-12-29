@@ -2629,6 +2629,15 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
     return room;
 }
 
+namespace {
+// The rate a rower holds at that power.
+double strokeRateAt(const RaceSimulation::Rider &rider)
+{
+    const bool pulling = rider.powerW > 0.0 && rider.speedMps > 0.3 && !rider.finishTimeSec;
+    return pulling ? std::clamp(17.0 + 3.0 * rider.powerW / std::max(40.0, rider.riderKg), 18.0, 36.0) : 0.0;
+}
+} // namespace
+
 CourseSound::Scene RaceView::soundScene() const
 {
     const RaceCourse &course = m_race->course();
@@ -2640,9 +2649,13 @@ CourseSound::Scene RaceView::soundScene() const
     scene.speedMps = you.speedMps;
     // Without a cadence sensor the legs turn with the power, as they are drawn.
     constexpr double kUsualRpm = 85.0;
-    constexpr double kUsualStrokes = 24.0;
     const bool sensor = m_cadenceRpm > 0 || m_cadenceReadMs > 0;
-    scene.cadenceRpm = sensor ? m_cadenceRpm : you.powerW > 0.0 ? (scene.onWater ? kUsualStrokes : kUsualRpm) : 0.0;
+    scene.cadenceRpm = sensor ? m_cadenceRpm : you.powerW > 0.0 ? kUsualRpm : 0.0;
+    if (scene.onWater) {   // in time with the oars as they are drawn
+        scene.cadenceRpm = m_cadenceRpm > 0 ? m_cadenceRpm : strokeRateAt(you);
+        const double strokes = m_cadenceRpm > 0 ? -m_yourPedalPhase / (2.0 * M_PI) : m_pedalPhases.value(0);
+        scene.stroke = strokes - std::floor(strokes);
+    }
     scene.cobbles = !scene.onWater && course.surfaceAt(distance) == RaceCourse::Surface::Cobbles ? 1.0 : 0.0;
     const RaceWeather::State weather = weatherAt(course, m_weatherChoice, distance);
     scene.rain = weather.rain;
@@ -6145,10 +6158,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.woman = rider.isYou ? m_avatarWoman : rider.woman;
             // Your rower's stroke rate; without one (and for the bots) the
             // rate a rower holds at that power.
-            const bool pulling = rider.powerW > 0.0 && rider.speedMps > 0.3 && !rider.finishTimeSec;
-            const double strokeRateSpm = rider.isYou && m_cadenceRpm > 0 ? m_cadenceRpm
-                : pulling ? std::clamp(17.0 + 3.0 * rider.powerW / std::max(40.0, rider.riderKg), 18.0, 36.0)
-                          : 0.0;
+            const double strokeRateSpm = rider.isYou && m_cadenceRpm > 0 ? m_cadenceRpm : strokeRateAt(rider);
             double &phase = m_pedalPhases[index];
             if (rider.isYou && m_cadenceRpm > 0)
                 phase = -m_yourPedalPhase / (2.0 * M_PI);

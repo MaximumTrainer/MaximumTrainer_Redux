@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 // The endless sound the audio output reads, and that output.
@@ -27,6 +28,7 @@ public:
     {
         const QMutexLocker lock(&m_guard);
         m_scene = scene;
+        m_sceneIsNew = true;
     }
 
     void setVolume(int percent)
@@ -65,7 +67,8 @@ protected:
         const qint64 frames = std::min<qint64>(maxSize / frameBytes, kMostFrames);
         {
             const QMutexLocker lock(&m_guard);
-            m_mixer->setScene(m_scene);
+            if (std::exchange(m_sceneIsNew, false))   // an old one is behind the oars by now
+                m_mixer->setScene(m_scene);
             m_mixer->setVolume(m_volume);
         }
         const auto samples = static_cast<std::size_t>(frames) * 2;
@@ -107,6 +110,10 @@ private:
             return;
         }
         m_mixer = std::make_unique<CourseSound::Mixer>(m_format.sampleRate());
+        {
+            const QMutexLocker lock(&m_guard);
+            m_sceneIsNew = true;
+        }
         m_sink = std::make_unique<QAudioSink>(m_device, m_format);
         constexpr qint64 kBufferUs = 120'000;
         m_sink->setBufferSize(m_format.bytesForDuration(kBufferUs));
@@ -117,6 +124,7 @@ private:
     int m_volume;
     QMutex m_guard;
     CourseSound::Scene m_scene;
+    bool m_sceneIsNew = false;
     std::unique_ptr<CourseSound::Mixer> m_mixer;
     std::vector<float> m_samples;
     std::vector<qint16> m_whole;

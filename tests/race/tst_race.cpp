@@ -112,6 +112,37 @@ private slots:
         QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
     }
 
+    // The splash comes as the blades drawn on screen go in, wherever in the stroke the sound began.
+    void courseSound_splashesAsTheBladesGoIn()
+    {
+        constexpr int kRate = 48000;
+        constexpr double kStrokesPerSec = 24.0 / 60.0;
+        constexpr std::size_t kFrameSamples = kRate / 60;
+        for (const double startAt : {0.0, 0.3, 0.55, 0.9}) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(100);
+            CourseSound::Scene rowing;
+            rowing.riding = rowing.onWater = true;
+            rowing.speedMps = 4.0;
+            rowing.cadenceRpm = 24.0;
+            std::vector<float> samples(kFrameSamples * 2);
+            double justAfterCatch = 0.0;
+            double restOfStroke = 0.0;
+            for (int frame = 0; frame < 60 * 30; ++frame) {
+                const double sec = frame / 60.0;
+                rowing.stroke = std::fmod(startAt + sec * kStrokesPerSec, 1.0);
+                mixer.setScene(rowing);
+                mixer.render(samples.data(), kFrameSamples);
+                if (sec < 6.0)
+                    continue;
+                const double peak = std::abs(static_cast<double>(*std::max_element(samples.cbegin(), samples.cend(), [](float a, float b) { return std::abs(a) < std::abs(b); })));
+                double &heard = rowing.stroke < 0.08 || rowing.stroke > 0.98 ? justAfterCatch : restOfStroke;
+                heard = std::max(heard, rowing.stroke > 0.2 || rowing.stroke < 0.08 || rowing.stroke > 0.98 ? peak : 0.0);
+            }
+            QVERIFY2(justAfterCatch > restOfStroke * 1.8, qPrintable(QStringLiteral("%1 %2 %3").arg(startAt).arg(justAfterCatch).arg(restOfStroke)));
+        }
+    }
+
     void crowd_isWhereTheRaceIs()
     {
         const auto alpe = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/alpe-dhuez.json"));
