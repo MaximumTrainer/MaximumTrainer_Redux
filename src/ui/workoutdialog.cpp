@@ -62,6 +62,7 @@
 #include "groupridecoordinator.h"
 #include "cyclingphysics.h"
 #include "raceview.h"
+#include "coursesoundplayer.h"
 #include "idlecursor.h"
 #include "powerzones.h"
 #include "racesimulation.h"
@@ -3937,6 +3938,7 @@ void WorkoutDialog::stepRace() {
     // After a workout on a course you ride on along the road.
     const bool ridingOn = (m_workoutOnCourse || m_courseRidingOn) && isWorkoutOver;
     if ((!ridingOn && (!isWorkoutStarted || isWorkoutPaused || isWorkoutOver)) || m_race->youFinished()) {
+        hearCourse(false);
         m_raceView->nextFrame();
         return;
     }
@@ -3962,6 +3964,7 @@ void WorkoutDialog::stepRace() {
         m_race->step((std::min)(dtSec, 1.0));
         m_raceView->addRideTime((std::min)(dtSec, 1.0));
     }
+    hearCourse(true);
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
         m_raceView->nextFrame();
         return;
@@ -4147,6 +4150,18 @@ void WorkoutDialog::changeCamera() {
         return;
     m_raceView->nextCamera();
     m_used.camera = true;
+}
+
+void WorkoutDialog::hearCourse(bool riding) {
+    const int volume = account->enable_sound ? AppSettings::read(SettingKeys::Courses::SoundVolume) : 0;
+    if (!m_courseSound) {
+        if (!riding || volume <= 0 || !m_raceView->drawsRoad())
+            return;
+        m_courseSound = new CourseSoundPlayer(volume, this);
+        m_used.courseSound = true;
+    }
+    m_courseSound->setVolume(volume);
+    m_courseSound->setScene(riding ? m_raceView->soundScene() : CourseSound::Scene());
 }
 
 void WorkoutDialog::pushCourseTopBar() {

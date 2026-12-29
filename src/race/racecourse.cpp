@@ -553,6 +553,39 @@ RaceCourse::Point RaceCourse::pointAt(double raceDistanceM) const
             previous.elevationM + t * (next.elevationM - previous.elevationM)};
 }
 
+double RaceCourse::crowdAt(double raceDistanceM) const
+{
+    auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
+    const double finishLine = totalDistanceM();
+    double density = 0.0;
+    if (m_loop && raceDistanceM > 0.0) {
+        const double intoLap = std::fmod(raceDistanceM, m_lapDistanceM);
+        if (intoLap > m_lapDistanceM - 60.0 || intoLap < 20.0)
+            density = 0.45;
+        if (m_climbs.isEmpty() && !onWater()) {
+            constexpr std::array<double, 2> kParkGroupShares{0.32, 0.68};
+            constexpr double kParkGroupHalfM = 12.0;
+            for (const double share : kParkGroupShares)
+                if (std::abs(intoLap - share * m_lapDistanceM) < kParkGroupHalfM)
+                    density = std::max(density, 0.4);
+        }
+    }
+    if (raceDistanceM > finishLine - 400.0 && raceDistanceM < finishLine + 30.0)
+        density = std::max(density, 0.35 + 0.6 * ramp(raceDistanceM, finishLine - 400.0, finishLine - 50.0));
+    if (raceDistanceM > -20.0 && raceDistanceM < 40.0)
+        density = std::max(density, 0.5);
+    for (const NamedClimb &climb : m_climbs) {
+        const double top = climb.endM();
+        if (raceDistanceM > top - 500.0 && raceDistanceM < top + 30.0)
+            density = std::max(density, 0.15 + 0.65 * ramp(raceDistanceM, top - 500.0, top - 40.0));
+        if (std::abs(raceDistanceM - climb.startM) < 30.0)
+            density = std::max(density, 0.35);
+        if (raceDistanceM > climb.startM && raceDistanceM < top && gradeAt(raceDistanceM) >= 0.07)
+            density = std::max(density, 0.08);
+    }
+    return density;
+}
+
 double RaceCourse::gradeAt(double raceDistanceM) const
 {
     double from = raceDistanceM - kGradeHalfWindowM;

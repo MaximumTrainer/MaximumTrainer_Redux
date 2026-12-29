@@ -77,6 +77,7 @@ DialogConfig::DialogConfig(QList<Radio> lstRadio, QWidget *parent,  WorkoutDialo
 
 
     connect(ui->horizontalSlider_volume, &QSlider::valueChanged, this, &DialogConfig::sliderValueMoved);
+    addCourseSoundVolume();
     connect(ui->horizontalSlider_volume, &QSlider::sliderPressed, this, &DialogConfig::sliderSoundPressed);
     connect(ui->horizontalSlider_volume, &QSlider::sliderReleased, this, &DialogConfig::sliderSoundReleased);
 
@@ -328,6 +329,31 @@ void DialogConfig::reloadFromAccount()
     ui->slider_volumeRadio->setValue(AppSettings::read(SettingKeys::Media::RadioVolume));
 }
 
+
+void DialogConfig::addCourseSoundVolume()
+{
+    auto *box = new QGroupBox(tr("Courses"), this);
+    auto *row = new QHBoxLayout(box);
+    auto *label = new QLabel(tr("Road, weather and fans:"), box);
+    auto *slider = new QSlider(Qt::Horizontal, box);
+    slider->setObjectName(QStringLiteral("slider_courseSounds"));
+    slider->setAccessibleName(tr("Course sounds volume"));
+    slider->setRange(0, 100);
+    slider->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    auto *shown = new QLabel(box);
+    shown->setMinimumWidth(shown->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
+    auto show = [shown](int percent) { shown->setText(percent > 0 ? QStringLiteral("%1%").arg(percent) : tr("Off")); };
+    show(slider->value());
+    connect(slider, &QSlider::valueChanged, this, [show](int percent) {
+        show(percent);
+        AppSettings::write(SettingKeys::Courses::SoundVolume, percent);
+    });
+    row->addWidget(label);
+    row->addWidget(slider, 1);
+    row->addWidget(shown);
+    auto *page = qobject_cast<QVBoxLayout *>(ui->widget_soundOptions->layout());
+    page->addWidget(box);
+}
 
 void DialogConfig::sliderSoundPressed() {
     isHoldingSliderSound = true;

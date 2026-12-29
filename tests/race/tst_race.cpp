@@ -7,6 +7,7 @@
 
 #include "graphicsquality.h"
 #include "racebot.h"
+#include "coursesound.h"
 #include "racecamera.h"
 #include "racecourse.h"
 #include "racephysics.h"
@@ -58,6 +59,60 @@ class TstRace : public QObject
     Q_OBJECT
 
 private slots:
+    // The road's sounds: each place its own, never clipping, and silence when paused or off.
+    void courseSound_followsTheRide()
+    {
+        constexpr int kRate = 48000;
+        struct Heard { double loudness; double peak; };
+        auto hear = [](const CourseSound::Scene &scene, int volume) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(volume);
+            mixer.setScene(scene);
+            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 4);
+            constexpr std::size_t kBlock = 480;
+            for (std::size_t frame = 0; frame < samples.size() / 2; frame += kBlock)
+                mixer.render(&samples.at(2 * frame), kBlock);
+            Heard heard{0.0, 0.0};
+            for (std::size_t index = samples.size() / 2; index < samples.size(); ++index) {
+                const double sample = static_cast<double>(samples.at(index));
+                heard.loudness += sample * sample;
+                heard.peak = std::max(heard.peak, std::isfinite(sample) ? std::abs(sample) : 1e9);
+            }
+            heard.loudness = std::sqrt(heard.loudness / static_cast<double>(samples.size() / 2));
+            return heard;
+        };
+        CourseSound::Scene road;
+        road.riding = true;
+        road.speedMps = 8.0;
+        road.cadenceRpm = 85.0;
+        const Heard plain = hear(road, 100);
+        QVERIFY(plain.loudness > 0.01);
+        QVERIFY(hear(road, 30).loudness < plain.loudness * 0.3);
+        QCOMPARE(hear(road, 0).peak, 0.0);
+        CourseSound::Scene paused = road;
+        paused.riding = false;
+        QCOMPARE(hear(paused, 100).peak, 0.0);
+        CourseSound::Scene slow = road;
+        slow.speedMps = 2.5;
+        QVERIFY(hear(slow, 100).loudness < plain.loudness * 0.7);
+        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain, &CourseSound::Scene::crowd}) {
+            CourseSound::Scene busier = road;
+            busier.*more = 1.0;
+            QVERIFY(hear(busier, 100).loudness > plain.loudness * 1.15);
+        }
+        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
+        QVERIFY(hear(all, 100).peak < 1.0);
+    }
+
+    void crowd_isWhereTheRaceIs()
+    {
+        const auto alpe = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/alpe-dhuez.json"));
+        QVERIFY(alpe);
+        QVERIFY(alpe->crowdAt(alpe->totalDistanceM() - 30.0) > 0.8);
+        QVERIFY(alpe->crowdAt(10.0) >= 0.5);
+        QVERIFY(alpe->crowdAt(6000.0) < 0.2);
+    }
+
     void camera_goesRoundEveryViewAndIsRemembered()
     {
         RaceCamera::View view = RaceCamera::View::Behind;
