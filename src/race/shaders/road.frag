@@ -155,15 +155,26 @@ void main()
             float puddle = paintedStep(0.74, valueNoise(vMap / vec2(1.4, 2.6) + 77.0)) * (1.0 - smoothstep(0.3, 2.0, pixelM));
             colour *= mix(1.0, mix(0.68, 0.5, puddle), wet);
             shadowed *= 1.0 - 0.5 * puddle * wet;
-            float hits = max(rainHits(vMap, 0.55, pixelM, frame.wind.x) * puddle,
-                             0.6 * rainHits(vMap + 0.3, 0.3, pixelM, frame.wind.x * 1.4));
-            // The surface's slope: ripples where the drops land, the film's own unevenness.
-            float seconds = frame.wind.x;
-            vec2 ripple = vec2(valueNoise(vMap / 0.35 + vec2(seconds * 0.7, 0.0)), valueNoise(vMap / 0.35 + vec2(0.0, seconds * 0.6) + 9.0)) - 0.5;
-            vec2 uneven = vec2(valueNoise(vMap / 0.8 + 3.0), valueNoise(vMap / 0.8 + 41.0)) - 0.5;
-            vec2 tilt = ripple * 0.05 * frame.weather.y * (0.4 + hits) + uneven * mix(0.06, 0.008, puddle);
-            vec3 normal = normalize(vec3(tilt.x, 1.0, -tilt.y));
             vec3 view = normalize(vWorld - frame.eyeWorld.xyz);
+            float hits = puddle > 0.0 ? rainHits(vMap, 0.55, pixelM, frame.wind.x) * puddle : 0.0;
+            hits = max(hits, 0.6 * rainHits(vMap + 0.3, 0.3, pixelM, frame.wind.x * 1.4));
+            // The surface's slope: ripples where the drops land, the film's own
+            // unevenness. Costly, so left out where nobody sees it: finer than a
+            // pixel, or looking down at a road that hardly mirrors there.
+            float slant = smoothstep(0.03, 0.08, pow(1.0 - clamp(-view.y, 0.0, 1.0), 5.0));
+            float rippled = slant * (1.0 - smoothstep(0.1, 0.35, pixelM)) * frame.weather.y;
+            float unevenShown = slant * (1.0 - smoothstep(0.3, 0.9, pixelM));
+            vec2 tilt = vec2(0.0);
+            if (rippled > 0.0) {
+                float seconds = frame.wind.x;
+                vec2 ripple = vec2(valueNoise(vMap / 0.35 + vec2(seconds * 0.7, 0.0)), valueNoise(vMap / 0.35 + vec2(0.0, seconds * 0.6) + 9.0)) - 0.5;
+                tilt += ripple * 0.05 * rippled * (0.4 + hits);
+            }
+            if (unevenShown > 0.0) {
+                vec2 uneven = vec2(valueNoise(vMap / 0.8 + 3.0), valueNoise(vMap / 0.8 + 41.0)) - 0.5;
+                tilt += uneven * mix(0.06, 0.008, puddle) * unevenShown;
+            }
+            vec3 normal = normalize(vec3(tilt.x, 1.0, -tilt.y));
             vec3 bounce = reflect(view, normal);
             bounce.y = abs(bounce.y);
             // Water's Fresnel (Schlick, n = 1.33): little straight down, most at a slant.
@@ -171,7 +182,10 @@ void main()
             float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
             reflectance = wet * mix(0.55, 1.0, puddle) * fresnel;
             float smear = 1.0 - puddle;
-            mirrored = frame.mirror.x > 0.5 ? mirrorTrace(vWorld + vec3(0.0, 0.02, 0.0), bounce, smear) : mirrorSky(bounce);
+            mirrored = mirrorSky(bounce);
+            // Looking down at it the road mirrors a few hundredths of the light: the sky alone will do.
+            if (frame.mirror.x > 0.5 && slant > 0.0)
+                mirrored = mix(mirrored, mirrorTrace(vWorld + vec3(0.0, 0.02, 0.0), bounce, smear), slant);
             mirrored = mix(mirrored, frame.skyHorizon.rgb * 1.05 + 0.05, 0.55 * hits * frame.weather.y);
             if (frame.grade.y > 0.01)
                 mirrored += 1.2 * lampGlints(vWorld, bounce, mix(450.0, 4000.0, puddle));

@@ -6,11 +6,11 @@ layout(location = 1) out float vAlpha;
 layout(location = 2) out vec3 vColour;
 #include "frame.glsl"
 // Rain falling in the world: each drop a short streak in one of three boxes
-// round the eye (a few metres, tens of metres, a few hundred), wrapped so
-// the boxes follow you. Nearer drops are fewer and brighter; far ones are
+// ahead of the eye (a few metres, tens of metres, a few hundred), wrapped so
+// the boxes follow you: rain behind your back would cost as much as what you see. Nearer drops are fewer and brighter; far ones are
 // drawn at least a pixel wide (and fainter for it), so the rain reaches out
 // to the hills. The depth test hides what stands behind a wall or a hill.
-const vec3 kBoxM[3] = vec3[3](vec3(16.0, 12.0, 16.0), vec3(70.0, 40.0, 70.0), vec3(320.0, 160.0, 320.0));
+const vec3 kBoxM[3] = vec3[3](vec3(11.3, 12.0, 11.3), vec3(49.5, 40.0, 49.5), vec3(226.0, 160.0, 226.0));
 const float kStrength[3] = float[3](0.3, 0.3, 0.32);
 
 void main()
@@ -27,7 +27,10 @@ void main()
     // Where it is: its place in the box, carried down and along, wrapped round the eye.
     vec3 travelled = fall * seconds;
     vec2 onMap = drop.xz * size.xz + vec2(travelled.x, -travelled.z);
-    vec2 fromEyeMap = mod(onMap - eyeMap, size.xz) - 0.5 * size.xz;
+    vec2 ahead = normalize(vec2(frame.cameraForward.x, -frame.cameraForward.z) + vec2(1e-5, 0.0));
+    vec2 middle = 0.32 * size.xz * ahead;
+    vec2 fromMiddle = mod(onMap - eyeMap - middle, size.xz) - 0.5 * size.xz;
+    vec2 fromEyeMap = fromMiddle + middle;
     float upM = mod(drop.y * size.y + travelled.y - eye.y, size.y) - 0.5 * size.y;
     vec3 head = eye + vec3(fromEyeMap.x, upM, -fromEyeMap.y);
     float distanceM = length(head - eye);
@@ -43,7 +46,7 @@ void main()
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     // Thinner than a pixel shows as fainter; faded out at the box's edge so
     // nothing pops as the boxes follow you, and into the haze far off.
-    float edge = 1.0 - smoothstep(0.38, 0.5, max(abs(fromEyeMap.x) / size.x, max(abs(upM) / size.y, abs(fromEyeMap.y) / size.z)));
+    float edge = 1.0 - smoothstep(0.38, 0.5, max(abs(fromMiddle.x) / size.x, max(abs(upM) / size.y, abs(fromMiddle.y) / size.z)));
     float near = smoothstep(2.0, 5.0, distanceM);
     float haze = 1.0 - exp(-max(0.0, distanceM - 60.0) / frame.params.w);
     vAlpha = kStrength[box] * frame.weather.y * edge * near * (1.0 - 0.6 * haze) * min(1.0, 0.004 / widthM + 0.55);

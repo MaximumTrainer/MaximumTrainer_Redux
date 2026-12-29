@@ -956,7 +956,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         m_rainShape->create();
         uploads->uploadStaticBuffer(m_rainShape.get(), kStreak.data());
         // Near, middle and far boxes: few drops near by, many far off where each is a pixel.
-        constexpr std::array<int, 3> kDropsPerBox{4000, 9000, 16000};
+        constexpr std::array<int, 3> kDropsPerBox{2000, 4500, 8000};
         // The same drops every run: a hash, not a seeded generator.
         std::uint32_t state = 0x9e3779b9U;
         auto unit = [&state] {
