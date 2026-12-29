@@ -1965,11 +1965,16 @@ void RaceView::paintStandings(QPainter &painter, const QRectF &mapArea) const
     }
 }
 
+qint64 RaceView::messageClockMs() const
+{
+    return m_previewMessageMs.value_or(QDateTime::currentMSecsSinceEpoch());
+}
+
 void RaceView::addGroupMessage(const QString &name, const QString &text)
 {
     constexpr int kMostMessages = 3;
     constexpr qint64 kShownMs = 10000;
-    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const qint64 nowMs = messageClockMs();
     m_groupMessages.append({name, text, nowMs, nowMs + kShownMs});
     if (m_groupMessages.size() > kMostMessages)
         m_groupMessages.removeFirst();
@@ -2006,7 +2011,7 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
                      QFontMetrics(smallFont).elidedText(m_groupCard.status, Qt::ElideRight, static_cast<int>(header.width()) - 26));
 
     // Messages keep their room under the rows, however many ride.
-    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const qint64 nowMs = messageClockMs();
     constexpr double kMessagePadPx = 8.0;
     const double textWidth = area.width() - 2 * kMessagePadPx;
     struct Bubble { QString text; double height; double opacity; double offRight; double glow; };
