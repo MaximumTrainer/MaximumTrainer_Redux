@@ -10,6 +10,7 @@
  * Each spot's ratio is printed (and in CI added to the job summary): a new
  * feature that makes a spot heavier on purpose raises its budget here.
  */
+#include <cstring>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <vector>
 
+#include "gpushapes.h"
 #include "powerzones.h"
 #include "racebot.h"
 #include "racecourse.h"
@@ -128,6 +130,24 @@ private:
     double m_referenceMs = 0.0;
 
 private slots:
+    void treeShapes_keepEveryTriangleWithSharedCorners()
+    {
+        QVector<GpuShapes::Vertex> corners;
+        QVector<quint32> indices;
+        for (int kind = 0; kind < GpuShapes::kTreeKinds; ++kind) {
+            const QVector<GpuShapes::Vertex> shape = GpuShapes::tree(kind, true);
+            const qsizetype firstIndex = indices.size();
+            const qsizetype cornersBefore = corners.size();
+            GpuShapes::appendIndexed(shape, corners, indices);
+            QCOMPARE(indices.size() - firstIndex, shape.size());
+            QVERIFY(corners.size() - cornersBefore < shape.size());
+            for (qsizetype at = 0; at < shape.size(); ++at) {
+                const GpuShapes::Vertex &drawn = corners.at(indices.at(firstIndex + at));
+                QVERIFY(std::memcmp(&drawn, &shape.at(at), sizeof(drawn)) == 0);
+            }
+        }
+    }
+
 #ifdef MT_COURSE_GPU
     // Every course shader shares frame.glsl's uniform block. One baked from
     // an older frame.glsl still runs on Vulkan, but OpenGL refuses to link

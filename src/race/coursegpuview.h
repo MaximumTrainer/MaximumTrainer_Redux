@@ -142,14 +142,19 @@ private:
     std::unique_ptr<QRhiBuffer> m_butterflyShape;
     std::unique_ptr<QRhiBuffer> m_butterflyInstances;
     quint32 m_butterflyVertexCount = 0;
-    quint32 m_butterflyCount = 0;
+    /// Instances standing in one square of the map: small life shows only near you.
+    struct NearCell {
+        float minEastM = 0.0f, maxEastM = 0.0f, minNorthM = 0.0f, maxNorthM = 0.0f;
+        quint32 first = 0, count = 0;
+    };
+    QVector<NearCell> m_butterflyCells;
     std::unique_ptr<QRhiGraphicsPipeline> m_butterflyPipeline;
     std::unique_ptr<QRhiBuffer> m_groundBirdInstances;
-    quint32 m_groundBirdCount = 0;
+    QVector<NearCell> m_groundBirdCells;
     std::unique_ptr<QRhiGraphicsPipeline> m_groundBirdPipeline;
     std::unique_ptr<QRhiBuffer> m_leafShape;
     std::unique_ptr<QRhiBuffer> m_leafInstances;
-    quint32 m_leafCount = 0;
+    QVector<NearCell> m_leafCells;
     std::unique_ptr<QRhiBuffer> m_rainShape;   // one streak: a quad, across and along
     std::unique_ptr<QRhiBuffer> m_rainDrops;   // each drop's place in its box round the eye, and the box
     quint32 m_rainDropCount = 0;
@@ -164,6 +169,7 @@ private:
     QElapsedTimer m_windClock;
     std::array<float, 4> m_birds{};   // frame.glsl birds
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
+    std::unique_ptr<QRhiBuffer> m_treeShapeIndices;
     std::unique_ptr<QRhiBuffer> m_treeInstances;   // every tree, by kind then block
     struct TreeKindDraw {
         quint32 firstVertex = 0, vertexCount = 0, firstInstance = 0, instanceCount = 0;
@@ -175,7 +181,7 @@ private:
     // right one for each tree).
     QVector<RaceView::GpuTree> m_trees;
     struct TreeShapes {
-        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0;   // vertices, in that order
+        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0;   // indices, in that order
     };
     std::array<TreeShapes, GpuShapes::kTreeKinds> m_treeShapeRanges{};
     struct TreeBlock {
@@ -217,10 +223,11 @@ private:
     struct BuildingBlock {
         float minEastM = 0.0f, minNorthM = 0.0f, minBaseM = 0.0f;
         float maxEastM = 0.0f, maxNorthM = 0.0f, maxBaseM = 0.0f, tallestM = 0.0f;
-        quint32 firstVertex = 0, vertexCount = 0;
+        quint32 firstIndex = 0, indexCount = 0;
     };
     QVector<BuildingBlock> m_buildingBlocks;
-    /// The blocks \a viewProjection (the camera's or a cascade's) sees, as merged vertex ranges.
+    std::unique_ptr<QRhiBuffer> m_buildingIndices;
+    /// The blocks \a viewProjection (the camera's or a cascade's) sees, as merged index ranges.
     /// For a sun cascade past the first (\a sunHeight over 0), only those whose shadow reaches it.
     QVector<QPair<quint32, quint32>> pickBuildings(const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection,
                                                    int cascade = 0, float sunHeight = 0.0f) const;

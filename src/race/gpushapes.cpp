@@ -4,6 +4,8 @@
 
 #include <array>
 
+#include <QByteArrayView>
+#include <QHash>
 #include <QtMath>
 
 #include <algorithm>
@@ -1621,6 +1623,24 @@ QVector<Vertex> prop(int kind)
         shapes.pyramid({0, 1.95f, 0}, 2.2f, 2.2f, 0.45f, canopy);
     }
     return shapes.vertices;
+}
+
+void appendIndexed(const QVector<Vertex> &shape, QVector<Vertex> &corners, QVector<quint32> &indices)
+{
+    static_assert(sizeof(Vertex) == 6 * sizeof(float) + sizeof(quint32), "no padding: compared as bytes");
+    QHash<QByteArrayView, quint32> known;
+    for (const Vertex &vertex : shape) {
+        const QByteArrayView bytes(reinterpret_cast<const char *>(&vertex), sizeof(Vertex));
+        const auto next = static_cast<quint32>(corners.size());
+        const auto found = known.constFind(bytes);
+        if (found != known.cend()) {
+            indices.append(*found);
+            continue;
+        }
+        known.insert(bytes, next);
+        corners.append(vertex);
+        indices.append(next);
+    }
 }
 
 } // namespace GpuShapes
