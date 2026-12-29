@@ -56,10 +56,10 @@
 namespace {
 
 // The previews' top bar: Pause, the ride time, the gear, the radio.
-void showPreviewTopBar(RaceView &view)
+void showPreviewTopBar(RaceView &view, bool pauseOffered = true)
 {
     RaceView::TopBar bar = view.topBar();
-    bar.start = RaceView::TopBar::Start::Pause;
+    bar.start = pauseOffered ? RaceView::TopBar::Start::Pause : RaceView::TopBar::Start::Hidden;
     bar.startText = QStringLiteral("Pause");
     bar.rideTime = QStringLiteral("10:00");
     view.setTopBar(bar);
@@ -529,7 +529,7 @@ int main(int argc, char *argv[]) {
         // MT_PREVIEW_TOPBAR / MT_PREVIEW_WORKOUT: as --race-shot, the workout's
         // clocks running and its target the rider's power (set at each frame).
         if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR"))
-            showPreviewTopBar(view);
+            showPreviewTopBar(view, friends == 0);   // no pause in a group
         if (qEnvironmentVariableIsSet("MT_RACE_VIDEO_SIZE")) {
             const QStringList size = qEnvironmentVariable("MT_RACE_VIDEO_SIZE").split(QLatin1Char('x'));
             view.resize(size.value(0).toInt(), size.value(1).toInt());
