@@ -1,8 +1,8 @@
 #version 440
 layout(location = 0) in vec3 mapPosition;   // map metres east, north; the building's base elevation
 layout(location = 1) in vec4 colour;        // the wall's or the roof's paint
-layout(location = 2) in vec4 wall;          // metres along the wall, metres up from its foot, its length (a railing: its top), windows across (-1 plain, -2 a railing)
-layout(location = 3) in vec4 look;          // floors, a roof's slope metres, a cornice (1), a shop below (+2), brick (+4), the wall's full height
+layout(location = 2) in vec4 wall;          // metres along the wall, metres up from its foot, its length (a railing: its top), windows across (-1 plain, -2 a railing, -3 a boarded one, -4 a flower box)
+layout(location = 3) in vec4 look;          // floors, a roof's slope metres, a cornice (1), a shop below (+2), brick (+4), timber boards (+8), the wall's full height
 layout(location = 4) in vec4 shutter;       // shutter colour, alpha 0 for none
 layout(location = 5) in vec4 normal;        // the face's normal, each axis -1..1 as 0..1; a wall's door step, -3..9 metres up as 0..1
 layout(location = 0) out vec4 vColour;

@@ -342,6 +342,7 @@ public:
     };
     /// Every landmark along the course, as solid shapes facing the road, worked out once.
     const QVector<GpuShapeVertex> &gpuLandmarks() const;
+    void hangBunting(double roadM) const;
     /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
     struct GpuPanel {
         std::array<QVector3D, 4> corners;   // world: bottom left, bottom right, top right, top left, seen from the front

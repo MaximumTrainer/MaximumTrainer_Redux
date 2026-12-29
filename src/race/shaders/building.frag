@@ -128,7 +128,37 @@ void main()
     // panel; from 3 to 7 pixels a metre its gaps open by an ordered dither,
     // so it turns into bars gradually rather than all at once.
     float openShare = smoothstep(3.0, 7.0, 1.0 / alongPx);
-    if (windows < -1.5 && openShare > 0.0) {
+    if (windows < -3.5) {
+        // A planter's timber box under geraniums: leaves, and blooms in the
+        // paint's colour, over a ragged top; from afar their mean.
+        float light = max(vColour.r, max(vColour.g, vColour.b)) / 0.863;
+        float upM = vWall.y - (vWall.z - 0.62);
+        vec2 at = vec2(vWall.x, vWall.y) / 0.085;
+        float pixel = max(alongPx, upPx);
+        float shown = 1.0 - smoothstep(0.03, 0.08, pixel);
+        float ragged = 0.5 + 0.12 * (valueNoise(vec2(vWall.x / 0.16, 3.0)) * 2.0 - 1.0) * shown;
+        if (upM > ragged)
+            discard;
+        vec2 cell = floor(at);
+        vec2 within = fract(at) - 0.5 - 0.3 * (vec2(hash12(cell), hash12(cell + 17.0)) - 0.5);
+        float bloom = step(hash12(cell + 5.0), 0.62) * (1.0 - smoothstep(0.32, 0.42, length(within)));
+        vec3 leaf = vec3(0.24, 0.42, 0.16) * light * (0.8 + 0.4 * hash12(cell + 31.0));
+        vec3 plant = mix(mix(vec3(0.24, 0.42, 0.16) * light, vColour.rgb, 0.42), mix(leaf, vColour.rgb, bloom), shown);
+        colour = mix(vec3(0.36, 0.25, 0.17) * light, plant, clamp((upM - 0.2) / upPx + 0.5, 0.0, 1.0));
+    } else if (windows < -2.5) {
+        // A balcony's boards, a gap between each, under a stout rail.
+        float open = smoothstep(9.0, 16.0, 1.0 / alongPx);
+        float fromBoardM = abs(fract(vWall.x / 0.3) - 0.5) * 0.3;
+        float underRailM = vWall.z - vWall.y;
+        bool gap = fromBoardM > 0.115 && underRailM > 0.12 && underRailM < 0.9;
+        const float kGapShare = 0.23;
+        if (gap)
+            colour *= mix(1.0 - kGapShare * 0.6, 0.0, open);
+        if (gap && open > 0.5)
+            discard;
+        if (underRailM <= 0.12)
+            colour *= 1.14;
+    } else if (windows < -1.5 && openShare > 0.0) {
         float barM = abs(fract(vWall.x / 0.6 + 0.5) - 0.5) * 0.6;
         ivec2 cell = ivec2(gl_FragCoord.xy) % 4;
         const float kBayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -161,7 +191,16 @@ void main()
             + (grain - 0.5) * 0.06 * (1.0 - smoothstep(0.03, 0.12, pixel));
         // Brick: courses with pale joints, each brick its own shade, a little
         // larger than life; from further off only the wall's own mottle.
-        if (vLook.z > 3.5) {
+        if (vLook.z > 7.5) {
+            // Timber: upright boards, each its own shade, a dark joint between.
+            const float kBoardM = 0.24;
+            float shown = 1.0 - smoothstep(0.04, 0.12, alongPx);
+            float board = vWall.x / kBoardM;
+            float joint = smoothstep(0.42 - alongPx / kBoardM, 0.47, abs(fract(board) - 0.5));
+            float streak = valueNoise(vec2(vWall.x / 0.03, vWall.y / 1.1)) * (1.0 - smoothstep(0.01, 0.03, alongPx));
+            colour *= 1.0 + ((hash12(vec2(floor(board), 7.0)) - 0.5) * 0.24 + (streak - 0.5) * 0.12) * shown;
+            colour *= 1.0 - mix(0.1, 0.5 * joint, shown);
+        } else if (vLook.z > 3.5) {
             const vec2 kBrickM = vec2(0.36, 0.12);
             float course = floor(vWall.y / kBrickM.y);
             vec2 brick = vec2(vWall.x / kBrickM.x + 0.5 * mod(course, 2.0), vWall.y / kBrickM.y);
@@ -192,7 +231,7 @@ void main()
         float inFloor = upM - 2.0 - floorIndex * kFloorM;   // 0..1.4: the window's height
         if (inFloor > 2.4)
             inFloor -= kFloorM;   // just under the next window up
-        float onFloors = band(upM, 2.0, min(2.0 + floors * kFloorM, vLook.w - 0.4), upPx);   // never cut by the roof
+        float onFloors = band(upM, 1.66, min(1.6 + floors * kFloorM, vLook.w - 0.4), upPx);   // never cut by the roof
         float fromMiddle = windows > 0.0 ? abs(fract(alongM / cellM) - 0.5) * cellM : 0.0;
         float sun = vLook.y;
         vec3 glass = min(vec3(0.31, 0.365, 0.42) * (1.0 + 0.18 * sun), vec3(1.0));
