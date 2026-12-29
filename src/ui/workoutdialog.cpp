@@ -1191,7 +1191,7 @@ void WorkoutDialog::moveToInterval(int nbInterval, double secWorkout, double sta
     this->setFocus();
 
     // Not legal for test workout or Open Ride (except Manual = showConfirmation at false)
-    if (showConfirmation && (bignoreClickPlot || isTestWorkout  || workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) )
+    if (showConfirmation && (bignoreClickPlot || isTestWorkout || groupKeepsGoing() || workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) )
         return;
 
 
@@ -2983,6 +2983,10 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
             pauseByHand();
         return;
     case Qt::Key_Right:
+        if (!event->isAutoRepeat() && isWorkoutStarted && !isWorkoutOver && groupKeepsGoing()) {
+            m_groupCourse->showNote(tr("No skipping in a group ride."));
+            return;
+        }
         if (!event->isAutoRepeat() &&
             isWorkoutStarted && !isWorkoutPaused && !isWorkoutOver && !isTestWorkout &&
             currentInterval + 1 < workout.getLstInterval().size()) {
@@ -4024,7 +4028,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     setMessagePlot();
 }
 
-// With others in the room the workout never pauses, so everyone stays on the same second of it.
+// With others in the room the workout never pauses or skips, so everyone stays on the same second of it.
 bool WorkoutDialog::groupKeepsGoing() const {
     return m_groupSession && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
         && m_groupSession->roster().size() > 1;
@@ -4145,6 +4149,6 @@ void WorkoutDialog::pushCourseTopBar() {
 }
 
 bool WorkoutDialog::canSkipInterval() const {
-    return isWorkoutStarted && !isWorkoutOver && !isTestWorkout && !bignoreClickPlot
+    return isWorkoutStarted && !isWorkoutOver && !isTestWorkout && !bignoreClickPlot && !groupKeepsGoing()
            && workout.getWorkoutNameEnum() != Workout::OPEN_RIDE && currentInterval + 1 < workout.getNbInterval();
 }

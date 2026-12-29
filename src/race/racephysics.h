@@ -112,6 +112,16 @@ inline double draftFromShelters(QVector<double> fades)
     return std::min(kMaxDraftReduction, reduction);
 }
 
+/// What a rider close behind gives the one in front: their high pressure fills the low pressure
+/// at the front rider's back. Up to about 2.5 % less drag with the wheels nearly touching, gone
+/// a metre apart (Blocken et al. 2013, "CFD simulations of the aerodynamic drag of two drafting
+/// cyclists"). \a wheelGapM is from the front rider's back wheel to the other's front wheel.
+constexpr double kFrontRiderReduction = 0.025;
+inline double frontRiderReduction(double wheelGapM)
+{
+    return kFrontRiderReduction * std::clamp(1.0 - wheelGapM, 0.0, 1.0);
+}
+
 /// Air-drag reduction for a rider right behind riders \a gapsAheadM ahead
 /// (in line): the closest wheel gives up to 38 % (at 1 m or closer, none at
 /// 10 m), each further rider up to 7 %, so a line in front shelters you more.

@@ -172,6 +172,9 @@ public:
     };
     std::optional<OnClimb> onClimb() const;
 
+    /// How far \a to is ahead of \a from on the road, laps aside.
+    double roadGapM(const Rider &from, const Rider &to) const;
+
 private:
     void updateDrafting();
     void placeGroup(double dtSec);
@@ -186,7 +189,6 @@ private:
     // A point-to-point road's way on past the line (round the turn and back
     // down), for the bots that finish before you: they ride on down it.
     std::optional<RaceCourse> m_roadOn;
-    double roadGapM(const Rider &from, const Rider &to) const;
     QVector<Rider> m_riders;          // index 0 is you
     QVector<RaceBot> m_bots;          // m_bots[i] drives m_riders[i + 1]
     struct RemoteReport {

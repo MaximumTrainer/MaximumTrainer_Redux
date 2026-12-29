@@ -31,6 +31,7 @@ struct RiderTelemetry {
     std::optional<int> heartRateBpm;
     std::optional<int> cadenceRpm;
     std::optional<double> distanceM;     // along the course
+    std::optional<qint64> sentServerMs;  // on the relay's clock, which every rider knows
     std::optional<int> percentFtp;       // power as % of the rider's FTP; FTP itself is never sent
     int intervalIndex = 0;
     RiderStatus status = RiderStatus::Riding;

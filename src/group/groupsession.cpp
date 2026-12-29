@@ -99,7 +99,9 @@ void GroupSession::startIn(int delayMs) {
 
 void GroupSession::sendTelemetry(const RiderTelemetry &telemetry) {
     if (m_state != State::Connected) return;
-    send(encodeTelemetry(telemetry));
+    RiderTelemetry stamped = telemetry;
+    if (hasClockOffset()) stamped.sentServerMs = localToServerMs(nowMs());
+    send(encodeTelemetry(stamped));
 }
 
 void GroupSession::sendChat(const QString &text) {

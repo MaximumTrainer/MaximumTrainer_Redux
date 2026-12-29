@@ -244,7 +244,8 @@ you check a feature without hardware or a GUI session:
   against the free limit is on the usage dashboard. `MT_GROUP_RELAY_URL` points the app at another
   relay. Helpers: `--group-sim [riders] [secs] [--relay URL] [--join CODE]`, `MT_COURSE_CHECK_ROOM=n`
   with `--ride-course` (opens a room, starts with n riders in it), `MT_COURSE_CHECK_JOIN=code` (a second
-  copy in that room; `MT_COURSE_CHECK_PLACES=1` logs where each copy has everyone), `MT_PREVIEW_GROUP=n` with
+  copy in that room; `MT_COURSE_CHECK_PLACES=1` logs where each copy has everyone,
+  `MT_COURSE_CHECK_FREE=1` a free interval, `MT_SIM_WATTS=250` steady watts), `MT_PREVIEW_GROUP=n` with
   `--race-video`. Tests: `tests/group/` (live test needs `GROUP_RELAY_URL`). Durable Object gotcha:
   with the hibernation API, `webSocketClose` must call `ws.close()` or the client's close hangs.
 - **Strava upload**: per-user OAuth via the **system browser** (loopback

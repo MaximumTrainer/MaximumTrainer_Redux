@@ -1,3 +1,5 @@
+#include <array>
+#include <memory>
 #include <QSet>
 #include <QtTest>
 #include <QMap>
@@ -205,6 +207,11 @@ private slots:
     void keepTogether_offPutsRidersWhereTheirDistanceSays();
     void remoteRider_joiningLaterDoesNotMoveYou();
     void remoteRider_awaySheltersNobody();
+    void drafting_endsAsYouPassAndTheFrontRiderGainsALittle();
+    void twoComputers_theWheelHoldsForFewerWatts();
+    void twoComputers_offTheWheelFewerWattsFallBehind();
+    void twoComputers_sideBySideNobodyIsPulledAlong();
+    void twoComputers_anAttackGetsAway();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
@@ -862,6 +869,142 @@ void TstRace::remoteRider_awaySheltersNobody()
     QVERIFY(draftBehindThem() > 0.1);
     race.setRemoteAway(friendIndex, true);
     QCOMPARE(draftBehindThem(), 0.0);
+}
+
+namespace {
+
+// People racing each other: each on their own computer, whose race knows the others only by their
+// watts and place once a second, late by the network. Every rider's place is what their own says.
+class RoomOfTwo
+{
+public:
+    RoomOfTwo(double firstAtM, double secondAtM, double delaySec) : m_delaySec(delaySec)
+    {
+        const std::array<double, 2> startM{firstAtM, secondAtM};
+        for (std::size_t me = 0; me < 2; ++me) {
+            m_races.at(me) = std::make_unique<RaceSimulation>(loadCourse(QStringLiteral("longchamp")).endless(250000.0),
+                                                             QStringLiteral("You"), 75.0, RaceSimulation::kBotBikeMassKg, 0.30);
+            RaceSimulation &race = *m_races.at(me);
+            race.addRemoteRider(QStringLiteral("Other"), 75.0);
+            auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+            riders[0].distanceM = startM.at(me);
+            riders[1].distanceM = startM.at(1 - me);
+            riders[0].lateralM = riders[1].lateralM = 0.0;
+            riders[0].speedMps = riders[1].speedMps = 10.0;
+        }
+    }
+    void ride(double firstW, double secondW, double seconds)
+    {
+        constexpr double kStepSec = 0.04;
+        const std::array<double, 2> watts{firstW, secondW};
+        for (const double endSec = m_sec + seconds; m_sec < endSec; m_sec += kStepSec) {
+            for (std::size_t me = 0; me < 2; ++me) {
+                if (m_sec >= m_nextReportSec.at(me)) {
+                    m_nextReportSec.at(me) += 1.0;
+                    m_onTheWay.at(1 - me).append({m_sec + m_delaySec, watts.at(me), m_races.at(me)->you().distanceM});
+                }
+                RaceSimulation &race = *m_races.at(me);
+                while (!m_onTheWay.at(me).isEmpty() && m_onTheWay.at(me).constFirst().dueSec <= m_sec) {
+                    const Report report = m_onTheWay.at(me).takeFirst();
+                    race.setRemoteRider(1, report.watts, report.distanceM, m_delaySec);
+                }
+                race.setYourPower(watts.at(me));
+                race.step(kStepSec);
+            }
+            m_widestM = std::max(m_widestM, gapM());
+        }
+    }
+    const RaceSimulation::Rider &rider(std::size_t which) const { return m_races.at(which)->you(); }
+    /// How far the first is ahead of the second.
+    double gapM() const { return rider(0).distanceM - rider(1).distanceM; }
+    double widestM() const { return m_widestM; }
+
+private:
+    struct Report { double dueSec; double watts; double distanceM; };
+    std::array<std::unique_ptr<RaceSimulation>, 2> m_races;
+    std::array<QList<Report>, 2> m_onTheWay;
+    std::array<double, 2> m_nextReportSec{0.0, 0.5};
+    double m_delaySec;
+    double m_sec = 0.0;
+    double m_widestM = 0.0;
+};
+
+constexpr std::array<double, 2> kDelaysSec{0.04, 0.35};   // a good connection, a poor one
+
+} // namespace
+
+void TstRace::drafting_endsAsYouPassAndTheFrontRiderGainsALittle()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 75.0, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int other = race.addRemoteRider(QStringLiteral("Other"), 75.0);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    const auto yourDraftAt = [&](double gapAheadM) {   // they are that far ahead of you
+        riders[0].distanceM = 500.0;
+        riders[other].distanceM = 500.0 + gapAheadM;
+        riders[0].lateralM = riders[other].lateralM = 0.0;
+        riders[0].speedMps = riders[other].speedMps = 11.0;
+        race.step(0.001);
+        return race.you().draftReduction;
+    };
+    QVERIFY(yourDraftAt(2.0) > 0.3);
+    QCOMPARE(yourDraftAt(0.1), 0.0);    // level with them
+    QCOMPARE(yourDraftAt(-0.1), 0.0);   // just past
+    const double withThemOnYourWheel = yourDraftAt(-1.9);
+    QVERIFY(withThemOnYourWheel > 0.015 && withThemOnYourWheel < 0.03);
+    QCOMPARE(race.you().draftingBehind, -1);
+    QCOMPARE(yourDraftAt(-3.0), 0.0);
+}
+
+void TstRace::twoComputers_theWheelHoldsForFewerWatts()
+{
+    for (const double delaySec : kDelaysSec) {
+        RoomOfTwo room(100.0, 98.0, delaySec);
+        room.ride(250.0, 200.0, 240.0);
+        QVERIFY2(room.widestM() < 5.0, qPrintable(QStringLiteral("lost the wheel by %1 m, %2 s late").arg(room.widestM()).arg(delaySec)));
+        QVERIFY(std::abs(room.rider(0).speedMps - room.rider(1).speedMps) < 0.5);
+        QVERIFY(room.rider(0).draftReduction <= RacePhysics::kFrontRiderReduction);   // the one in front works nearly alone
+    }
+}
+
+void TstRace::twoComputers_offTheWheelFewerWattsFallBehind()
+{
+    RoomOfTwo room(100.0, 80.0, 0.04);   // out of the draft
+    room.ride(250.0, 200.0, 240.0);
+    QVERIFY2(room.gapM() > 120.0, qPrintable(QStringLiteral("only %1 m").arg(room.gapM())));
+}
+
+// Late news must not have each computer put its rider in the other's shelter.
+void TstRace::twoComputers_sideBySideNobodyIsPulledAlong()
+{
+    RaceSimulation alone(loadCourse(QStringLiteral("longchamp")).endless(250000.0), QStringLiteral("You"), 75.0,
+                         RaceSimulation::kBotBikeMassKg, 0.30);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(alone.riders());
+    riders[0].distanceM = 100.0;
+    riders[0].speedMps = 10.0;
+    alone.setYourPower(220.0);
+    for (int tick = 0; tick < 300 * 25; ++tick)
+        alone.step(0.04);
+    for (const double delaySec : kDelaysSec) {
+        RoomOfTwo room(100.0, 100.0, delaySec);
+        room.ride(220.0, 220.0, 300.0);
+        for (const std::size_t which : {std::size_t{0}, std::size_t{1}})
+            QVERIFY2(std::abs(room.rider(which).distanceM - alone.you().distanceM) < 30.0,
+                     qPrintable(QStringLiteral("%1 m from riding alone").arg(room.rider(which).distanceM - alone.you().distanceM)));
+    }
+}
+
+void TstRace::twoComputers_anAttackGetsAway()
+{
+    for (const double delaySec : kDelaysSec) {
+        RoomOfTwo room(100.0, 98.0, delaySec);
+        room.ride(230.0, 200.0, 60.0);
+        QVERIFY(room.gapM() < 5.0);
+        room.ride(450.0, 200.0, 30.0);
+        QVERIFY2(room.gapM() > 20.0, qPrintable(QStringLiteral("only %1 m").arg(room.gapM())));
+        const double afterAttackM = room.gapM();
+        room.ride(230.0, 200.0, 60.0);   // out of reach: the wheel is gone
+        QVERIFY(room.gapM() > afterAttackM);
+    }
 }
 
 void TstRace::remoteRider_sheltersYouLikeABot()

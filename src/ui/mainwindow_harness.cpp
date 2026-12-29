@@ -866,7 +866,13 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
     // (its code is logged), started once n riders are in it (--group-sim --join
     // brings some). MT_COURSE_CHECK_APART=1: each at their own distance.
     if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
-        openGroupRoom(makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
+        // MT_COURSE_CHECK_FREE=1: one interval without a target instead, everyone on their own watts.
+        Interval free;
+        free.setTime(QTime(0, 20, 0));
+        free.setPowerStepType(Interval::NONE);
+        free.setRightPowerTarget(-1.0);
+        const Workout freeInterval("free.workout", Workout::USER_MADE, {free}, "Free interval", "MaximumTrainer", "", "Race", Workout::T_OTHERS);
+        openGroupRoom(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
     // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
     if (const QString code = qEnvironmentVariable("MT_COURSE_CHECK_JOIN"); !code.isEmpty()) {
@@ -938,6 +944,8 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 QStringList line;
                 for (const RaceSimulation::Rider &rider : ride->race()->riders())
                     line << QStringLiteral("%1=%2/%3").arg(rider.name).arg(rider.distanceM, 0, 'f', 2).arg(rider.away ? 1 : 0);
+                const RaceSimulation::Rider &you = ride->race()->you();
+                line << QStringLiteral("watts %1 km/h %2 saving %3%").arg(you.powerW, 0, 'f', 0).arg(you.speedMps * 3.6, 0, 'f', 1).arg(you.powerSaving * 100.0, 0, 'f', 0);
                 qInfo().noquote() << "Places" << QDateTime::currentMSecsSinceEpoch() << line.join(QLatin1Char(' '));
             });
             places->start(250);
@@ -991,10 +999,13 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             // Frames drawn on screen since the last shot, before the grab draws one more.
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 GPU frames on screen so far").arg(view->gpuFrames());
             // What the window really shows (not drawn again for the grab).
-            if (QScreen *screen = ride->screen())
+            // Pictures hold the ride up for half a second: none while places are measured.
+            const bool pictures = !qEnvironmentVariableIsSet("MT_COURSE_CHECK_PLACES");
+            if (QScreen *screen = pictures ? ride->screen() : nullptr)
                 screen->grabWindow(ride->winId())
                     .save(QStringLiteral("%1/screen-%2.png").arg(outDir).arg(*shots + 1, 2, 10, QLatin1Char('0')));
-            ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
+            if (pictures)
+                ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 s, paint %2 ms, GPU record %3 ms, %4x%5")
                                      .arg(*shots * 5).arg(view->recentPaintMs(), 0, 'f', 1).arg(view->gpuRecordMs(), 0, 'f', 2)
                                      .arg(view->width()).arg(view->height());

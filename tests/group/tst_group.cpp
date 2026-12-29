@@ -107,6 +107,7 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     sent.targetPowerWatts = 290;
     sent.percentFtp = 105;
     sent.distanceM = 15321.44;
+    sent.sentServerMs = 1798544263824;
     sent.intervalIndex = 6;
     sent.status = RiderStatus::Paused;
 
@@ -115,7 +116,7 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(object.value("type").toString(), QStringLiteral("tel"));
     QVERIFY(!object.contains("hr"));
     QVERIFY(!object.contains("cad"));
-    QVERIFY(frame.size() < 120);
+    QVERIFY(frame.size() < 140);
 
     QJsonObject relayed = object;
     relayed.insert("id", "r3");
@@ -128,6 +129,7 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(message.telemetry.percentFtp, std::optional<int>(105));
     QVERIFY(!message.telemetry.heartRateBpm.has_value());
     QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.4));
+    QCOMPARE(message.telemetry.sentServerMs, std::optional<qint64>(1798544263824));
     QCOMPARE(message.telemetry.intervalIndex, 6);
     QCOMPARE(message.telemetry.status, RiderStatus::Paused);
 }

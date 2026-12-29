@@ -1257,6 +1257,16 @@ void RaceView::easeDashSaving() const
         return;
     const RaceSimulation::Rider &you = m_race->you();
     const double draftSaving = you.draftingBehind >= 0 ? you.powerSaving : 0.0;
+    // Past them, or alone: out of the draft at once. Only a wheel still just ahead is eased.
+    constexpr double kStillAheadM = 4.0;
+    const auto &riders = m_race->riders();
+    if (you.draftingBehind < 0 && std::none_of(riders.cbegin() + 1, riders.cend(), [this, &you](const RaceSimulation::Rider &rider) {
+            const double gap = m_race->roadGapM(you, rider);
+            return !rider.away && !rider.finishTimeSec && gap > 0.0 && gap < kStillAheadM;
+        })) {
+        m_dashSaving = 0.0;
+        return;
+    }
     m_dashSaving += (draftSaving - m_dashSaving) * (draftSaving > m_dashSaving ? 0.15 : 0.04);
 }
 

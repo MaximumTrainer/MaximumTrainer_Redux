@@ -89,10 +89,14 @@ void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
         return;
     // Until a rider without a distance (an older app) says otherwise, they are where they are drawn.
     const double drawnAtM = m_race->riders().at(*index).distanceM;
-    const double tripSec = m_session ? static_cast<double>(std::max<qint64>(0, m_session->lastRoundTripMs())) / 1000.0 : 0.0;
+    // How old their place is. Guessed from your own connection it would be wrong both ways between
+    // a fast and a slow one, and each of the two would sit in the other's draft.
+    constexpr qint64 kOldestMs = 5000;
+    const qint64 ageMs = m_session && telemetry.sentServerMs
+        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
     const bool riding = telemetry.status == RiderStatus::Riding;
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
-                           riding && telemetry.distanceM ? tripSec : 0.0);
+                           riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0);
     placeRiders();
 }
 

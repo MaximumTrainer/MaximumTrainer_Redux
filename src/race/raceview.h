@@ -108,6 +108,8 @@ public:
     /// Your draft, as the ring under your wheels shows it.
     enum class DraftState { None, Drafting };
     DraftState draftState() const;
+    /// The saving the dashboard shows, eased while you sit on a wheel.
+    double shownDraftSaving() const { return m_dashSaving; }
     /// The standings order as last drawn.
     const QVector<int> &displayOrder() const { return m_displayOrder; }
 

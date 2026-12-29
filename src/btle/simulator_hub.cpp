@@ -1,6 +1,7 @@
 #include "simulator_hub.h"
 #include <QtGlobal>    // qrand / QRandomGenerator
 #include <QRandomGenerator>
+#include <QStringList>
 
 SimulatorHub::SimulatorHub(QObject *parent)
     : QObject(parent)
@@ -68,6 +69,13 @@ void SimulatorHub::tick()
         drift(m_power, m_powerDir, m_powerTarget, m_powerTarget - 8.0, m_powerTarget + 8.0, 3.0);
     else
         drift(m_power, m_powerDir, 200.0, 170.0, 260.0, 5.0);
+    // MT_SIM_WATTS=250 or 250,40,205: a rider holding those watts whatever the trainer asks, as on
+    // a free ride (250 W, then 205 W from the 40th second).
+    static const QStringList kFixed = qEnvironmentVariable("MT_SIM_WATTS").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!kFixed.isEmpty()) {
+        ++m_ticks;
+        m_power = kFixed.size() == 3 && m_ticks > kFixed.at(1).toInt() ? kFixed.at(2).toDouble() : kFixed.at(0).toDouble();
+    }
     drift(m_smo2,    m_smo2Dir,     65.0,  50.0,  80.0, 1.0);
     drift(m_thb,     m_thbDir,      13.0,  11.0,  15.0, 0.2);
     drift(m_balance, m_balanceDir,  48.0,  44.0,  54.0, 1.0);

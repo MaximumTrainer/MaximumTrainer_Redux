@@ -369,6 +369,22 @@ void RaceSimulation::updateDrafting()
         }
         rider.draftReduction = RacePhysics::draftFromShelters(shelters);
     }
+    // Someone on your wheel helps you along a little. Between people only: races against bots are tuned without it.
+    const auto isPerson = [](const Rider &rider) { return rider.isYou || rider.isRemote; };
+    for (Rider &rider : m_riders) {
+        if (!isPerson(rider))
+            continue;
+        double push = 0.0;
+        for (const Rider &follower : std::as_const(m_riders)) {
+            const double gap = roadGapM(follower, rider);
+            if (&follower == &rider || !isPerson(follower) || outOfRace(follower) || gap <= kYouNoDraftGapM || gap >= kBikeLengthM + 1.0)
+                continue;
+            const double behind = std::min(1.0, (gap - kYouNoDraftGapM) / (kYouFullDraftGapM - kYouNoDraftGapM));
+            push = std::max(push, behind * RacePhysics::frontRiderReduction(gap - kBikeLengthM)
+                                      * RacePhysics::sideFade(follower.lateralM - rider.lateralM));
+        }
+        rider.draftReduction = 1.0 - (1.0 - rider.draftReduction) * (1.0 - push);
+    }
 }
 
 double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,

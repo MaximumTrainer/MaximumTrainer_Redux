@@ -217,6 +217,31 @@ private slots:
         view.grab();   // nobody else left: nothing to trip over
     }
 
+    // The "In the draft" line goes the moment you are past, not a second later.
+    void draftLine_goesAsYouPass()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        const int other = race.addRemoteRider(QStringLiteral("Other"), 75.0);
+        RaceView view(&race);
+        view.resize(800, 500);
+        auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+        const auto showWithThemAhead = [&](double gapM) {
+            riders[0].distanceM = 500.0;
+            riders[other].distanceM = 500.0 + gapM;
+            riders[0].lateralM = riders[other].lateralM = 0.0;
+            riders[0].speedMps = riders[other].speedMps = 11.0;
+            race.step(0.001);
+            view.grab();
+        };
+        for (int frame = 0; frame < 25; ++frame)
+            showWithThemAhead(2.0);
+        QVERIFY(view.shownDraftSaving() > 0.2);
+        showWithThemAhead(-0.2);
+        QCOMPARE(view.shownDraftSaving(), 0.0);
+    }
+
     // With friends the workout runs on for everyone; once they have left, pausing is back.
     void groupOnCourse_noPauseWhileOthersRide()
     {
@@ -253,8 +278,9 @@ private slots:
         steady.setTargetFTP_start(0.75);
         steady.setTargetFTP_end(0.75);
         steady.setRightPowerTarget(-1.0);
-        auto *dialog = new WorkoutDialog(Workout("steady.workout", Workout::USER_MADE, {steady}, "Steady", "MaximumTrainer", "", "Base",
-                                                 Workout::T_ENDURANCE), QList<Radio>(), nullptr);
+        const std::unique_ptr<WorkoutDialog> ridden(new WorkoutDialog(Workout("steady.workout", Workout::USER_MADE, {steady, steady}, "Steady", "MaximumTrainer", "", "Base",
+                                                                      Workout::T_ENDURANCE), QList<Radio>(), nullptr));
+        WorkoutDialog *const dialog = ridden.get();
         dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{0, 2.0, 3.0});
         dialog->setGroupSession(&session, true);
         dialog->show();
@@ -268,6 +294,8 @@ private slots:
         QVERIFY(rodeOn());
         QTest::keyClick(dialog, Qt::Key_Space);
         QCOMPARE(view->groupMessages().size(), 1);   // told why
+        QTest::keyClick(dialog, Qt::Key_Right);
+        QCOMPARE(view->groupMessages().size(), 2);
         dialog->start_or_pause_workout();            // what a lost sensor or stopped pedals call
         QVERIFY(rodeOn());
 
@@ -276,7 +304,6 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Space);
         QTest::qWait(300);
         QVERIFY(!rodeOn());
-        delete dialog;
     }
 
     // At your own pace the card says how far up the road each one is.
