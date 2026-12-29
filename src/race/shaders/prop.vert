@@ -26,13 +26,13 @@ void main()
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
     // bikes, a length of stone wall), 24 to 29 Flanders (a length of hedge, a chip
     // stand, a beer table, a heap of beet, a post box, another beer table), 30 to 32 shoppers,
-    // 33 to 38 the Riviera (scooters, a potted lemon tree, an ice cream cart, a beach
-    // deck, bougainvillea, a glasshouse). Its fraction, if any, the way it faces.
+    // 33 to 40 the Riviera (scooters, a potted lemon tree, an ice cream cart, an
+    // agave, bougainvillea, a glasshouse, oleanders (two)). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 36.0 || kind == 38.0 ? 1.0 : kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind == 38.0 ? 1.0 : kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);

@@ -4637,7 +4637,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
                 const double roll = scatter(key, 133);
                 const int kind = flanders ? (slot % 3 == 0 ? (roll < 0.55 ? 26 : 17) : roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
-                    : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.62 ? 35 : roll < 0.68 ? 22 : -1)
+                    : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.58 ? 35 : roll < 0.64 ? 22 : -1)
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
                 constexpr double kBenchAndTubM = 2.2;
                 const double reachM = kind == 16 ? kBenchAndTubM : 1.1;
@@ -4707,6 +4707,36 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    facing(beet ? 27 : scatter(key, 149) < 0.5 ? 26 : 29, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (beet ? 0.0 : (scatter(key, 148) - 0.5) * 2.0))});
             }
     }
+    // Oleanders and agaves along the Riviera's open road, in runs.
+    if (riviera) {
+        constexpr double kBushSlotM = 7.0;
+        QVector<QPointF> fences;
+        for (const GpuProp &prop : std::as_const(m_gpuProps))
+            if (static_cast<int>(prop.kind) == 2)
+                fences.append({prop.eastM, prop.northM});
+        const auto lastBush = static_cast<qint64>(std::min(toDistance, lapLength) / kBushSlotM);
+        for (qint64 slot = 0; slot <= lastBush; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                const double run = scatter(slot / 9 * 2 + (side > 0 ? 1 : 0), 161);
+                if (scatter(key, 162) > (run < 0.4 ? 0.75 : 0.12))
+                    continue;
+                const double distance = (static_cast<double>(slot) + scatter(key, 163)) * kBushSlotM;
+                const double outM = 3.2 + 3.6 * scatter(key, 164);
+                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                const Cover under = land->coverAt(at);
+                if (under == Cover::Water || under == Cover::Rock || pavementWidthBeside(distance, side) > 0.0
+                    || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None
+                    || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, 2.0) || crowded(at, 1.0) || nearSignPosts(at)
+                    || std::any_of(fences.cbegin(), fences.cend(), [&](const QPointF &fence) { return QLineF(fence, at).length() < 3.0; }))
+                    continue;
+                const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
+                const int kind = scatter(key, 165) < 0.22 ? 36 : scatter(key, 167) < 0.7 ? 39 : 40;
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
+                                   static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : land->heightAt(at)),
+                                   facing(kind, scatter(key, 166) * 2.0 * M_PI)});
+            }
+    }
     // The glasshouses that grow the Riviera's flowers, on terraces up its climbs.
     if (riviera) {
         constexpr double kGlassSlotM = 34.0;
@@ -4745,30 +4775,6 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         break;
                     m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(highM),
                                        facing(38, alongRoad(distance) + (side > 0 ? 0.0 : M_PI))});
-                }
-            }
-        // Down by the water, decks of sunshades and loungers.
-        constexpr double kBeachSlotM = 24.0;
-        constexpr double kFurthestShoreM = 130.0;
-        const auto lastBeach = static_cast<qint64>(std::min(toDistance, lapLength) / kBeachSlotM);
-        for (qint64 slot = 0; slot <= lastBeach; ++slot)
-            for (const int side : {-1, 1}) {
-                // Runs of them, with quiet shore between.
-                if (scatter(slot / 6 * 2 + (side > 0 ? 1 : 0), 154) > 0.45)
-                    continue;
-                const double distance = (static_cast<double>(slot) + 0.5) * kBeachSlotM;
-                constexpr double kDeckHalfM = 3.0;
-                for (double outM = 14.0; outM < kFurthestShoreM; outM += 4.0) {
-                    const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
-                    if (land->coverAt(mapPoint(distance, side * (kRoadHalfWidthM + outM + 2.0 * kDeckHalfM))) != Cover::Water)
-                        continue;
-                    const double groundM = land->heightAt(at);
-                    constexpr double kBeachHighestM = 5.0;
-                    if (land->coverAt(at) != Cover::Water && groundM < kBeachHighestM && clearOfRoad(at, kRoadHalfWidthM + 8.0)
-                        && !land->nearBuilding(at, 5.0) && !crowded(at, kDeckHalfM))
-                        m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(groundM),
-                                           facing(36, alongRoad(distance) + (side > 0 ? M_PI : 0.0))});
-                    break;
                 }
             }
     }

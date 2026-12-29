@@ -2026,32 +2026,6 @@ void villageProp(Builder &shapes, int kind)
                    QColor(0x5c, 0x3c, 0x26), QColor(0xb8, 0x80, 0x58));
         break;
     }
-    case 36: {   // a deck by the sea: two sunshades, four loungers
-        const QColor plank(0xd2, 0xb4, 0x84);
-        for (int at = 0; at < 8; ++at)
-            shapes.box({-2.8f + 0.8f * static_cast<float>(at), -1.2f, 0}, {0.76f, 1.45f, 4.6f}, at % 2 == 0 ? plank : plank.darker(106));
-        const QColor cream(0xf8, 0xf2, 0xe2);
-        const QColor blue(0x2f, 0x7c, 0xb4);
-        for (const float x : {-1.5f, 1.5f}) {
-            shapes.tube({x, 0.25f, 0}, {x, 2.45f, 0}, 0.035f, 0.035f, cream, 6);
-            constexpr int kWedges = 8;
-            for (int wedge = 0; wedge < kWedges; ++wedge) {
-                const float a = 2.0f * static_cast<float>(M_PI) * static_cast<float>(wedge) / kWedges;
-                const float b = 2.0f * static_cast<float>(M_PI) * static_cast<float>(wedge + 1) / kWedges;
-                const QVector3D top(x, 2.6f, 0);
-                shapes.leaf(top, {x + std::cos(a) * 1.25f, 2.15f, std::sin(a) * 1.25f}, {x + std::cos(b) * 1.25f, 2.15f, std::sin(b) * 1.25f}, top,
-                            wedge % 2 == 0 ? blue : cream);
-            }
-            for (const float beside : {-0.6f, 0.6f}) {
-                shapes.box({x + beside, 0.5f, -0.3f}, {0.6f, 0.08f, 1.3f}, cream);
-                shapes.quad({x + beside - 0.3f, 0.58f, 0.35f}, {x + beside - 0.3f, 1.0f, 0.95f}, {x + beside + 0.3f, 1.0f, 0.95f},
-                            {x + beside + 0.3f, 0.58f, 0.35f}, blue);
-                shapes.box({x + beside, 0.25f, -0.7f}, {0.5f, 0.25f, 0.06f}, cream.darker(120));
-                shapes.box({x + beside, 0.25f, 0.2f}, {0.5f, 0.25f, 0.06f}, cream.darker(120));
-            }
-        }
-        break;
-    }
     case 37: {   // bougainvillea climbing a wall behind it (+z)
         const QColor stem(0x6e, 0x54, 0x3c);
         shapes.tube({0.1f, 0, 0}, {-0.05f, 1.3f, 0.02f}, 0.05f, 0.035f, stem, 5);
@@ -2067,6 +2041,44 @@ void villageProp(Builder &shapes, int kind)
                             petals.at((clump + static_cast<std::size_t>(flower)) % petals.size()), 3, 6);
             }
         }
+        break;
+    }
+    case 39:
+    case 40: {   // an oleander in flower, pink or white
+        const QColor leaf(0x4c, 0x7a, 0x44);
+        const QColor petal = kind == 39 ? QColor(0xec, 0x74, 0x9c) : QColor(0xfa, 0xf4, 0xee);
+        const std::array<std::pair<QVector3D, float>, 4> clumps{{{{0, 0.75f, 0}, 0.85f}, {{-0.65f, 0.6f, 0.15f}, 0.62f}, {{0.6f, 0.65f, -0.1f}, 0.66f}, {{0.1f, 1.35f, 0.05f}, 0.6f}}};
+        for (const auto &[centre, radius] : clumps) {
+            shapes.ball(centre, {radius, radius * 0.95f, radius * 0.9f}, leaf, 5, 9);
+            // Loose heads of small flowers, not one ball each.
+            for (int flower = 0; flower < 17; ++flower) {
+                const float turn = 2.39996f * static_cast<float>(flower);
+                const float up = -0.25f + 0.072f * static_cast<float>(flower);
+                const float round = std::sqrt(1.0f - up * up);
+                const float size = 0.075f + 0.014f * static_cast<float>((flower * 7) % 4);
+                shapes.ball(centre + QVector3D(std::cos(turn) * round * radius, up * radius * 0.95f, std::sin(turn) * round * radius * 0.9f),
+                            {size * 1.35f, size, size * 1.35f}, flower % 3 == 0 ? petal.darker(112) : flower % 3 == 1 ? petal : petal.lighter(106), 3, 6);
+            }
+        }
+        shapes.dropHidden();
+        break;
+    }
+    case 36: {   // an agave: a rosette of thick blue-green blades
+        const QColor blade(0x74, 0x9c, 0x8c);
+        for (int ring = 0; ring < 3; ++ring)
+            for (int leaf = 0; leaf < 8; ++leaf) {
+                const float turn = static_cast<float>(leaf) * static_cast<float>(M_PI) / 4.0f + 0.4f * static_cast<float>(ring);
+                const QVector3D out(std::cos(turn), 0, std::sin(turn));
+                const QVector3D side(-out.z(), 0, out.x());
+                const float reach = 0.95f - 0.28f * static_cast<float>(ring);
+                const float tall = 0.4f + 0.36f * static_cast<float>(ring);
+                const QVector3D foot = out * 0.06f;
+                const QVector3D middle = out * (reach * 0.55f) + QVector3D(0, tall * 0.72f, 0);
+                const QVector3D tip = out * reach + QVector3D(0, tall, 0);
+                const QColor tone = leaf % 2 == 0 ? blade : blade.darker(110);
+                shapes.leaf(foot - side * 0.07f, foot + side * 0.07f, middle + side * 0.12f, middle - side * 0.12f, tone);
+                shapes.leaf(middle - side * 0.12f, middle + side * 0.12f, tip, tip, tone.lighter(108));
+            }
         break;
     }
     case 38: {   // a glasshouse on its stone terrace
