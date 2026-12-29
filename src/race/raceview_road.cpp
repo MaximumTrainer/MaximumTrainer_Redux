@@ -2570,7 +2570,9 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             // Balconies: wooden ones on an Alpine house, stacked iron ones on
             // a Montreal plex, with its staircase up from the pavement.
             const bool alpine = style == HouseStyle::Alpine;
-            const bool plex = style == HouseStyle::Montreal && heightM < houseBelowM;
+            // A longer wall is a school or a hospital, not a plex.
+            constexpr double kPlexMaxWallM = 20.0;
+            const bool plex = style == HouseStyle::Montreal && heightM < houseBelowM && wallM < kPlexMaxWallM;
             const double fromBalconyU = 0.5 / wallM;
             const double toBalconyU = 1.0 - 0.5 / wallM;
             if ((alpine || plex) && floors >= 2 && toBalconyU > fromBalconyU) {
@@ -2599,15 +2601,17 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                     const double topU = toBalconyU - 1.0 / wallM;
                     face(frame, {{topU, landingM, innerM}, {toBalconyU, landingM, innerM}, {toBalconyU, landingM, outerM},
                                  {topU, landingM, outerM}});
-                    face(railing, {{stairFromU, 0.0, innerM}, {topU, landingM, innerM}, {topU, landingM, outerM},
-                                   {stairFromU, 0.0, outerM}});
+                    // Open treads between two stringers: the wall shows through.
                     constexpr int kSteps = 14;
+                    constexpr double kTreadM = 0.2;
+                    constexpr double kTreadThickM = 0.05;
                     for (int step = 1; step < kSteps; ++step) {
                         const double share = static_cast<double>(step) / kSteps;
                         const double u = stairFromU + (topU - stairFromU) * share;
                         const double upM = landingM * share + 0.02;
-                        face(frame, {{u, upM, innerM}, {u + 0.06 / wallM, upM, innerM}, {u + 0.06 / wallM, upM, outerM},
-                                     {u, upM, outerM}});
+                        const double backU = u + kTreadM / wallM;
+                        face(railing, {{u, upM, innerM}, {backU, upM, innerM}, {backU, upM, outerM}, {u, upM, outerM}});
+                        face(railing, {{u, upM - kTreadThickM, innerM}, {u, upM - kTreadThickM, outerM}, {u, upM, outerM}, {u, upM, innerM}});
                     }
                     for (const double sideM : {innerM, outerM}) {
                         face(frame, {{stairFromU, -0.25, sideM}, {topU, landingM - 0.25, sideM}, {topU, landingM, sideM},
@@ -3459,6 +3463,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF tableMap = middle + along * offsetM + out * 1.9;
                 if (!clearOfRoad(tableMap, kRoadHalfWidthM + 1.2))
                     continue;
+                // Not in a dip under the street: only the parasol's top would show, lying on the pavement.
+                constexpr double kDipM = 1.0;
+                if (land->heightAt(tableMap + out * 4.0) - land->heightAt(tableMap) > kDipM)
+                    continue;
                 m_gpuProps.append({static_cast<float>(tableMap.x()), static_cast<float>(tableMap.y()),
                                    static_cast<float>(land->heightAt(tableMap)), facing(kind, std::atan2(-along.y(), along.x()))});
             }
@@ -3522,7 +3530,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     const bool herdsHere = herdStyle != HouseStyle::Paris && herdStyle != HouseStyle::NewYork && herdStyle != HouseStyle::Montreal;
     const bool mediterranean = herdStyle == HouseStyle::Riviera || herdStyle == HouseStyle::Provence;
     // A village's town ground is its gardens and verges (bakeColours()): grass there too, shorter.
-    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine;
+    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine || herdStyle == HouseStyle::Montreal;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
     // Set out a stretch at a time on every core, each into its own lists,
@@ -4774,17 +4782,31 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 posts.tube(world(banner.distance, lateral, -0.1), world(banner.distance, lateral, 0.25), 1.2, 1.2,
                            QColor(0x8a, 0x8e, 0x94), 8);
             }
-            const double widthM = lanesRightM - lanesLeftM;
-            const QString key = QStringLiteral("gantry|%1|%2|%3").arg(banner.text, banner.colour.name()).arg(qRound(widthM));
-            m_gpuPanels.append({{world(banner.distance, lanesLeftM, kClothLowM), world(banner.distance, lanesRightM, kClothLowM),
-                                 world(banner.distance, lanesRightM, kClothHighM), world(banner.distance, lanesLeftM, kClothHighM)},
-                                key, QSizeF(widthM, kClothHighM - kClothLowM),
-                                [banner, bannerFont = font()](QPainter &face, const QRectF &box) {
-                                    face.fillRect(box, banner.colour);
-                                    const QSizeF words(box.width() * 0.5, box.height() * 0.62);
-                                    drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
-                                                   banner.text, bannerFont, true, Qt::white);
-                                }});
+            // The words on a cloth of their own in the middle: a picture is a
+            // kilopixel at most across, and over all the lanes they blurred.
+            constexpr double kWordsM = 12.0;
+            const double middleM = (lanesLeftM + lanesRightM) / 2.0;
+            const double wordsFromM = std::max(lanesLeftM, middleM - kWordsM / 2.0);
+            const double wordsToM = std::min(lanesRightM, middleM + kWordsM / 2.0);
+            auto cloth = [&](double fromM, double toM, const QString &text) {
+                if (toM - fromM < 0.1)
+                    return;
+                const QString key = QStringLiteral("gantry|%1|%2").arg(text, banner.colour.name());
+                m_gpuPanels.append({{world(banner.distance, fromM, kClothLowM), world(banner.distance, toM, kClothLowM),
+                                     world(banner.distance, toM, kClothHighM), world(banner.distance, fromM, kClothHighM)},
+                                    key, QSizeF(text.isEmpty() ? 1.0 : toM - fromM, kClothHighM - kClothLowM),
+                                    [text, colour = banner.colour, bannerFont = font()](QPainter &face, const QRectF &box) {
+                                        face.fillRect(box, colour);
+                                        if (text.isEmpty())
+                                            return;
+                                        const QSizeF words(box.width() * 0.9, box.height() * 0.62);
+                                        drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
+                                                       text, bannerFont, true, Qt::white);
+                                    }});
+            };
+            cloth(lanesLeftM, wordsFromM, {});
+            cloth(wordsFromM, wordsToM, banner.text);
+            cloth(wordsToM, lanesRightM, {});
             continue;
         }
         const double postLateral = kRoadHalfWidthM + 0.4;
@@ -5658,13 +5680,13 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
     // The power you save, under your wheel while drafting.
     if (drafting) {
         m_shownSaving = m_shownSaving <= 0.0 ? you.powerSaving : m_shownSaving + (you.powerSaving - m_shownSaving) * 0.1;
-        if (m_gpuView && m_draftFeet.has_value()) {
+        if (const int savedPercent = qRound(m_shownSaving * 100); savedPercent > 0 && m_gpuView && m_draftFeet.has_value()) {
             // The road view lies under the whole of \a area, its corner at area's.
             const QPointF feet = m_draftFeet.value() + area.topLeft();
             QFont tagFont = font();
             tagFont.setBold(true);
             painter.setFont(tagFont);
-            const QString label = tr("-%1 %").arg(qRound(m_shownSaving * 100));
+            const QString label = tr("-%1 %").arg(savedPercent);
             const double width = QFontMetricsF(tagFont).horizontalAdvance(label) + 14;
             const QRectF tag(feet.x() - width / 2, feet.y() + 0.25 * yourPxPerM + 6, width, 20);
             painter.setPen(Qt::NoPen);

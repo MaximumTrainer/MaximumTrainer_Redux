@@ -1,5 +1,3 @@
-const float kDistantM = 900.0;   // the distant one past this (kDistantTreeM)
-
 float hash(vec2 point)
 {
     return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
@@ -18,9 +16,9 @@ void main()
     int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
     bool keepsFar = abs(picture - 8.0) < 0.5;
 #ifdef MIRROR_LOD
-    int wanted = (distance < kDistantM || keepsFar) ? 1 : 2;
+    int wanted = (distance < frame.props.w || keepsFar) ? 1 : 2;
 #else
-    int wanted = distance < frame.props.z ? 0 : (distance < kDistantM || keepsFar) ? 1 : 2;
+    int wanted = distance < frame.props.z ? 0 : (distance < frame.props.w || keepsFar) ? 1 : 2;
 #endif
     if (distance > frame.cameraRight.w || shape != wanted) {
 #endif
@@ -55,10 +53,15 @@ void main()
     // Pushed out from the shape's middle at that height as much as along the
     // face, so flat faces' outlines meet at the corners.
     vec3 outward = normalize(turned + normalize(vec3(across.x, 0.35 * (position.y - 0.55), across.y) + vec3(0.0, 0.001, 0.0)));
-    float inkM = 2.0 * max(distance, 2.0) * frame.props.y * (1.0 - smoothstep(0.6 * kOutlineM, kOutlineM, distance));
+    // Two of the window's pixels, but no more than a small share of the tree:
+    // a sapling or a tree further off had a border as heavy as a tall one's.
+    const float kInkShare = 0.008;
+    float inkM = min(2.0 * max(distance, 2.0) * frame.props.y * frame.skyBand.y, kInkShare * tree.w) * (1.0 - smoothstep(0.6 * kOutlineM, kOutlineM, distance));
     world += outward * inkM;
     gl_Position = frame.viewProjection * vec4(world, 1.0);
-    vColour = toonColour(colour.rgb) * 0.28;
+    // Thinner than a pixel it would break into dots: lighter instead.
+    float inkPixels = inkM / (max(distance, 2.0) * frame.props.y);
+    vColour = toonColour(colour.rgb) * mix(0.75, 0.28, smoothstep(0.4, 1.2, inkPixels));
     vDistance = distance;
     vSunMap = kNoSunMap;
     return;

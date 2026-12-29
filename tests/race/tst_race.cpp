@@ -130,6 +130,10 @@ private slots:
         QVERIFY(low.renderScale < medium.renderScale && medium.renderScale < high.renderScale);
         QVERIFY(low.sampleCount <= medium.sampleCount && medium.sampleCount <= high.sampleCount);
         QVERIFY(low.shadowMapPx <= medium.shadowMapPx && medium.shadowMapPx <= high.shadowMapPx);
+        QVERIFY(low.detailTreeM < medium.detailTreeM && medium.detailTreeM < high.detailTreeM);
+        QVERIFY(low.distantTreeM < medium.distantTreeM && medium.distantTreeM < high.distantTreeM);
+        // treeoutline.vert inks only the detailed shape, out to 90 m.
+        QVERIFY(low.detailTreeM >= 90.0f);
         for (const Level level : {Level::Low, Level::Medium, Level::High})
             QCOMPARE(GraphicsQuality::fromKey(GraphicsQuality::key(level)), level);
         QVERIFY(!GraphicsQuality::fromKey(QString()));

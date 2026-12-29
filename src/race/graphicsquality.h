@@ -20,6 +20,10 @@ struct Budget {
     int grassShadowCascades = 2;   // the nearest sun cascades grass casts into
     bool sunShafts = true;
     int mirrorDivisor = 2;         // the wet road's reflections at 1/n size
+    float detailTreeM = 160.0f;    // trees nearer than this have their full shape
+    float distantTreeM = 600.0f;   // and past this one simple crown
+    float treeRangeM = 3000.0f;    // none are drawn further off
+    float treeShadowM = 600.0f;    // nor cast a shadow past this
 };
 
 Budget budget(Level level);
