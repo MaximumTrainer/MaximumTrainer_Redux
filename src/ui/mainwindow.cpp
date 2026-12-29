@@ -72,6 +72,7 @@
 #include "groupconfig.h"
 #include "groupsession.h"
 #include "groupworkoutcodec.h"
+#include "hostgroupdialog.h"
 #include "joingroupdialog.h"
 #include "coursespage.h"
 #include "sidebaricons.h"
@@ -297,21 +298,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::askRideOn);
 
 #ifndef GC_WASM_BUILD
-    connect(ui->tab_workout1, &Main_WorkoutPage::hostGroupWorkout, this, &MainWindow::hostGroupWorkout);
-    ui->menuTEst->addSeparator();
-    m_hostGroupAction = ui->menuTEst->addAction(tr("Host Group Workout…"));
-    connect(m_hostGroupAction, &QAction::triggered, this, [this] {
-        const std::optional<Workout> selected = ui->tab_workout1->selectedWorkout();
-        if (!selected) {
-            AsyncDialogs::information(this, tr("Host Group Workout"),
-                tr("Select a workout in the Workout list first, then choose Host Group Workout."));
-            return;
-        }
-        hostGroupWorkout(*selected);
-    });
-    m_joinGroupAction = ui->menuTEst->addAction(tr("Join Group Workout…"));
+    connect(m_coursesPage, &CoursesPage::hostRequested, this, &MainWindow::hostGroupWorkout);
+    connect(m_coursesPage, &CoursesPage::joinRequested, this, &MainWindow::showJoinGroupDialog);
+    m_joinGroupAction = new QAction(tr("Join friends…"), this);
     m_joinGroupAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
     connect(m_joinGroupAction, &QAction::triggered, this, &MainWindow::showJoinGroupDialog);
+    addAction(m_joinGroupAction);
 #endif
 
 
@@ -911,12 +903,6 @@ void MainWindow::setupPageActions()
     auto *import = addButton(tr("Import"), tr("Import .erg, .mrc or .zwo workouts"));
     import->setMenu(ui->menuImport);
     import->setPopupMode(QToolButton::InstantPopup);
-    auto *group = addButton(tr("Group"), tr("Ride a workout with friends over the internet"));
-    auto *groupMenu = new QMenu(group);
-    groupMenu->addActions({m_hostGroupAction, m_joinGroupAction});
-    group->setMenu(groupMenu);
-    group->setPopupMode(QToolButton::InstantPopup);
-    addAction(m_joinGroupAction);
 #endif
     connect(addButton(tr("Free Ride"), tr("Ride without a workout")), &QToolButton::clicked,
             this, &MainWindow::on_actionOpen_Ride_triggered);
@@ -1472,56 +1458,66 @@ QString MainWindow::groupDisplayName() const {
     return tr("Rider");
 }
 
-bool MainWindow::canRideInGroup(const Workout &workout) {
-    if (isInsideWorkout || m_launchingWorkout) return false;
-    if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) {
-        AsyncDialogs::information(this, tr("Group Workout"),
-            tr("Free Ride can't be shared yet. Pick a structured workout to ride with others."));
-        return false;
-    }
-    return true;
-}
-
-void MainWindow::hostGroupWorkout(const Workout &workout) {
-    if (!canRideInGroup(workout)) return;
-
-    const std::optional<GroupProtocol::SharedWorkout> shared = GroupWorkoutCodec::encode(workout);
-    if (!shared) {
-        AsyncDialogs::warning(this, tr("Host Group Workout"), tr("This workout could not be prepared for sharing."));
+void MainWindow::hostGroupWorkout(const RaceCourse &course) {
+    if (isInsideWorkout || m_launchingWorkout) return;
+    const int workoutIndex = m_coursesPage->selectedWorkout();
+    if (workoutIndex < 0 || workoutIndex >= m_courseWorkouts.size()) {
+        AsyncDialogs::information(this, tr("Ride with friends"),
+            tr("Pick a workout at the top of the page first: everyone in the room rides the same one, at their own targets."));
         return;
     }
+    const Workout workout = m_courseWorkouts.at(workoutIndex);
+    auto *dialog = new HostGroupDialog(workout.getName(), course.name(), groupDisplayName(), this);
+    connect(dialog, &HostGroupDialog::roomRequested, this, [this, workout, course](const QString &displayName, bool keepTogether) {
+        openGroupRoom(workout, course, displayName, keepTogether);
+    }, Qt::QueuedConnection);
+    dialog->open();
+}
+
+void MainWindow::openGroupRoom(const Workout &workout, const RaceCourse &course, const QString &displayName, bool keepTogether) {
+    std::optional<GroupProtocol::SharedWorkout> shared = GroupWorkoutCodec::encode(workout);
+    if (!shared) {
+        AsyncDialogs::warning(this, tr("Ride with friends"), tr("This workout could not be prepared for sharing."));
+        return;
+    }
+    shared->courseId = course.id();
+    shared->keepTogether = keepTogether;
 
     auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
-    ui->widget_bottomMenu->setGeneralMessage(tr("Creating a group room…"), 10000);
-    connect(session, &GroupSession::joined, this, [this, session, workout, shared] {
+    ui->widget_bottomMenu->setGeneralMessage(tr("Opening a room…"), 10000);
+    connect(session, &GroupSession::joined, this, [this, session, workout, shared, course] {
         session->disconnect(this);
         session->shareWorkout(*shared);
-        ui->widget_bottomMenu->setGeneralMessage(tr("Group room %1 created").arg(session->roomCode()), 5000);
-        startGroupWorkout(workout, session);
+        UsageStats::note(UsageStats::Each::GroupHost);
+        qInfo() << "Group room" << session->roomCode() << "opened on" << course.id();
+        ui->widget_bottomMenu->setGeneralMessage(tr("Room %1 opened").arg(session->roomCode()), 5000);
+        startGroupWorkout(workout, course, session, shared->keepTogether);
     }, Qt::QueuedConnection);
     connect(session, &GroupSession::relayError, this, [this, session](const QString &errorCode) {
         session->disconnect(this);
         session->deleteLater();
-        AsyncDialogs::warning(this, tr("Host Group Workout"),
+        UsageStats::note(UsageStats::Each::GroupFailed);
+        AsyncDialogs::warning(this, tr("Ride with friends"),
             errorCode == QLatin1String("relay_unreachable")
-                ? tr("Could not reach the group server. Check your internet connection.")
-                : tr("The group server refused to create a room (%1).").arg(errorCode));
+                ? tr("Could not reach the group server. You can still ride this workout on your own; try the group again later.")
+                : tr("The group server refused to open a room (%1).").arg(errorCode));
     });
-    session->hostRoom(groupDisplayName());
+    session->hostRoom(displayName);
 }
 
 void MainWindow::showJoinGroupDialog() {
     if (isInsideWorkout || m_launchingWorkout) return;
     auto *dialog = new JoinGroupDialog(GroupConfig::relayBaseUrl(), groupDisplayName(), this);
     connect(dialog, &JoinGroupDialog::workoutReady, this,
-            [this](GroupSession *session, const Workout &workout) {
-        if (!canRideInGroup(workout)) {
+            [this](GroupSession *session, const Workout &workout, const RaceCourse &course, bool keepTogether) {
+        if (isInsideWorkout || m_launchingWorkout) {
             session->leave();
             session->deleteLater();
             return;
         }
-        startGroupWorkout(workout, session);
+        startGroupWorkout(workout, course, session, keepTogether);
     }, Qt::QueuedConnection);
+    dialog->setRowing(account->rowing_mode);
     dialog->open();
 }
 
@@ -1597,10 +1593,18 @@ void MainWindow::askRideOn(const Workout &workout) {
     question->open();
 }
 
-void MainWindow::startGroupWorkout(const Workout &workout, GroupSession *session) {
+void MainWindow::startGroupWorkout(const Workout &workout, const RaceCourse &course, GroupSession *session, bool keepTogether) {
     session->setParent(this);
     m_pendingGroupSession = session;
+    m_pendingKeepTogether = keepTogether;
+    // Only people: each computer would ride its bots differently.
+    m_pendingRaceBots = {};
+    m_pendingRaceBots.count = 0;
+    m_pendingRaceCourse = course;
+    m_pendingWorkoutOnCourse = true;
     executeWorkout(workout);
+    m_pendingRaceCourse.reset();   // a cancelled launch never attached it
+    m_pendingWorkoutOnCourse = false;
 #ifndef GC_WASM_BUILD
     // The desktop launch runs to the shown WorkoutDialog before returning, so a
     // session that is still pending means the rider cancelled the launch.
@@ -1623,7 +1627,7 @@ void MainWindow::attachPendingGroupSession(WorkoutDialog *dialog) {
     if (!m_pendingGroupSession) return;
     GroupSession *session = m_pendingGroupSession;
     m_pendingGroupSession = nullptr;
-    dialog->setGroupSession(session);
+    dialog->setGroupSession(session, m_pendingKeepTogether);
     connect(dialog, &QDialog::finished, session, [session] {
         session->leave();
         session->deleteLater();

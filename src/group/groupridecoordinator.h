@@ -13,7 +13,7 @@ class GroupSession;
 
 /// Drives one rider's side of a group ride from inside a workout: waits for
 /// the scheduled start (with a countdown), starts the ride, and sends this
-/// rider's telemetry once a second. Widget-free; the workout dialog reacts to
+/// rider's telemetry every second or two. Widget-free; the workout dialog reacts to
 /// its signals and supplies the ride state through a snapshot callback.
 class GroupRideCoordinator : public QObject
 {
@@ -29,6 +29,7 @@ public:
         int intervalIndex = 0;
         int targetPowerWatts = 0;   // <= 0: no power target
         int ftpWatts = 0;
+        std::optional<double> distanceM;   // along the course
     };
 
     static constexpr int kStartDelayMs = 10000;
@@ -37,6 +38,9 @@ public:
 
     GroupRideCoordinator(GroupSession *session, std::function<RideSnapshot()> snapshot,
                          QObject *parent = nullptr);
+
+    /// How often this rider's numbers go out while riding.
+    void setTelemetryIntervalMs(int intervalMs) { m_rideIntervalMs = intervalMs; }
 
     /// Marks this rider ready and catches up with a start that is already
     /// scheduled. Call once the signals below are connected.
@@ -77,6 +81,9 @@ private:
     QTimer m_telemetryTimer;
     bool m_awaitingStart = true;
     qint64 m_startLocalMs = 0;
+    int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
+    qint64 m_lastSentMs = 0;
+    GroupProtocol::RiderStatus m_lastSentStatus = GroupProtocol::RiderStatus::Riding;
     Sample m_power;
     Sample m_heartRate;
     Sample m_cadence;

@@ -2,10 +2,13 @@
 #define JOINGROUPDIALOG_H
 
 #include "groupsession.h"
+#include "racecourse.h"
 #include "workout.h"
 
 #include <QDialog>
 #include <QPointer>
+
+#include <optional>
 
 class QLabel;
 class QLineEdit;
@@ -21,9 +24,14 @@ public:
     JoinGroupDialog(const QUrl &relayBaseUrl, const QString &defaultName, QWidget *parent = nullptr);
     ~JoinGroupDialog() override;
 
+    /// Rowers and riders do not share a course: the room must be for \a rowing or not.
+    void setRowing(bool rowing) { m_rowing = rowing; }
+    /// Why a shared ride cannot be ridden here, or empty; \a course is set when it can.
+    static QString whyNot(const GroupProtocol::SharedWorkout &shared, bool rowing, std::optional<RaceCourse> *course);
+
 signals:
     /// Ownership of the session passes to the receiver.
-    void workoutReady(GroupSession *session, const Workout &workout);
+    void workoutReady(GroupSession *session, const Workout &workout, const RaceCourse &course, bool keepTogether);
 
 private:
     void join();
@@ -31,6 +39,7 @@ private:
     void setBusy(bool busy, const QString &status);
     static QString describeRelayError(const QString &errorCode);
 
+    bool m_rowing = false;
     QUrl m_relayBaseUrl;
     QLineEdit *m_codeEdit = nullptr;
     QLineEdit *m_nameEdit = nullptr;

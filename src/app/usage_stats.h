@@ -49,6 +49,10 @@ inline constexpr const char *Radio          = "ride_radio";
 inline constexpr const char *UploadStrava   = "upload_strava";
 inline constexpr const char *UploadIntervals = "upload_intervals";
 inline constexpr const char *UploadConcept2 = "upload_concept2";
+inline constexpr const char *GroupHost      = "group_host";
+inline constexpr const char *GroupJoin      = "group_join";
+inline constexpr const char *GroupFailed    = "group_failed";   // the relay did not answer or refused
+inline constexpr const char *GroupLost      = "group_lost";     // no connection by the end of the ride
 } // namespace Each
 
 /// A finished or saved ride, for rideEvents().
@@ -60,6 +64,7 @@ struct Ride {
     bool freeRide = false;
     bool rowing = false;
     bool group = false;
+    bool groupLost = false;
     bool test = false;
     bool gears = false;
     bool zwiftClick = false;

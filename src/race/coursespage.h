@@ -50,6 +50,9 @@ public:
     int selectedWorkout() const;
 
 signals:
+    /// Open a room for friends on \a course, with the chosen workout.
+    void hostRequested(const RaceCourse &course);
+    void joinRequested();
     void rideRequested(const RaceCourse &course, const RaceBot::FieldSettings &bots);
 
 private:

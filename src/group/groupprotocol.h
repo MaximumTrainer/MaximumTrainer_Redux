@@ -16,6 +16,10 @@ namespace GroupProtocol {
 constexpr int kProtocolVersion = 1;
 constexpr int kMaxRiders = 20;
 constexpr int kTelemetryIntervalMs = 1000;
+/// Each message counts against the relay's free daily limit. Kept together,
+/// nobody's place depends on it; paused, only that you are still there.
+constexpr int kTogetherTelemetryIntervalMs = 2000;
+constexpr int kPausedTelemetryIntervalMs = 10000;
 
 enum class RiderStatus { Riding, Paused, Done };
 
@@ -26,6 +30,7 @@ struct RiderTelemetry {
     std::optional<int> targetPowerWatts;
     std::optional<int> heartRateBpm;
     std::optional<int> cadenceRpm;
+    std::optional<double> distanceM;     // along the course
     std::optional<int> percentFtp;       // power as % of the rider's FTP; FTP itself is never sent
     int intervalIndex = 0;
     RiderStatus status = RiderStatus::Riding;
@@ -48,6 +53,8 @@ struct RosterEntry {
 struct SharedWorkout {
     QString name;
     QByteArray xml;
+    QString courseId = {};     // empty: shared by an app from before courses were
+    bool keepTogether = true;
 };
 
 struct Welcome {

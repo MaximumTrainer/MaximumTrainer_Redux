@@ -5,7 +5,6 @@
 
 #include <QElapsedTimer>
 #include <QHash>
-#include <QImage>
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
@@ -14,6 +13,10 @@
 /// host/join a room on the relay, start together, stream 1 Hz telemetry, and
 /// one rider drops and reconnects mid-ride. Prints a report and exits non-zero
 /// if delivery, start sync or the reconnect fail.
+class GroupCourseRide;
+class RaceSimulation;
+class RaceView;
+
 class GroupSimTest : public QObject
 {
     Q_OBJECT
@@ -25,10 +28,10 @@ public:
                  const QString &joinRoomCode = QString(), QObject *parent = nullptr);
     void start();
 
-    /// Renders the riders column with \a riderCount fake riders to a PNG.
-    static bool renderPanelPreview(const QString &pngPath, int riderCount);
-    /// The riders column with \a riderCount fake riders, \a height pixels tall.
-    static QImage panelPreviewImage(int riderCount, int height);
+    /// \a friends made-up riders beside you on \a race, for the docs' pictures.
+    static GroupCourseRide *previewGroup(RaceSimulation *race, RaceView *view, int friends);
+    /// Their numbers now, yours at \a yourWatts.
+    static void updatePreview(GroupCourseRide *group, int friends, int yourWatts);
 
 signals:
     void finished(int exitCode);
@@ -40,6 +43,7 @@ private:
         int basePowerWatts = 200;
         qint64 scheduledLocalStartMs = 0;
         qint64 actualStartMs = 0;
+        double distanceM = 0.0;
         int telemetrySent = 0;
         int telemetryReceived = 0;
         QTimer *startTimer = nullptr;
@@ -57,6 +61,7 @@ private:
     static QByteArray sampleWorkoutXml();
 
     QUrl m_relayBaseUrl;
+    bool m_keepTogether = true;   // as the room says
     int m_riderCount;
     int m_rideSeconds;
     QList<SimRider> m_riders;

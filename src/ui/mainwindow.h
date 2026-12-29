@@ -138,7 +138,6 @@ private:
     } m_tabs;
     /// The old menu bar's actions, as buttons on the pages they belong to.
     void setupPageActions();
-    QAction *m_hostGroupAction = nullptr;
     QAction *m_joinGroupAction = nullptr;
     QVector<int> m_tabToPage;   // left-bar tab -> stackedWidget_menu page
     /// Simulator-fed workout launch (the "Simulation" connection method).
@@ -172,7 +171,7 @@ public slots:
     void workoutOver();
 
     // Group workouts (desktop only for now).
-    void hostGroupWorkout(const Workout &workout);
+    void hostGroupWorkout(const RaceCourse &course);
     void showJoinGroupDialog();
 
 
@@ -261,7 +260,9 @@ private:
     // workout is actually running.
     bool m_launchingWorkout = false;
 
-    void startGroupWorkout(const Workout &workout, GroupSession *session);
+    void openGroupRoom(const Workout &workout, const RaceCourse &course, const QString &displayName, bool keepTogether);
+    void startGroupWorkout(const Workout &workout, const RaceCourse &course, GroupSession *session, bool keepTogether);
+    bool m_pendingKeepTogether = true;
     void attachPendingGroupSession(WorkoutDialog *dialog);
     void rideCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots);
     std::optional<RaceCourse> m_pendingRaceCourse;
@@ -271,7 +272,6 @@ private:
     QList<Workout> m_courseWorkouts;   // the Courses page's "Workout" choices
     std::optional<Workout> m_plannedWorkout;   ///< the last one started from the calendar, for a course
     void refreshCourseWorkouts();
-    bool canRideInGroup(const Workout &workout);
     QString groupDisplayName() const;
     QPointer<GroupSession> m_pendingGroupSession;
 

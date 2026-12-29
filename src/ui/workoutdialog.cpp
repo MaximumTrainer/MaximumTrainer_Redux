@@ -58,7 +58,7 @@
 #include "intervalsummaryutil.h"
 #include "postworkoutpanel.h"
 #include "groupsession.h"
-#include "grouppanel.h"
+#include "groupcourseride.h"
 #include "groupridecoordinator.h"
 #include "raceview.h"
 #include "idlecursor.h"
@@ -428,7 +428,7 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     connect(ui->widget_topMenu, &TopMenuWorkout::config, this, &WorkoutDialog::showConfig);
     connect(ui->widget_topMenu, &TopMenuWorkout::expand, this, &WorkoutDialog::expandWindow);
     connect(ui->widget_topMenu, &TopMenuWorkout::exit, this, &WorkoutDialog::closeWindow);
-    connect(ui->widget_topMenu, &TopMenuWorkout::startOrPause, this, &WorkoutDialog::start_or_pause_workout);
+    connect(ui->widget_topMenu, &TopMenuWorkout::startOrPause, this, &WorkoutDialog::startClicked);
     // On-screen virtual-shift arrows mirror the Up/Down keys.
     connect(ui->widget_topMenu, &TopMenuWorkout::gearUp,   this, [this]{ shiftGear(+1); });
     connect(ui->widget_topMenu, &TopMenuWorkout::gearDown, this, [this]{ shiftGear(-1); });
@@ -1436,6 +1436,7 @@ void WorkoutDialog::countRide(bool completed) const
     ride.freeRide = workout.getWorkoutNameEnum() == Workout::OPEN_RIDE;
     ride.rowing = account->rowing_mode;
     ride.group = m_groupRide != nullptr;
+    ride.groupLost = ride.group && (!m_groupSession || m_groupSession->state() != GroupSession::State::Connected);
     ride.test = isTestWorkout;
     ride.videoWeb = account->display_video == 1 && !m_raceView;
     UsageStats::noteRide(ride);
@@ -1544,9 +1545,7 @@ void WorkoutDialog::start_or_pause_workout() {
         return;
     }
 
-    // In a group workout only the host's Start group ride button schedules the
-    // shared start. Keys and pedalling never do: they would start the ride for
-    // everyone.
+    // A group waits for the host's start (startClicked()).
     if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart())
         return;
 
@@ -2844,11 +2843,13 @@ void WorkoutDialog::setMessagePlot() {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
             groupMessage = tr("Group ride starts in %1 s").arg((qMax<qint64>(0, remainingMs) + 999) / 1000);
         } else if (m_groupRide->isHost()) {
-            groupMessage = tr("When everyone is ready, click Start group ride");
+            groupMessage = tr("When everyone is in, click Start for everyone");
         } else {
             groupMessage = tr("Waiting for the host to start the group ride");
         }
         ui->widget_workoutPlot->updateMessageText(groupMessage);
+        if (m_raceView)
+            m_raceView->setMessage(groupMessage);
         return;
     }
 
@@ -3007,8 +3008,8 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         }
         return;
     case Qt::Key_T:
-        if (m_groupPanel && !event->isAutoRepeat())
-            m_groupPanel->focusChat();
+        if (m_groupCourse && !event->isAutoRepeat())
+            m_groupCourse->openChat();
         return;
     case Qt::Key_Question:
     case Qt::Key_F1:
@@ -3978,11 +3979,11 @@ double WorkoutDialog::raceTrainerSlopePercent() const {
     return m_race->course().gradeAt((std::max)(0.0, m_race->you().distanceM)) * 100.0 * kTrainerDifficulty;
 }
 
-void WorkoutDialog::setGroupSession(GroupSession *session) {
-    if (!session) return;
-
-    m_groupPanel = new GroupPanel(session, this);
-    ui->gridLayout->addWidget(m_groupPanel, 0, 1);
+void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
+    if (!session || !m_raceView)
+        return;
+    m_groupSession = session;
+    m_groupCourse = new GroupCourseRide(session, m_race.get(), m_raceView, keepTogether);
 
     m_groupRide = new GroupRideCoordinator(session, [this]() {
         GroupRideCoordinator::RideSnapshot ride;
@@ -3993,20 +3994,30 @@ void WorkoutDialog::setGroupSession(GroupSession *session) {
         ride.intervalIndex = currentInterval;
         ride.targetPowerWatts = currentTargetPower;
         ride.ftpWatts = account->FTP;
+        ride.distanceM = m_race->you().distanceM;
         return ride;
     }, this);
-    connect(m_groupPanel, &GroupPanel::startRequested, m_groupRide, &GroupRideCoordinator::requestStart);
-    connect(m_groupRide, &GroupRideCoordinator::startScheduled, m_groupPanel, &GroupPanel::setScheduledStart);
+    if (keepTogether)
+        m_groupRide->setTelemetryIntervalMs(GroupProtocol::kTogetherTelemetryIntervalMs);
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
-        m_groupPanel->setRideStarted();
+        m_groupCourse->setRideStarted();
         if (!isWorkoutStarted) start_or_pause_workout();
     });
-    connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupPanel, &GroupPanel::setOwnTelemetry);
+    connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupCourse, &GroupCourseRide::setOwnTelemetry);
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
+    ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
     m_groupRide->begin();
     setMessagePlot();
 }
 
+void WorkoutDialog::startClicked() {
+    // Only the host's click starts a group: keys and pedalling never do, as
+    // they would start the ride for everyone.
+    if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart() && m_groupRide->isHost())
+        m_groupRide->requestStart();
+    else
+        start_or_pause_workout();
+}
 
 void WorkoutDialog::showIntervalMessage(bool next, const QString &message) {
     const QString shown = next ? tr("Next Interval: ") + message : message;

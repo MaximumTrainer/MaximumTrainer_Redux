@@ -5263,6 +5263,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
+        if (rider.away)
+            continue;
         double onRoadM = onThisRoad(rider.distanceM);
         // A bot past the line of a point-to-point road turns and rides back
         // down it; once you ride on, the road is up and back, and

@@ -11,6 +11,12 @@ class_name = "GroupRoom"
 tag                = "v1"
 new_sqlite_classes = ["GroupRoom"]
 
+# Counts rooms, riders and messages for the usage dashboard (workers/usage-stats).
+[[services]]
+binding    = "USAGE"
+service    = "mt-usage-stats"
+entrypoint = "RelayUsage"
+
 # Chat lines are written to the Worker's logs (dashboard > Workers >
 # mt-group-relay > Logs) so abuse can be reviewed; kept 3 days on the Free
 # plan. Invocation logs stay off: every telemetry frame is an invocation

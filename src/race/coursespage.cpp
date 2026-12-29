@@ -27,6 +27,7 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QButtonGroup>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -502,6 +503,28 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_start = makeStartButton(tr("Start course"), this);
     m_start->setObjectName(QStringLiteral("coursesStart"));
     m_start->setToolTip(tr("Start the selected course (or double-click it)"));
+#ifndef GC_WASM_BUILD
+    auto *friends = new QToolButton(this);
+    friends->setObjectName(QStringLiteral("coursesFriends"));
+    friends->setText(tr("Ride with friends"));
+    friends->setToolTip(tr("Ride the workout on this course with friends over the internet, each at your own targets"));
+    friends->setPopupMode(QToolButton::InstantPopup);
+    friends->setMinimumHeight(m_start->sizeHint().height());
+    auto *friendsMenu = new QMenu(friends);
+    QAction *host = friendsMenu->addAction(tr("Open a room…"));
+    host->setObjectName(QStringLiteral("coursesHostRoom"));
+    connect(host, &QAction::triggered, this, [this]() {
+        const QTreeWidgetItem *item = m_courseList->currentItem();
+        if (item && !item->isHidden())
+            emit hostRequested(m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt()));
+    });
+    QAction *join = friendsMenu->addAction(tr("Join with a code…"));
+    join->setObjectName(QStringLiteral("coursesJoinRoom"));
+    connect(join, &QAction::triggered, this, &CoursesPage::joinRequested);
+    friends->setMenu(friendsMenu);
+    bottomRow->addWidget(friends, 0, Qt::AlignBottom);
+    bottomRow->addSpacing(8);
+#endif
     bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
     layout->addLayout(bottomRow);
     connect(m_start, &QPushButton::clicked, this, [this]() {

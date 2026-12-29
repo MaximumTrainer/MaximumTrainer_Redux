@@ -1,17 +1,13 @@
 #include "groupsimtest.h"
 
-#include "grouppanel.h"
-#include "groupridersmodel.h"
-
-#include <QApplication>
-
-#include "apptheme.h"
+#include "groupcourseride.h"
 
 #include <QDateTime>
 #include <QTextStream>
 #include <QtMath>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 
 using namespace GroupProtocol;
@@ -68,7 +64,7 @@ void GroupSimTest::start() {
         rider.startTimer->setSingleShot(true);
         rider.startTimer->setTimerType(Qt::PreciseTimer);
         rider.telemetryTimer = new QTimer(this);
-        rider.telemetryTimer->setInterval(kTelemetryIntervalMs);
+        rider.telemetryTimer->setInterval(kTogetherTelemetryIntervalMs);
         m_riders.append(rider);
 
         GroupSession *session = rider.session;
@@ -86,6 +82,10 @@ void GroupSimTest::start() {
                       << "; waiting for the host to start" << Qt::endl;
             }
             session->setReady(true, SharedSensors{true, true, true});
+        });
+        connect(session, &GroupSession::workoutReceived, this, [this, index](const SharedWorkout &workout) {
+            m_keepTogether = workout.keepTogether;
+            m_riders[index].telemetryTimer->setInterval(m_keepTogether ? kTogetherTelemetryIntervalMs : kTelemetryIntervalMs);
         });
         connect(session, &GroupSession::rosterChanged, this, [this, index] {
             if (index == 0 && m_joinRoomCode.isEmpty()) maybeStartRide();
@@ -162,6 +162,9 @@ void GroupSimTest::sendTelemetry(int riderIndex) {
     telemetry.cadenceRpm = 85 + riderIndex % 10;
     telemetry.intervalIndex = int(elapsedSeconds) / 60;
     telemetry.percentFtp = qRound(100.0 * *telemetry.powerWatts / 250.0);
+    // About what those watts ride on the flat, so without keep-together they spread out.
+    rider.distanceM = elapsedSeconds * (6.5 + rider.basePowerWatts / 80.0);
+    telemetry.distanceM = rider.distanceM;
     if (riderIndex % 5 == 2) telemetry.powerWatts = int(rider.basePowerWatts * 0.85);
     if (riderIndex % 7 == 3 && int(elapsedSeconds) % 40 >= 30) telemetry.status = RiderStatus::Paused;
 
@@ -250,62 +253,38 @@ QByteArray GroupSimTest::sampleWorkoutXml() {
 }
 
 
-bool GroupSimTest::renderPanelPreview(const QString &pngPath, int riderCount) {
-    if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
-    return panelPreviewImage(riderCount, 800).save(pngPath);   // the workout window height in the docs shots
-}
-
-QImage GroupSimTest::panelPreviewImage(int riderCount, int height) {
-    static const char *const names[] = {"Maxime", "Julie", "Marc", "Sam", "Alex", "Chloé", "Nico",
-        "Léa", "Tom", "Ines", "Hugo", "Emma", "Louis", "Zoé", "Paul", "Jade", "Theo", "Lina",
-        "Victor", "Rose with a very long display name"};
-    riderCount = qBound(1, riderCount, kMaxRiders);
-
-    GroupPanel panel(nullptr);
-    panel.setRoomCodeForPreview(QStringLiteral("V2AT"));
-    panel.setRideStarted();
-
+GroupCourseRide *GroupSimTest::previewGroup(RaceSimulation *race, RaceView *view, int friends)
+{
+    static const std::array<const char *, 8> kNames{"Julie", "Marc", "Sam", "Alex", "Chloé", "Nico", "Léa", "Tom"};
     QList<RosterEntry> roster;
-    for (int index = 0; index < riderCount; ++index) {
+    for (int index = 0; index <= friends; ++index) {
         RosterEntry entry;
-        entry.riderId = QStringLiteral("r%1").arg(index + 1);
-        entry.name = QString::fromUtf8(names[index]);
+        entry.riderId = QStringLiteral("r%1").arg(index);
+        entry.name = index == 0 ? QStringLiteral("You") : QString::fromUtf8(kNames.at(static_cast<std::size_t>(index - 1) % kNames.size()));
         entry.isHost = index == 0;
-        entry.isReady = index != 5;              // one rider still pairing
+        entry.isReady = true;
         roster.append(entry);
     }
-    GroupRidersModel *model = panel.ridersModel();
-    model->setRoster(roster, QStringLiteral("r1"));
+    auto *group = new GroupCourseRide(nullptr, race, view, true);
+    group->setRoomCodeForPreview(QStringLiteral("V2AT"));
+    group->setRoster(roster, QStringLiteral("r0"));
+    group->setRideStarted();
+    group->showChat({QStringLiteral("r1"), roster.value(1).name, QStringLiteral("Last one, hold on!")});
+    return group;
+}
 
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (int index = 0; index < riderCount; ++index) {
-        if (index == 5) continue;
+void GroupSimTest::updatePreview(GroupCourseRide *group, int friends, int yourWatts)
+{
+    for (int index = 0; index <= friends; ++index) {
         RiderTelemetry telemetry;
-        telemetry.riderId = roster[index].riderId;
-        telemetry.elapsedWorkoutSeconds = index == 3 ? 1210 : 1234;   // Sam is 0:24 behind
-        const int target = 180 + index * 6;
+        telemetry.riderId = QStringLiteral("r%1").arg(index);
+        const int target = yourWatts + index * 17 % 80 - 30 * (index % 2);
         telemetry.targetPowerWatts = target;
-        telemetry.powerWatts = index % 4 == 2 ? int(target * 0.88) : target + (index % 3) - 1;
-        telemetry.percentFtp = 100 + (index % 7) - 3;
-        telemetry.heartRateBpm = 140 + index;
-        telemetry.cadenceRpm = 85 + index % 9;
-        if (index == 3) telemetry.status = RiderStatus::Paused;
-        if (index == 7) telemetry.status = RiderStatus::Done;
-        const qint64 receivedAt = index == 9 ? now - 10000 : now;   // Ines lost connection
-        if (index == 0) model->updateOwnTelemetry(telemetry, receivedAt);
-        else model->updateTelemetry(telemetry, receivedAt);
+        telemetry.powerWatts = index % 4 == 3 ? target * 9 / 10 : target + index % 3;
+        if (index == 0)
+            group->setOwnTelemetry(telemetry);
+        else
+            group->setTelemetry(telemetry);
     }
-
-    if (riderCount > 2) {
-        panel.showChat({roster[1].riderId, roster[1].name, QStringLiteral("Last one, hold on!")});
-        panel.showChat({roster[2].riderId, roster[2].name, QStringLiteral("Legs on fire 😅")});
-        if (riderCount > 4)
-            panel.showChat({roster[4].riderId, roster[4].name,
-                            QStringLiteral("Two more minutes at threshold, then an easy spin to cool down")});
-    }
-
-    panel.resize(panel.width(), height);
-    panel.show();
-    QCoreApplication::processEvents();
-    return panel.grab().toImage();
+    group->refresh();
 }

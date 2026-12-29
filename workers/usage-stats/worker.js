@@ -14,7 +14,7 @@
  * the page events at most once a day, so their totals are the installs that day.
  */
 
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import dashboard from './dashboard.html';
 
 // Every event the app may send (src/app/usage_stats.h; tests/usage_stats checks they agree).
@@ -29,7 +29,11 @@ export const EVENTS = [
   'ride_rowing', 'ride_group', 'ride_test', 'ride_gears', 'ride_zwift_click', 'ride_video_web', 'ride_video_file', 'ride_radio',
   // every upload
   'upload_strava', 'upload_intervals', 'upload_concept2',
+  // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
+  'group_host', 'group_join', 'group_failed', 'group_lost',
 ];
+// What the group relay adds itself (RelayUsage), never the app.
+export const RELAY_EVENTS = { rooms: 'relay_rooms', riders: 'relay_riders', messages: 'relay_messages' };
 const SYSTEMS = ['linux', 'windows', 'mac', 'web'];
 const WEB_ORIGINS = ['https://maximum-trainer.github.io', 'https://maximumtrainer.github.io'];
 
@@ -79,6 +83,17 @@ export class UsageCounts extends DurableObject {
 
   since(day) {
     return this.ctx.storage.sql.exec('SELECT day, event, os, count FROM counts WHERE day >= ? ORDER BY day', day).toArray();
+  }
+}
+
+// Reached only through the group relay's service binding, not from the internet.
+export class RelayUsage extends WorkerEntrypoint {
+  async add(totals) {
+    const day = dayOf(Date.now());
+    const rows = Object.entries(RELAY_EVENTS)
+      .map(([name, event]) => ({ day, event, os: 'relay', count: Math.floor(Number(totals?.[name]) || 0) }))
+      .filter((row) => row.count > 0);
+    if (rows.length) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).add(rows);
   }
 }
 

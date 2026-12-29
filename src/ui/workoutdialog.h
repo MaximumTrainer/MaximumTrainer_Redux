@@ -50,7 +50,7 @@ class ZwiftClickManager;     // Zwift Click v2 (right) controller input, direct 
 class AchievementToast;      // in-workout "Achievement unlocked" banner
 class TrendChart;            // live 30 s trend in a metric card
 class GroupSession;
-class GroupPanel;
+class GroupCourseRide;
 class RaceCourse;
 class CourseRecords;
 class RaceSimulation;
@@ -113,9 +113,10 @@ public:
 
     void showVideoPlayer(int choice);
 
-    /// Group workout: shows the group column and holds the start until the
-    /// host's shared start time. The session is owned by the caller.
-    void setGroupSession(GroupSession *session);
+    /// A workout on a course with friends (after setWorkoutCourse()): they ride
+    /// on your road, and the start waits for the host's. The session is owned
+    /// by the caller.
+    void setGroupSession(GroupSession *session, bool keepTogether);
 
     /// Bot race (hidden RACEBETA test): replaces the video and graph with the
     /// race view, races you against the bot field and drives the trainer's
@@ -244,6 +245,8 @@ public slots:
     void OxygenValueChanged(int userID, double, double);
 
     void start_or_pause_workout();
+    /// The start button: as start_or_pause_workout(), and the host's starts the group.
+    void startClicked();
 
     // Invoked when the BLE hub emits connectionError() — on WASM the DOM overlay
     // already shows the Reconnect button; this slot logs and pauses the workout.
@@ -577,7 +580,8 @@ private:
     bool isWorkoutOver = false;
     bool isWorkoutPaused = true;
 
-    GroupPanel *m_groupPanel = nullptr;
+    QPointer<GroupSession> m_groupSession;
+    GroupCourseRide *m_groupCourse = nullptr;   // goes with the course view
     GroupRideCoordinator *m_groupRide = nullptr;
 
     void stepRace();

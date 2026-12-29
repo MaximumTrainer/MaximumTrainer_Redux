@@ -1,7 +1,6 @@
 // MainWindow's demo and test tooling: the --screenshots tour, the
 // --sensor-check BLE validation run and the demo workout view. Kept out
 // of mainwindow.cpp so product code and tooling don't interleave.
-#include "groupsimtest.h"
 #include <QPainter>
 #include "mainwindow.h"
 #include "clock.h"
@@ -19,6 +18,7 @@
 #include <QFileDialog>
 #include <QElapsedTimer>
 #include <QScreen>
+#include <QPointer>
 #include <QTimer>
 #include <QDir>
 #include <cmath>
@@ -92,7 +92,6 @@
 #include "groupconfig.h"
 #include "groupsession.h"
 #include "groupworkoutcodec.h"
-#include "joingroupdialog.h"
 
 namespace {
 
@@ -569,18 +568,6 @@ void MainWindow::screenshotNextStep()
             const QImage ride = m_ssWorkoutDlg->grab().toImage();
             ride.save(m_ssOutputDir + QLatin1String("/screenshot_workout_running.png"), "PNG");
             qInfo() << "Screenshot: workout_running";
-            // The same ride with a group's riders column beside it, as a group ride shows.
-            const QImage riders = GroupSimTest::panelPreviewImage(7, ride.height() / static_cast<int>(ride.devicePixelRatio()));
-            QImage group(ride.width() + riders.width(), ride.height(), QImage::Format_ARGB32_Premultiplied);
-            group.fill(palette().color(QPalette::Window));
-            QPainter composer(&group);
-            composer.drawImage(0, 0, ride);
-            composer.drawImage(ride.width(), 0, riders);
-            composer.end();
-            group.save(m_ssOutputDir + QLatin1String("/screenshot_group_workout.png"), "PNG");
-            group.copy(group.width() - 770, 0, 770, group.height())
-                .save(m_ssOutputDir + QLatin1String("/screenshot_group_ride_column.png"), "PNG");
-            qInfo() << "Screenshot: group_workout";
         }
         break;
 
@@ -872,6 +859,12 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
         return;
     }
+    // MT_COURSE_CHECK_ROOM=n: the demo workout in a room opened on MT_GROUP_RELAY_URL
+    // (its code is logged), started once n riders are in it (--group-sim --join
+    // brings some). MT_COURSE_CHECK_APART=1: each at their own distance.
+    if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
+        openGroupRoom(makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
+    } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_WORKOUT")) {
         m_pendingRaceCourse = *course;
@@ -910,7 +903,18 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             ride->resize(size.at(0).toInt(), size.at(1).toInt());
         }
         qInfo() << "CourseCheck: ride open, course view on the" << (view->drawsOnGpu() ? "GPU" : "CPU");
-        QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
+            auto *everyoneIn = new QTimer(ride);
+            connect(everyoneIn, &QTimer::timeout, ride, [ride, view, everyoneIn, riders]() {
+                if (view->groupCard().rows.size() < riders)
+                    return;
+                everyoneIn->stop();
+                QMetaObject::invokeMethod(ride, "startClicked");
+            });
+            everyoneIn->start(500);
+        } else {
+            QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        }
         // MT_FAST_FORWARD=1 with MT_COURSE_CHECK_WARP=n: ']' n times, to reach a spot sooner.
         const int warps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP");
         for (int press = 0; press < warps; ++press) {
@@ -969,10 +973,11 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             delete shots;
             // Leave without saving: the "not completed" question gets No.
             QMetaObject::invokeMethod(ride, "reject");
-            QTimer::singleShot(500, this, [ride]() {
-                for (auto *box : ride->findChildren<QMessageBox *>())
-                    if (QAbstractButton *no = box->button(QMessageBox::No))
-                        no->click();
+            QTimer::singleShot(500, this, [ride = QPointer<WorkoutDialog>(ride)]() {
+                if (ride)
+                    for (auto *box : ride->findChildren<QMessageBox *>())
+                        if (QAbstractButton *no = box->button(QMessageBox::No))
+                            no->click();
                 QTimer::singleShot(1500, qApp, []() { qApp->exit(0); });
             });
         });

@@ -28,7 +28,9 @@ public:
         qint64 lastChatLocalMs = 0;
     };
 
-    static constexpr qint64 kStaleAfterMs = 5000;
+    static constexpr qint64 kStaleAfterMs = 6000;
+    /// A paused rider sends far less often (kPausedTelemetryIntervalMs).
+    static constexpr qint64 kPausedStaleAfterMs = 25000;
     /// A chat line replaces the rider's detail line this long.
     static constexpr qint64 kChatShownMs = 8000;
     static constexpr int kOnTargetTolerancePercent = 5;
@@ -50,6 +52,8 @@ public:
     void tick(qint64 nowLocalMs);
 
     const RiderRow &rowAt(int row) const { return m_rows.at(row); }
+    /// The numbers beside the name: "212 / 220 W".
+    QString powerText(const RiderRow &row, qint64 nowLocalMs) const;
     RowState stateOf(const RiderRow &row, qint64 nowLocalMs) const;
     /// "105% FTP · 92 rpm · 0:24 behind" style second line.
     QString detailLine(const RiderRow &row, qint64 nowLocalMs) const;

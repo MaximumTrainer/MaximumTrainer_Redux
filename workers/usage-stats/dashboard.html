@@ -61,10 +61,13 @@ const NAMES = {
   workout_editor: 'Workout editor', workout_import: 'Workout import',
   workout_graph: 'Workout with graph', workout_course: 'Workout on a course', course_ride: 'Course, no workout', free_ride: 'Free ride',
   ride_ended_early: 'Ended early, saved', ride_simulated: 'Simulated ride',
-  ride_rowing: 'Rowing', ride_group: 'Group workout', ride_test: 'FTP / CP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
+  ride_rowing: 'Rowing', ride_group: 'Group ride', ride_test: 'FTP / CP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
   ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio',
   upload_strava: 'Strava upload', upload_intervals: 'Intervals.icu upload', upload_concept2: 'Concept2 upload',
+  group_host: 'Group room opened', group_join: 'Group room joined', group_failed: 'Group room not reached', group_lost: 'Group connection lost',
 };
+// Cloudflare's free plan: 100,000 requests a day, 20 messages to a room counting as one, joining a room as one.
+const FREE_REQUESTS_PER_DAY = 100000;
 const RIDES = ['workout_graph', 'workout_course', 'course_ride', 'free_ride'];
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
@@ -120,6 +123,10 @@ function draw() {
   const completed = RIDES.reduce((sum, event) => sum + total(event), 0);
   const rides = completed + total('ride_ended_early');
   const web = rows.reduce((sum, row) => sum + (row.event === 'app_open' && row.os === 'web' ? row.count : 0), 0);
+  // The relay's own totals: whatever version is picked above.
+  const relayPerDay = (event) => days.map((day) => data.rows.reduce((sum, row) => sum + (row.event === event && row.day === day ? row.count : 0), 0));
+  const joined = relayPerDay('relay_riders');
+  const allowance = relayPerDay('relay_messages').map((messages, at) => 100 * (messages / 20 + joined[at]) / FREE_REQUESTS_PER_DAY);
   const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));
   $('tiles').replaceChildren(
     tile('People today (UTC)', number(perDay((row) => row.event === 'app_open').at(-1))),
@@ -127,10 +134,11 @@ function draw() {
     tile('Rides completed', number(completed)),
     tile('Of those, on a course', percent(total('workout_course') + total('course_ride'), completed)),
     tile('People on the web version', percent(web, people)),
-    tile('Simulated rides, not counted', number(total('ride_simulated'))));
+    tile('Simulated rides, not counted', number(total('ride_simulated'))),
+    tile('Group rides, busiest day’s share of the free server limit', `${number(Math.max(...allowance))}%`));
 
   const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import)/.test(event));
-  const extras = data.events.filter((event) => /^(ride_|upload_)/.test(event) && event !== 'ride_simulated');
+  const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated');
   $('charts').replaceChildren(
     columns('People per day', 'Installs that opened the app that day', days, [
       { name: 'Desktop', colour: '--s1', values: perDay((row) => row.event === 'app_open' && row.os !== 'web') },
@@ -139,7 +147,10 @@ function draw() {
       { name: NAMES[event], colour: `--s${index + 1}`, values: perDay((row) => row.event === event) }))),
     bars('Pages and tools', 'Share of each day’s people who used it. Click one to see it over time.', pages, total, people),
     bars('Rides and uploads', 'Share of all rides, ended early included. Click one to see it over time.', extras, total, rides),
-    columns(`${NAMES[picked] || picked} per day`, 'The feature picked above', days, [{ name: NAMES[picked] || picked, colour: '--s1', values: perDay((row) => row.event === picked) }]));
+    columns(`${NAMES[picked] || picked} per day`, 'The feature picked above', days, [{ name: NAMES[picked] || picked, colour: '--s1', values: perDay((row) => row.event === picked) }]),
+    columns('Group rides: free server limit used', 'Percent of a day’s free allowance on Cloudflare. At 100 the rooms stop until midnight UTC; solo rides are never affected.', days,
+      [{ name: '% of the free limit', colour: '--s1', values: allowance }]),
+    columns('Group rides: riders in rooms', 'Times someone opened, joined or rejoined a room', days, [{ name: 'Riders', colour: '--s1', values: joined }]));
 }
 
 function table(head, body) {
@@ -187,13 +198,13 @@ function columns(title, subtitle, days, series) {
       chart.append(label);
     }
     const hit = svg('rect', { class: 'hit', x: left + band * at, y: top, width: band, height: height - bottom - top, tabindex: 0,
-      'aria-label': `${dayName(day)}: ${series.map((one) => `${one.name} ${one.values[at]}`).join(', ')}` });
+      'aria-label': `${dayName(day)}: ${series.map((one) => `${one.name} ${number(one.values[at])}`).join(', ')}` });
     const show = () => tip(hit, dayName(day), series.map((one) => [one.values[at], one.name, one.colour]));
     hit.addEventListener('pointerenter', show); hit.addEventListener('focus', show);
     hit.addEventListener('pointerleave', hideTip); hit.addEventListener('blur', hideTip);
     chart.append(hit);
   });
-  card.append(chart, table(['Day', ...series.map((one) => one.name)], days.map((day, at) => [day, ...series.map((one) => one.values[at])]).reverse()));
+  card.append(chart, table(['Day', ...series.map((one) => one.name)], days.map((day, at) => [day, ...series.map((one) => number(one.values[at]))]).reverse()));
   return card;
 }
 

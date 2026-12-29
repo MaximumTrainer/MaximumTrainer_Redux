@@ -201,6 +201,10 @@ private slots:
     void remoteRider_ridesAtTheirReportedPower();
     void remoteRider_isPulledSmoothlyToWhereTheySay();
     void remoteRider_sheltersYouLikeABot();
+    void keepTogether_theGroupStaysTogetherAndYourRideIsYours();
+    void keepTogether_offPutsRidersWhereTheirDistanceSays();
+    void remoteRider_joiningLaterDoesNotMoveYou();
+    void remoteRider_awaySheltersNobody();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
@@ -773,6 +777,91 @@ void TstRace::remoteRider_isPulledSmoothlyToWhereTheySay()
     const double expectedM = reportedM + 13 * 0.25 * race.riders().at(friendIndex).speedMps;
     QVERIFY2(std::abs(race.riders().at(friendIndex).distanceM - expectedM) < 3.0,
              qPrintable(QStringLiteral("%1 m off").arg(race.riders().at(friendIndex).distanceM - expectedM)));
+}
+
+// Three friends at very different watts: drawn as one group to the end, your own ride unchanged.
+void TstRace::keepTogether_theGroupStaysTogetherAndYourRideIsYours()
+{
+    const auto ride = [](bool withFriends) {
+        RaceSimulation race(loadCourse(QStringLiteral("mont-royal")).endless(250000.0), QStringLiteral("You"), 70,
+                            RaceSimulation::kBotBikeMassKg, 0.30);
+        if (withFriends) {
+            race.setKeepTogether(true);
+            for (int index = 0; index < 3; ++index)
+                race.addRemoteRider(QStringLiteral("Friend"), 75.0);
+        }
+        race.lineUp(0);
+        for (int second = 0; second < 3600; ++second) {
+            race.setYourPower(second / 300 % 2 == 0 ? 120.0 : 240.0);
+            for (int index = 1; index < race.riders().size(); ++index)
+                race.setRemoteRider(index, 100.0 * index, 4.0 * index * second);
+            for (int tick = 0; tick < 4; ++tick)
+                race.step(0.25);
+            if (second < 20)
+                continue;
+            for (int index = 1; index < race.riders().size(); ++index) {
+                const double aheadM = race.riders().at(index).distanceM - race.you().distanceM;
+                if (aheadM < 1.0 || aheadM > 10.0)
+                    return -1.0;
+                if (std::abs(race.riders().at(index).lateralM) > RaceSimulation::kRoadHalfWidthM)
+                    return -2.0;
+            }
+            if (race.you().draftReduction > 0.0)
+                return -3.0;
+        }
+        return race.you().distanceM;
+    };
+    const double alone = ride(false);
+    QVERIFY(alone > 10000.0);
+    QCOMPARE(ride(true), alone);
+}
+
+void TstRace::keepTogether_offPutsRidersWhereTheirDistanceSays()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 75.0);
+    race.setYourPower(120.0);
+    for (int second = 0; second < 120; ++second) {
+        race.setRemoteRider(friendIndex, 260.0, 10.5 * second);
+        for (int tick = 0; tick < 4; ++tick)
+            race.step(0.25);
+    }
+    QVERIFY(std::abs(race.riders().at(friendIndex).distanceM - 10.5 * 120) < 12.0);
+    QVERIFY2(race.riders().at(friendIndex).distanceM > race.you().distanceM + 50.0,
+             qPrintable(QStringLiteral("only %1 m ahead").arg(race.riders().at(friendIndex).distanceM - race.you().distanceM)));
+    // Back after a while: there at once.
+    race.setRemoteRider(friendIndex, 260.0, 5000.0);
+    QCOMPARE(race.riders().at(friendIndex).distanceM, 5000.0);
+}
+
+void TstRace::remoteRider_joiningLaterDoesNotMoveYou()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    race.setYourPower(200.0);
+    for (int tick = 0; tick < 240; ++tick)
+        race.step(0.25);
+    const double before = race.you().distanceM;
+    race.addRemoteRider(QStringLiteral("Late"), 75.0);
+    QCOMPARE(race.you().distanceM, before);
+}
+
+void TstRace::remoteRider_awaySheltersNobody()
+{
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 75.0);
+    auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+    const auto draftBehindThem = [&]() {
+        riders[friendIndex].distanceM = 500.0;
+        riders[0].distanceM = 498.0;
+        riders[0].lateralM = riders.at(friendIndex).lateralM;
+        riders[0].speedMps = riders[friendIndex].speedMps = 11.0;
+        race.setRemoteRider(friendIndex, 250.0, 500.0);
+        race.step(0.04);
+        return race.you().draftReduction;
+    };
+    QVERIFY(draftBehindThem() > 0.1);
+    race.setRemoteAway(friendIndex, true);
+    QCOMPARE(draftBehindThem(), 0.0);
 }
 
 void TstRace::remoteRider_sheltersYouLikeABot()

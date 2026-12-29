@@ -38,6 +38,7 @@
 #include "fitactivitycreator.h"
 #include "account.h"
 #include <QFileInfo>
+#include "groupcourseride.h"
 #include "groupsimtest.h"
 #include "racesimulation.h"
 #include "raceview.h"
@@ -366,16 +367,6 @@ int main(int argc, char *argv[]) {
         return app.exec();
     }
 
-    // --group-panel-shot out.png [riders]: render the group riders column with
-    // fake riders (layout check without a relay or a workout window).
-    if (cliArgs.contains(QLatin1String("--group-panel-shot"))) {
-        splash.hide();
-        const int idx = cliArgs.indexOf(QLatin1String("--group-panel-shot"));
-        const QString outPath = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("group-panel.png");
-        const int riders = idx + 2 < cliArgs.size() && cliArgs.at(idx + 2).toInt() > 0 ? cliArgs.at(idx + 2).toInt() : 20;
-        return GroupSimTest::renderPanelPreview(outPath, riders) ? 0 : 1;
-    }
-
     // --post-ride-shot ride.fit out.png: the end-of-workout panel for a saved
     // ride (layout check; MT_POST_FTP sets the FTP, 250 W by default).
     if (cliArgs.contains(QLatin1String("--post-ride-shot"))) {
@@ -514,7 +505,10 @@ int main(int argc, char *argv[]) {
         if (qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS") > 0)
             field.count = std::min(RaceBot::kMaxBots, qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS"));
         field.rival = qEnvironmentVariableIsSet("MT_RACE_VIDEO_RIVAL");
-        for (const RaceBot &bot : RaceBot::field(field, 42)) race.addBot(bot);
+        // MT_PREVIEW_GROUP=n: a group ride with n made-up friends, no bots.
+        const int friends = qEnvironmentVariableIntValue("MT_PREVIEW_GROUP");
+        if (friends == 0)
+            for (const RaceBot &bot : RaceBot::field(field, 42)) race.addBot(bot);
         if (qEnvironmentVariableIsSet("MT_PREVIEW_GHOST")) {
             RaceSimulation best(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
             const double ghostWattsPerKg = qEnvironmentVariable("MT_PREVIEW_GHOST").toDouble();
@@ -531,6 +525,7 @@ int main(int argc, char *argv[]) {
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
         view.setRiderName(qEnvironmentVariable("MT_RACE_VIDEO_NAME"));
+        GroupCourseRide *group = friends > 0 ? GroupSimTest::previewGroup(&race, &view, friends) : nullptr;
         // MT_PREVIEW_TOPBAR / MT_PREVIEW_WORKOUT: as --race-shot, the workout's
         // clocks running and its target the rider's power (set at each frame).
         if (qEnvironmentVariableIsSet("MT_PREVIEW_TOPBAR"))
@@ -573,6 +568,8 @@ int main(int argc, char *argv[]) {
         auto shoot = [&]() {
             if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
                 showPreviewWorkout(view, frame * kFrameSec, static_cast<int>(std::lround(power)));
+            if (group)
+                GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)));
             if (cadenceGiven) {
                 view.setLiveMetrics(cadenceRpm, qEnvironmentVariableIntValue("MT_RACE_VIDEO_HR"));
                 view.noteCadenceReading();

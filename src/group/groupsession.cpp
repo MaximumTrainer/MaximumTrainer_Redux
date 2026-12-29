@@ -21,7 +21,8 @@ qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 bool isFatalJoinError(const QString &errorCode) {
     return errorCode == QLatin1String("room_not_found")
         || errorCode == QLatin1String("room_full")
-        || errorCode == QLatin1String("protocol_mismatch");
+        || errorCode == QLatin1String("protocol_mismatch")
+        || errorCode == QLatin1String("room_idle");
 }
 
 } // namespace
@@ -220,6 +221,11 @@ void GroupSession::handleWelcome(const Welcome &welcome) {
 }
 
 void GroupSession::onClockProbeTimer() {
+    // The clocks only have to agree on the start.
+    if (m_announcedStartServerMs && serverToLocalMs(*m_announcedStartServerMs) < nowMs()) {
+        m_clockProbeTimer.stop();
+        return;
+    }
     if (m_clockProbesRemaining > 0) {
         sendNextClockProbe();
         if (m_clockProbesRemaining == 0) m_clockProbeTimer.start(kClockResyncIntervalMs);

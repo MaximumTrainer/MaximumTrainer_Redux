@@ -150,9 +150,16 @@ void RaceSimulation::addBot(const RaceBot &bot)
 int RaceSimulation::addRemoteRider(const QString &name, double riderKg)
 {
     // A bot's slot holds their place on the grid; the power is theirs.
+    // Only before the start: someone joining later does not send you back to it.
+    const Rider you = m_riders.constFirst();
     RaceBot placeholder(name, 0.0, riderKg, 0);
     addBot(placeholder);
     Rider &rider = m_riders.last();
+    if (m_elapsedSec > 0.0) {
+        m_riders.first() = you;
+        rider.distanceM = you.distanceM;
+        rider.speedMps = you.speedMps;
+    }
     rider.isRemote = true;
     rider.powerW = 0.0;
     const int index = static_cast<int>(m_riders.size()) - 1;
@@ -166,8 +173,59 @@ void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, d
     if (report == m_remote.end())
         return;
     report->watts = std::max(0.0, watts);
-    const Rider &rider = m_riders.at(index);
+    if (m_keepTogether)
+        return;   // drawn beside you, wherever their own ride has got to
+    Rider &rider = m_riders[index];
     report->offsetM = distanceM + rider.speedMps * std::max(0.0, ageSec) - rider.distanceM;
+    // Just joined, or back after a while: there at once, not racing past everyone to get there.
+    constexpr double kFarOffM = 150.0;
+    if (std::abs(report->offsetM) > kFarOffM) {
+        rider.distanceM += report->offsetM;
+        report->offsetM = 0.0;
+    }
+}
+
+double RaceSimulation::groupAheadM(int place)
+{
+    constexpr double kNearestM = 2.6;
+    constexpr double kRowM = 2.3;
+    return kNearestM + place / 2 * kRowM + (place % 2) * 0.5;
+}
+
+double RaceSimulation::groupLateralM(int place)
+{
+    constexpr double kHalfApartM = 0.55;
+    return place % 2 == 0 ? -kHalfApartM : kHalfApartM;
+}
+
+// Two abreast up the road from you, each swaying a little of their own. On
+// water: in the lanes either side of yours, a second row ahead of the first.
+void RaceSimulation::placeGroup(double dtSec)
+{
+    constexpr double kSettleSec = 2.0;
+    constexpr double kBoatRowM = 25.0;
+    const Rider &me = m_riders.constFirst();
+    const double share = 1.0 - std::exp(-dtSec / kSettleSec);
+    int place = 0;
+    for (int index = 1; index < m_riders.size(); ++index) {
+        Rider &rider = m_riders[index];
+        if (!rider.isRemote || rider.away)
+            continue;
+        const double sway = std::sin(m_elapsedSec * 0.23 + index * 1.7);
+        double ahead = groupAheadM(place) + 0.25 * sway;
+        double lateral = groupLateralM(place) + 0.15 * std::sin(m_elapsedSec * 0.17 + index * 2.3);
+        if (m_course.onWater()) {
+            const int lane = place % (kMaxLanes - 1);
+            ahead = place / (kMaxLanes - 1) * kBoatRowM + 0.6 * sway;
+            lateral = me.lateralM + laneLateralM(lane + 1);
+        }
+        const double gap = rider.distanceM - me.distanceM;
+        rider.distanceM = me.distanceM + gap + (ahead - gap) * share;
+        rider.lateralM += (lateral - rider.lateralM) * share;
+        rider.speedMps = me.speedMps;
+        rider.powerW = m_remote.value(index).watts;
+        ++place;
+    }
 }
 
 void RaceSimulation::lineUp(int yourSlot)
@@ -263,7 +321,7 @@ void RaceSimulation::updateDrafting()
 {
     for (Rider &rider : m_riders)
         rider.shelterToYou = 0.0;
-    if (m_course.onWater()) {   // each boat in its own lane: nobody sheltered
+    if (m_course.onWater() || m_keepTogether) {   // each boat in its own lane, or drawn side by side: nobody sheltered
         for (Rider &rider : m_riders) {
             rider.draftReduction = 0.0;
             rider.draftingBehind = -1;
@@ -599,12 +657,13 @@ void RaceSimulation::step(double dtSec)
         for (int index = 0; index < m_riders.size(); ++index)
             m_smoothedSpeedMps[index] = m_riders.at(index).speedMps;
     }
+    const double yourDistanceBefore = you().distanceM;
     const double total = m_finishLineM;
     // Past the line a bot rides easy; you ride as you like.
     constexpr double kEasyShareOfFtp = 0.55;
     for (int index = 0; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (outOfRace(rider) && !rollsPastLine(rider))
+        if (rider.away || (m_keepTogether && rider.isRemote) || (outOfRace(rider) && !rollsPastLine(rider)))
             continue;
         const bool pastLine = rider.finishTimeSec.has_value();
         const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > total;
@@ -682,6 +741,14 @@ void RaceSimulation::step(double dtSec)
             noteYourProgress(before, after, m_elapsedSec, endSec);
         if (!outOfRace(rider) && !m_course.onWater())   // a boat keeps to its lane
             steer(index, heldBehind, dtSec);
+    }
+    // Relative to where you were before this step, they moved with you.
+    if (m_keepTogether) {
+        const double movedM = you().distanceM - yourDistanceBefore;
+        for (Rider &rider : m_riders)
+            if (rider.isRemote)
+                rider.distanceM += movedM;
+        placeGroup(dtSec);
     }
     m_elapsedSec += dtSec;
 }

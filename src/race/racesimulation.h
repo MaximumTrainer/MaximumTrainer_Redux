@@ -52,6 +52,7 @@ public:
         bool isRival = false;          // RaceBot::isRival()
         bool woman = false;            // RaceBot::isWoman(): the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())
+        bool away = false;             // a remote rider not on the road now (setRemoteAway()): not drawn, shelters nobody
         double riderKg = 75.0;         // body weight, for W/kg
         double ftpWattsPerKg = 0.0;    // a bot's steady W/kg; yours comes from your profile
         double massKg = 83.0;          // rider plus bike, for the physics
@@ -86,6 +87,17 @@ public:
     /// A report from \a index's client: their power now and where they are.
     /// A position \a ageSec old is moved on by their speed first.
     void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0);
+    /// Not heard from, or gone: off the road until they are back.
+    void setRemoteAway(int index, bool away) { m_riders[index].away = away; }
+    /// The other people ride as one group with you whatever anyone's watts:
+    /// they are drawn just ahead of you, moving with you, and nobody drafts.
+    /// Your own ride is not touched.
+    void setKeepTogether(bool together) { m_keepTogether = together; }
+    bool keepsTogether() const { return m_keepTogether; }
+    /// Where the \a place-th rider of the group (0: nearest) is drawn, from you:
+    /// metres ahead, and across the road.
+    static double groupAheadM(int place);
+    static double groupLateralM(int place);
     /// Puts you on grid slot \a yourSlot (0 is the front row) and the bots,
     /// in the order they were added, on the others. Call before the start.
     void lineUp(int yourSlot);
@@ -162,6 +174,7 @@ public:
 
 private:
     void updateDrafting();
+    void placeGroup(double dtSec);
     double speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
                       bool *strongEnough) const;
     void steer(int riderIndex, int heldBehind, double dtSec);
@@ -181,6 +194,7 @@ private:
         double offsetM = 0.0;   // reported minus simulated, still to make up
     };
     QHash<int, RemoteReport> m_remote;   // by rider index
+    bool m_keepTogether = false;
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;
@@ -198,7 +212,7 @@ private:
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
     // Out of the race: finished, until everyone rides on past the line.
-    bool outOfRace(const Rider &rider) const { return rider.finishTimeSec && !m_rollingOn; }
+    bool outOfRace(const Rider &rider) const { return rider.away || (rider.finishTimeSec && !m_rollingOn); }
     // A bot that has finished a loop rides on round it (out of the race) while you are still racing.
     bool rollsPastLine(const Rider &rider) const
     {
