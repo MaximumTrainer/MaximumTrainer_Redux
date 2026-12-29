@@ -159,6 +159,18 @@ void main()
         float grain = valueNoise(vec2(vWall.x, vWall.y) / 0.18);
         colour *= 1.0 + (stain - 0.5) * 0.09 * (1.0 - smoothstep(0.3, 1.2, pixel))
             + (grain - 0.5) * 0.06 * (1.0 - smoothstep(0.03, 0.12, pixel));
+        // Brick: courses with pale joints, each brick its own shade, a little
+        // larger than life; from further off only the wall's own mottle.
+        if (vLook.z > 3.5) {
+            const vec2 kBrickM = vec2(0.36, 0.12);
+            float course = floor(vWall.y / kBrickM.y);
+            vec2 brick = vec2(vWall.x / kBrickM.x + 0.5 * mod(course, 2.0), vWall.y / kBrickM.y);
+            vec2 within = abs(fract(brick) - 0.5);
+            float shown = 1.0 - smoothstep(0.02, 0.07, pixel);
+            float joint = max(smoothstep(0.44 - upPx / kBrickM.y, 0.47, within.y), smoothstep(0.47 - alongPx / kBrickM.x, 0.49, within.x));
+            colour *= 1.0 + (hash12(floor(brick)) - 0.5) * 0.26 * shown;
+            colour = mix(colour, colour * 0.75 + vec3(0.17, 0.155, 0.135), 0.55 * joint * shown);
+        }
         float plinth = clamp((1.55 - vWall.y) / upPx + 0.5, 0.0, 1.0);
         colour *= mix(1.0, 0.8, plinth) * mix(0.84, 1.0, smoothstep(1.0, 3.2, vWall.y));
     }
@@ -225,7 +237,7 @@ void main()
         // The door matches the shutters, or is plain wood.
         float doorCell = floor(fract(wallM * 0.1137 + vLook.w * 0.0731) * max(windows, 1.0));
         // Where a shop has the ground floor, its windows and door give way to it.
-        bool shopBelow = vLook.z > 1.5;
+        bool shopBelow = mod(vLook.z + 0.25, 4.0) > 1.75;
         float doorColumn = windows > 0.0 && cell == doorCell && !shopBelow ? 1.0 : 0.0;
         float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(upM, -1.0, 3.12, upPx);
         float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx), shopBelow ? 1.0 : 0.0) * band(upM, -1.0, 3.6, upPx);
@@ -255,7 +267,7 @@ void main()
             }
         }
         // A brownstone's or a plex's cornice along the top.
-        if (mod(vLook.z, 2.0) > 0.5 && upM > vLook.w - 0.7)
+        if (mod(vLook.z + 0.25, 2.0) > 0.75 && upM > vLook.w - 0.7)
             colour = vColour.rgb * 0.59;
     }
     // Ink along a wall's corners and under its eaves, about a pixel wide.

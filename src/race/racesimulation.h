@@ -178,6 +178,8 @@ public:
 private:
     void updateDrafting();
     void placeGroup(double dtSec);
+    /// Of the road under \a rider: more on cobbles.
+    double rollingResistanceOf(const Rider &rider) const;
     double speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
                       bool *strongEnough) const;
     void steer(int riderIndex, int heldBehind, double dtSec);

@@ -32,6 +32,8 @@ double landmarkClearM(const QString &kind)
         {QStringLiteral("windmill"), 14.0},    {QStringLiteral("memorial"), 3.0},  {QStringLiteral("lighthouse"), 14.0},
         {QStringLiteral("watchtower"), 12.0},  {QStringLiteral("villa"), 14.0},    {QStringLiteral("mountainchurch"), 13.0},
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
+        {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},
+        {QStringLiteral("flandersflags"), 4.0},
     };
     return kClearM.value(kind, 0.0);
 }
@@ -1496,6 +1498,8 @@ quint32 Surroundings::localRgb(Cover cover) const
         return m_townRgb;
     if (cover == Cover::Rock && m_rockRgb != 0)
         return m_rockRgb;
+    if (cover == Cover::Farmland && m_houseStyle == QLatin1String("flemish"))
+        return 0x98ae58;   // spring, when the race is run: young corn and grass
     return coverRgb(cover);
 }
 
@@ -1523,10 +1527,11 @@ void Surroundings::bakeColours()
 {
     // A village's houses stand among gardens and grass, a city's on paving.
     const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
-        || m_houseStyle == QLatin1String("riviera");
+        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish");
     // Montreal's plexes and campuses round the mountain stand on lawns.
     const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x84a25a
         : m_houseStyle == QLatin1String("montreal")               ? 0x6f9c50
+        : m_houseStyle == QLatin1String("flemish")                ? 0x86a458
         : village                                                 ? 0xa4aa6a
                                                                   : coverRgb(Cover::Town);
     m_townRgb = townRgb;

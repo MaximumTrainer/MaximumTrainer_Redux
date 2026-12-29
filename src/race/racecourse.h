@@ -30,6 +30,14 @@ public:
         double elevationM = 0.0;
     };
 
+    /// What the road is laid with: cobbles roll harder than asphalt.
+    enum class Surface { Asphalt, Cobbles };
+    struct SurfaceStretch {
+        Surface surface = Surface::Asphalt;
+        double fromM = 0.0;   // along one lap
+        double toM = 0.0;
+    };
+
     struct Climb {
         double startsInM = 0.0;   // distance from the rider to its foot
         double lengthM = 0.0;
@@ -76,6 +84,11 @@ public:
     /// Road grade at a race distance, as a fraction (0.08 = 8 %), measured
     /// over the surrounding 40 m.
     double gradeAt(double raceDistanceM) const;
+    /// The road's surface at a race distance; asphalt where the course file names no other.
+    Surface surfaceAt(double raceDistanceM) const;
+    const QVector<SurfaceStretch> &surfaces() const { return m_surfaces; }
+    /// The rolling resistance there (RacePhysics' Crr).
+    double rollingResistanceAt(double raceDistanceM) const;
     /// The next section of at least \a minLengthM averaging \a minGrade or
     /// more, starting within \a lookAheadM of the rider. Empty when none.
     std::optional<Climb> nextClimb(double raceDistanceM, double minGrade = 0.06,
@@ -130,6 +143,7 @@ private:
     bool m_upAndBack = false;   // endless() made a point-to-point road a loop
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
+    QVector<SurfaceStretch> m_surfaces;   // in order, none overlapping
     QVector<NamedClimb> m_climbs;
     QVector<ClimbName> m_climbNames;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;

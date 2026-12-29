@@ -3,6 +3,7 @@
 #include <QtMath>
 #include <cmath>
 
+#include "racephysics.h"
 #include "racescenery.h"
 
 #include <QCoreApplication>
@@ -50,6 +51,12 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         if (course.m_points.at(index).distanceM <= course.m_points.at(index - 1).distanceM)
             return std::nullopt;
     course.m_lapDistanceM = course.m_points.constLast().distanceM;
+    for (const auto &value : object.value(QStringLiteral("surfaces")).toArray()) {
+        const QJsonObject stretch = value.toObject();
+        if (stretch.value(QStringLiteral("type")).toString() == QLatin1String("cobbles"))
+            course.m_surfaces.append({Surface::Cobbles, stretch.value(QStringLiteral("fromM")).toDouble(),
+                                      stretch.value(QStringLiteral("toM")).toDouble()});
+    }
     if (!course.m_loop)
         course.m_laps = 1;
     course.levelWhereRouteMeets();
@@ -231,6 +238,10 @@ RaceCourse RaceCourse::endless(double minDistanceM) const
             Point back = m_points.at(index);
             back.distanceM = 2.0 * out - back.distanceM;
             course.m_points.append(back);
+        }
+        for (qsizetype index = m_surfaces.size() - 1; index >= 0; --index) {
+            const SurfaceStretch &stretch = m_surfaces.at(index);
+            course.m_surfaces.append({stretch.surface, 2.0 * out - stretch.toM, 2.0 * out - stretch.fromM});
         }
         course.m_loop = true;
         course.m_upAndBack = true;
@@ -554,6 +565,22 @@ double RaceCourse::gradeAt(double raceDistanceM) const
     // grade just before the line looks at the start of the next lap.
     const double rise = pointAt(to).elevationM - pointAt(from).elevationM;
     return rise / (to - from);
+}
+
+RaceCourse::Surface RaceCourse::surfaceAt(double raceDistanceM) const
+{
+    if (m_surfaces.isEmpty())
+        return Surface::Asphalt;
+    const double position = lapPosition(raceDistanceM);
+    for (const SurfaceStretch &stretch : m_surfaces)
+        if (position >= stretch.fromM && position < stretch.toM)
+            return stretch.surface;
+    return Surface::Asphalt;
+}
+
+double RaceCourse::rollingResistanceAt(double raceDistanceM) const
+{
+    return surfaceAt(raceDistanceM) == Surface::Cobbles ? RacePhysics::kCobblesCrr : CyclingPhysics::kCrr;
 }
 
 std::optional<RaceCourse::Climb> RaceCourse::nextClimb(double raceDistanceM, double minGrade,

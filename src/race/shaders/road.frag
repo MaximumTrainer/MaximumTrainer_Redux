@@ -15,7 +15,7 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "mirror.glsl"
 
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
-// 253 paving, 129 a stone wall, 128 a rail or a fence, below that the verge,
+// 253 paving, 252 cobbles, 129 a stone wall, 128 a rail or a fence, below that the verge,
 // which takes the ground's own cover and slope from the cover pictures.
 void main()
 {
@@ -23,12 +23,52 @@ void main()
     float kind = floor(vColour.a * 255.0 + 0.5);
     vec3 colour = vColour.rgb;
     float shadowed = 1.0;
-    bool barrier = kind > 64.0 && kind < 252.5;
+    bool barrier = kind > 64.0 && kind < 251.5;
     if (kind < 64.0) {
         vec3 slope = coverNormal(vMap);
         shadowed = groundTakesShadow(slope);
         colour = coverColour(vMap) * groundLight(slope);
         colour = toonColour(groundDetail(colour, vMap, pixelM));
+    } else if (kind > 251.5 && kind < 252.5) {
+        // Flemish cobbles: domed stones, no two the same size, sunk joints of
+        // dirt and here and there grass; further off only their mottle.
+        const vec2 kStoneM = vec2(0.15, 0.125);
+        vec2 grid = vMap / kStoneM;
+        vec2 cell = floor(grid);
+        float nearest = 9.0;
+        float second = 9.0;
+        vec2 stone = cell;
+        vec2 fromMiddle = vec2(0.0);
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec2 at = cell + vec2(x, y);
+                vec2 away = grid - (at + 0.5 + 0.5 * (vec2(hash12(at), hash12(at + 37.0)) - 0.5));
+                float apart = length(away);
+                if (apart < nearest) {
+                    second = nearest;
+                    nearest = apart;
+                    stone = at;
+                    fromMiddle = away;
+                } else {
+                    second = min(second, apart);
+                }
+            }
+        float shown = 1.0 - smoothstep(0.03, 0.15, pixelM);
+        float soft = clamp(pixelM / kStoneM.y, 0.04, 0.6);
+        float joint = 1.0 - smoothstep(0.07 - 0.5 * soft, 0.09 + 0.7 * soft, second - nearest);
+        float shade = hash12(stone + 11.0);
+        float hue = hash12(stone + 5.0);
+        vec3 stoneColour = colour * (0.78 + 0.36 * shade);
+        stoneColour *= hue < 0.18 ? vec3(1.1, 0.98, 0.88) : hue > 0.8 ? vec3(0.9, 0.97, 1.08) : vec3(1.0);
+        // Each stone's worn dome: lit on the side to the sun, darker down the other.
+        stoneColour *= 1.05 - 0.22 * nearest * nearest + 0.2 * dot(fromMiddle, vec2(frame.toonSun.x, -frame.toonSun.z));
+        float grassy = paintedStep(0.66, valueNoise(vMap / 1.4 + 60.0));
+        vec3 jointColour = mix(colour * vec3(0.55, 0.52, 0.47), vec3(0.36, 0.44, 0.22), 0.75 * grassy);
+        vec3 close = mix(stoneColour, jointColour, 0.85 * joint);
+        float mottle = valueNoise(vMap / 0.45 + 3.0) * 0.6 + valueNoise(vMap / 2.3 + 8.0) * 0.4;
+        vec3 distant = colour * (0.78 + 0.24 * mottle);
+        float sunk = paintedStep(0.7, valueNoise(vMap / vec2(2.2, 3.1) + 21.0));   // a patch relaid, darker
+        colour = mix(distant, close, shown) * (1.0 - 0.09 * sunk);
     } else if (kind > 128.5 && kind < 253.5) {
         // Paving: flags in staggered rows, a darker joint between them, each flag its own shade.
         vec2 flag = vMap / vec2(0.9, 0.6);
@@ -83,7 +123,7 @@ void main()
     vec3 mirrored = vec3(0.0);
     float reflectance = 0.0;
     if (wet > 0.0) {
-        if (kind > 252.5) {
+        if (kind > 251.5) {
             float puddle = paintedStep(0.74, valueNoise(vMap / vec2(1.4, 2.6) + 77.0)) * (1.0 - smoothstep(0.3, 2.0, pixelM));
             colour *= mix(1.0, mix(0.68, 0.5, puddle), wet);
             shadowed *= 1.0 - 0.5 * puddle * wet;

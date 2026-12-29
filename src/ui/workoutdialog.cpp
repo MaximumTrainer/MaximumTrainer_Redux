@@ -60,6 +60,7 @@
 #include "groupsession.h"
 #include "groupcourseride.h"
 #include "groupridecoordinator.h"
+#include "cyclingphysics.h"
 #include "raceview.h"
 #include "idlecursor.h"
 #include "powerzones.h"
@@ -3987,7 +3988,10 @@ double WorkoutDialog::raceTrainerSlopePercent() const {
     constexpr double kTrainerDifficulty = 0.5;
     if (!m_race || m_race->youFinished())
         return 0.0;
-    return m_race->course().gradeAt((std::max)(0.0, m_race->you().distanceM)) * 100.0 * kTrainerDifficulty;
+    // Cobbles: their extra rolling resistance is as much as that much more slope.
+    const double distanceM = (std::max)(0.0, m_race->you().distanceM);
+    const double cobblesGrade = m_race->course().rollingResistanceAt(distanceM) - CyclingPhysics::kCrr;
+    return (m_race->course().gradeAt(distanceM) + cobblesGrade) * 100.0 * kTrainerDifficulty;
 }
 
 void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {

@@ -214,6 +214,48 @@ void cypress(Builder &shapes, bool near)
                         QVector3D(0.065f, 0.2f, 0.065f) * (1.0f - 0.15f * static_cast<float>(ball)), shade(green, dice, 12), 4, 6);
 }
 
+// A pollard willow: a stout gnarled trunk cut off at head height, its knuckled
+// head sprouting a mop of thin upright shoots.
+void pollardWillow(Builder &shapes, bool near)
+{
+    Dice dice(211);
+    const QColor bark(0x6a, 0x5e, 0x4c);
+    const QColor leaves(0x8f, 0xa8, 0x5c);
+    constexpr float kHead = 0.42f;
+    shapes.tube({0, 0, 0}, {0.015f, kHead * 0.55f, 0.01f}, 0.085f, 0.065f, bark, near ? 8 : 5);
+    shapes.tube({0.015f, kHead * 0.55f, 0.01f}, {0, kHead, 0}, 0.065f, 0.095f, bark, near ? 8 : 5);
+    shapes.ball({0, kHead, 0}, QVector3D(0.12f, 0.07f, 0.12f), bark.darker(112), near ? 4 : 3, near ? 8 : 5);
+    // The mop: a loose round head of leaf clumps, whips of new wood standing out of it.
+    crown(shapes, dice, {0, 0.68f, 0}, QVector3D(0.27f, 0.2f, 0.27f), leaves, near ? 11 : 4, near);
+    if (near)
+        for (int whip = 0; whip < 9; ++whip) {
+            const float around = 2.4f * static_cast<float>(whip);
+            const float out = 0.1f + 0.022f * static_cast<float>(whip);
+            const QVector3D foot(std::cos(around) * 0.06f, kHead + 0.03f, std::sin(around) * 0.06f);
+            const QVector3D tip(std::cos(around) * out, 0.98f - 0.5f * out + dice.between(-0.04f, 0.04f), std::sin(around) * out);
+            shapes.tube(foot, tip, 0.009f, 0.003f, bark, 3);
+            shapes.ball(tip - (tip - foot) * 0.12f, QVector3D(0.028f, 0.08f, 0.028f), shade(leaves, dice, 14), 3, 5);
+        }
+}
+
+// A poplar of the Scheldt valley: a tall bare trunk, a high narrow crown.
+void poplar(Builder &shapes, bool near)
+{
+    Dice dice(307);
+    const QColor bark(0x8c, 0x86, 0x76);
+    const QColor leaves(0x6c, 0x92, 0x42);
+    shapes.tube({0, 0, 0}, {0.01f, 0.86f, 0}, 0.022f, 0.008f, bark, near ? 6 : 4);
+    const int clumps = near ? 9 : 4;
+    for (int clump = 0; clump < clumps; ++clump) {
+        const float share = static_cast<float>(clump) / static_cast<float>(clumps - 1);
+        const float around = 2.4f * static_cast<float>(clump);
+        const float out = near ? 0.055f * (1.0f - 0.7f * share) : 0.02f;
+        const float wide = (0.105f - 0.06f * share) * (near ? 1.0f : 1.25f) * dice.between(0.9f, 1.1f);
+        shapes.ball({std::cos(around) * out, 0.42f + 0.48f * share, std::sin(around) * out},
+                    QVector3D(wide, near ? 0.12f : 0.17f, wide), shade(leaves, dice, 12), near ? 5 : 3, near ? 7 : 5);
+    }
+}
+
 } // namespace
 
 void Builder::add(const QVector3D &position, const QVector3D &normal, const QColor &colour)
@@ -1072,6 +1114,165 @@ void mountainChurch(Builder &shapes, float heightM, bool rendered)
     shapes.box(foot + QVector3D(0, heightM - 0.5f, 0), {0.6f, 0.06f, 0.06f}, dark);
 }
 
+// A Flemish village church: red brick under dark slate, a square west tower in
+// the middle of the front with stone corners, a slim eight-sided spire.
+void brickChurch(Builder &shapes, float heightM)
+{
+    const QColor brick(0xa2, 0x5c, 0x46);
+    const QColor stone(0xd8, 0xcc, 0xb4);
+    const QColor slate(0x44, 0x4a, 0x55);
+    const QColor dark(0x2c, 0x2a, 0x2c);
+    constexpr float kWidth = 11.0f;
+    constexpr float kLength = 20.0f;
+    constexpr float kWallM = 6.5f;
+    constexpr float kTowerM = 5.4f;
+    const float front = kLength / 2.0f;
+    block(shapes, 0, 0, kWidth, kLength, 0, kWallM, brick);
+    shapes.box({0, kWallM - 0.25f, 0}, {kWidth + 0.3f, 0.3f, kLength + 0.3f}, stone);
+    shapes.gable({0, kWallM, 0}, kLength + 0.5f, kWidth + 0.8f, 5.6f, slate, static_cast<float>(M_PI) / 2.0f);
+    for (const float end : {-1.0f, 1.0f})
+        shapes.gable({0, kWallM, end * (front - 0.1f)}, kWidth, 0.9f, 5.5f, brick);
+    // Buttresses and tall arched windows down each side.
+    for (int bay = 0; bay < 4; ++bay) {
+        const float z = -front + 2.6f + 4.6f * static_cast<float>(bay);
+        for (const float side : {-1.0f, 1.0f}) {
+            shapes.box({side * (kWidth / 2.0f + 0.25f), -kFootingM, z - 1.9f}, {0.6f, kFootingM + 4.6f, 0.6f}, brick);
+            const QVector3D window(side * (kWidth / 2.0f + 0.03f), 1.8f, z + 0.4f);
+            shapes.box(window, {0.08f, 2.6f, 1.2f}, dark);
+            shapes.tube(window + QVector3D(-0.04f, 2.6f, 0), window + QVector3D(0.04f, 2.6f, 0), 0.6f, 0.6f, dark, 10);
+        }
+    }
+    // The tower, half out of the front.
+    const QVector3D foot(0, 0, front + kTowerM / 2.0f - 1.6f);
+    const float towerTop = heightM * 0.52f;
+    shapes.box(foot - QVector3D(0, kFootingM, 0), {kTowerM, towerTop + kFootingM, kTowerM}, brick);
+    for (const float x : {-1.0f, 1.0f})
+        for (const float z : {-1.0f, 1.0f})
+            for (int quoin = 0; quoin < static_cast<int>(std::ceil((towerTop - 1.2f) / 1.6f)); ++quoin)
+                shapes.box(foot + QVector3D(x * (kTowerM / 2.0f - 0.32f), 0.4f + 1.6f * static_cast<float>(quoin), z * (kTowerM / 2.0f - 0.32f)), {0.76f, 0.7f, 0.76f}, stone);
+    for (const float up : {towerTop * 0.45f, towerTop - 0.4f})
+        shapes.box(foot + QVector3D(0, up, 0), {kTowerM + 0.4f, 0.4f, kTowerM + 0.4f}, stone);
+    const float face = kTowerM / 2.0f;
+    shapes.box(foot + QVector3D(0, 0, face), {1.9f, 2.7f, 0.12f}, QColor(0x54, 0x36, 0x24));
+    shapes.tube(foot + QVector3D(0, 2.7f, face - 0.06f), foot + QVector3D(0, 2.7f, face + 0.07f), 0.95f, 0.95f, stone, 12);
+    for (int side = 0; side < 4; ++side) {
+        const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
+        const QVector3D out(std::sin(angle), 0, std::cos(angle));
+        const QVector3D across(std::cos(angle), 0, -std::sin(angle));
+        for (const float pair : {-0.9f, 0.9f}) {
+            const QVector3D at = foot + out * (face + 0.02f) + across * pair + QVector3D(0, towerTop - 4.4f, 0);
+            shapes.box(at, {0.9f, 2.4f, 0.1f}, dark, angle);
+            shapes.tube(at + QVector3D(0, 2.4f, 0) - out * 0.05f, at + QVector3D(0, 2.4f, 0) + out * 0.05f, 0.45f, 0.45f, dark, 10);
+        }
+        // The clock.
+        const QVector3D clock = foot + out * (face + 0.02f) + QVector3D(0, towerTop * 0.45f + 1.8f, 0);
+        shapes.tube(clock, clock + out * 0.08f, 0.85f, 0.85f, QColor(0xf2, 0xee, 0xe2), 14);
+        shapes.box(clock + out * 0.1f, {0.09f, 0.62f, 0.04f}, dark, angle);
+        shapes.box(clock + out * 0.1f + across * 0.2f, {0.45f, 0.08f, 0.04f}, dark, angle);
+    }
+    shapes.pyramid(foot + QVector3D(0, towerTop, 0), kTowerM + 0.3f, kTowerM + 0.3f, 2.4f, slate);
+    shapes.tube(foot + QVector3D(0, towerTop + 0.7f, 0), foot + QVector3D(0, heightM - 1.2f, 0), 1.75f, 0.05f, slate, 8);
+    shapes.tube(foot + QVector3D(0, heightM - 1.4f, 0), foot + QVector3D(0, heightM, 0), 0.06f, 0.06f, dark, 4);
+    shapes.box(foot + QVector3D(0, heightM - 0.6f, 0), {0.7f, 0.08f, 0.08f}, dark);
+}
+
+// A roadside chapel, as at many a Flemish crossroads: whitewashed brick on a
+// tarred foot, a steep tiled roof, an arched door with a statue lit inside.
+void roadChapel(Builder &shapes)
+{
+    const QColor white(0xf0, 0xec, 0xe2);
+    const QColor tar(0x3a, 0x38, 0x3a);
+    const QColor tiles(0xa8, 0x4c, 0x36);
+    const QColor wood(0x3e, 0x5a, 0x48);
+    block(shapes, 0, 0, 3.0f, 3.8f, 0, 2.7f, white);
+    block(shapes, 0, 0, 3.08f, 3.88f, 0, 0.45f, tar);
+    shapes.gable({0, 2.7f, 0}, 4.2f, 3.5f, 2.2f, tiles, static_cast<float>(M_PI) / 2.0f);
+    for (const float end : {-1.0f, 1.0f})
+        shapes.gable({0, 2.7f, end * 1.86f}, 3.0f, 0.1f, 1.95f, white);
+    shapes.box({0, 0.1f, 1.92f}, {1.2f, 1.9f, 0.08f}, wood);
+    shapes.tube({0, 2.0f, 1.88f}, {0, 2.0f, 1.96f}, 0.6f, 0.6f, wood, 12);
+    shapes.box({0, 1.2f, 1.98f}, {0.75f, 0.9f, 0.04f}, QColor(0x20, 0x20, 0x26));
+    shapes.tube({0, 1.25f, 2.0f}, {0, 1.75f, 2.0f}, 0.12f, 0.05f, QColor(0x6a, 0x9c, 0xd0), 6);
+    shapes.ball({0, 1.84f, 2.0f}, {0.08f, 0.09f, 0.05f}, QColor(0xf0, 0xd0, 0xb0), 3, 6);
+    shapes.tube({0, 4.7f, 1.7f}, {0, 5.6f, 1.7f}, 0.04f, 0.04f, tar, 4);
+    shapes.box({0, 5.2f, 1.7f}, {0.45f, 0.06f, 0.06f}, tar);
+    // Pots of flowers by the door.
+    for (const float side : {-1.0f, 1.0f}) {
+        shapes.tube({side * 1.05f, 0.0f, 2.3f}, {side * 1.05f, 0.35f, 2.3f}, 0.18f, 0.22f, tiles, 8);
+        shapes.ball({side * 1.05f, 0.5f, 2.3f}, {0.28f, 0.22f, 0.28f}, side < 0 ? QColor(0xd8, 0x3c, 0x58) : QColor(0xf0, 0xb8, 0x30), 3, 7);
+    }
+}
+
+// The flag of Flanders on a pole: yellow, a black lion rampant told in a few
+// blocks, blown out to the side. Seen from both faces.
+void lionFlag(Builder &shapes, const QVector3D &foot, float poleM)
+{
+    const QColor yellow(0xfa, 0xd2, 0x1e);
+    const QColor black(0x1c, 0x1a, 0x1a);
+    shapes.tube(foot - QVector3D(0, 0.5f, 0), foot + QVector3D(0, poleM, 0), 0.05f, 0.035f, QColor(0xe6, 0xe6, 0xe4), 6);
+    constexpr float kWide = 2.1f;
+    constexpr float kTall = 1.5f;
+    const float top = poleM - 0.1f;
+    auto at = [&](float along, float up, float off) {   // along the cloth 0..1, up 0..1
+        return foot + QVector3D(0.05f + along * kWide, top - (1.0f - up) * kTall - 0.12f * along, 0.16f * std::sin(along * 5.0f) + off);
+    };
+    constexpr int kFolds = 6;
+    for (int fold = 0; fold < kFolds; ++fold) {
+        const float from = static_cast<float>(fold) / kFolds;
+        const float to = static_cast<float>(fold + 1) / kFolds;
+        shapes.leaf(at(from, 0, 0), at(to, 0, 0), at(to, 1, 0), at(from, 1, 0), yellow);
+    }
+    // Body, head, mane, legs and tail, as (from, to) along and up the cloth.
+    constexpr std::array<std::array<float, 4>, 9> kLion{{{0.42f, 0.30f, 0.60f, 0.68f}, {0.34f, 0.62f, 0.54f, 0.86f}, {0.26f, 0.68f, 0.36f, 0.78f},
+                                                         {0.24f, 0.50f, 0.44f, 0.57f}, {0.26f, 0.36f, 0.44f, 0.43f}, {0.40f, 0.12f, 0.48f, 0.34f},
+                                                         {0.55f, 0.12f, 0.64f, 0.36f}, {0.60f, 0.36f, 0.76f, 0.42f}, {0.70f, 0.40f, 0.76f, 0.80f}}};
+    for (const auto &part : kLion)
+        for (const float side : {-0.02f, 0.02f})
+            shapes.leaf(at(part[0], part[1], side), at(part[2], part[1], side), at(part[2], part[3], side), at(part[0], part[3], side), black);
+}
+
+void flandersFlags(Builder &shapes)
+{
+    lionFlag(shapes, {-3.2f, 0, 0}, 6.4f);
+    lionFlag(shapes, {0, 0, 0.3f}, 7.2f);
+    lionFlag(shapes, {3.2f, 0, 0}, 6.4f);
+}
+
+// Race day on the Kwaremont: a white marquee of three peaks, tables and
+// a crowd's worth of parasols out front, a flag at each end.
+void raceTent(Builder &shapes)
+{
+    const QColor canvas(0xf6, 0xf4, 0xee);
+    const QColor shaded(0xe2, 0xde, 0xd4);
+    const QColor yellow(0xfa, 0xd2, 0x1e);
+    const QColor wood(0x9a, 0x74, 0x4a);
+    constexpr float kBayM = 7.0f;
+    constexpr float kDeepM = 8.0f;
+    constexpr float kEavesM = 2.8f;
+    for (int bay = -1; bay <= 1; ++bay) {
+        const float x = static_cast<float>(bay) * kBayM;
+        shapes.box({x, kEavesM - 0.35f, 0}, {kBayM, 0.4f, kDeepM}, bay == 0 ? yellow : canvas);
+        shapes.pyramid({x, kEavesM, 0}, kBayM, kDeepM, 1.3f, canvas);
+        shapes.pyramid({x, kEavesM + 0.6f, 0}, kBayM * 0.45f, kDeepM * 0.45f, 2.2f, canvas);
+        for (const float side : {-0.5f, 0.5f})
+            for (const float z : {-0.5f, 0.5f})
+                shapes.tube({x + side * (kBayM - 0.2f), -0.5f, z * (kDeepM - 0.2f)}, {x + side * (kBayM - 0.2f), kEavesM, z * (kDeepM - 0.2f)}, 0.06f, 0.06f, shaded, 5);
+    }
+    shapes.box({0, -0.4f, -kDeepM / 2.0f + 0.05f}, {3.0f * kBayM, kEavesM + 0.3f, 0.06f}, shaded);
+    shapes.box({0, 0.0f, -1.6f}, {9.0f, 1.1f, 0.7f}, wood);   // the bar
+    shapes.box({0, 1.1f, -1.6f}, {9.4f, 0.08f, 0.9f}, canvas);
+    const std::array<QColor, 4> parasols{yellow, QColor(0xd8, 0x3a, 0x30), QColor(0xf6, 0xf4, 0xee), QColor(0x2c, 0x6a, 0xb0)};
+    for (int table = 0; table < 4; ++table) {
+        const QVector3D at(-8.4f + 5.6f * static_cast<float>(table), 0, 6.4f);
+        shapes.tube(at, at + QVector3D(0, 1.05f, 0), 0.05f, 0.05f, shaded, 5);
+        shapes.tube(at + QVector3D(0, 1.05f, 0), at + QVector3D(0, 1.1f, 0), 0.45f, 0.45f, wood, 10);
+        shapes.tube(at + QVector3D(0, 1.1f, 0), at + QVector3D(0, 2.5f, 0), 0.03f, 0.03f, shaded, 4);
+        shapes.tube(at + QVector3D(0, 2.2f, 0), at + QVector3D(0, 2.8f, 0), 1.35f, 0.02f, parasols.at(static_cast<std::size_t>(table)), 8);
+    }
+    lionFlag(shapes, {-11.6f, 0, 4.2f}, 7.5f);
+    lionFlag(shapes, {10.6f, 0, 4.2f}, 7.5f);
+}
+
 // Villa Nobel in Sanremo, where Alfred Nobel lived: three pale yellow floors
 // over an arcaded ground floor, ochre shutters, a balcony across the middle,
 // a grey slate mansard with a pedimented dormer and chimneys. Its front (+z)
@@ -1391,6 +1592,14 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         villa(shapes, height);
     else if (kind == QLatin1String("cathedral"))
         cathedral(shapes, height);
+    else if (kind == QLatin1String("brickchurch"))
+        brickChurch(shapes, height);
+    else if (kind == QLatin1String("roadchapel"))
+        roadChapel(shapes);
+    else if (kind == QLatin1String("flandersflags"))
+        flandersFlags(shapes);
+    else if (kind == QLatin1String("racetent"))
+        raceTent(shapes);
     return shapes.vertices;
 }
 
@@ -1434,6 +1643,12 @@ QVector<Vertex> tree(int kind, bool near)
     case 10:   // a larch: fresh pale needles, thin open tiers
         conifer(shapes, near, QColor(0x7d, 0x9c, 0x3e), 0.72f, 17);
         break;
+    case 12:
+        pollardWillow(shapes, near);
+        break;
+    case 13:
+        poplar(shapes, near);
+        break;
     default:   // a lime: a dark trunk, a tall dense rounded crown
         broadleaf(shapes, near, QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0},
                   QVector3D(0.3f, 0.36f, 0.3f), 61);
@@ -1472,6 +1687,8 @@ QVector<Vertex> distantTree(int kind)
     case 8: return {};   // palms are few: they keep their far shape
     case 9: roundCrown(QColor(0xe6, 0xe2, 0xd6), QColor(0x84, 0xa6, 0x48), 0.5f, {0, 0.68f, 0}, {0.22f, 0.3f, 0.22f}); break;
     case 10: cone(QColor(0x7d, 0x9c, 0x3e), 0.72f); break;
+    case 12: roundCrown(QColor(0x6a, 0x5e, 0x4c), QColor(0x8f, 0xa8, 0x5c), 0.44f, {0, 0.68f, 0}, {0.26f, 0.28f, 0.26f}); break;
+    case 13: roundCrown(QColor(0x8c, 0x86, 0x76), QColor(0x6c, 0x92, 0x42), 0.45f, {0, 0.66f, 0}, {0.11f, 0.34f, 0.11f}); break;
     default: roundCrown(QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0}, {0.3f, 0.36f, 0.3f}); break;
     }
     for (Vertex &vertex : shapes.vertices)

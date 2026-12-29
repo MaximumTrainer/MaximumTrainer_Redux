@@ -27,6 +27,10 @@ constexpr double kWheelDraftReduction = 0.38;
 constexpr double kDraftRangeM = 10.0;
 constexpr double kExtraRiderBonus = 0.07;       // each further rider ahead, at full strength
 
+/// Flemish cobbles roll nearly twice as hard as asphalt: some 25 W more at
+/// 30 km/h. An estimate; tests on cobbles vary widely with the stones and the tyres.
+constexpr double kCobblesCrr = 0.009;
+
 /// A rider's CdA from their weight, given the CdA of a 75 kg rider in the
 /// same position. Frontal area grows with body size, about mass^0.425 at a
 /// given height (Bassett et al. 1999); without the rider's height, weight
@@ -39,12 +43,13 @@ inline double cdaForWeight(double referenceCda, double riderKg)
 }
 
 inline double stepSpeed(double vMps, double powerW, double massKg, double cda,
-                        double grade, double draftReduction, double dtSec)
+                        double grade, double draftReduction, double dtSec,
+                        double crr = CyclingPhysics::kCrr)
 {
     using namespace CyclingPhysics;
     const double v = (vMps < 0.5) ? 0.5 : vMps;   // floor avoids P/v blow-up at rest
     const double theta = std::atan(grade);
-    const double fGravityRolling = massKg * kGravity * (kCrr * std::cos(theta) + std::sin(theta));
+    const double fGravityRolling = massKg * kGravity * (crr * std::cos(theta) + std::sin(theta));
     const double fAir = 0.5 * kAirDensity * cda * (1.0 - draftReduction) * v * v;
     const double accel = (powerW / v - fGravityRolling - fAir) / massKg;
     const double next = vMps + accel * dtSec;
@@ -53,20 +58,21 @@ inline double stepSpeed(double vMps, double powerW, double massKg, double cda,
 
 /// The watts needed to hold \a vMps on this road (negative when coasting
 /// would already be faster).
-inline double steadyPower(double vMps, double massKg, double cda, double grade, double draftReduction)
+inline double steadyPower(double vMps, double massKg, double cda, double grade, double draftReduction,
+                          double crr = CyclingPhysics::kCrr)
 {
     using namespace CyclingPhysics;
     const double theta = std::atan(grade);
-    return vMps * (massKg * kGravity * (kCrr * std::cos(theta) + std::sin(theta))
+    return vMps * (massKg * kGravity * (crr * std::cos(theta) + std::sin(theta))
                    + 0.5 * kAirDensity * cda * (1.0 - draftReduction) * vMps * vMps);
 }
 
 /// The watts behind a change of speed over \a dtSec (the inverse of stepSpeed);
 /// 0 when the rider is coasting or braking.
 inline double powerForStep(double vMps, double nextMps, double massKg, double cda, double grade,
-                           double draftReduction, double dtSec)
+                           double draftReduction, double dtSec, double crr = CyclingPhysics::kCrr)
 {
-    const double watts = steadyPower(std::max(vMps, 0.5), massKg, cda, grade, draftReduction)
+    const double watts = steadyPower(std::max(vMps, 0.5), massKg, cda, grade, draftReduction, crr)
         + massKg * (nextMps - vMps) / dtSec * std::max(vMps, 0.5);
     return std::max(0.0, watts);
 }
@@ -138,14 +144,15 @@ inline double draftReduction(const QVector<double> &gapsAheadM)
 /// flat, small on a climb where air drag matters less. Gravity helping on a
 /// descent is left out of the total, so the saving never exceeds the drag
 /// reduction itself.
-inline double powerSaving(double vMps, double massKg, double cda, double grade, double draftReduction)
+inline double powerSaving(double vMps, double massKg, double cda, double grade, double draftReduction,
+                          double crr = CyclingPhysics::kCrr)
 {
     using namespace CyclingPhysics;
     if (vMps <= 0.0 || draftReduction <= 0.0)
         return 0.0;
     const double theta = std::atan(grade);
     const double pAir = 0.5 * kAirDensity * cda * vMps * vMps * vMps;
-    const double pRolling = massKg * kGravity * kCrr * std::cos(theta) * vMps;
+    const double pRolling = massKg * kGravity * crr * std::cos(theta) * vMps;
     const double pClimbing = std::max(0.0, massKg * kGravity * std::sin(theta) * vMps);
     return draftReduction * pAir / (pAir + pRolling + pClimbing);
 }

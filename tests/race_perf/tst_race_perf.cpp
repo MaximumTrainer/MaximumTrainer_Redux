@@ -289,7 +289,7 @@ private slots:
 
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 
