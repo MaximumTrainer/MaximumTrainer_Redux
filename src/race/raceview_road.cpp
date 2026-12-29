@@ -712,9 +712,13 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
         const double apartM = (spot - rider).length();
         return {behind.origin, behind.originElevation, spot, rider, std::clamp(700.0 / std::max(apartM, 1.0), 16.0, 52.0), 160.0, false};
     }
-    case RaceCamera::View::Side:
-        return {behind.origin, behind.originElevation, beside(yourDistance + 0.7 * size, lateral + side * 4.2 * size, 1.35 * size),
+    case RaceCamera::View::Side: {
+        // Never back among the spectators, also while you ride on its side of the road.
+        const double roomM = water ? 1e3 : kRoadHalfWidthM + 0.2;
+        const double standsM = std::clamp(lateral + side * 4.2 * size, -roomM, roomM);
+        return {behind.origin, behind.originElevation, beside(yourDistance + 0.7 * size, standsM, 1.35 * size),
                 beside(yourDistance + 0.5 * size, lateral, 0.95), 48.0, 40.0, false};
+    }
     case RaceCamera::View::Front:
         return {behind.origin, behind.originElevation, beside(yourDistance + 5.2 * size, lateral + glidingSide * 1.3 * size, 1.5 * size),
                 beside(yourDistance - 1.0, lateral, 1.05), 50.0, 160.0, false};
@@ -6313,7 +6317,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         const double opacity = rider.isYou ? 1.0 : inTheWay * nearCamera;
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
-        const bool tagged = !rider.isYou && (pose.behindYou ? aheadM > 0.0 : !hiddenByYou) && std::abs(aheadM) <= kNameRangeM;
+        const bool tagged = !rider.isYou && (pose.behindYou ? aheadM > 0.0 : !hiddenByYou && opacity > 0.5) && std::abs(aheadM) <= kNameRangeM;
         RiderBuild build;
         build.ground = ground;
         build.forward = forward;
