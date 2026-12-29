@@ -686,27 +686,25 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
                          static_cast<float>(-(map.y() - behind.origin.y())));
     };
     const double lateral = m_cameraLateral;
-    // Over the road from you, where there is always room; staying put while you are near its middle.
-    constexpr double kOtherSideM = 0.6;
-    if (lateral > kOtherSideM)
-        m_cameraSide = -1.0;
-    else if (lateral < -kOtherSideM)
-        m_cameraSide = 1.0;
-    const double side = m_cameraSide;
+    const RaceCamera::TvShot shot = RaceCamera::tvShot(raceSec);
+    const bool tv = m_camera == RaceCamera::View::Tv;
+    m_cameraSide.follow(lateral, raceSec, tv ? shot.number : -2 - static_cast<int>(view), tv);
+    const double side = m_cameraSide.cut();
+    const double glidingSide = m_cameraSide.eased();
     const QVector3D rider = beside(yourDistance, lateral, 1.0);
     switch (view) {
     case RaceCamera::View::Tv: {
-        const RaceCamera::TvShot shot = RaceCamera::tvShot(raceSec);
         if (shot.view != RaceCamera::View::Roadside)
             return shot.view == RaceCamera::View::Behind ? behind : cameraFrom(shot.view, behind, raceSec);
-        constexpr double kSlowestMps = 2.0;
-        if (water || you.speedMps < kSlowestMps)
-            return cameraFrom(RaceCamera::View::Side, behind, raceSec);
         if (m_roadsideShot != shot.number) {
             m_roadsideShot = shot.number;
             constexpr double kPassesAfterSec = 5.0;
+            constexpr double kSlowestMps = 2.0;
+            m_roadsideTooSlow = you.speedMps < kSlowestMps;
             m_roadsideAtM = std::min(yourDistance + std::clamp(you.speedMps * kPassesAfterSec, 14.0, 70.0), lastDistance);
         }
+        if (water || m_roadsideTooSlow)
+            return cameraFrom(RaceCamera::View::Side, behind, raceSec);
         constexpr double kSpotLateralM = kRoadHalfWidthM - 0.4;
         const QVector3D spot = beside(m_roadsideAtM, side * kSpotLateralM, 1.5);
         // Zoomed in while you are far, as a cameraman follows a rider in.
@@ -717,14 +715,14 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
         return {behind.origin, behind.originElevation, beside(yourDistance + 0.7 * size, lateral + side * 4.2 * size, 1.35 * size),
                 beside(yourDistance + 0.5 * size, lateral, 0.95), 48.0, 40.0, false};
     case RaceCamera::View::Front:
-        return {behind.origin, behind.originElevation, beside(yourDistance + 5.2 * size, lateral + side * 1.3 * size, 1.5 * size),
+        return {behind.origin, behind.originElevation, beside(yourDistance + 5.2 * size, lateral + glidingSide * 1.3 * size, 1.5 * size),
                 beside(yourDistance - 1.0, lateral, 1.05), 50.0, 160.0, false};
     case RaceCamera::View::Wheel:
         return {behind.origin, behind.originElevation, beside(yourDistance - 2.3 * size, lateral + side * 0.85 * size, 0.42 * size),
                 beside(yourDistance + 5.0, lateral - side * 0.35, 1.25), 62.0, 10.0, false, 0.2};
     case RaceCamera::View::Helicopter:
         // Over the road rather than beside it: no tree or roof comes between.
-        return {behind.origin, behind.originElevation, beside(yourDistance - 15.0 * size, lateral + side * 3.0, 11.0 * size),
+        return {behind.origin, behind.originElevation, beside(yourDistance - 12.0 * size, lateral + glidingSide * 3.0, 9.0 * size),
                 beside(yourDistance + 5.0 * size, lateral, 0.5), 52.0, 40.0, false};
     case RaceCamera::View::Behind:
     case RaceCamera::View::Roadside:
@@ -5999,9 +5997,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                                std::clamp((lensM - yourLensM + 0.4) / 0.4, 0.0, 1.0));
             hiddenByYou = fromYouM < 0.7 && lensM > yourLensM;
             const bool fromAbove = eye.y() > 6.0f;
-            inTheWay = fromAbove ? 1.0 : kSeeThrough + (1.0 - kSeeThrough) * clearShare;
+            // Down among the wheels a see-through bike over yours is only a tangle: gone altogether.
+            const double least = pose.nearestM < 0.5 ? 0.0 : kSeeThrough;
+            inTheWay = fromAbove ? 1.0 : least + (1.0 - least) * clearShare;
         }
-        if (!rider.isYou && nearCamera <= 0.0)
+        if (!rider.isYou && nearCamera * inTheWay < 0.02)
             continue;
         const double opacity = rider.isYou ? 1.0 : inTheWay * nearCamera;
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
@@ -6040,7 +6040,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const RiderLook &look = build.look;
         const bool tagged = build.tagged;
         const QString &name = build.name;
-        if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0) {
+        // Edge on, the flat number would stand off the round back.
+        constexpr float kEdgeOn = 0.3f;
+        if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0
+            && QVector3D::dotProduct((eye - marks.backCentre).normalized(), marks.backOut.normalized()) > kEdgeOn) {
             constexpr float kHalfWidthM = 0.1f;
             constexpr float kHalfHeightM = 0.072f;
             const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;

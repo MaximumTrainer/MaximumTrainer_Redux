@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 /// Where a course is watched from. TV cuts between the others by itself.
@@ -70,6 +71,45 @@ inline TvShot tvShot(double sceneSec)
     }
     return {};
 }
+
+/// Which side of you a camera stands on (-1 left, 1 right): over the road from
+/// your line, where there is room. Weaving in a bunch must not throw it about.
+class SideOfYou
+{
+public:
+    /// Your line is \a lateralM right of the road's middle at \a sceneSec. A new
+    /// \a shot starts on the right side at once; TV's own (\a held) then keep it.
+    void follow(double lateralM, double sceneSec, int shot, bool held)
+    {
+        constexpr double kNearMiddleM = 0.6;
+        constexpr double kStaysSec = 5.0;
+        constexpr double kEaseSec = 1.2;
+        const double stepSec = std::clamp(sceneSec - m_atSec, 0.0, 0.2);
+        m_atSec = sceneSec;
+        const double wanted = std::abs(lateralM) < kNearMiddleM ? m_cut : (lateralM > 0.0 ? -1.0 : 1.0);
+        if (shot != m_shot) {
+            m_shot = shot;
+            m_cut = m_eased = wanted;
+        }
+        m_wrongSec = wanted == m_cut ? 0.0 : m_wrongSec + stepSec;
+        if (!held && m_wrongSec > kStaysSec) {
+            m_cut = wanted;
+            m_wrongSec = 0.0;
+        }
+        m_eased += (m_cut - m_eased) * (1.0 - std::exp(-stepSec / kEaseSec));
+    }
+    /// For a camera beside you: it cuts across, as it cannot pass through you.
+    double cut() const { return m_cut; }
+    /// For one ahead or above: it glides across.
+    double eased() const { return m_eased; }
+
+private:
+    double m_cut = -1.0;
+    double m_eased = -1.0;
+    double m_wrongSec = 0.0;
+    double m_atSec = 0.0;
+    int m_shot = -1;
+};
 
 } // namespace RaceCamera
 

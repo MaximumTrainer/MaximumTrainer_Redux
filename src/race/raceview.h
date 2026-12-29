@@ -247,7 +247,7 @@ public:
     /// Where you watch the course from; kept for the next ride.
     RaceCamera::View camera() const { return m_camera; }
     void nextCamera();
-    static QString cameraName(RaceCamera::View view);
+    static QString cameraName(RaceCamera::View view, bool onWater);
     bool topBarShown() const { return m_topBarShown; }
     /// The radio's status (station, or "Connecting to ..."; may hold HTML):
     /// shown under the music buttons.
@@ -657,7 +657,8 @@ private:
     RaceCamera::View m_camera = RaceCamera::View::Behind;
     mutable int m_roadsideShot = -1;       // TV's cut the roadside camera was set down for
     mutable double m_roadsideAtM = 0.0;
-    mutable double m_cameraSide = -1.0;    // which side of you it stands: over the road, eased when you cross it
+    mutable bool m_roadsideTooSlow = false;   // you would take too long to reach it: a side shot instead
+    mutable RaceCamera::SideOfYou m_cameraSide;
     mutable double m_cameraYaw = 0.0;       // radians, east = 0; turns smoothly through bends
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at

@@ -1582,12 +1582,12 @@ void RaceView::flashTopBarButton(TopBarButton button)
     update();
 }
 
-QString RaceView::cameraName(RaceCamera::View view)
+QString RaceView::cameraName(RaceCamera::View view, bool onWater)
 {
     switch (view) {
     case RaceCamera::View::Side: return tr("Side");
-    case RaceCamera::View::Front: return tr("Front");
-    case RaceCamera::View::Wheel: return tr("Low by the wheel");
+    case RaceCamera::View::Front: return onWater ? tr("Ahead of the bow") : tr("Front");
+    case RaceCamera::View::Wheel: return onWater ? tr("Low by the stern") : tr("Low by the wheel");
     case RaceCamera::View::Helicopter: return tr("Helicopter");
     case RaceCamera::View::Tv: return tr("TV (changes by itself)");
     case RaceCamera::View::Behind:
@@ -1603,7 +1603,7 @@ void RaceView::nextCamera()
     AppSettings::write(settings, SettingKeys::Courses::Camera, RaceCamera::key(m_camera));
     flashTopBarButton(TopBarButton::Camera);
     constexpr int kShownSec = 2;
-    showNotice(tr("Camera: %1").arg(cameraName(m_camera)), kShownSec);
+    showNotice(tr("Camera: %1").arg(cameraName(m_camera, m_race->course().onWater())), kShownSec);
 }
 
 void RaceView::flashCardButton(CardButton button)
