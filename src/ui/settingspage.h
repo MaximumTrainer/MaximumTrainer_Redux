@@ -121,8 +121,6 @@ private:
     QCheckBox *m_concept2AutoUpload = nullptr;
     bool m_concept2Linking = false;
     QCheckBox *m_dropoutEnabled = nullptr;
-    QSpinBox *m_dropoutTimeout = nullptr;
-    QSpinBox *m_batteryThreshold = nullptr;
 
     Settings *settings;
     Account *account;

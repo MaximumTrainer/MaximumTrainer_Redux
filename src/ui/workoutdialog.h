@@ -249,6 +249,7 @@ public slots:
     // already shows the Reconnect button; this slot logs and pauses the workout.
     void onBleConnectionError(const QString &errorString);
 
+    void showDropoutMessage(const QString &message);
     void checkSensorDropout();   ///< 1-Hz watchdog for sensor dropout auto-pause
 
     void ignoreClickPlot();
@@ -655,6 +656,7 @@ private:
     qint64 m_lastPowerMs       = 0;  ///< Timestamp (ms) of last valid power reading
     qint64 m_lastHrMs          = 0;  ///< Timestamp (ms) of last valid HR reading
     bool   m_dropoutPaused     = false; ///< True when workout is paused due to dropout
+    QString m_dropoutMessage;
     int    m_recoveryCountdown = 0;  ///< Countdown (s) before auto-resume after recovery
     QTimer *m_dropoutWatchdog  = nullptr;
     ///-------------------------------------------------------

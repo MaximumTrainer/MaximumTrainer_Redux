@@ -222,8 +222,6 @@ void SettingsPage::initUI() {
     ui->doubleSpinBox_weight->setValue(account->weight_kg);
 
     m_dropoutEnabled->setChecked(account->sensor_dropout_enabled);
-    m_dropoutTimeout->setValue(account->sensor_dropout_timeout_s);
-    m_batteryThreshold->setValue(account->battery_warning_threshold);
 }
 
 
@@ -504,42 +502,14 @@ QWidget *SettingsPage::createSensorAlertsGroup()
     auto *dropout = new QGroupBox(tr("Sensor dropout"), page);
     auto *dropoutLayout = new QVBoxLayout(dropout);
     m_dropoutEnabled = new QCheckBox(tr("Auto-pause workout when sensor signal is lost"), dropout);
-    m_dropoutEnabled->setToolTip(tr("Workout resumes automatically 3 seconds after the signal is restored."));
+    m_dropoutEnabled->setToolTip(tr("Pauses after 5 seconds without power data, and resumes by itself "
+                                    "3 seconds after the signal is back."));
     dropoutLayout->addWidget(m_dropoutEnabled);
-    auto *dropoutRow = new QHBoxLayout();
-    dropoutRow->addWidget(new QLabel(tr("Dropout timeout:"), dropout));
-    m_dropoutTimeout = new QSpinBox(dropout);
-    m_dropoutTimeout->setRange(2, 30);
-    m_dropoutTimeout->setSuffix(tr(" s"));
-    m_dropoutTimeout->setMinimumWidth(80);
-    dropoutRow->addWidget(m_dropoutTimeout);
-    dropoutRow->addStretch();
-    dropoutLayout->addLayout(dropoutRow);
     layout->addWidget(dropout);
 
-    auto *battery = new QGroupBox(tr("Battery warning"), page);
-    auto *batteryRow = new QHBoxLayout(battery);
-    batteryRow->addWidget(new QLabel(tr("Warn when battery drops below:"), battery));
-    m_batteryThreshold = new QSpinBox(battery);
-    m_batteryThreshold->setRange(5, 50);
-    m_batteryThreshold->setSuffix(tr(" %"));
-    m_batteryThreshold->setMinimumWidth(80);
-    m_batteryThreshold->setToolTip(tr("A notification is shown when a sensor reports a battery level at or "
-                                      "below this threshold."));
-    batteryRow->addWidget(m_batteryThreshold);
-    batteryRow->addStretch();
-    layout->addWidget(battery);
-
-    const auto saveDropout = [this]() {
-        account->sensor_dropout_enabled = m_dropoutEnabled->isChecked();
-        account->sensor_dropout_timeout_s = m_dropoutTimeout->value();
+    connect(m_dropoutEnabled, &QCheckBox::clicked, this, [this](bool on) {
+        account->sensor_dropout_enabled = on;
         account->saveSensorDropoutSettings();
-    };
-    connect(m_dropoutEnabled, &QCheckBox::clicked, this, saveDropout);
-    connect(m_dropoutTimeout, &QSpinBox::editingFinished, this, saveDropout);
-    connect(m_batteryThreshold, &QSpinBox::editingFinished, this, [this]() {
-        account->battery_warning_threshold = m_batteryThreshold->value();
-        account->saveBatteryWarningThreshold();
     });
     return page;
 }

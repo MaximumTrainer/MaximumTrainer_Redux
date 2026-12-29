@@ -677,6 +677,7 @@ void RaceView::paintScene(QPaintDevice *device)
     paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
         paintWorkoutCard(painter, map);
+        paintIntervalSummary(painter, map);
         paintCue(painter, map);
     }
     paintTimeWarp(painter, map);
@@ -689,6 +690,7 @@ void RaceView::paintScene(QPaintDevice *device)
         paintFinish(painter, map);
     else if (!m_message.isEmpty())
         paintMessage(painter, map);
+    paintNotice(painter, map);
 }
 
 void RaceView::setMessage(const QString &message)
@@ -2081,6 +2083,7 @@ void RaceView::clearWorkout()
 {
     m_workout.reset();
     m_cue.clear();
+    m_intervalSummary = {};
     update();
 }
 
@@ -2099,7 +2102,22 @@ void RaceView::showCue(const QString &message, int seconds)
     update();
 }
 
+void RaceView::showIntervalSummary(const IntervalSummary &summary)
+{
+    m_intervalSummary = summary;
+    m_intervalSummaryUntilMs = QDateTime::currentMSecsSinceEpoch() + 1000LL * IntervalSummary::kShownSeconds;
+    update();
+}
+
+void RaceView::showNotice(const QString &notice, int seconds)
+{
+    m_notice = notice;
+    m_noticeUntilMs = QDateTime::currentMSecsSinceEpoch() + 1000LL * seconds;
+    update();
+}
+
 namespace {
+constexpr qint64 kMessageFadeMs = 600;
 constexpr double kWorkoutCardHeight = 238.0;
 constexpr double kWorkoutPillHeight = 34.0;
 
@@ -2301,13 +2319,79 @@ double RaceView::paintWorkoutCard(QPainter &painter, const QRectF &mapArea) cons
     return card.bottom();
 }
 
+void RaceView::paintIntervalSummary(QPainter &painter, const QRectF &mapArea) const
+{
+    m_intervalSummaryRect = QRectF();
+    const qint64 leftMs = m_intervalSummaryUntilMs - QDateTime::currentMSecsSinceEpoch();
+    if (m_intervalSummary.title.isEmpty() || leftMs <= 0)
+        return;
+    QFont titleFont = font();
+    titleFont.setPointSizeF(font().pointSizeF() * 0.9);
+    titleFont.setLetterSpacing(QFont::PercentageSpacing, 106);
+    QFont powerFont = font();
+    powerFont.setBold(true);
+    powerFont.setPointSizeF(font().pointSizeF() * 1.5);
+    constexpr double kGapPx = 16.0;
+    const double powerWidth = QFontMetricsF(powerFont).horizontalAdvance(m_intervalSummary.power);
+    const double othersWidth = m_intervalSummary.others.isEmpty()
+        ? 0.0 : kGapPx + QFontMetricsF(font()).horizontalAdvance(m_intervalSummary.others);
+    const double width = std::max(QFontMetricsF(titleFont).horizontalAdvance(m_intervalSummary.title), powerWidth + othersWidth) + 36;
+
+    // Under the metric card, above the interval messages (paintCue).
+    constexpr double kHeightPx = 62.0;
+    constexpr double kTimeWarpChipPx = 34.0;
+    const QRectF metrics = nowCardRect(mapArea);
+    const double top = metrics.bottom() + 10 + (m_timeWarp > 1 ? kTimeWarpChipPx : 0.0);
+    const QRectF card(metrics.center().x() - width / 2, top, width, kHeightPx);
+    m_intervalSummaryRect = card;
+
+    painter.save();
+    painter.setOpacity(std::clamp(static_cast<double>(leftMs) / kMessageFadeMs, 0.0, 1.0));
+    QColor fill = palette().color(QPalette::Base);
+    fill.setAlpha(235);
+    painter.setPen(QPen(m_intervalSummary.colour, 1.5));
+    painter.setBrush(fill);
+    painter.drawRoundedRect(card, 10, 10);
+    painter.setFont(titleFont);
+    painter.setPen(palette().color(QPalette::PlaceholderText));
+    painter.drawText(QRectF(card.left(), card.top() + 7, card.width(), 18), Qt::AlignCenter, m_intervalSummary.title);
+    const QRectF row(card.center().x() - (powerWidth + othersWidth) / 2, card.top() + 27, powerWidth + othersWidth + 1, 28);
+    painter.setFont(powerFont);
+    painter.setPen(m_intervalSummary.colour);
+    painter.drawText(row, Qt::AlignLeft | Qt::AlignVCenter, m_intervalSummary.power);
+    painter.setFont(font());
+    painter.setPen(palette().color(QPalette::Text));
+    painter.drawText(row, Qt::AlignRight | Qt::AlignVCenter, m_intervalSummary.others);
+    painter.restore();
+}
+
+void RaceView::paintNotice(QPainter &painter, const QRectF &mapArea) const
+{
+    const qint64 leftMs = m_noticeUntilMs - QDateTime::currentMSecsSinceEpoch();
+    if (m_notice.isEmpty() || leftMs <= 0)
+        return;
+    QFont noticeFont = font();
+    noticeFont.setBold(true);
+    const double width = QFontMetricsF(noticeFont).horizontalAdvance(m_notice) + 32;
+    // Just above where the prompts go (paintMessage).
+    const QRectF pill(mapArea.center().x() - width / 2, mapArea.bottom() - 126, width, 32);
+    painter.save();
+    painter.setOpacity(std::clamp(static_cast<double>(leftMs) / kMessageFadeMs, 0.0, 1.0));
+    painter.setPen(QPen(QColor(0xf2, 0xa3, 0x3a), 1));
+    painter.setBrush(QColor(20, 20, 24, 225));
+    painter.drawRoundedRect(pill, 10, 10);
+    painter.setFont(noticeFont);
+    painter.setPen(Qt::white);
+    painter.drawText(pill, Qt::AlignCenter, m_notice);
+    painter.restore();
+}
+
 void RaceView::paintCue(QPainter &painter, const QRectF &mapArea) const
 {
     const qint64 leftMs = m_cueUntilMs - QDateTime::currentMSecsSinceEpoch();
     if (m_cue.isEmpty() || leftMs <= 0)
         return;
-    constexpr qint64 kFadeMs = 600;
-    const double opacity = std::clamp(static_cast<double>(leftMs) / kFadeMs, 0.0, 1.0);
+    const double opacity = std::clamp(static_cast<double>(leftMs) / kMessageFadeMs, 0.0, 1.0);
     // Large white type over the road, as in a game: in the middle, just above you.
     const double width = std::min(680.0, mapArea.width() - 2 * kStandingsWidth - 48);
     const QRectF area(mapArea.center().x() - width / 2, mapArea.top() + mapArea.height() * 0.46, width, 90);

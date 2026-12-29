@@ -463,6 +463,7 @@ void DialogConfig::initUi() {
     ui->checkBox_aboveTargetCadence->setChecked(account->sound_alert_cadence_above_target);
 
     ui->spinBox_value_intervalmessage_duration_sec->setValue(account->nb_sec_show_interval);
+    ui->spinBox_value_intervalmessage_before->setValue(account->nb_sec_show_interval_before);
 
 }
 
@@ -786,22 +787,11 @@ void DialogConfig::on_spinBox_value_intervalmessage_before_valueChanged(int arg1
 // ─── Interval-summary overlay (appended to the General tab) ──────────────────
 void DialogConfig::buildIntervalSummaryGroup()
 {
-    auto *grpSummary = new QGroupBox(tr("Interval Summary Overlay"));
+    auto *grpSummary = new QGroupBox(tr("Interval Summary"));
     auto *grpSummaryLayout = new QVBoxLayout(grpSummary);
 
-    checkIntervalSummary = new QCheckBox(tr("Show summary overlay on interval transition"), grpSummary);
+    checkIntervalSummary = new QCheckBox(tr("Show how each interval went when it ends"), grpSummary);
     grpSummaryLayout->addWidget(checkIntervalSummary);
-
-    auto *durRow = new QHBoxLayout();
-    durRow->addWidget(new QLabel(tr("Display duration (seconds):"), grpSummary));
-    spinIntervalSummaryDuration = new QSpinBox(grpSummary);
-    spinIntervalSummaryDuration->setRange(2, 15);
-    spinIntervalSummaryDuration->setValue(SettingKeys::Account::IntervalSummaryDurationS.defaultValue);
-    // Native Windows spin buttons crowd a short value; reserve room.
-    spinIntervalSummaryDuration->setMinimumWidth(80);
-    durRow->addWidget(spinIntervalSummaryDuration);
-    durRow->addStretch();
-    grpSummaryLayout->addLayout(durRow);
 
     // Insert just before the trailing vertical spacer so the box sits directly
     // under the Interval Message group, with the spacer keeping the slack at the
@@ -815,15 +805,13 @@ void DialogConfig::initIntervalSummary()
     if (!checkIntervalSummary) return;
 
     checkIntervalSummary->setChecked(account->interval_summary_enabled);
-    spinIntervalSummaryDuration->setValue(account->interval_summary_duration_s);
 }
 
 void DialogConfig::saveIntervalSummary()
 {
     if (!checkIntervalSummary) return;
 
-    account->interval_summary_enabled    = checkIntervalSummary->isChecked();
-    account->interval_summary_duration_s = spinIntervalSummaryDuration->value();
+    account->interval_summary_enabled = checkIntervalSummary->isChecked();
     account->saveIntervalSummarySettings();
 }
 

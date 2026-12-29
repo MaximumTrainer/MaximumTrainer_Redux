@@ -22,8 +22,6 @@ constexpr int    NbSecShowInterval         = 8;
 constexpr int    NbSecShowIntervalBefore   = 4;
 constexpr int    ErgSmoothingDurationS     = 5;
 constexpr bool   SensorDropoutEnabled      = true;
-constexpr int    SensorDropoutTimeoutS     = 5;
-constexpr int    BatteryWarningThreshold   = 20;
 
 } // namespace ConfigDefaults
 

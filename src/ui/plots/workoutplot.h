@@ -1,6 +1,7 @@
 #ifndef WORKOUTPLOT_H
 #define WORKOUTPLOT_H
 
+#include "intervalsummary.h"
 #include "qwt_plot.h"
 #include "qwt_plot_grid.h"
 #include "qwt_plot_curve.h"
@@ -56,6 +57,8 @@ public:
     /// Changes the text of a message already on screen without replaying its fade-in.
     void updateMessageText(const QString &msg);
     void setDisplayIntervalMessage(bool fadeIn, QString text, int timeToDisplay);
+    /// How the interval that just ended went, at the top of the graph.
+    void showIntervalSummary(const IntervalSummary &summary);
     void setAlertMessage(bool fadeIn, bool fadeOut, QString text, int timeToDisplay);
     void removeAlertMessage();
     /// Centred notice that stays until hideNotice().
@@ -147,6 +150,7 @@ private:
     FaderLabel *labelMsgInterval;
     FaderLabel *labelAlertMessage;
     FaderLabel *labelNotice = nullptr;
+    FaderLabel *labelIntervalSummary = nullptr;
     QVBoxLayout *topLeftLayout = nullptr;
     QWidget *widgetCanvas;
 

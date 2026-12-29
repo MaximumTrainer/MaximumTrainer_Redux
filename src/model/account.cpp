@@ -97,9 +97,9 @@ void Account::load()
         }
     }
     // Sensor dropout auto-pause
-    sensor_dropout_enabled    = AppSettings::read(settings, Keys::SensorDropoutEnabled);
-    sensor_dropout_timeout_s  = qBound(2, AppSettings::read(settings, Keys::SensorDropoutTimeoutS), 30);
-    battery_warning_threshold = qBound(5, AppSettings::read(settings, Keys::BatteryWarningThreshold), 50);
+    sensor_dropout_enabled = AppSettings::read(settings, Keys::SensorDropoutEnabled);
+    AppSettings::remove(settings, Keys::SensorDropoutTimeoutS);
+    AppSettings::remove(settings, Keys::BatteryWarningThreshold);
 
     // Load encrypted third-party service credentials from the platform credential store.
     {
@@ -110,8 +110,8 @@ void Account::load()
 
     erg_smoothing_duration_s = qBound(0, erg_smoothing_duration_s, 30);
 
-    interval_summary_enabled    = AppSettings::read(settings, Keys::IntervalSummaryEnabled);
-    interval_summary_duration_s = qBound(2, AppSettings::read(settings, Keys::IntervalSummaryDurationS), 15);
+    interval_summary_enabled = AppSettings::read(settings, Keys::IntervalSummaryEnabled);
+    AppSettings::remove(settings, Keys::IntervalSummaryDurationS);
     app_theme = qBound(0, AppSettings::read(settings, Keys::AppTheme), 2);
 
     // One-time migration: force the Dark theme on the first launch of the
@@ -230,7 +230,7 @@ void Account::loadDisplayPrefs() {
     force_workout_window_on_top  = AppSettings::read(settings, Keys::ForceWorkoutWindowOnTop);
 
     // Power-meter / virtual-speed / included-content preferences.
-    use_pm_for_cadence    = AppSettings::read(settings, Keys::UsePmForCadence);
+    AppSettings::remove(settings, Keys::UsePmForCadence);
     AppSettings::remove(settings, Keys::UsePmForSpeed);
     show_included_workout = AppSettings::read(settings, Keys::ShowIncludedWorkout);
     rowing_mode = AppSettings::read(settings, Keys::RowingMode);
@@ -309,7 +309,6 @@ void Account::saveDisplayPrefs() {
 
     // Power-meter / virtual-speed / included-content preferences.
     // Formerly server-saved; persisted locally so they survive a restart.
-    AppSettings::write(settings, Keys::UsePmForCadence, use_pm_for_cadence);
     AppSettings::write(settings, Keys::ShowIncludedWorkout, show_included_workout);
     AppSettings::write(settings, Keys::RowingMode, rowing_mode);
 
@@ -377,19 +376,12 @@ void Account::saveSensorDropoutSettings()
 {
     QSettings settings;
     AppSettings::write(settings, SettingKeys::Account::SensorDropoutEnabled,  sensor_dropout_enabled);
-    AppSettings::write(settings, SettingKeys::Account::SensorDropoutTimeoutS, qBound(2, sensor_dropout_timeout_s, 30));
-}
-
-void Account::saveBatteryWarningThreshold()
-{
-    AppSettings::write(SettingKeys::Account::BatteryWarningThreshold, qBound(5, battery_warning_threshold, 50));
 }
 
 void Account::saveIntervalSummarySettings()
 {
     QSettings settings;
     AppSettings::write(settings, SettingKeys::Account::IntervalSummaryEnabled,   interval_summary_enabled);
-    AppSettings::write(settings, SettingKeys::Account::IntervalSummaryDurationS, qBound(2, interval_summary_duration_s, 15));
 }
 
 void Account::saveAppTheme()

@@ -97,8 +97,6 @@ static void writeDefaults(QSettings &settings, const QString &logFilePath)
     AppSettings::writeDefaultIfMissing(settings, Account::NbSecShowIntervalBefore);
     AppSettings::writeDefaultIfMissing(settings, Account::ErgSmoothingDurationS);
     AppSettings::writeDefaultIfMissing(settings, Account::SensorDropoutEnabled);
-    AppSettings::writeDefaultIfMissing(settings, Account::SensorDropoutTimeoutS);
-    AppSettings::writeDefaultIfMissing(settings, Account::BatteryWarningThreshold);
 
     settings.setValue(QLatin1String(ConfigVersionKey), ConfigDefaults::ConfigVersion);
 }

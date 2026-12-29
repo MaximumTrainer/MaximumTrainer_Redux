@@ -32,7 +32,6 @@ public:
     /// The next launch shows the login screen again.
     void logout();
     void saveSensorDropoutSettings();
-    void saveBatteryWarningThreshold();
     void saveIntervalSummarySettings();
     void saveAppTheme();
 
@@ -82,7 +81,6 @@ public:
 
 
     // -----------------------------------  Settings ----------------------------------------------------------------------
-    bool use_pm_for_cadence;
 
     bool force_workout_window_on_top;
     bool show_included_workout;
@@ -110,13 +108,11 @@ public:
 
     /// Battery warning threshold (issue #156): warn when a sensor's battery
     /// drops at or below this percentage (default 20, range 5–50).
-    int battery_warning_threshold;
 
     /* ----- */
 
     // Sensor dropout auto-pause
     bool sensor_dropout_enabled;   ///< Master toggle for auto-pause on sensor dropout
-    int  sensor_dropout_timeout_s; ///< Seconds before dropout triggers pause (default 5, range 2–30)
 
     int last_index_selected_config_workout;
 
@@ -169,7 +165,6 @@ public:
     bool sound_alert_cadence_above_target;
 
     bool interval_summary_enabled;
-    int  interval_summary_duration_s; ///< seconds to display overlay (2–15)
 
     int app_theme; ///< 0=Light, 1=Dark, 2=System (default)
     //----

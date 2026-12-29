@@ -1135,6 +1135,87 @@ private slots:
         QVERIFY2(yourPlaceChanges < 100, qPrintable(QString::number(yourPlaceChanges)));
     }
 
+    void intervalSummary_leavesTheNextMessageReadable_data()
+    {
+        QTest::addColumn<bool>("onCourse");
+        QTest::newRow("graph") << false;
+        QTest::newRow("course") << true;
+    }
+
+    // An interval's summary and the next one's message come up together: each
+    // in its own place. On a course a lost signal and a low battery, which used
+    // to go to the hidden graph and metric cards, are said over the road.
+    void intervalSummary_leavesTheNextMessageReadable()
+    {
+        QFETCH(bool, onCourse);
+        m_account->FTP = 250;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        m_account->start_trigger = 3;
+        m_account->interval_summary_enabled = true;
+        m_account->sensor_dropout_enabled = true;
+        auto step = [](double share, int seconds, const QString &message) {
+            Interval interval;
+            interval.setTime(QTime(0, 0, 0).addSecs(seconds));
+            interval.setPowerStepType(Interval::FLAT);
+            interval.setTargetFTP_start(share);
+            interval.setTargetFTP_end(share);
+            interval.setTargetFTP_range(5);
+            interval.setRightPowerTarget(-1.0);
+            interval.setDisplayMsg(message);
+            return interval;
+        };
+        const Workout workout("summary.workout", Workout::USER_MADE,
+                              {step(0.85, 11, QStringLiteral("Easy spin")), step(0.95, 480, QStringLiteral("Threshold block"))},
+                              "Summary", "MaximumTrainer", "", "Base", Workout::T_THRESHOLD);
+        RaceView::assumeRoadDrawnForTesting(true);
+        const auto roadBack = qScopeGuard([] { RaceView::assumeRoadDrawnForTesting(false); });
+        const auto dialog = std::make_unique<WorkoutDialog>(workout, QList<Radio>(), nullptr);
+        if (onCourse) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+            QVERIFY(course.has_value());
+            dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{2, 2.0, 3.0});
+        }
+        dialog->resize(1350, 800);
+        dialog->show();
+        QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+        dialog->start_or_pause_workout();
+        ride(dialog.get(), kThreeWattsPerKg, 13500);
+
+        if (!onCourse) {
+            const auto *summary = dialog->findChild<QLabel *>(QStringLiteral("labelIntervalSummary"));
+            const auto *message = dialog->findChild<QLabel *>(QStringLiteral("labelMsgInterval"));
+            QVERIFY(summary && message);
+            QVERIFY(summary->isVisible() && message->isVisible());
+            QVERIFY2(summary->text().contains(QStringLiteral("SUMMARY · INTERVAL 1 / 2")), qPrintable(summary->text()));
+            QCOMPARE(message->text(), QStringLiteral("Threshold block"));
+            QVERIFY(!summary->geometry().intersects(message->geometry()));
+            return;
+        }
+
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view->intervalSummary().title.startsWith(QStringLiteral("SUMMARY · INTERVAL 1 / 2")));
+        QVERIFY2(view->intervalSummary().power.startsWith(QStringLiteral("216 W")), qPrintable(view->intervalSummary().power));
+        QCOMPARE(view->cue(), QStringLiteral("Threshold block"));
+        view->grab();
+        QVERIFY(!view->intervalSummaryRect().isEmpty());
+        QVERIFY(view->intervalSummaryRect().top() > view->metricCardRect().bottom());
+        QVERIFY(view->intervalSummaryRect().bottom() < view->height() * 0.46);   // the message's top
+
+        dialog->batteryStatusReceived(QStringLiteral("Power"), 21);
+        QVERIFY(view->notice().isEmpty());
+        dialog->batteryStatusReceived(QStringLiteral("Power"), 20);
+        QCOMPARE(view->notice(), QStringLiteral("Power sensor battery: 20%"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(view->message().startsWith(QStringLiteral("Sensor signal lost")), 8000);
+        dialog->setMessagePlot();   // as a change in the settings does
+        QVERIFY(view->message().startsWith(QStringLiteral("Sensor signal lost")));
+        ride(dialog.get(), kThreeWattsPerKg, 1500);
+        QVERIFY2(view->message().startsWith(QStringLiteral("Signal recovered")), qPrintable(view->message()));
+        ride(dialog.get(), kThreeWattsPerKg, 3500);
+        QVERIFY2(view->message().isEmpty(), qPrintable(view->message()));
+    }
+
     // 28 Nov: a course started on its own at 20 W with no prompt, because the
     // prompt sits on the workout graph a course hides. Every start trigger
     // (Settings) words it its own way.

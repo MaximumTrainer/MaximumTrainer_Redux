@@ -25,9 +25,12 @@ inline constexpr SettingKey<int>    NbSecShowInterval        {"account/nb_sec_sh
 inline constexpr SettingKey<int>    NbSecShowIntervalBefore  {"account/nb_sec_show_interval_before", ConfigDefaults::NbSecShowIntervalBefore};
 inline constexpr SettingKey<int>    ErgSmoothingDurationS    {"account/erg_smoothing_duration_s",    ConfigDefaults::ErgSmoothingDurationS};
 inline constexpr SettingKey<bool>   SensorDropoutEnabled     {"account/sensor_dropout_enabled",      ConfigDefaults::SensorDropoutEnabled};
-inline constexpr SettingKey<int>    SensorDropoutTimeoutS    {"account/sensor_dropout_timeout_s",    ConfigDefaults::SensorDropoutTimeoutS};
-inline constexpr SettingKey<int>    BatteryWarningThreshold  {"account/battery_warning_threshold",   ConfigDefaults::BatteryWarningThreshold};
+/// Retired (always 5 s); removed at load.
+inline constexpr SettingKey<int>    SensorDropoutTimeoutS    {"account/sensor_dropout_timeout_s",    5};
+/// Retired (always 20 %); removed at load.
+inline constexpr SettingKey<int>    BatteryWarningThreshold  {"account/battery_warning_threshold",   20};
 inline constexpr SettingKey<bool>   IntervalSummaryEnabled   {"account/interval_summary_enabled",    true};
+/// Retired (always 6 s); removed at load.
 inline constexpr SettingKey<int>    IntervalSummaryDurationS {"account/interval_summary_duration_s", 6};
 inline constexpr SettingKey<int>    AppTheme                 {"account/app_theme",                   2}; // AppTheme::Mode::System
 inline constexpr SettingKey<bool>   ForcedDarkDefaultApplied {"account/forced_dark_default_applied", false};
@@ -74,6 +77,7 @@ inline constexpr SettingKey<bool> UseZwiftClick                  {"displayPrefs/
 inline constexpr SettingKey<bool> UseSimulatedSensors            {"displayPrefs/use_simulated_sensors",               false};
 inline constexpr SettingKey<bool> DistanceInKm                   {"displayPrefs/distance_in_km",                      true};
 inline constexpr SettingKey<bool> ForceWorkoutWindowOnTop        {"displayPrefs/force_workout_window_on_top",         false};
+/// Retired (never read); removed at load.
 inline constexpr SettingKey<bool> UsePmForCadence                {"displayPrefs/use_pm_for_cadence",                  false};
 /// Retired (never read); removed at load.
 inline constexpr SettingKey<bool> UsePmForSpeed                  {"displayPrefs/use_pm_for_speed",                    false};

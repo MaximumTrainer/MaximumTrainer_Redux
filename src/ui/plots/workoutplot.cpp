@@ -313,6 +313,7 @@ void WorkoutPlot::init(bool firstInit) {
 
 
         labelMsgInterval = new FaderLabel(this);
+        labelMsgInterval->setObjectName(QStringLiteral("labelMsgInterval"));
         labelMsgInterval->setStyleSheet("background-color : rgba(1,1,1,220);"
                                         "border-radius: 15px;"
                                         "border: 1px solid beige;"
@@ -322,6 +323,14 @@ void WorkoutPlot::init(bool firstInit) {
         labelMsgInterval->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
         labelMsgInterval->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
         labelMsgInterval->hide();
+
+
+        labelIntervalSummary = new FaderLabel(this);
+        labelIntervalSummary->setObjectName(QStringLiteral("labelIntervalSummary"));
+        labelIntervalSummary->setAlignment(Qt::AlignCenter);
+        labelIntervalSummary->setTextFormat(Qt::RichText);
+        labelIntervalSummary->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        labelIntervalSummary->hide();
 
 
         // Difficulty nudge: explicit -/+ buttons around a read-only label. A
@@ -384,6 +393,7 @@ void WorkoutPlot::init(bool firstInit) {
         QFont fontNotice;
         fontNotice.setPointSize(12);
         labelNotice->setFont(fontNotice);
+        labelIntervalSummary->setFont(fontNotice);
 
 
         widgetCanvas = this->canvas();
@@ -401,6 +411,8 @@ void WorkoutPlot::init(bool firstInit) {
         gridLayout->addWidget(topLeft, 0, 0, 0, 0, Qt::AlignLeft | Qt::AlignTop);
         gridLayout->addWidget(labelMsg, 0, 0, 2, 2);
         gridLayout->addWidget(labelMsgInterval, 0, 0, 2, 2, Qt::AlignBottom);
+        // At the top: the interval messages come up at the bottom.
+        gridLayout->addWidget(labelIntervalSummary, 0, 0, 2, 2, Qt::AlignHCenter | Qt::AlignTop);
         gridLayout->addWidget(labelNotice, 0, 0, 2, 2, Qt::AlignHCenter | Qt::AlignTop);
         widgetCanvas->setLayout(gridLayout);
 
@@ -560,6 +572,21 @@ void WorkoutPlot::setDisplayIntervalMessage(bool fadeIn, QString text, int timeT
 
 }
 
+
+void WorkoutPlot::showIntervalSummary(const IntervalSummary &summary) {
+
+    labelIntervalSummary->setStyleSheet(QStringLiteral("background-color: rgba(20, 20, 24, 225); border-radius: 10px;"
+                                                       "border: 1px solid %1; color: white; padding: 6px 16px;")
+                                            .arg(summary.colour.name()));
+    QString html = QStringLiteral("<div style='font-size:10pt; color:#b8b8c0;'>%1</div>"
+                                  "<div><b><span style='font-size:16pt; color:%2;'>%3</span></b>")
+                       .arg(summary.title.toHtmlEscaped(), summary.colour.name(), summary.power.toHtmlEscaped());
+    if (!summary.others.isEmpty())
+        html += QStringLiteral("&nbsp;&nbsp;&nbsp;") + summary.others.toHtmlEscaped();
+    labelIntervalSummary->setText(html + QStringLiteral("</div>"));
+    labelIntervalSummary->show();
+    labelIntervalSummary->fadeInAndFadeOutAfterPause(400, 1000, IntervalSummary::kShownSeconds * 1000);
+}
 
 void WorkoutPlot::setAlertMessage(bool fadeIn, bool fadeOut, QString text, int timeToDisplay) {
 
