@@ -24,8 +24,8 @@ void main()
     // 11 a length of vine row, 12 and 13 stones in the grass (grey, limestone),
     // 14 a fallen log by its stump, 15 a snow pole, 16 to 23 a
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
-    // bikes, a length of stone wall), 24 to 28 Flanders (a length of hedge, a chip
-    // stand, a beer table, a heap of beet, a post box). Its fraction, if any, the way it faces.
+    // bikes, a length of stone wall), 24 to 29 Flanders (a length of hedge, a chip
+    // stand, a beer table, a heap of beet, a post box, another beer table). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;

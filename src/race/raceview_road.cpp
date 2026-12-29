@@ -3080,9 +3080,14 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         const QColor flemishPaint = kFlemishPaints.at(static_cast<std::size_t>(houseRoll(137) * 6.0));
         QPointF nearestRoad;
         if (flemishHouse && roadside)
-            nearestRoad = *std::min_element(m_projected.cbegin(), m_projected.cend(), [&](const QPointF &a, const QPointF &b) {
-                return QLineF(a, building.centre).length() < QLineF(b, building.centre).length();
-            });
+            for (qsizetype point = 1; point < m_projected.size(); ++point) {
+                const QPointF start = m_projected.at(point - 1);
+                const QPointF along = m_projected.at(point) - start;
+                const double lengthM2 = std::max(1e-6, QPointF::dotProduct(along, along));
+                const QPointF at = start + along * std::clamp(QPointF::dotProduct(building.centre - start, along) / lengthM2, 0.0, 1.0);
+                if (point == 1 || QLineF(at, building.centre).length() < QLineF(nearestRoad, building.centre).length())
+                    nearestRoad = at;
+            }
         const QColor shutter = chalet ? kChaletShutters.at(static_cast<std::size_t>(houseRoll(125) * 5.0))
             : style == HouseStyle::Riviera
             ? std::array<QColor, 3>{QColor(0x3e, 0x6a, 0x44), QColor(0x3f, 0x66, 0x7e), QColor(0x7a, 0x5a, 0x3a)}.at(pick)
@@ -3354,11 +3359,12 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                         // Only the steps are capped, not the wall between them.
                         const double treadU = step + 1 < kSteps ? 0.42 / (kSteps - 1) + 0.5 * lipU : halfU;
                         for (const double outM : {kFrontM + 0.06, kBackM - 0.06})
-                            for (const double fromU : {leftU - lipU, rightU + lipU - treadU - lipU})
+                            for (const double fromU : {leftU - lipU, rightU - treadU})
                                 face(stone, {{fromU, topM - kCapM, outM}, {fromU + treadU + lipU, topM - kCapM, outM},
                                              {fromU + treadU + lipU, topM, outM}, {fromU, topM, outM}});
-                        face(stone.lighter(106), {{leftU - lipU, topM, kFrontM + 0.06}, {rightU + lipU, topM, kFrontM + 0.06},
-                                                  {rightU + lipU, topM, kBackM - 0.06}, {leftU - lipU, topM, kBackM - 0.06}});
+                        for (const double fromU : {leftU - lipU, rightU - treadU})
+                            face(stone.lighter(106), {{fromU, topM, kFrontM + 0.06}, {fromU + treadU + lipU, topM, kFrontM + 0.06},
+                                                      {fromU + treadU + lipU, topM, kBackM - 0.06}, {fromU, topM, kBackM - 0.06}});
                     }
                     fullHeightM = wallHeightM;
                     // A small attic window in the middle.
@@ -3387,20 +3393,26 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                                                     {poleU - thinU, footM + 1.3, 1.5}});
                     const QColor yellow(0xf6, 0xcc, 0x28);
                     const QColor lion(0x22, 0x20, 0x1c);
-                    auto cloth = [&](const QColor &colour, double fromOutM, double toOutM, double lowM, double highM, double asideM) {
-                        const double u = poleU + asideM / wallM;
-                        face(colour, {{u, footM + lowM, fromOutM}, {u, footM + lowM, toOutM}, {u, footM + highM, toOutM}, {u, footM + highM, fromOutM}});
-                    };
-                    cloth(yellow, 0.45, 1.45, -0.55, 0.42, 0.0);
+                    face(yellow, {{poleU, footM - 0.55, 0.45}, {poleU, footM - 0.55, 1.45}, {poleU, footM + 0.42, 1.45}, {poleU, footM + 0.42, 0.45}});
                     face(yellow, {{poleU, footM + 0.42, 0.45}, {poleU, footM + 0.42, 1.45}, {poleU, footM + 1.24, 1.45}, {poleU, footM + 0.42, 0.5}});
-                    for (const double asideM : {-0.02, 0.02}) {
-                        cloth(lion, 0.85, 1.05, -0.2, 0.5, asideM);    // body
-                        cloth(lion, 1.0, 1.22, 0.4, 0.62, asideM);     // head
-                        cloth(lion, 1.05, 1.27, 0.12, 0.22, asideM);   // forepaw
-                        cloth(lion, 0.95, 1.22, -0.3, -0.18, asideM);  // hind paw
-                        cloth(lion, 0.68, 0.76, -0.12, 0.45, asideM);  // tail
-                        cloth(lion, 0.68, 0.9, -0.12, -0.04, asideM);
-                    }
+                    // Rearing, its claws and tail out: (metres out, metres up) from the pole's foot.
+                    using Patch = std::array<QPointF, 4>;
+                    static const std::array<Patch, 8> kLion{{
+                        {QPointF(0.78, -0.12), QPointF(0.98, -0.2), QPointF(1.12, 0.32), QPointF(0.92, 0.36)},    // body
+                        {QPointF(0.92, 0.3), QPointF(1.14, 0.26), QPointF(1.16, 0.56), QPointF(0.94, 0.58)},      // mane
+                        {QPointF(1.12, 0.38), QPointF(1.27, 0.4), QPointF(1.25, 0.5), QPointF(1.12, 0.54)},       // muzzle
+                        {QPointF(1.04, 0.16), QPointF(1.3, 0.24), QPointF(1.28, 0.32), QPointF(1.06, 0.27)},      // forepaws
+                        {QPointF(1.0, 0.02), QPointF(1.24, 0.04), QPointF(1.24, 0.12), QPointF(1.02, 0.13)},
+                        {QPointF(0.88, -0.16), QPointF(1.0, -0.42), QPointF(1.18, -0.42), QPointF(0.99, -0.12)},  // hind legs
+                        {QPointF(0.76, -0.12), QPointF(0.72, -0.42), QPointF(0.88, -0.42), QPointF(0.88, -0.14)},
+                        {QPointF(0.8, -0.1), QPointF(0.6, 0.1), QPointF(0.72, 0.42), QPointF(0.7, 0.12)},         // tail
+                    }};
+                    for (const double asideM : {-0.02, 0.02})
+                        for (const Patch &patch : kLion) {
+                            const double u = poleU + asideM / wallM;
+                            face(lion, {{u, footM + patch[0].y(), patch[0].x()}, {u, footM + patch[1].y(), patch[1].x()},
+                                        {u, footM + patch[2].y(), patch[2].x()}, {u, footM + patch[3].y(), patch[3].x()}});
+                        }
                 }
             }
             // A longer wall is a school or a hospital, not a plex.
@@ -4427,6 +4439,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(land->heightAt(at)),
                                facing(kind, yaw)});
         };
+        QVector<std::pair<QPointF, double>> placed;   // where, and how far each reaches: the route may pass here twice
         QVector<QPointF> shopDoors;
         for (const RaceScenery::Surroundings::Building &building : buildings)
             for (const auto &shop : building.shopfronts) {
@@ -4450,7 +4463,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF along = mapPoint(distance + 0.5, 0.0) - mapPoint(distance - 0.5, 0.0);
                 auto fits = [&](const QPointF &at, double clearM, double halfM) {
                     return clearOfRoad(at, kRoadHalfWidthM + 2.0) && !land->nearBuilding(at, clearM) && !nearSignPosts(at)
-                        && !crowded(at, halfM / 2.0) && !beforeShop(at, 4.0 + halfM) && levelUnder(at, along, halfM);
+                        && !crowded(at, halfM / 2.0) && !beforeShop(at, 4.0 + halfM) && levelUnder(at, along, halfM)
+                        && std::none_of(placed.cbegin(), placed.cend(), [&](const auto &other) { return QLineF(other.first, at).length() < other.second + halfM + 0.3; });
                 };
                 const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
@@ -4459,8 +4473,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (flanders && slot % kMarketEvery == 4) {
                     constexpr double kStandBackM = 1.3;
                     const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
-                    if (fits(at, 1.9, 1.8))
+                    if (fits(at, 1.9, 1.8)) {
                         put(at, 25, yaw);
+                        placed.append({at, 2.2});
+                    }
                     continue;
                 }
                 if (slot % kMarketEvery == 4) {
@@ -4479,7 +4495,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
                 if (kind < 0 || !fits(spot, 0.7, 1.0))
                     continue;
-                put(spot, kind, kind == 26 ? yaw + (scatter(key, 148) - 0.5) * 2.0 : yaw);
+                if (kind == 26)
+                    put(spot, scatter(key, 149) < 0.5 ? 26 : 29, yaw + (scatter(key, 148) - 0.5) * 2.0);
+                else
+                    put(spot, kind, yaw);
+                constexpr double kBenchAndTubM = 2.2;
+                placed.append({spot, kind == 16 ? kBenchAndTubM : 1.1});
                 if (kind == 16)   // a tub at one end of the bench
                     put(mapPoint(distance + 1.75, lateral), 17, yaw);
             }
@@ -4536,7 +4557,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
                 m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
                                    static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : middleM),
-                                   facing(beet ? 27 : 26, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (beet ? 0.0 : (scatter(key, 148) - 0.5) * 2.0))});
+                                   facing(beet ? 27 : scatter(key, 149) < 0.5 ? 26 : 29, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (beet ? 0.0 : (scatter(key, 148) - 0.5) * 2.0))});
             }
     }
     // Sailing boats at their moorings off the Riviera's shore, by ones,

@@ -1844,6 +1844,10 @@ void marketGoer(Builder &shapes, const QVector3D &feet, float yaw, const QColor 
         shapes.tube(at(side * 0.22f, 1.22f, 0), at(side * 0.2f, 0.95f, -0.32f), 0.065f, 0.055f, top.darker(108), 5);
     shapes.ball(at(0, 1.5f, 0), {0.19f, 0.2f, 0.19f}, skin, 5, 8);
     shapes.dome(at(0, 1.53f, 0.02f), {0.215f, 0.2f, 0.215f}, hair, 3, 8);
+    for (const float side : {-0.075f, 0.075f}) {
+        shapes.ball(at(side, 1.51f, -0.165f), {0.045f, 0.05f, 0.045f}, QColor(0xfa, 0xf8, 0xf2), 3, 6);
+        shapes.ball(at(side, 1.505f, -0.2f), {0.022f, 0.026f, 0.022f}, QColor(0x22, 0x1e, 0x1c), 2, 5);
+    }
 }
 
 // What stands about a village. Each runs along x, its front to -z (the road).
@@ -1976,7 +1980,7 @@ void villageProp(Builder &shapes, int kind)
             const float x = -1.35f + 0.18f * static_cast<float>(tuft);
             const float y = 0.18f + 0.23f * static_cast<float>((tuft * 7) % 4);
             const float side = tuft % 2 == 0 ? -0.37f : 0.37f;
-            shapes.ball({x, y, side}, {0.17f, 0.12f, 0.05f}, tuft % 3 == 0 ? leaf.lighter(120) : leaf.darker(112), 2, 6);
+            shapes.ball({x, y, side}, {0.2f, 0.13f, 0.03f}, tuft % 3 == 0 ? leaf.lighter(109) : leaf.darker(107), 4, 9);
         }
         break;
     }
@@ -2012,7 +2016,8 @@ void villageProp(Builder &shapes, int kind)
         marketGoer(shapes, {0.55f, 0, -1.45f}, static_cast<float>(M_PI) + 0.4f, QColor(0xd8, 0xa8, 0x30), QColor(0x5c, 0x44, 0x34), QColor(0x2c, 0x22, 0x1e), QColor(0x9a, 0x68, 0x48));
         break;
     }
-    case 26: {   // two stand over their beers at a barrel
+    case 26:
+    case 29: {   // two stand over their beers at a barrel
         const QColor beer(0xe8, 0xa8, 0x30);
         shapes.tube({0, 0, 0}, {0, 0.5f, 0}, 0.27f, 0.34f, wood, 12);
         shapes.tube({0, 0.5f, 0}, {0, 1.0f, 0}, 0.34f, 0.27f, wood, 12);
@@ -2024,8 +2029,13 @@ void villageProp(Builder &shapes, int kind)
             shapes.tube(glass, glass + QVector3D(0, 0.16f, 0), 0.045f, 0.055f, beer, 6);
             shapes.tube(glass + QVector3D(0, 0.16f, 0), glass + QVector3D(0, 0.2f, 0), 0.056f, 0.05f, QColor(0xfa, 0xf6, 0xea), 6);
         }
-        marketGoer(shapes, {-0.72f, 0, 0.1f}, -static_cast<float>(M_PI) / 2.0f, QColor(0xf0, 0xc8, 0x30), QColor(0x3c, 0x46, 0x5c), QColor(0x3a, 0x28, 0x1c), QColor(0xe8, 0xb8, 0x94));
-        marketGoer(shapes, {0.72f, 0, 0.05f}, static_cast<float>(M_PI) / 2.0f, QColor(0x2f, 0x6e, 0x5c), QColor(0x54, 0x50, 0x4c), QColor(0xcc, 0xa4, 0x60), QColor(0xec, 0xc0, 0x9c));
+        const bool first = kind == 26;
+        marketGoer(shapes, {-0.72f, 0, 0.1f}, -static_cast<float>(M_PI) / 2.0f, first ? QColor(0xf0, 0xc8, 0x30) : QColor(0x9c, 0x3c, 0x44),
+                   first ? QColor(0x3c, 0x46, 0x5c) : QColor(0x50, 0x5a, 0x4c), first ? QColor(0x3a, 0x28, 0x1c) : QColor(0xb8, 0xb4, 0xac),
+                   first ? QColor(0xe8, 0xb8, 0x94) : QColor(0xec, 0xc0, 0x9c));
+        marketGoer(shapes, {0.72f, 0, 0.05f}, static_cast<float>(M_PI) / 2.0f, first ? QColor(0x2f, 0x6e, 0x5c) : QColor(0x4a, 0x6c, 0xa8),
+                   first ? QColor(0x54, 0x50, 0x4c) : QColor(0x3a, 0x3c, 0x44), first ? QColor(0xcc, 0xa4, 0x60) : QColor(0x2c, 0x22, 0x1e),
+                   first ? QColor(0xec, 0xc0, 0x9c) : QColor(0x8c, 0x5c, 0x40));
         break;
     }
     case 27: {   // sugar beet heaped at the field's edge
@@ -2033,11 +2043,13 @@ void villageProp(Builder &shapes, int kind)
         shapes.dome({0, -0.2f, 0}, {4.0f, 1.75f, 1.75f}, QColor(0x86, 0x70, 0x56), 4, 14);
         constexpr int kBeets = 110;
         for (int beet = 0; beet < kBeets; ++beet) {
-            const float turn = static_cast<float>(beet) * 2.39996f;
-            const float out = std::sqrt((static_cast<float>(beet) + 0.5f) / kBeets);
+            // Tipped, not laid: a little off an even spread, each its own way.
+            const float turn = static_cast<float>(beet) * 2.39996f + 0.35f * static_cast<float>((beet * 13) % 7 - 3) / 3.0f;
+            const float out = std::sqrt((static_cast<float>(beet) + 0.5f + static_cast<float>((beet * 11) % 9)) / (kBeets + 9));
             const float up = std::sqrt(std::max(0.0f, 1.0f - out * out));
             const float size = 0.17f + 0.03f * static_cast<float>((beet * 7) % 4);
-            shapes.ball({std::cos(turn) * out * 4.05f, up * 1.75f - 0.17f, std::sin(turn) * out * 1.8f}, {size * 1.25f, size, size},
+            shapes.ball({std::cos(turn) * out * 4.05f, up * 1.75f - 0.17f, std::sin(turn) * out * 1.8f},
+                        beet % 2 == 0 ? QVector3D(size * 1.35f, size * 0.9f, size) : QVector3D(size * 0.9f, size, size * 1.3f),
                         beets.at(static_cast<std::size_t>((beet * 5) % 4)), 2, 5);
         }
         break;
