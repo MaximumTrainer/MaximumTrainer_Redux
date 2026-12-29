@@ -2815,7 +2815,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         const bool chalet = style == HouseStyle::Alpine && !hall && heightM < houseBelowM;
         const bool dressed = chalet && besideRoad.contains(nearRoadCell(building.centre));
         const auto houseRoll = [&](int salt) { return scatter(building.house, salt); };
-        const bool timbered = chalet && floors >= 2 && houseRoll(121) < 0.6;
+        const bool timbered = chalet && building.pitched && floors >= 2 && houseRoll(121) < 0.6;
         const double timberFromM = timbered ? (floors - 1) * kFloorM + 1.6 : wallHeightM;
         static const std::array<QColor, 4> kTimbers{QColor(0x8a, 0x5c, 0x38), QColor(0x70, 0x48, 0x2c), QColor(0x9c, 0x72, 0x48),
                                                     QColor(0x7c, 0x64, 0x50)};
@@ -2862,12 +2862,17 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const int across = !hall && heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = hall ? -1.0 : across;
+            int doorColumn = -1;
+            double doorTopM = 0.0;   // over the building's base
             if (across >= 1) {
                 // The step of the front door, in the shader's window doorCell, goes on the ground there.
                 const float doorShare = static_cast<float>(wallM) * 0.1137f + static_cast<float>(wallHeightM) * 0.0731f;
-                const double doorU = (std::floor((doorShare - std::floor(doorShare)) * static_cast<float>(across)) + 0.5) / across;
+                doorColumn = static_cast<int>((doorShare - std::floor(doorShare)) * static_cast<float>(across));
+                const double doorU = (doorColumn + 0.5) / across;
                 const QPointF doorstep = from + edge * doorU + QPointF(edge.y(), -edge.x()) * (0.4 / wallM);
                 const double stepUpM = (land->heightAt(doorstep) - building.baseM) * kElevationScale + 1.0;
+                constexpr double kDoorwayM = 2.72;
+                doorTopM = stepUpM - 1.0 + kDoorwayM;
                 const auto step = static_cast<quint32>(std::lround(std::clamp((stepUpM + 3.0) / 12.0, 0.0, 1.0) * 255.0));
                 normalRgba = (normalRgba & 0x00ffffffu) | (step << 24);
             }
@@ -2937,7 +2942,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2),
                                              std::size_t(3)}) {
                     const auto &[u, upM, outM] = spots.at(at);
-                    corner(from + edge * u + outward * outM, faceRgba, u * wallM, upM + faceLiftM + 1.0, railTopM + 1.0,
+                    corner(from + edge * u + outward * outM, faceRgba, u * wallM + (cut == Cut::Iron ? 0.0 : outM), upM + faceLiftM + 1.0, railTopM + 1.0,
                            railTopM > 0.0 ? static_cast<double>(cut) : -1.0, 0, 0.0, normalRgba);
                 }
             };
@@ -3048,8 +3053,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 face(petals, {{fromU, lowM, frontM}, {toU, lowM, frontM}, {toU, topM, frontM}, {fromU, topM, frontM}}, topM, Cut::Flowers);
                 for (const double endU : {fromU, toU})
                     face(petals, {{endU, lowM, outM}, {endU, lowM, frontM}, {endU, topM, frontM}, {endU, topM, outM}}, topM, Cut::Flowers);
-                face(petals.darker(112), {{fromU, topM - 0.2, outM}, {toU, topM - 0.2, outM}, {toU, topM - 0.2, frontM},
-                                          {fromU, topM - 0.2, frontM}}, topM, Cut::Flowers);
+                face(petals, {{fromU, topM - 0.14, outM}, {toU, topM - 0.14, outM}, {toU, topM - 0.32, frontM},
+                              {fromU, topM - 0.32, frontM}}, topM, Cut::Flowers);
             };
             // A longer wall is a school or a hospital, not a plex.
             constexpr double kPlexMaxWallM = 20.0;
@@ -3102,6 +3107,10 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                             const double u = fromU + (toU - fromU) * bracket / (brackets - 1);
                             face(frame, {{u, floorM - 0.85, 0.0}, {u, floorM - 0.65, 0.0}, {u, floorM - 0.1, depthM * 0.9},
                                          {u, floorM - 0.2, depthM * 0.9}});
+                            constexpr double kBeamHalfM = 0.07;
+                            const double beamU = kBeamHalfM / wallM;
+                            face(frame, {{u - beamU, floorM - 0.85, 0.0}, {u + beamU, floorM - 0.85, 0.0},
+                                         {u + beamU, floorM - 0.2, depthM * 0.9}, {u - beamU, floorM - 0.2, depthM * 0.9}});
                         }
                     if (flowery) {
                         constexpr double kBoxM = 1.5;
@@ -3119,7 +3128,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                             continue;
                         for (int column = 0; column < across; ++column) {
                             const double middleU = (column + 0.5) / across;
-                            if (middleU * wallM < open.x() + 0.8 || middleU * wallM > open.y() - 0.8)
+                            if (middleU * wallM < open.x() + 0.8 || middleU * wallM > open.y() - 0.8
+                                || (column == doorColumn && floor * kFloorM + 0.5 < doorTopM))
                                 continue;
                             flowerBox(middleU - 0.62 / wallM, middleU + 0.62 / wallM, floor * kFloorM + 0.62, 0.02);
                         }
@@ -4095,9 +4105,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (slot % kMarketEvery == 4) {
                     constexpr double kStallBackM = 1.6;
                     constexpr double kStallEveryM = 3.5;
+                    constexpr double kClearOfShopM = 11.0;
                     for (const int stall : {-1, 0, 1}) {
                         const QPointF at = mapPoint(distance + stall * kStallEveryM, lateral + side * kStallBackM);
-                        if (fits(at, 1.7, 1.2))
+                        if (fits(at, 1.7, 1.2) && !beforeShop(at, kClearOfShopM))
                             put(at, 20 + static_cast<int>(scatter(key * 4 + stall, 132) * 2.0), yaw);
                     }
                     continue;
@@ -4130,7 +4141,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kLogsOutM = 0.42;
                 const QPointF at = from + along * alongM + out * kLogsOutM;
                 if (clearOfRoad(at, kRoadHalfWidthM + 2.6) && !land->nearBuilding(at + out * 0.6, 0.3) && levelUnder(at, along, 1.0))
-                    put(at, 19, std::atan2(-along.y(), along.x()));
+                    put(at, 19, std::atan2(-along.y(), along.x()) + M_PI);   // its cut ends out
             }
         }
     }

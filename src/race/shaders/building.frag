@@ -133,17 +133,32 @@ void main()
         // paint's colour, over a ragged top; from afar their mean.
         float light = max(vColour.r, max(vColour.g, vColour.b)) / 0.863;
         float upM = vWall.y - (vWall.z - 0.62);
-        vec2 at = vec2(vWall.x, vWall.y) / 0.085;
+        vec2 at = vec2(vWall.x, vWall.y) / 0.13;
         float pixel = max(alongPx, upPx);
         float shown = 1.0 - smoothstep(0.03, 0.08, pixel);
         float ragged = 0.5 + 0.12 * (valueNoise(vec2(vWall.x / 0.16, 3.0)) * 2.0 - 1.0) * shown;
         if (upM > ragged)
             discard;
-        vec2 cell = floor(at);
-        vec2 within = fract(at) - 0.5 - 0.3 * (vec2(hash12(cell), hash12(cell + 17.0)) - 0.5);
-        float bloom = step(hash12(cell + 5.0), 0.62) * (1.0 - smoothstep(0.32, 0.42, length(within)));
-        vec3 leaf = vec3(0.24, 0.42, 0.16) * light * (0.8 + 0.4 * hash12(cell + 31.0));
-        vec3 plant = mix(mix(vec3(0.24, 0.42, 0.16) * light, vColour.rgb, 0.42), mix(leaf, vColour.rgb, bloom), shown);
+        const vec3 kLeaf = vec3(0.25, 0.43, 0.17);
+        vec3 plant = mix(kLeaf * light, vColour.rgb, 0.45);
+        if (shown > 0.0) {
+            // Clumps of blossom and leaf, each with its own middle, size and shade.
+            float nearest = 9.0;
+            vec2 clump = vec2(0.0);
+            for (int across = -1; across <= 1; ++across)
+                for (int up = -1; up <= 1; ++up) {
+                    vec2 cell = floor(at) + vec2(across, up);
+                    vec2 middle = cell + 0.15 + 0.7 * vec2(hash12(cell), hash12(cell + 17.0));
+                    float away = length(at - middle) * (0.75 + 0.5 * hash12(cell + 41.0));
+                    if (away < nearest) {
+                        nearest = away;
+                        clump = cell;
+                    }
+                }
+            float shade = 0.82 + 0.3 * hash12(clump + 31.0) - 0.3 * smoothstep(0.35, 0.75, nearest);
+            vec3 near = (hash12(clump + 5.0) < 0.55 ? vColour.rgb : kLeaf * light) * shade;
+            plant = mix(plant, near, shown);
+        }
         colour = mix(vec3(0.36, 0.25, 0.17) * light, plant, clamp((upM - 0.2) / upPx + 0.5, 0.0, 1.0));
     } else if (windows < -2.5) {
         // A balcony's boards, a gap between each, under a stout rail.

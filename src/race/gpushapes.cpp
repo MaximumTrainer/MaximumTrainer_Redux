@@ -1831,6 +1831,21 @@ void parkedBike(Builder &shapes, const QVector3D &at, const QColor &frame)
     shapes.tube(head + QVector3D(0.04f, 0.12f, -0.21f), head + QVector3D(0.04f, 0.12f, 0.21f), 0.02f, 0.02f, QColor(0x22, 0x22, 0x24), 5);
 }
 
+// Someone at the market, in the fans' blocky build, facing -z.
+void marketGoer(Builder &shapes, const QVector3D &feet, float yaw, const QColor &top, const QColor &legs, const QColor &hair, const QColor &skin)
+{
+    auto at = [&](float x, float y, float z) {
+        return feet + QVector3D(x * std::cos(yaw) + z * std::sin(yaw), y, -x * std::sin(yaw) + z * std::cos(yaw));
+    };
+    for (const float side : {-0.1f, 0.1f})
+        shapes.box(at(side, 0, 0), {0.15f, 0.75f, 0.18f}, legs, yaw);
+    shapes.tube(at(0, 0.72f, 0), at(0, 1.3f, 0), 0.25f, 0.19f, top, 8);
+    for (const float side : {-1.0f, 1.0f})
+        shapes.tube(at(side * 0.22f, 1.22f, 0), at(side * 0.2f, 0.95f, -0.32f), 0.065f, 0.055f, top.darker(108), 5);
+    shapes.ball(at(0, 1.5f, 0), {0.19f, 0.2f, 0.19f}, skin, 5, 8);
+    shapes.dome(at(0, 1.53f, 0.02f), {0.215f, 0.2f, 0.215f}, hair, 3, 8);
+}
+
 // What stands about a mountain village. Each runs along x, its front to -z (the road).
 void villageProp(Builder &shapes, int kind)
 {
@@ -1924,6 +1939,13 @@ void villageProp(Builder &shapes, int kind)
                 shapes.ball({x - 0.17f + 0.17f * static_cast<float>(piece % 3), 1.0f, piece < 3 ? -0.26f : 0.01f},
                             {0.1f, 0.09f, 0.12f}, piece % 2 == 0 ? goods.at(crate) : goods.at(crate).lighter(112), 2, 5);
         }
+        // Its keeper behind, a shopper choosing.
+        const bool fruit = kind == 20;
+        marketGoer(shapes, {0.2f, 0, 0.78f}, 0.0f, fruit ? QColor(0x3f, 0x74, 0x9c) : QColor(0xe8, 0xe4, 0xdc), QColor(0x3a, 0x3c, 0x44),
+                   fruit ? QColor(0x5c, 0x3c, 0x26) : QColor(0xb8, 0xb4, 0xac), QColor(0xe2, 0xb0, 0x8c));
+        marketGoer(shapes, {fruit ? -0.75f : 0.6f, 0, -0.95f}, static_cast<float>(M_PI) + (fruit ? 0.35f : -0.3f),
+                   fruit ? QColor(0xd8, 0x8a, 0x3a) : QColor(0x7c, 0x4c, 0x82), QColor(0x4c, 0x5a, 0x78),
+                   fruit ? QColor(0x2c, 0x22, 0x1e) : QColor(0xc8, 0x92, 0x4a), fruit ? QColor(0x9a, 0x68, 0x48) : QColor(0xec, 0xc0, 0x9c));
         break;
     }
     case 22: {   // a rack with three road bikes
@@ -1947,7 +1969,7 @@ void villageProp(Builder &shapes, int kind)
             while (x < 1.49f) {
                 const float wide = std::min(1.5f - x, 0.34f + 0.11f * static_cast<float>((course * 5 + block * 3) % 4));
                 const float deep = 0.5f - 0.05f * static_cast<float>(course) + 0.03f * static_cast<float>((block + course) % 3);
-                shapes.box({x + wide / 2.0f, static_cast<float>(course) * kCourseM - 0.12f, 0}, {wide - 0.02f, kCourseM - 0.015f, deep},
+                shapes.box({x + wide / 2.0f, static_cast<float>(course) * kCourseM - 0.12f, 0}, {wide - 0.02f, kCourseM - 0.015f + (course == kCourses - 1 ? 0.05f * static_cast<float>((block * 7) % 4) : 0.0f), deep},
                            tones.at(static_cast<std::size_t>((course * 3 + block * 5) % 4)));
                 x += wide;
                 ++block;
