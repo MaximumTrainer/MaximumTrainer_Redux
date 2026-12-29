@@ -328,7 +328,7 @@ public:
         float alongM, upM, wallM, windows;   // windows across the wall: 0 a band of glass, -1 none (a roof)
         float floors, roofSlopeM, cornice, wallHeightM;
         quint32 shutterRgba;                 // 0: no shutters
-        quint32 normalRgba;                  // the face's normal (world axes), each byte -1..1 as 0..255
+        quint32 normalRgba;                  // the face's normal (world axes), each byte -1..1 as 0..255; in alpha a wall's door step (building.vert)
         bool operator==(const GpuBuildingVertex &) const = default;
     };
     /// Every building on the course as triangles, worked out once.
@@ -350,6 +350,8 @@ public:
         std::function<void(QPainter &, const QRectF &)> paintFace;
         bool casts = true;   // a sign or banner casts a shadow; a name tag, a bib or a word on the road does not
     };
+    /// The middle of the road as drawn (smoothed through bends), metres east and north of the start.
+    QPointF drawnRoadAt(double raceDistanceM) const { return project(raceDistanceM); }
     /// The panels built by buildGpuScene.
     const QVector<GpuPanel> &gpuPanels() const { return m_gpuPanels; }
     /// A marker post (kind 0) or a street lamp (kind 1) for the graphics card.
@@ -540,6 +542,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<double> m_landmarkRoomM;       // for a place's sign, from the road's edge to the nearest wall
     mutable QVector<double> m_drawnVergeReach;      // drawnVergeReachM every 2 m, left then right
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
     QWidget *m_overlay = nullptr;

@@ -101,6 +101,47 @@ COURSES = {
             ("Avenue du Parc", 45.51250, -73.57900), ("Avenue du Parc", 45.51560, -73.58380),
         ],
     },
+    "flanders": {
+        "name": "Flanders hills",
+        "place": "Oude Kwaremont and Paterberg, Belgium",
+        "laps": 2,
+        "loop": True,
+        "router": "osm",
+        "regions": ["europe/belgium"],
+        "surfaces": True,
+        "climbs": [{"name": "Oude Kwaremont", "atM": 2000, "fromM": 1200, "toM": 3220},
+                   {"name": "Paterberg", "atM": 6600, "fromM": 6440, "toM": 6800}],
+        # The Paterberg's real wall: 360 m at 12.8 %, a fifth of it at 20 %.
+        "hills": [{"fromM": 6440, "grades": [(60, 0.07), (60, 0.11), (60, 0.155), (60, 0.20), (60, 0.16), (60, 0.07)]}],
+        "smooth_m": 120,   # short climbs: a longer window would flatten them
+        # The last two climbs of the Tour of Flanders: from Berchem up the Oude
+        # Kwaremont, along the Ronse Baan, down to the Middelloopstraat, up the
+        # Paterberg and back past Berchem's church. Waypoints are (street, lat, lon).
+        "waypoints": [
+            ("Parklaan", 50.78965, 3.51475),
+            ("Parklaan", 50.79177, 3.51968),
+            ("Broektestraat", 50.78880, 3.52420),
+            ("Broektestraat", 50.78519, 3.52504),
+            ("Broektestraat", 50.78028, 3.52578),
+            ("Schilderstraat", 50.77516, 3.52610),
+            ("Schilderstraat", 50.77159, 3.52850),
+            ("Schilderstraat", 50.76902, 3.53079),
+            ("Ronse Baan", 50.76836, 3.53062),
+            ("Ronse Baan", 50.76642, 3.54144),
+            ("Lamontstraat", 50.76702, 3.54543),
+            ("Kalkovenstraat", 50.77137, 3.54684),
+            ("Middelloopstraat", 50.77962, 3.54437),
+            ("Paterbergstraat", 50.78240, 3.54648),
+            ("Stooktestraat", 50.78385, 3.54842),
+            ("Stooktestraat", 50.78898, 3.54437),
+            ("Bruggestraat", 50.78916, 3.53502),
+            ("Bruggestraat", 50.78976, 3.52991),
+            ("Berchemstraat", 50.79132, 3.51475),
+            ("Berchemstraat", 50.78998, 3.51016),
+            ("Stationsstraat", 50.78954, 3.51037),
+            ("Parklaan", 50.78965, 3.51475),
+        ],
+    },
     "alpe-dhuez": {
         "name": "Alpe d'Huez",
         "place": "Bourg-d'Oisans → Huez, France",
@@ -297,23 +338,54 @@ def smooth(values, window_points, wrap):
             (window_values(values, i, half, wrap) for i in range(len(values)))]
 
 
-def limit_grades(distances, elevations_m):
+def limit_grades(distances, elevations_m, max_grade):
     limited = [elevations_m[0]]
     for index in range(1, len(elevations_m)):
         run = distances[index] - distances[index - 1]
         rise = elevations_m[index] - limited[-1]
-        cap = MAX_ABS_GRADE * run
+        cap = max_grade * run
         limited.append(limited[-1] + max(-cap, min(cap, rise)))
     return limited
 
 
+def shape_hills(samples, elevations_m, hills):
+    """The model's 25 m cells are too coarse for a hill of a few hundred
+    metres: give it its known gradients, (metres, grade) from the foot, and
+    ease the road either side into its foot and its top."""
+    EASE_M = 250.0
+    shaped = list(elevations_m)
+    distances = [s[0] for s in samples]
+    def at(distance):
+        index = min(range(len(distances)), key=lambda i: abs(distances[i] - distance))
+        return elevations_m[index]
+    for hill in hills:
+        length = sum(metres for metres, _ in hill["grades"])
+        rise = sum(metres * grade for metres, grade in hill["grades"])
+        foot, top = hill["fromM"], hill["fromM"] + length
+        # Its middle stays at the model's height.
+        foot_m = (at(foot) + at(top) - rise) / 2.0
+        for index, distance in enumerate(distances):
+            if foot <= distance <= top:
+                height, along = foot_m, distance - foot
+                for metres, grade in hill["grades"]:
+                    height += min(metres, max(0.0, along)) * grade
+                    along -= metres
+                shaped[index] = height
+            elif foot - EASE_M < distance < foot:
+                shaped[index] += (foot_m - at(foot)) * (1.0 - (foot - distance) / EASE_M)
+            elif top < distance < top + EASE_M:
+                shaped[index] += (foot_m + rise - at(top)) * (1.0 - (distance - top) / EASE_M)
+    return shaped
+
+
 def build(course_id, spec):
+    if spec["router"] == "osm" or spec.get("surfaces"):
+        import osm_local
+        cache = Path(__file__).resolve().parent / ".cache"
     print(f"[{course_id}] routing {len(spec['waypoints'])} waypoints")
     if spec["router"] == "water":   # on water the course is the line between the waypoints
         route = list(spec["waypoints"])
     elif spec["router"] == "osm":
-        import osm_local
-        cache = Path(__file__).resolve().parent / ".cache"
         route = prune_detours(osm_local.road_route(cache, spec["regions"], spec["waypoints"]))
     else:
         route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
@@ -331,12 +403,20 @@ def build(course_id, spec):
     distances = [s[0] for s in samples]
     wrap = spec["loop"]
     despiked = median_filter(raw, int(MEDIAN_WINDOW_M / STEP_M), wrap)
-    smoothed = limit_grades(distances, smooth(despiked, int(spec.get("smooth_m", SMOOTH_WINDOW_M) / STEP_M), wrap))
+    smoothed = limit_grades(distances, smooth(despiked, int(spec.get("smooth_m", SMOOTH_WINDOW_M) / STEP_M), wrap),
+                            spec.get("max_grade", MAX_ABS_GRADE))
+    if "hills" in spec:
+        smoothed = shape_hills(samples, smoothed, spec["hills"])
     if spec["loop"]:
         # A lap has to end where it started, or every lap would climb or drop.
         drift = smoothed[-1] - smoothed[0]
         total = distances[-1]
         smoothed = [e - drift * (d / total) for e, d in zip(smoothed, distances)]
+
+    surfaces = []
+    if spec.get("surfaces"):
+        surfaces = osm_local.cobbled_stretches(cache, spec["regions"], samples)
+        print(f"[{course_id}] cobbles: " + ", ".join(f"{s['fromM']:.0f}-{s['toM']:.0f} m" for s in surfaces))
 
     climb = sum(max(0.0, b - a) for a, b in zip(smoothed, smoothed[1:]))
     course = {
@@ -350,6 +430,7 @@ def build(course_id, spec):
         "lapDistanceM": round(distances[-1], 1),
         "lapClimbM": round(climb, 1),
         **({"climbs": spec["climbs"]} if "climbs" in spec else {}),
+        **({"surfaces": surfaces} if surfaces else {}),
         "points": [[round(d, 1), round(lat, 6), round(lon, 6), round(e, 1)]
                    for (d, lat, lon), e in zip(samples, smoothed)],
     }

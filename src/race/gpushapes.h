@@ -40,7 +40,17 @@ public:
     /// One triangle, its normal from its winding (counter-clockwise seen from outside).
     void flatTriangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour);
 
+    /// A round spire on \a base, \a sides round, its underside closed.
+    void cone(const QVector3D &base, float radius, float height, const QColor &colour, int sides);
+    /// Drops the triangles nobody can see: those inside the balls, and those with no area.
+    void dropHidden();
+
 private:
+    struct Ball {
+        QVector3D centre, radii;
+        float innerShare;   // the largest sphere inside its facets, of its radius
+    };
+    QVector<Ball> m_balls;
     void add(const QVector3D &position, const QVector3D &normal, const QColor &colour);
 };
 
@@ -66,7 +76,7 @@ QVector<Vertex> landmark(const QString &kind, double heightM);
 QVector<Vertex> prop(int kind);
 
 /// How many tree kinds there are.
-constexpr int kTreeKinds = 12;
+constexpr int kTreeKinds = 14;
 
 } // namespace GpuShapes
 

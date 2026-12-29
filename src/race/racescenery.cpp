@@ -1,5 +1,7 @@
 #include "racescenery.h"
 
+#include "courseterrainmesh.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -11,6 +13,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QLineF>
+#include <QStringList>
 #include <QVarLengthArray>
 #include <QtEndian>
 
@@ -32,6 +35,8 @@ double landmarkClearM(const QString &kind)
         {QStringLiteral("windmill"), 14.0},    {QStringLiteral("memorial"), 3.0},  {QStringLiteral("lighthouse"), 14.0},
         {QStringLiteral("watchtower"), 12.0},  {QStringLiteral("villa"), 14.0},    {QStringLiteral("mountainchurch"), 13.0},
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
+        {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},
+        {QStringLiteral("flandersflags"), 4.0},
     };
     return kClearM.value(kind, 0.0);
 }
@@ -1186,16 +1191,35 @@ std::optional<double> Surroundings::sampledBench(const QHash<qint64, QVector<flo
         + heights.at(index + kSide + 1) * weights[3];
 }
 
+bool Surroundings::replacedByLandmark(const Building &building) const
+{
+    // Signs, flags and marquees stand beside houses, not in their place.
+    static const QStringList kBesideHouses{QStringLiteral("hairpin"), QStringLiteral("placesign"), QStringLiteral("flandersflags"),
+                                           QStringLiteral("racetent")};
+    return std::any_of(m_landmarks.cbegin(), m_landmarks.cend(), [&](const Landmark &mark) {
+        const double reachM = std::max(15.0, 0.5 * mark.heightM);
+        return building.heightM > 0.5 * mark.heightM && QLineF(building.centre, mark.position).length() < reachM
+            && !kBesideHouses.contains(mark.kind);
+    });
+}
+
 void Surroundings::hideSharedWalls()
 {
     constexpr double kCellM = 40.0;
-    constexpr double kOutsideM = 0.6;
-    constexpr double kTallEnoughM = 1.0;   // a neighbour this much lower still hides the wall
+    constexpr double kTouchM = 0.15;       // further apart there is a slit between the two, which must not show through
+    constexpr double kPartM = 0.5;
+    constexpr double kBehindM = 1.5;       // a wall runs on this far behind its neighbour, past any slit at its corner
+    constexpr double kTallEnoughM = 0.5;   // a neighbour this much lower still hides the wall
+    auto topOf = [](const Building &building) {
+        return building.baseM * CourseTerrainMesh::kElevationScale + building.heightM;
+    };
     auto cellOf = [](const QPointF &point) {
         return qMakePair(static_cast<int>(std::floor(point.x() / kCellM)), static_cast<int>(std::floor(point.y() / kCellM)));
     };
     QHash<QPair<int, int>, QVector<int>> cells;
     for (int index = 0; index < m_buildings.size(); ++index) {
+        if (replacedByLandmark(m_buildings.at(index)))
+            continue;   // not drawn, so it hides nothing
         QRectF box;
         for (const QPointF &corner : m_buildings.at(index).footprint)
             box = box.isNull() ? QRectF(corner, QSizeF(0.01, 0.01)) : box.united(QRectF(corner, QSizeF(0.01, 0.01)));
@@ -1232,41 +1256,70 @@ void Surroundings::hideSharedWalls()
     for (int index = 0; index < m_buildings.size(); ++index) {
         Building &building = m_buildings[index];
         const QVector<QPointF> &footprint = building.footprint;
-        building.hiddenWalls = QVector<bool>(footprint.size(), false);
+        building.openWalls = QVector<QPointF>(footprint.size(), QPointF(0.0, 1.0));
+        const double topM = topOf(building);
         for (qsizetype edge = 0; edge < footprint.size(); ++edge) {
             const QPointF a = footprint.at(edge);
             const QPointF b = footprint.at((edge + 1) % footprint.size());
             const double length = std::hypot(b.x() - a.x(), b.y() - a.y());
             if (length < 0.5)
                 continue;
-            const QPointF outward = QPointF(b.y() - a.y(), -(b.x() - a.x())) / length * kOutsideM;
-            int covered = 0;
-            int stacked = 0;
-            for (const double along : {0.2, 0.5, 0.8}) {
+            const QPointF outward = QPointF(b.y() - a.y(), -(b.x() - a.x())) / length * kTouchM;
+            enum class Hidden { No, Covered, Shared };
+            auto hiddenAt = [&](double along) {
                 const QPointF onWall = a + (b - a) * along;
                 const QPointF probe = onWall + outward;
                 const QVector<int> &near = cells.value(cellOf(probe));
-                for (const int other : near)
-                    if (other != index && m_buildings.at(other).heightM >= building.heightM - kTallEnoughM
-                        && inside(m_buildings.at(other).footprint, probe)) {
-                        ++covered;
-                        break;
-                    }
+                if (std::any_of(near.cbegin(), near.cend(), [&](int other) {
+                        return other != index && topOf(m_buildings.at(other)) >= topM - kTallEnoughM
+                            && inside(m_buildings.at(other).footprint, probe);
+                    }))
+                    return Hidden::Covered;
                 // The map's parts of one building often share walls: in the
                 // same plane they would flicker through each other, so the
                 // taller part's wall (the first one's, if as tall) is drawn.
-                for (const int other : cells.value(cellOf(onWall))) {
-                    const Building &part = m_buildings.at(other);
-                    if (other == index || part.heightM < building.heightM
-                        || (part.heightM == building.heightM && other > index))
-                        continue;
-                    if (onOutline(part.footprint, onWall)) {
-                        ++stacked;
-                        break;
-                    }
-                }
+                const QVector<int> &touching = cells.value(cellOf(onWall));
+                const bool shared = std::any_of(touching.cbegin(), touching.cend(), [&](int other) {
+                    if (other == index)
+                        return false;
+                    const double otherTopM = topOf(m_buildings.at(other));
+                    return (otherTopM > topM || (otherTopM == topM && other < index))
+                        && onOutline(m_buildings.at(other).footprint, onWall)
+                        && inside(m_buildings.at(other).footprint, onWall - outward);
+                });
+                return shared ? Hidden::Shared : Hidden::No;
+            };
+            // From each end in to the first spot that shows, corners included.
+            const int parts = std::max(3, static_cast<int>(std::ceil(length / kPartM)));
+            auto shareAt = [&](int spot) {
+                constexpr double kCornerM = 0.05;
+                if (spot == 0)
+                    return kCornerM / length;
+                return spot > parts ? 1.0 - kCornerM / length : (spot - 0.5) / parts;
+            };
+            int first = 0;
+            Hidden before = Hidden::No;
+            for (; first <= parts + 1; ++first) {
+                const Hidden here = hiddenAt(shareAt(first));
+                if (here == Hidden::No)
+                    break;
+                before = here;
             }
-            building.hiddenWalls[edge] = covered == 3 || stacked == 3;
+            if (first > parts + 1) {
+                building.openWalls[edge] = QPointF(0.0, 0.0);
+                continue;
+            }
+            int last = parts + 1;
+            Hidden after = Hidden::No;
+            for (; last > first; --last) {
+                const Hidden here = hiddenAt(shareAt(last));
+                if (here == Hidden::No)
+                    break;
+                after = here;
+            }
+            auto runsOnM = [](Hidden hidden) { return hidden == Hidden::Covered ? kBehindM : kPartM / 2.0; };
+            building.openWalls[edge] = QPointF(std::max(0.0, shareAt(first) - runsOnM(before) / length),
+                                               std::min(1.0, shareAt(last) + runsOnM(after) / length));
         }
     }
 }
@@ -1295,7 +1348,7 @@ void Surroundings::placeShopfronts(const QVector<QPointF> &road)
                         const QPointF a = footprint.at(wall);
                         const QPointF edge = footprint.at((wall + 1) % footprint.size()) - a;
                         const double length = std::hypot(edge.x(), edge.y());
-                        if (length < kFrontM + 0.5 || building.hiddenWalls.value(wall, false))
+                        if (length < kFrontM + 0.5 || building.wallHidden(wall))
                             continue;
                         const QPointF outward = QPointF(edge.y(), -edge.x()) / length;
                         const QPointF middle = a + edge / 2.0;
@@ -1496,6 +1549,8 @@ quint32 Surroundings::localRgb(Cover cover) const
         return m_townRgb;
     if (cover == Cover::Rock && m_rockRgb != 0)
         return m_rockRgb;
+    if (cover == Cover::Farmland && m_houseStyle == QLatin1String("flemish"))
+        return 0x98ae58;   // spring, when the race is run: young corn and grass
     return coverRgb(cover);
 }
 
@@ -1523,10 +1578,11 @@ void Surroundings::bakeColours()
 {
     // A village's houses stand among gardens and grass, a city's on paving.
     const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
-        || m_houseStyle == QLatin1String("riviera");
+        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish");
     // Montreal's plexes and campuses round the mountain stand on lawns.
     const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x84a25a
         : m_houseStyle == QLatin1String("montreal")               ? 0x6f9c50
+        : m_houseStyle == QLatin1String("flemish")                ? 0x86a458
         : village                                                 ? 0xa4aa6a
                                                                   : coverRgb(Cover::Town);
     m_townRgb = townRgb;

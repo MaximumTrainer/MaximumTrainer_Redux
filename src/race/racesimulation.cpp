@@ -387,6 +387,12 @@ void RaceSimulation::updateDrafting()
     }
 }
 
+double RaceSimulation::rollingResistanceOf(const Rider &rider) const
+{
+    const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > m_finishLineM;
+    return (onRoadOn ? *m_roadOn : m_course).rollingResistanceAt(std::max(0.0, rider.distanceM));
+}
+
 double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
                                   bool *strongEnough) const
 {
@@ -396,10 +402,11 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     if (m_course.onWater())   // in lanes: nobody's boat holds up another's
         return RowingPhysics::stepSpeed(me.speedMps, watts, me.massKg, dtSec);
     const double smoothedW = m_smoothedPowerW.at(riderIndex);
+    const double crr = rollingResistanceOf(me);
     const double plain = RacePhysics::stepSpeed(me.speedMps, watts, me.massKg, me.cda, grade,
-                                                me.draftReduction, dtSec);
+                                                me.draftReduction, dtSec, crr);
     const double coasting = std::min(plain, RacePhysics::stepSpeed(me.speedMps, 0.0, me.massKg, me.cda, grade,
-                                                                   me.draftReduction, dtSec));
+                                                                   me.draftReduction, dtSec, crr));
     // Only riders in your line are in your way; one beside the line you ride past.
     // Bots ride through you, as you through them: you shelter them, never hold them.
     QVector<int> wheelsAhead;
@@ -415,7 +422,7 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
         return roadGapM(me, m_riders.at(left)) < roadGapM(me, m_riders.at(right));
     });
     const auto wattsAtSpeedOf = [&](const Rider &rider, double draft) {
-        return RacePhysics::steadyPower(rider.speedMps, me.massKg, me.cda, grade, draft);
+        return RacePhysics::steadyPower(rider.speedMps, me.massKg, me.cda, grade, draft, crr);
     };
     // On that wheel you are sheltered by everyone ahead of it in the line too.
     const auto wattsOnWheelOf = [&](const Rider &rider) {
@@ -447,7 +454,7 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
     // Strong enough to ride at the front at this speed, for a few seconds (not
     // just while the wheel eases for a moment): pull out and pass. You, far
     // stronger than that, go at once.
-    const double aloneW = RacePhysics::steadyPower(m_smoothedSpeedMps.at(chosen), me.massKg, me.cda, grade, 0.0);
+    const double aloneW = RacePhysics::steadyPower(m_smoothedSpeedMps.at(chosen), me.massKg, me.cda, grade, 0.0, crr);
     const double enoughW = me.isYou ? std::max(kYouEnoughToPass * aloneW, aloneW + kYouPassMarginW)
                                     : kEnoughToPass * aloneW;
     *strongEnough = smoothedW > enoughW;
@@ -687,6 +694,7 @@ void RaceSimulation::step(double dtSec)
         const bool pastLine = rider.finishTimeSec.has_value();
         const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > total;
         const double grade = onRoadOn ? m_roadOn->gradeAt(rider.distanceM) : m_course.gradeAt(std::max(0.0, rider.distanceM));
+        const double crr = rollingResistanceOf(rider);
         const bool rival = rider.isRival;
         double watts = rider.isYou ? m_yourPowerW
             : rider.isRemote       ? m_remote.value(index).watts
@@ -726,13 +734,13 @@ void RaceSimulation::step(double dtSec)
             nextSpeed = 0.0;
         const double pushedW = m_course.onWater()
             ? RowingPhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, dtSec)
-            : RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade, rider.draftReduction, dtSec);
+            : RacePhysics::powerForStep(rider.speedMps, nextSpeed, rider.massKg, rider.cda, grade, rider.draftReduction, dtSec, crr);
         rider.powerW = rider.isYou || rider.isRemote ? watts : std::min(watts, pushedW);
         rider.speedMps = nextSpeed;
         m_smoothedSpeedMps[index] += (nextSpeed - m_smoothedSpeedMps.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
         rider.powerSaving = m_course.onWater() ? 0.0
                                                : RacePhysics::powerSaving(rider.speedMps, rider.massKg, rider.cda,
-                                                                          grade, rider.draftReduction);
+                                                                          grade, rider.draftReduction, crr);
         const double before = rider.distanceM;
         rider.distanceM += rider.speedMps * dtSec;
         if (rider.isRemote) {

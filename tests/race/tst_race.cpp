@@ -284,6 +284,8 @@ private slots:
     void rowing_paceMatchesAConcept2Monitor();
     void rowing_basinIsFlatWaterWideEnoughForTheLanes();
     void climbSplits_cutsAKilometreAtATime();
+    void surface_cobblesAreSlowerOnEveryLap();
+    void surface_followsTheRoadUpAndBack();
     void climbSplits_timesEachKilometreAgainstYourBest();
     void surroundings_waterLiesLevelOnEveryCourse_data();
     void surroundings_waterLiesLevelOnEveryCourse();
@@ -302,6 +304,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("mont-ventoux") << "mont-ventoux" << false << 20.5 << 22.5;
     QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
     QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
+    QTest::newRow("flanders") << "flanders" << true << 10.5 << 11.5;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -464,7 +467,9 @@ void TstRace::climbs_aLongSteadyClimbIsMarkedFootToTop()
                              Real{"mont-ventoux", 0, 20.5, 22.0, 0.07, 0.08},
                              Real{"mont-royal", 0, 1.6, 2.0, 0.065, 0.085},
                              Real{"mont-royal", 1, 0.6, 1.0, 0.04, 0.07},
-                             Real{"mont-royal", 2, 0.4, 0.8, 0.045, 0.08}}) {
+                             Real{"mont-royal", 2, 0.4, 0.8, 0.045, 0.08},
+                             Real{"flanders", 0, 1.8, 2.4, 0.035, 0.05},
+                             Real{"flanders", 1, 0.34, 0.4, 0.12, 0.14}}) {
         const RaceCourse other = loadCourse(QString::fromLatin1(real.course));
         QVERIFY(real.index < other.climbs().size());
         const RaceCourse::NamedClimb &climb = other.climbs().at(real.index);
@@ -1707,6 +1712,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("mont-ventoux") << "mont-ventoux" << 300;
     QTest::newRow("mont-royal") << "mont-royal" << 500;
     QTest::newRow("milan-sanremo") << "milan-sanremo" << 300;
+    QTest::newRow("flanders") << "flanders" << 300;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -1730,7 +1736,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround()
 // between a hairpin's legs, where it stays down at the lower one).
 void TstRace::surroundings_roadSitsOnTheGround()
 {
-    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal")}) {
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -1755,7 +1761,7 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
     // anywhere across it: on the switchbacks a cut slope's triangles did.
     constexpr double kHalfWidthM = 3.5;
     for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("milan-sanremo"),
-                             QStringLiteral("longchamp"), QStringLiteral("central-park")}) {
+                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -1939,7 +1945,7 @@ void TstRace::surroundings_aLakeKeepsItsWater()
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()
 {
     QTest::addColumn<QString>("courseId");
-    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2146,7 +2152,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2279,7 +2285,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2428,6 +2434,61 @@ void TstRace::mixedWeights_holdingAWheelCostsWhatThePhysicsSays()
     const QString context = QStringLiteral("needs %1 W").arg(neededW, 0, 'f', 0);
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 1.1 * neededW, botKg, kBotWattsPerKg) == 10, qPrintable(context));
     QVERIFY2(seedsHoldingTheWheel(grade, yourKg, 0.9 * neededW, botKg, kBotWattsPerKg) == 0, qPrintable(context));
+}
+
+namespace {
+// Two straight flat kilometres.
+RaceCourse flatRoad(const QByteArray &surfaces)
+{
+    QByteArray points;
+    for (int metre = 0; metre <= 2000; metre += 20)
+        points += (metre ? "," : "") + QByteArray("[") + QByteArray::number(metre) + ",50.8,"
+            + QByteArray::number(3.5 + metre / 70000.0, 'f', 6) + ",20]";
+    const auto course = RaceCourse::fromJson("{\"id\":\"flat\",\"name\":\"Flat\",\"place\":\"-\",\"attribution\":\"-\",\"loop\":false,\"laps\":1,\"surfaces\":" + surfaces
+                                             + ",\"points\":[" + points + "]}");
+    if (!course)
+        qFatal("the test road doesn't load");
+    return *course;
+}
+}
+
+// Same watts, slower on the stones, by what the physics says; the next lap's
+// stones are the same ones.
+void TstRace::surface_cobblesAreSlowerOnEveryLap()
+{
+    const RaceCourse flanders = loadCourse(QStringLiteral("flanders"));
+    QCOMPARE(flanders.surfaces().size(), 2);
+    for (const RaceCourse::SurfaceStretch &stretch : flanders.surfaces()) {
+        const double middleM = (stretch.fromM + stretch.toM) / 2.0;
+        for (const double atM : {middleM, middleM + flanders.lapDistanceM()}) {
+            QVERIFY(flanders.surfaceAt(atM) == RaceCourse::Surface::Cobbles);
+            QCOMPARE(flanders.rollingResistanceAt(atM), RacePhysics::kCobblesCrr);
+        }
+        QVERIFY(flanders.surfaceAt(stretch.toM + 5.0) == RaceCourse::Surface::Asphalt);
+    }
+    QVERIFY(loadCourse(QStringLiteral("alpe-dhuez")).surfaces().isEmpty());
+
+    auto speedAfterAMinute = [](const RaceCourse &course) {
+        RaceSimulation race(course, QStringLiteral("You"), 75.0, kBikeKg, 0.32);
+        race.setYourPower(200.0);
+        for (int step = 0; step < 60 * 20; ++step)
+            race.step(0.05);
+        return race.you().speedMps;
+    };
+    const double asphaltMps = speedAfterAMinute(flatRoad("[]"));
+    const double cobblesMps = speedAfterAMinute(flatRoad(R"([{"type":"cobbles","fromM":0,"toM":2000}])"));
+    QVERIFY2(cobblesMps < asphaltMps - 0.3 && cobblesMps > asphaltMps - 1.5,
+             qPrintable(QStringLiteral("%1 and %2 m/s").arg(cobblesMps).arg(asphaltMps)));
+}
+
+void TstRace::surface_followsTheRoadUpAndBack()
+{
+    const RaceCourse upAndBack = flatRoad(R"([{"type":"cobbles","fromM":200,"toM":600}])").endless(8000.0);
+    const double lengthM = 2000.0;
+    for (const double atM : {400.0, 2.0 * lengthM - 400.0})
+        QVERIFY2(upAndBack.surfaceAt(atM) == RaceCourse::Surface::Cobbles, qPrintable(QString::number(atM)));
+    for (const double atM : {100.0, 1000.0, 2.0 * lengthM - 1000.0, 2.0 * lengthM - 100.0})
+        QVERIFY2(upAndBack.surfaceAt(atM) == RaceCourse::Surface::Asphalt, qPrintable(QString::number(atM)));
 }
 
 void TstRace::cda_followsWeight()

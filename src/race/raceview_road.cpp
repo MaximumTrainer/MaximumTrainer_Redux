@@ -40,6 +40,7 @@
 namespace {
 
 using RaceColours::kDraft;
+using RaceColours::kCobbles;
 using RaceColours::kRoad;
 using RaceColours::kSprint;
 using RaceColours::kYou;
@@ -265,7 +266,7 @@ using RaceScenery::Cover;
 // What the local houses add to their walls: shutters on the Riviera and in
 // Provence, iron balconies in Paris, wooden ones in the Alps, a cornice in
 // New York, stacked balconies on Montreal's plexes.
-enum class HouseStyle { Plain, Riviera, Provence, Alpine, Paris, NewYork, Montreal };
+enum class HouseStyle { Plain, Riviera, Provence, Alpine, Paris, NewYork, Montreal, Flemish };
 
 // A wall's colour: the map's, nudged towards one of the town's painted
 // house colours, each house its own, so a street is never one beige.
@@ -285,6 +286,8 @@ HouseStyle houseStyleNamed(const QString &name)
         return HouseStyle::NewYork;
     if (name == QLatin1String("montreal"))
         return HouseStyle::Montreal;
+    if (name == QLatin1String("flemish"))
+        return HouseStyle::Flemish;
     return HouseStyle::Plain;
 }
 
@@ -315,6 +318,7 @@ QColor paintedWall(const RaceScenery::Surroundings::Building &building, HouseSty
         break;
     case HouseStyle::NewYork:
     case HouseStyle::Montreal:
+    case HouseStyle::Flemish:
         break;
     }
     const QColor target = QColor::fromRgb(paint);
@@ -469,7 +473,7 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -499,6 +503,8 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
         return TreePicture::Plane;
     if (style == HouseStyle::Alpine && town && roll < 0.4)
         return TreePicture::Lime;
+    if (style == HouseStyle::Flemish && !town)
+        return roll < 0.22 ? TreePicture::Poplar : roll < 0.34 ? TreePicture::Willow : broadleaf;
     constexpr double kBirchShare = 0.25;
     return roll > 1.0 - kBirchShare ? TreePicture::Birch : broadleaf;
 }
@@ -553,6 +559,8 @@ double treeHeightShare(TreePicture picture)
     case TreePicture::Olive: return 0.6;
     case TreePicture::Cypress: return 1.25;
     case TreePicture::StonePine: return 1.15;
+    case TreePicture::Willow: return 0.55;
+    case TreePicture::Poplar: return 1.6;
     default: return 1.0;
     }
 }
@@ -2307,6 +2315,7 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         road.append(project(10.0 * static_cast<double>(sample)));
     m_landmarkRoadAhead.clear();
     m_landmarkRoadAt.clear();
+    m_landmarkRoomM.clear();
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
         qsizetype nearest = 0;
         double nearestM = std::numeric_limits<double>::max();
@@ -2323,6 +2332,16 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double length = std::hypot(ahead.x(), ahead.y());
         m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
         m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
+        // A place's name sign fits between the road's edge and the houses beside it.
+        double roomM = 0.0;
+        if (mark.kind == QLatin1String("placesign")) {
+            const QPointF right = QPointF(m_landmarkRoadAhead.constLast().y(), -m_landmarkRoadAhead.constLast().x());
+            constexpr double kWidestSignM = 8.0;
+            constexpr double kOffTheWallM = 0.2;
+            while (roomM < kWidestSignM && !land->nearBuilding(road.at(nearest) + right * (kRoadHalfWidthM + roomM), kOffTheWallM))
+                roomM += 0.1;
+        }
+        m_landmarkRoomM.append(roomM);
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
@@ -2387,24 +2406,10 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
     const bool shuttered = style == HouseStyle::Riviera || style == HouseStyle::Provence;
     const double houseBelowM = shuttered ? 22.0 : 13.0;
     constexpr double kFloorM = 3.4;
-    // A landmark is a model of its own: the map's building parts that make
-    // it up (the Eiffel Tower is two dozen 330 m blocks) are left out.
-    auto partOfALandmark = [&](const RaceScenery::Surroundings::Building &building) {
-        QPointF middle;
-        for (const QPointF &corner : building.footprint)
-            middle += corner;
-        middle /= static_cast<double>(building.footprint.size());
-        return std::any_of(land->landmarks().cbegin(), land->landmarks().cend(), [&](const auto &mark) {
-            if (mark.kind == QLatin1String("hairpin") || mark.kind == QLatin1String("placesign"))
-                return false;
-            const double reachM = std::max(15.0, 0.5 * mark.heightM);
-            return building.heightM > 0.5 * mark.heightM && QLineF(middle, mark.position).length() < reachM;
-        });
-    };
     for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
         const QVector<QPointF> &footprint = building.footprint;
         const qsizetype count = footprint.size();
-        if (count < 3 || partOfALandmark(building))
+        if (count < 3 || land->replacedByLandmark(building))
             continue;
         const double heightM = building.heightM;
         const double wallHeightM = heightM + 1.0;
@@ -2421,16 +2426,18 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         const quint32 shutterRgba = shuttered ? packColour(shutter) : 0u;
         // The cornice slot also says (plus 2) that a shop takes this stretch's ground floor.
         bool shopBelow = false;
+        // Flanders builds in brick, but for the whitewashed houses.
+        const bool brick = style == HouseStyle::Flemish && wall.lightnessF() < 0.72F;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
                           int wallFloors, double roofSlopeM, quint32 normalRgba) {
-            const float cornice = (rowHouse ? 1.0f : 0.0f) + (shopBelow ? 2.0f : 0.0f);
+            const float cornice = (rowHouse ? 1.0f : 0.0f) + (shopBelow ? 2.0f : 0.0f) + (brick ? 4.0f : 0.0f);
             m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
                                    rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
                                    static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(roofSlopeM),
                                    cornice, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
         };
         for (qsizetype index = 0; index < count; ++index) {
-            if (building.hiddenWalls.value(index, false))
+            if (building.wallHidden(index))
                 continue;
             const QPointF &from = footprint.at(index);
             const QPointF &to = footprint.at((index + 1) % count);
@@ -2441,11 +2448,20 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const QVector3D wallNormal(static_cast<float>(edge.y() / wallM), 0.0f, static_cast<float>(edge.x() / wallM));
             // Lit in the shader, by the sun of the moment.
             const quint32 rgba = packColour(wall);
-            const quint32 normalRgba = packNormal(wallNormal);
+            quint32 normalRgba = packNormal(wallNormal);
             // Towers get a band of glass along each floor; houses separate windows.
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = across;
+            if (across >= 1) {
+                // The step of the front door, in the shader's window doorCell, goes on the ground there.
+                const float doorShare = static_cast<float>(wallM) * 0.1137f + static_cast<float>(wallHeightM) * 0.0731f;
+                const double doorU = (std::floor((doorShare - std::floor(doorShare)) * static_cast<float>(across)) + 0.5) / across;
+                const QPointF doorstep = from + edge * doorU + QPointF(edge.y(), -edge.x()) * (0.4 / wallM);
+                const double stepUpM = (land->heightAt(doorstep) - building.baseM) * kElevationScale + 1.0;
+                const auto step = static_cast<quint32>(std::lround(std::clamp((stepUpM + 3.0) / 12.0, 0.0, 1.0) * 255.0));
+                normalRgba = (normalRgba & 0x00ffffffu) | (step << 24);
+            }
             // A shopfront takes the place of the ground floor's windows and
             // front door over the whole window cells it covers: the wall is
             // drawn in stretches, those cells marked, the rest as it was.
@@ -2473,7 +2489,12 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             }
             if (doneM < wallM)
                 stretches.emplace_back(doneM, wallM, false);
-            for (const auto &[startM, endM, shop] : stretches) {
+            const QPointF open = building.openWalls.value(index, QPointF(0.0, 1.0)) * wallM;
+            for (const auto &[stretchFromM, stretchToM, shop] : stretches) {
+                const double startM = std::max(stretchFromM, open.x());
+                const double endM = std::min(stretchToM, open.y());
+                if (startM >= endM)
+                    continue;
                 shopBelow = shop;
                 const QPointF start = from + edge * (startM / wallM);
                 const QPointF end = from + edge * (endM / wallM);
@@ -2944,6 +2965,39 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>(picture)});
             }
         }
+    // Flanders' fields: rows of pollard willows along the ditch by the road,
+    // and of poplars a field's width back.
+    if (houseStyle == HouseStyle::Flemish) {
+        constexpr double kRowM = 90.0;
+        for (qint64 row = 0; row < static_cast<qint64>(toDistance / kRowM); ++row)
+            for (const int side : {-1, 1}) {
+                const qint64 rowKey = row * 2 + (side > 0 ? 1 : 0);
+                const double roll = scatter(rowKey, 141);
+                const bool willows = roll < 0.3;
+                if (!willows && roll > 0.5)
+                    continue;
+                const double outM = willows ? 4.2 : 38.0 + 30.0 * scatter(rowKey, 142);
+                const double apartM = willows ? 9.0 : 11.0;
+                for (int place = 0; place < static_cast<int>(kRowM / apartM); ++place) {
+                    const qint64 key = rowKey * 16 + place;
+                    const double distance = (static_cast<double>(row) * kRowM) + (place + 0.3 * scatter(key, 143)) * apartM;
+                    const QPointF treeMap = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    const Cover around = land->coverAt(treeMap);
+                    if ((around != Cover::Farmland && around != Cover::Meadow) || land->nearBuilding(treeMap, 5.0) || nearSign(treeMap)
+                        || !clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 2.8))
+                        continue;
+                    const double heightM = willows ? 4.2 + 1.2 * scatter(key, 144) : 15.0 + 5.0 * scatter(key, 144);
+                    const double crownRadiusM = (willows ? 0.3 : 0.13) * heightM;
+                    if (crowded(treeMap, crownRadiusM))
+                        continue;
+                    standing(treeMap, crownRadiusM);
+                    m_gpuTrees.append({static_cast<float>(treeMap.x()), static_cast<float>(treeMap.y()),
+                                       static_cast<float>(outM < kRealVergeWidthM - kRoadHalfWidthM ? drawnBeside(distance, side, outM) : land->heightAt(treeMap)),
+                                       static_cast<float>(heightM),
+                                       static_cast<float>(willows ? TreePicture::Willow : TreePicture::Poplar)});
+                }
+            }
+    }
     // The woods back from the road: forests and parks filled as densely as
     // the real ones (Central Park has some 18,000 trees), thinning out to
     // the ground's painted canopy far off.
@@ -4259,6 +4313,14 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             sum += course.gradeAt(distanceM + offsetM);
         return sum / 5.0;
     };
+    QVector<double> surfaceChanges;   // race distances in view, in order
+    if (!stations.isEmpty() && !course.surfaces().isEmpty()) {
+        const double lapM = course.lapDistanceM();
+        const auto lapAt = [&](double distanceM) { return course.isLoop() ? std::max(0, static_cast<int>(distanceM / lapM)) : 0; };
+        for (int lap = lapAt(stations.constFirst().distance); lap <= lapAt(stations.constLast().distance); ++lap)
+            for (const RaceCourse::SurfaceStretch &stretch : course.surfaces())
+                surfaceChanges << lap * lapM + stretch.fromM << lap * lapM + stretch.toM;
+    }
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const Station &near = stations.at(index - 1);
         const Station &far = stations.at(index);
@@ -4286,17 +4348,42 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - kEdgeLineM), 0.05,
                      fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
         }
-        QColor asphalt = fade(kRoad, kHaze, haze * 0.6);
-        asphalt.setAlpha(254);   // grain in the shader
+        const double sliceM = far.distance - near.distance;
+        auto between = [&](double distance) {
+            const double share = sliceM > 0.0 ? std::clamp((distance - near.distance) / sliceM, 0.0, 1.0) : 0.0;
+            return Station{distance, near.ground + (far.ground - near.ground) * share,
+                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share,
+                           near.reachLeftM + (far.reachLeftM - near.reachLeftM) * share,
+                           near.reachRightM + (far.reachRightM - near.reachRightM) * share};
+        };
+        auto cobbled = [&](double distance) {
+            return course.surfaceAt(std::max(0.0, distance)) == RaceCourse::Surface::Cobbles;
+        };
+        auto roadColour = [&](double distance) {
+            QColor colour = fade(cobbled(distance) ? kCobbles : kRoad, kHaze, haze * 0.6);
+            colour.setAlpha(cobbled(distance) ? 252 : 254);   // stones or grain in the shader
+            return colour;
+        };
         // In strips: round a bend on a climb a slice twists, and across the
         // whole road one quad's diagonal stood centimetres off it, through
         // the edge lines in teeth and over the riders' wheels. Under each
         // edge line a strip laid as the line is, so the two never cross.
         constexpr std::array<double, 7> kStripsM{-kRoadHalfWidthM + kEdgeLineM, -2.2, -1.1, 0.0, 1.1, 2.2, kRoadHalfWidthM - kEdgeLineM};
-        quad(near, far, -kRoadHalfWidthM, -(kRoadHalfWidthM - kEdgeLineM), 0.04, asphalt);
-        for (std::size_t strip = 0; strip + 1 < kStripsM.size(); ++strip)
-            quad(near, far, kStripsM.at(strip), kStripsM.at(strip + 1), 0.04, asphalt);
-        quad(near, far, kRoadHalfWidthM, kRoadHalfWidthM - kEdgeLineM, 0.04, asphalt);
+        auto lay = [&](const Station &from, const Station &to) {
+            const QColor colour = roadColour((from.distance + to.distance) / 2.0);
+            quad(from, to, -kRoadHalfWidthM, -(kRoadHalfWidthM - kEdgeLineM), 0.04, colour);
+            for (std::size_t strip = 0; strip + 1 < kStripsM.size(); ++strip)
+                quad(from, to, kStripsM.at(strip), kStripsM.at(strip + 1), 0.04, colour);
+            quad(from, to, kRoadHalfWidthM, kRoadHalfWidthM - kEdgeLineM, 0.04, colour);
+        };
+        // Cut where the surface changes, so the cobbles start at the same spot every frame.
+        double laidTo = near.distance;
+        for (const double change : std::as_const(surfaceChanges))
+            if (change > laidTo + 1e-6 && change < far.distance - 1e-6) {
+                lay(between(laidTo), between(change));
+                laidTo = change;
+            }
+        lay(laidTo > near.distance ? between(laidTo) : near, far);
         // Where a corner is too sharp for the road's inside edge (held in
         // short so it does not fold), the corner's inside is paved: a disc
         // of the road's width round the line, sloping with it, a little
@@ -4304,7 +4391,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         if (std::min(far.reachLeftM, far.reachRightM) < kRoadHalfWidthM && far.distance > near.distance) {
             const double rise = (far.height - near.height) / (far.distance - near.distance);
             const QPointF forward(-far.right.y(), far.right.x());
-            const quint32 rgba = packColour(asphalt);
+            const quint32 rgba = packColour(roadColour(far.distance));
             constexpr int kRim = 20;
             constexpr double kUnderM = -0.06;
             auto rimAt = [&](int step) {
@@ -4324,16 +4411,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         // Centre dashes, 6 m on, 6 m off, cut where they start and end so
         // they slide past smoothly rather than a slice at a time.
         constexpr double kDashM = 6.0;
-        const double sliceM = far.distance - near.distance;
         if (sliceM <= 0.0)
             continue;
-        auto between = [&](double distance) {
-            const double share = std::clamp((distance - near.distance) / sliceM, 0.0, 1.0);
-            return Station{distance, near.ground + (far.ground - near.ground) * share,
-                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share,
-                           near.reachLeftM + (far.reachLeftM - near.reachLeftM) * share,
-                           near.reachRightM + (far.reachRightM - near.reachRightM) * share};
-        };
         // The slice cut where fixed \a stepM stretches of the road begin, so
         // things that start and stop along it (pavements, barriers) do so at
         // the same spot every frame, not at whichever slice edge is nearest.
@@ -4373,6 +4452,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const double dashStart = static_cast<double>(dashIndex) * 2 * kDashM;
             double from = std::max(near.distance, dashStart);
             const double to = std::min(far.distance, dashStart + kDashM);
+            if (cobbled((from + to) / 2.0))   // nobody paints a line on cobbles
+                continue;
             // The line stops where a word is painted across it, so its letters read.
             for (const auto &[gapFrom, gapTo] : std::as_const(centreGaps)) {
                 if (gapTo <= from || gapFrom >= to)
@@ -4648,7 +4729,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double roadAt = m_landmarkRoadAt.at(markIndex);
             const QPointF roadPoint = project(roadAt);
             const QPointF roadRight(ahead.y(), -ahead.x());
-            const double side = QPointF::dotProduct(landmark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
+            const double side = landmark.kind != QLatin1String("placesign")
+                && QPointF::dotProduct(landmark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
             const QPointF roadside = roadPoint + roadRight * (side * (kRoadHalfWidthM + 1.0));
             const QPointF offsetFromEye = roadside - eyeMap;
             const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
@@ -4704,10 +4786,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                    signFont, true, Qt::black);
                 };
             }
-            // A long name's panel stands out from the road, never over it.
+            // A long name's panel stands out from the road, never over it; where
+            // a house is close it moves in to the road's edge, smaller if it must.
             constexpr double kClearOfEdgeM = 0.6;
+            double standOutM = std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0);
+            if (!hairpin) {
+                constexpr double kSmallestShare = 0.6;
+                const double roomM = m_landmarkRoomM.at(markIndex);
+                const double share = std::clamp(roomM / widthM, kSmallestShare, 1.0);
+                widthM *= share;
+                heightM *= share;
+                standOutM = std::min(standOutM, std::max(roomM, widthM) - widthM / 2.0 - 1.0);
+            }
             foot += QVector3D(static_cast<float>(roadRight.x()), 0.0f, static_cast<float>(-roadRight.y()))
-                * static_cast<float>(side * std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0));
+                * static_cast<float>(side * standOutM);
             RiderMesh posts(m_gpuRiders, 1.0);
             const QColor steel(0x9a, 0x9a, 0x9a);
             const std::array<double, 2> postsAt = hairpin ? std::array<double, 2>{0.0, 0.0} : std::array<double, 2>{-0.35, 0.35};
@@ -5423,6 +5515,14 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                            before.x() * after.x() + before.y() * after.y());
         const double curvature = (oncoming ? -turnLeft : turnLeft) / 12.0;   // 1/m, positive turning left
         double leanRight = -std::clamp(std::atan(rider.speedMps * rider.speedMps * curvature / 9.81), -0.6, 0.6);
+        // Cobbles rattle bike and rider, harder the faster they go.
+        double rattleM = 0.0;
+        if (course.surfaceAt(distance) == RaceCourse::Surface::Cobbles && !rider.finishTimeSec) {
+            const double shake = std::clamp(rider.speedMps / 8.0, 0.0, 1.0);
+            const double beat = raceSec * 2.0 * M_PI + index * 1.3;
+            rattleM = shake * 0.006 * (1.0 + 0.6 * std::sin(beat * 9.0) + 0.4 * std::sin(beat * 13.7));
+            leanRight += shake * 0.009 * (std::sin(beat * 7.3) + 0.5 * std::sin(beat * 11.1));
+        }
         const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(leanRight))
                               + right * static_cast<float>(std::sin(leanRight))).normalized();
         const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
@@ -5439,7 +5539,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
         const bool tagged = !rider.isYou && aheadM > 0.0 && aheadM <= kNameRangeM;
         RiderBuild build;
-        build.ground = ground;
+        build.ground = ground + QVector3D(0, static_cast<float>(rattleM), 0);
         build.forward = forward;
         build.right = right;
         build.up = up;

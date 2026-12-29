@@ -58,7 +58,10 @@ public:
         quint32 wallRgb = 0xd8d0c0;
         quint32 roofRgb = 0x606064;
         bool pitched = false;          // a sloping roof rather than a flat one
-        QVector<bool> hiddenWalls;     // per footprint edge: against a neighbour as tall, never seen
+        /// Per footprint edge: the stretch of wall not up against a neighbour
+        /// as tall, as shares of its length (x from, y to; the same: none).
+        QVector<QPointF> openWalls;
+        bool wallHidden(qsizetype edge) const { return edge < openWalls.size() && openWalls.at(edge).x() >= openWalls.at(edge).y(); }
         /// A shop, cafe or hotel on the ground floor: an awning and an icon.
         struct Shopfront {
             int wall = 0;              // footprint edge
@@ -200,6 +203,9 @@ public:
     const QString &houseStyle() const { return m_houseStyle; }
     /// Whether a point is inside a building or within \a marginM of its walls.
     bool nearBuilding(const QPointF &mapMetres, double marginM) const;
+    /// Whether a landmark's own model stands in this building's place (the
+    /// Eiffel Tower is two dozen 330 m blocks on the map): it is not drawn.
+    bool replacedByLandmark(const Building &building) const;
     bool nearMappedTree(const QPointF &mapMetres, double radiusM) const;
     /// How many mapped trees stand within \a radiusM, counting up to \a enough.
     int mappedTreesNear(const QPointF &mapMetres, double radiusM, int enough) const;

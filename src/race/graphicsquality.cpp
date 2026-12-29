@@ -10,9 +10,9 @@ Budget budget(Level level)
     case Level::High:
         return {};
     case Level::Medium:
-        return {0.75, 2, 1024, 1, true, 2, 130.0f, 450.0f, 3000.0f, 400.0f};
+        return {0.75, 2, 1024, 1, true, 2, 130.0f, 340.0f, 3000.0f, 400.0f};
     case Level::Low:
-        return {0.55, 2, 1024, 0, false, 3, 95.0f, 300.0f, 2000.0f, 250.0f};
+        return {0.55, 2, 1024, 0, false, 3, 95.0f, 240.0f, 2000.0f, 250.0f};
     }
     return {};
 }

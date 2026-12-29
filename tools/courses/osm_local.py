@@ -290,3 +290,53 @@ def road_route(cache_dir, regions, waypoints):
     for start, goal in zip(snapped, snapped[1:]):
         route += shortest(start, goal)[1:]
     return [where[node] for node in route]
+
+
+COBBLES = {"sett", "cobblestone", "unhewn_cobblestone"}
+
+
+def cobbled_stretches(cache_dir, regions, samples, shortest_m=60.0):
+    """Where the route runs on cobbles, as the map tags its roads: a list of
+    {"type", "fromM", "toM"}. \\a samples: (metres, lat, lon) along it.
+    Each sample takes the surface of the nearest road running its way."""
+    import osmium
+
+    lats, lons = [s[1] for s in samples], [s[2] for s in samples]
+    scale = M_PER_DEG_LON_EQ * math.cos(math.radians(lats[0]))
+    pad = 0.001
+    segments = []   # ax, ay, bx, by, cobbled
+    for region in regions:
+        processor = osmium.FileProcessor(str(region_file(cache_dir, region)),
+                                         osmium.osm.NODE | osmium.osm.WAY).with_locations()
+        for way in processor:
+            if not way.is_way() or way.tags.get("highway") not in ROUTE_ROADS:
+                continue
+            nodes = [(n.location.lat, n.location.lon) for n in way.nodes if n.location.valid()]
+            if not any(min(lats) - pad <= lat <= max(lats) + pad and min(lons) - pad <= lon <= max(lons) + pad for lat, lon in nodes):
+                continue
+            cobbled = way.tags.get("surface") in COBBLES
+            for (a_lat, a_lon), (b_lat, b_lon) in zip(nodes, nodes[1:]):
+                segments.append((a_lon * scale, a_lat * M_PER_DEG_LAT, b_lon * scale, b_lat * M_PER_DEG_LAT, cobbled))
+    table = np.asarray(segments, dtype=float)
+    start, way = table[:, :2], table[:, 2:4] - table[:, :2]
+    length = np.maximum(np.hypot(way[:, 0], way[:, 1]), 1e-6)
+    flags = []
+    for index, (_, lat, lon) in enumerate(samples):
+        here = np.asarray([lon * scale, lat * M_PER_DEG_LAT])
+        before, after = samples[max(0, index - 1)], samples[min(len(samples) - 1, index + 1)]
+        along = np.asarray([(after[2] - before[2]) * scale, (after[1] - before[1]) * M_PER_DEG_LAT])
+        along = along / max(1e-6, float(np.hypot(*along)))
+        t = np.clip(((here - start) * way).sum(axis=1) / length ** 2, 0.0, 1.0)
+        away = np.hypot(*(start + way * t[:, None] - here).T)
+        # A road crossing the route is near it too: weigh the direction in.
+        away = away + 8.0 * (1.0 - np.abs((way @ along) / length))
+        flags.append(bool(table[int(np.argmin(away)), 4]))
+    stretches = []
+    for (distance, _, _), cobbled in zip(samples, flags):
+        if not cobbled:
+            continue
+        if stretches and distance - stretches[-1]["toM"] <= shortest_m:
+            stretches[-1]["toM"] = round(distance + 10.0, 1)
+        else:
+            stretches.append({"type": "cobbles", "fromM": round(max(0.0, distance - 10.0), 1), "toM": round(distance + 10.0, 1)})
+    return [s for s in stretches if s["toM"] - s["fromM"] >= shortest_m]

@@ -2171,7 +2171,8 @@ void RaceView::paintProfile(QPainter &painter, const QRectF &area) const
     const double grade = shownGrade(yourDistance);
     QFont tagFont = font();
     tagFont.setBold(true);
-    const QString tagText = tr("Grade %1 %").arg(grade * 100.0, 0, 'f', 1);
+    const QString tagText = (course.surfaceAt(yourDistance) == RaceCourse::Surface::Cobbles ? tr("Cobbles %1 %") : tr("Grade %1 %"))
+                                .arg(grade * 100.0, 0, 'f', 1);
     const QSizeF tagSize(QFontMetricsF(tagFont).horizontalAdvance(tagText) + 14, 20);
     const double lineX = toX(yourDistance);
     // Beside the line, switching sides near the right edge.
