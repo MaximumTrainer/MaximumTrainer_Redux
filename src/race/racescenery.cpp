@@ -136,6 +136,16 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         }
         result.m_buildings.append(building);
     }
+    // Garden sheds and kiosks: the map gives them no height, and one drawn
+    // two storeys tall stood by the road like a chimney.
+    constexpr double kSmallestHouseM2 = 30.0;
+    constexpr double kUnknownHeightM = 8.0;   // build_scenery.py's building_height()
+    QHash<int, double> houseAreaM2;
+    for (const Building &building : std::as_const(result.m_buildings))
+        houseAreaM2[building.house] += building.areaM2();
+    result.m_buildings.removeIf([&](const Building &building) {
+        return building.heightM <= kUnknownHeightM && houseAreaM2.value(building.house) < kSmallestHouseM2;
+    });
     for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
         const QJsonObject object = value.toObject();
         Landmark landmark;
@@ -763,6 +773,17 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     m_roadsideLight = lightOf(m_roadsideHeights, grid);
     bakeColours();
     settleOnGround();
+}
+
+double Surroundings::Building::areaM2() const
+{
+    double twiceM2 = 0.0;
+    for (qsizetype index = 0; index < footprint.size(); ++index) {
+        const QPointF &from = footprint.at(index);
+        const QPointF &to = footprint.at((index + 1) % footprint.size());
+        twiceM2 += from.x() * to.y() - to.x() * from.y();
+    }
+    return std::abs(twiceM2) / 2.0;
 }
 
 void Surroundings::settleOnGround()

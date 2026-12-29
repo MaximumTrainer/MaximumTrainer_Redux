@@ -63,6 +63,7 @@ public:
         /// Per footprint edge: the stretch of wall not up against a neighbour
         /// as tall, as shares of its length (x from, y to; the same: none).
         QVector<QPointF> openWalls;
+        double areaM2() const;
         bool wallHidden(qsizetype edge) const { return edge < openWalls.size() && openWalls.at(edge).x() >= openWalls.at(edge).y(); }
         /// A shop, cafe or hotel on the ground floor: an awning and an icon.
         struct Shopfront {
