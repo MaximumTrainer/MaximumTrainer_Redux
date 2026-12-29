@@ -222,7 +222,7 @@ you check a feature without hardware or a GUI session:
   `MT_COURSE_GPU` compile flag, required in release builds via
   `-DMT_REQUIRE_COURSE_GPU=ON`), courses as `resources/courses/*.json`. Graphics
   levels low/medium/high (`courses/graphics` setting; `MT_GRAPHICS=…` forces one
-  for a run), "Auto detect" = `GraphicsBenchmark` (each level in fair weather, then the same scene in rain; the slower counts). Weather:
+  for a run), "Auto detect" = `GraphicsBenchmark` (each level in the Ventoux forest, the heaviest place, in fair weather then in rain; the slower counts; `MT_BENCH_COURSE=course@metres[@level]` measures another place). Weather:
   `RaceWeather` (the day's kind; on Random some days a shower along the ride, the
   road drying after it; `MT_RACE_WEATHER=fair|grey|rain|shower` forces one). Once a course is loaded the
   cards are painted into an image the GPU view blends in its last pass (only

@@ -21,7 +21,10 @@ namespace GraphicsBenchmark {
 
 namespace {
 
-// Milan-San Remo's start: the whole field in the town, its crowd and buildings.
+// The forest of the Ventoux, the heaviest place of all the courses (its trees):
+// what holds there holds everywhere. Milan-San Remo's start, measured before,
+// ran twice as fast and suggested a level that crawled here.
+constexpr auto kHeaviestPlace = "mont-ventoux@9700";
 constexpr double kRiderKg = 72.0;
 constexpr double kWatts = 216.0;
 constexpr int kLoadingLimitMs = 30000;
@@ -52,7 +55,10 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         qInfo().noquote() << QStringLiteral("Graphics check on a %1x%2 screen (scale %3, %4 Hz)")
                                  .arg(screen->size().width()).arg(screen->size().height())
                                  .arg(screen->devicePixelRatio(), 0, 'f', 2).arg(screen->refreshRate(), 0, 'f', 0);
-    const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/milan-sanremo.json"));
+    // MT_BENCH_COURSE=mont-royal@7800[@low] measures another place (course, metres in), at that level only.
+    const QStringList place = qEnvironmentVariable("MT_BENCH_COURSE", QLatin1String(kHeaviestPlace)).split(QLatin1Char('@'));
+    const double startM = place.value(1).toDouble();
+    const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(place.constFirst()));
     if (!course || !RaceView::gpuWanted())
         return result;
     // Each level measured once, best first, stopping at one that holds the
@@ -65,6 +71,10 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
         for (const RaceBot &bot : RaceBot::field(RaceBot::FieldSettings{}, 42))
             race.addBot(bot);
+        while (race.you().distanceM < std::min(startM, course->totalDistanceM() - 500.0)) {
+            race.setYourPower(kWatts);
+            race.step(0.25);
+        }
         RaceView view(&race);
         view.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
         view.setZones(250, PowerZones::boundsPct({}));
@@ -124,7 +134,10 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         return run;
     };
     constexpr std::array kLevels{GraphicsQuality::Level::High, GraphicsQuality::Level::Medium, GraphicsQuality::Level::Low};
+    const std::optional<GraphicsQuality::Level> onlyLevel = GraphicsQuality::fromKey(place.value(2));
     for (const GraphicsQuality::Level level : kLevels) {
+        if (onlyLevel && level != *onlyLevel)
+            continue;
         const std::optional<Run> run = measure(level);
         if (!run) {
             result.cancelled = true;

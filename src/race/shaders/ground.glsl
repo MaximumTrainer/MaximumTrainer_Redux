@@ -116,6 +116,8 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
     float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
     float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
+    // Mown lawns (greener than a meadow) hardly dry out: there it read as mustard.
+    ochre *= mix(0.25, 1.0, smoothstep(0.71, 0.76, colour.r / max(colour.g, 1e-3)));
     float deep = smoothstep(0.55, 0.65, valueNoise(fieldAt * 1.3 + 71.0)) * (1.0 - meadow);
     // Tinted from a softened colour, so a bright green never turns neon.
     vec3 soft = mix(vec3(dot(painted, vec3(0.3, 0.55, 0.15))), painted, 0.7);
@@ -157,6 +159,9 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
         deep = mix(vec3(dot(deep, vec3(0.3, 0.55, 0.15))), deep, 1.35);
         vec3 shallow = colour * vec3(0.78, 1.1, 1.05) + vec3(0.0, 0.07, 0.05);
         vec3 sea = mix(shallow, deep, smoothstep(0.45, 0.9, wet));
+        // Under a grey sky and after dark it loses its blue, as the sky does.
+        float gloom = max(frame.weather.w * 0.6, frame.grade.y * 0.65);
+        sea = mix(sea, dot(sea, vec3(0.3, 0.55, 0.15)) * vec3(0.78, 1.0, 1.2), gloom) * (1.0 - 0.3 * frame.grade.y);
         float near = 1.0 - smoothstep(0.6, 4.0, pixelM);
         float foamA = valueNoise((map + drift * 0.35) / vec2(7.0, 3.0));
         float foamB = valueNoise((map - drift * 0.22) / vec2(4.0, 9.0) + 31.0);

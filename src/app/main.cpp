@@ -471,10 +471,10 @@ int main(int argc, char *argv[]) {
         const double seconds = idx + 1 < cliArgs.size() && cliArgs.at(idx + 1).toDouble() > 0.0 ? cliArgs.at(idx + 1).toDouble() : 3.0;
         const GraphicsBenchmark::Result result = GraphicsBenchmark::run(QGuiApplication::primaryScreen(), seconds, {}, cliArgs.contains(QLatin1String("--all")));
         for (const GraphicsBenchmark::Run &each : result.runs)
-            qInfo().noquote() << QStringLiteral("GRAPHICS %1 %2 fps (paint %3 ms, record %4 ms, riders %5 ms, GPU %6 ms)")
+            qInfo().noquote() << QStringLiteral("GRAPHICS %1 %2 fps (fair %7, rain %8, paint %3 ms, record %4 ms, riders %5 ms, GPU %6 ms)")
                                      .arg(GraphicsQuality::key(each.level)).arg(each.framesPerSecond, 0, 'f', 1)
                                      .arg(each.paintMs, 0, 'f', 1).arg(each.recordMs, 0, 'f', 1).arg(each.sceneMs, 0, 'f', 1)
-                                     .arg(each.drawMs, 0, 'f', 1);
+                                     .arg(each.drawMs, 0, 'f', 1).arg(each.fairFps, 0, 'f', 1).arg(each.rainFps, 0, 'f', 1);
         qInfo().noquote() << QStringLiteral("GRAPHICS target %1 fps, suggested %2%3")
                                  .arg(result.targetFps, 0, 'f', 0).arg(GraphicsQuality::key(result.suggested))
                                  .arg(result.cancelled ? QStringLiteral(" (cancelled)") : QString());
