@@ -13,8 +13,8 @@ One table: day, event, system (`windows`, `mac`, `linux`, `web`), count. No iden
 account, workout name or time of day, and Worker logs are off. "People per day" works without an
 identifier because each install sends `app_open` and the page events at most once a day.
 
-- **Completed** rides: `workout_graph`, `workout_course`, `course_ride` (course without a workout) and
-  `free_ride` (counted when saved). A ride cut short and saved is `ride_ended_early`; one thrown away or
+- **Completed** rides: `workout_graph`, `workout_course` and `course_ride` (course without a
+  workout). A ride cut short and saved is `ride_ended_early`; one thrown away or
   only opened is not counted. Rides on simulated sensors are only `ride_simulated`.
 - Only CI builds count, only after sign-in. There is no notice or switch in the app; the user
   guide's FAQ says what is counted.

@@ -787,7 +787,7 @@ void MainWindow::runDeviceSessionCheck(const QString &outDir)
         countPower();
         grab().save(outDir + QLatin1String("/main_window_connected.png"), "PNG");
 
-        on_actionOpen_Ride_triggered();
+        executeWorkout(makeDemoWorkout());
         WorkoutDialog *first = findRide();
         note(first ? QStringLiteral("ride 1 open") : QStringLiteral("FAIL ride 1 did not open"));
         if (!first) { finish(1); return; }
@@ -808,7 +808,7 @@ void MainWindow::runDeviceSessionCheck(const QString &outDir)
                 QElapsedTimer *opened = new QElapsedTimer;
                 opened->start();
                 const int atOpen = *packets;
-                on_actionOpen_Ride_triggered();
+                executeWorkout(makeDemoWorkout());
                 Q_UNUSED(atOpen)
                 waitFor(ridePowerShows222, 15000, [=, this](bool flowing) {
                     note(flowing ? QStringLiteral("ride 2 shows power from the trainer hub %1 ms after opening").arg(opened->elapsed())

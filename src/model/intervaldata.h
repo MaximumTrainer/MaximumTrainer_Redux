@@ -14,7 +14,6 @@ public:
     ~IntervalData();
 
 
-    bool isFreeRideInterval;
 
     QDateTime startTimeInterval;
     int timeSecInterval;

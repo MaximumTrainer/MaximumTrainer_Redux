@@ -11,7 +11,6 @@ IntervalData::IntervalData() {
 
     startTimeInterval.setTimeZone(QTimeZone::UTC);
 
-    isFreeRideInterval = false;
 
     /// Cadence
     avgCadence = 0;
@@ -39,8 +38,6 @@ IntervalData::IntervalData() {
 }
 
 IntervalData::IntervalData( const IntervalData& other ) {
-
-    this->isFreeRideInterval = other.isFreeRideInterval;
 
     this->startTimeInterval = other.startTimeInterval;
     this->timeSecInterval = other.timeSecInterval;

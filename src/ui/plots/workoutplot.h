@@ -110,7 +110,6 @@ private:
     int max_power;
 
     bool isStopped;
-    int bottomAxisLimitSec;
 
     Workout workout;
     double FTP;

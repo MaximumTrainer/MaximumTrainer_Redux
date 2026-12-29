@@ -24,7 +24,7 @@ export const EVENTS = [
   'page_courses', 'page_calendar', 'page_stats', 'page_achievements', 'page_devices', 'page_settings',
   'workout_editor', 'workout_import',
   // every ride
-  'workout_graph', 'workout_course', 'course_ride', 'free_ride', 'ride_ended_early', 'ride_simulated',
+  'workout_graph', 'workout_course', 'course_ride', 'ride_ended_early', 'ride_simulated',
   // what a ride used
   'ride_rowing', 'ride_group', 'ride_test', 'ride_gears', 'ride_zwift_click', 'ride_video_web', 'ride_video_file', 'ride_radio',
   // every upload
