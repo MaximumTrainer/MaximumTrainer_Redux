@@ -327,6 +327,8 @@ void DialogConfig::reloadFromAccount()
     selectLastStation();
     const QSignalBlocker quiet(ui->slider_volumeRadio);
     ui->slider_volumeRadio->setValue(AppSettings::read(SettingKeys::Media::RadioVolume));
+    if (auto *courseSounds = ui->widget_soundOptions->findChild<QSlider *>(QStringLiteral("slider_courseSounds")))
+        courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
 }
 
 

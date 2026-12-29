@@ -32,7 +32,7 @@ public:
     explicit Mixer(int sampleRate, std::uint32_t seed = 0x9e3779b9U);
 
     void setScene(const Scene &scene) { m_scene = scene; }
-    /// 0..100, as the slider; loudness follows its square.
+    /// 0..100, as the slider: half way sounds about half as loud.
     void setVolume(int percent);
     /// Writes \a frames of interleaved stereo, -1..1.
     void render(float *stereo, std::size_t frames);
@@ -93,7 +93,7 @@ private:
     float m_volumeNow = 0.0f;
     Levels m_now;
     std::array<Ping, 96> m_pings{};
-    std::array<Burst, 32> m_bursts{};
+    std::array<Burst, 72> m_bursts{};
     std::array<Note, 24> m_notes{};
     std::array<Shout, 14> m_shouts{};
     std::size_t m_nextPing = 0, m_nextBurst = 0, m_nextNote = 0;

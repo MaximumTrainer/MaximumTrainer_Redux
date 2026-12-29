@@ -233,7 +233,7 @@ inline const SettingKey<QString> Graphics {"courses/graphics", QString()};
 /// Where a course is watched from: behind, side, front, wheel, helicopter or tv.
 inline const SettingKey<QString> Camera {"courses/camera", QStringLiteral("behind")};
 /// How loud the road is, 0 (off) to 100.
-inline constexpr SettingKey<int> SoundVolume {"courses/sound_volume", 50};
+inline constexpr SettingKey<int> SoundVolume {"courses/sound_volume", 60};
 /// Your rider's body on a course: man or woman.
 inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.

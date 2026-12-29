@@ -4,7 +4,6 @@
 #include <cmath>
 #include <numbers>
 #include <tuple>
-#include <tuple>
 #include <utility>
 
 namespace CourseSound {
@@ -15,7 +14,7 @@ constexpr float kTau = 2.0f * std::numbers::pi_v<float>;
 
 std::pair<float, float> panned(float pan)
 {
-    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1.0f) * kTau / 16.0f;
+    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1.0f) * kTau / 8.0f;
     return {std::cos(angle), std::sin(angle)};
 }
 
@@ -64,13 +63,13 @@ Mixer::Mixer(int sampleRate, std::uint32_t seed) : m_rate(static_cast<float>(sam
     m_rainLow.tune(900.0f, 0.5f, m_rate);
     m_murmurLeft.tune(620.0f, 0.8f, m_rate);
     m_murmurRight.tune(740.0f, 0.8f, m_rate);
-    m_lapping.tune(480.0f, 0.7f, m_rate);
+    m_lapping.tune(420.0f, 0.6f, m_rate);
 }
 
 void Mixer::setVolume(int percent)
 {
     const float share = static_cast<float>(std::clamp(percent, 0, 100)) / 100.0f;
-    m_volume = share * share;
+    m_volume = share * std::sqrt(share);
 }
 
 float Mixer::random()
@@ -132,7 +131,7 @@ void Mixer::birdsong()
         note.length = static_cast<int>(lengthSec * m_rate);
         note.delay = static_cast<int>(atSec * m_rate);
         note.left = left * 0.06f * far;
-        note.right = right * 0.075f * far;
+        note.right = right * 0.06f * far;
         atSec += lengthSec + (kind == 0 ? 0.09f : kind == 1 ? 0.028f : 0.03f + 0.05f * random());
     }
 }
@@ -178,7 +177,7 @@ void Mixer::events()
     const double speed = m_scene.speedMps;
     const float pace = share(speed, 0.5, 12.0);
     if (!m_scene.onWater) {
-        // The freewheel's pawls, faster and brighter with the wheel; silent while you pedal.
+        // The freewheel's pawls, faster with the wheel; silent while you pedal.
         constexpr double kWheelM = 2.1;
         constexpr double kPawlTeeth = 18.0;
         if (m_scene.cadenceRpm <= 0.0 && speed > 0.8) {
@@ -275,11 +274,11 @@ void Mixer::render(float *stereo, std::size_t frames)
     const float pace = share(speed, 0.5, 13.0);
     // Where each steady sound is heading; they glide there, so nothing clicks on or off.
     Levels to;
-    to.tyres = 0.42f * std::pow(pace, 1.1f);
-    to.wind = 0.75f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.03f;
+    to.tyres = 0.4f * std::pow(pace, 0.7f);
+    to.wind = 0.75f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.1f;
     to.chain = pedalling ? 0.1f + 0.1f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
     to.wet = 0.5f * static_cast<float>(m_scene.wet) * pace;
-    to.rain = 0.38f * static_cast<float>(m_scene.rain);
+    to.rain = 0.32f * static_cast<float>(m_scene.rain);
     to.murmur = 0.36f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
     to.lapping = m_scene.onWater ? 0.35f + 0.5f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
     to.all = m_scene.riding ? 1.0f : 0.0f;
@@ -301,6 +300,11 @@ void Mixer::render(float *stereo, std::size_t frames)
         m_now.lapping += (to.lapping - m_now.lapping) * slowGlide;
         m_now.all += (to.all - m_now.all) * glide;
         m_volumeNow += (m_volume - m_volumeNow) * glide;
+        // Gliding never quite arrives: nothing left is nothing, not ever smaller numbers, which are slow to work with.
+        for (float *level : {&m_now.tyres, &m_now.wind, &m_now.chain, &m_now.wet, &m_now.rain, &m_now.murmur, &m_now.lapping, &m_now.all,
+                             &m_volumeNow})
+            if (*level < 1e-7f)
+                *level = 0.0f;
         const float master = m_now.all * m_volumeNow;
         if (master < 1e-5f && to.all * m_volume < 1e-5f) {
             stereo[2 * frame] = stereo[2 * frame + 1] = 0.0f;
@@ -323,7 +327,7 @@ void Mixer::render(float *stereo, std::size_t frames)
         const float bite = m_link < 0.35f ? 1.0f - m_link / 0.35f : 0.0f;
         middle += m_now.chain * bite * m_chain.bandPass(grit);
         middle += m_now.wet * m_wetHiss.bandPass(grit);
-        const float lapped = m_lapping.lowPass(air) * m_now.lapping * (0.35f + 0.65f * m_gust) * 0.5f;
+        const float lapped = m_lapping.bandPass(air) * m_now.lapping * (0.35f + 0.65f * m_gust);
         middle += lapped;
         float left = middle + m_now.wind * m_gust * m_windLeft.lowPass(airLeft) * 0.5f;
         float right = middle + m_now.wind * m_gust * m_windRight.lowPass(airRight) * 0.5f;

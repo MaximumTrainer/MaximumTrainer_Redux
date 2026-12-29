@@ -63,7 +63,7 @@ private slots:
     void courseSound_followsTheRide()
     {
         constexpr int kRate = 48000;
-        struct Heard { double loudness; double peak; };
+        struct Heard { double loudness; double peak; double left; double right; };
         auto hear = [](const CourseSound::Scene &scene, int volume) {
             CourseSound::Mixer mixer(kRate);
             mixer.setVolume(volume);
@@ -72,10 +72,11 @@ private slots:
             constexpr std::size_t kBlock = 480;
             for (std::size_t frame = 0; frame < samples.size() / 2; frame += kBlock)
                 mixer.render(&samples.at(2 * frame), kBlock);
-            Heard heard{0.0, 0.0};
+            Heard heard{0.0, 0.0, 0.0, 0.0};
             for (std::size_t index = samples.size() / 2; index < samples.size(); ++index) {
                 const double sample = static_cast<double>(samples.at(index));
                 heard.loudness += sample * sample;
+                (index % 2 == 0 ? heard.left : heard.right) += sample * sample;
                 heard.peak = std::max(heard.peak, std::isfinite(sample) ? std::abs(sample) : 1e9);
             }
             heard.loudness = std::sqrt(heard.loudness / static_cast<double>(samples.size() / 2));
@@ -98,10 +99,12 @@ private slots:
         for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain, &CourseSound::Scene::crowd}) {
             CourseSound::Scene busier = road;
             busier.*more = 1.0;
-            QVERIFY(hear(busier, 100).loudness > plain.loudness * 1.15);
+            const Heard busy = hear(busier, 100);
+            QVERIFY(busy.loudness > plain.loudness * 1.15);
+            QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
         }
         CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
-        QVERIFY(hear(all, 100).peak < 1.0);
+        QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
     }
 
     void crowd_isWhereTheRaceIs()
