@@ -69,7 +69,7 @@ const RIDES = ['workout_graph', 'workout_course', 'course_ride', 'free_ride'];
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const svg = (tag, attributes) => { const node = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const name in attributes) node.setAttribute(name, attributes[name]); return node; };
-const number = (value) => value.toLocaleString('en', { maximumFractionDigits: value < 10 ? 1 : 0 });
+const number = (value) => value.toLocaleString('en', { maximumFractionDigits: value < 0.1 ? 2 : value < 10 ? 1 : 0 });
 const percent = (part, whole) => (whole ? `${Math.round(100 * part / whole)}%` : '–');
 const dayName = (day) => new Date(`${day}T00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -122,6 +122,7 @@ function draw() {
   const web = rows.reduce((sum, row) => sum + (row.event === 'app_open' && row.os === 'web' ? row.count : 0), 0);
   const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));
   $('tiles').replaceChildren(
+    tile('People today (UTC)', number(perDay((row) => row.event === 'app_open').at(-1))),
     tile('People per day, average', number(people / days.length)),
     tile('Rides completed', number(completed)),
     tile('Of those, on a course', percent(total('workout_course') + total('course_ride'), completed)),
@@ -201,8 +202,8 @@ function bars(title, subtitle, events, total, whole) {
   const ranked = events.map((event) => ({ event, count: total(event) })).sort((a, b) => b.count - a.count);
   for (const { event, count } of ranked) {
     const fill = el('i');
-    fill.style.width = `${whole ? Math.min(100, 100 * count / whole) : 0}%`;
-    const row = el('button', { className: 'bar', type: 'button' }, el('span', { textContent: NAMES[event] || event }), el('div', {}, fill), el('b', { textContent: percent(count, whole) }));
+    fill.style.width = `${whole ? Math.min(100, 100 * count / whole) : count ? 100 : 0}%`;
+    const row = el('button', { className: 'bar', type: 'button' }, el('span', { textContent: NAMES[event] || event }), el('div', {}, fill), el('b', { textContent: whole || !count ? percent(count, whole) : `${number(count)}×` }));
     row.setAttribute('aria-pressed', event === picked);
     const show = () => tip(row, NAMES[event] || event, [[count, 'times', '--s1']]);
     row.addEventListener('pointerenter', show); row.addEventListener('focus', show);
@@ -230,6 +231,8 @@ function hideTip() { $('tip').hidden = true; }
 $('login').addEventListener('submit', (event) => { event.preventDefault(); key = $('key').value.trim(); load(); });
 $('days').addEventListener('change', load);
 $('system').addEventListener('change', draw);
+// Left open in a tab: up to date again when it is looked at.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(); });
 load();
 </script>
 </body>
