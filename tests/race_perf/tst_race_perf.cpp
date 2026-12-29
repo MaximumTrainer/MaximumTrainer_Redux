@@ -717,6 +717,14 @@ private slots:
                 footInTheGround(QStringLiteral("landmark"), {a.eastM, a.northM}, a.baseM + a.upM / kDrawnSteeper,
                                 {b.eastM, b.northM}, b.baseM + b.upM / kDrawnSteeper);
             }
+        // What a village sets out keeps off the road.
+        constexpr int kFirstVillageKind = 16;
+        constexpr double kHalfRoadM = 4.0;
+        for (const RaceView::GpuProp &prop : view.gpuProps())
+            if (static_cast<int>(prop.kind) >= kFirstVillageKind)
+                for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
+                    if (QLineF(view.drawnRoadAt(alongM), {prop.eastM, prop.northM}).length() < kHalfRoadM)
+                        wrong(QStringLiteral("village prop on the road"), {prop.eastM, prop.northM}, QString());
         // Nor any tuft on a face the ground's shading draws as rock: its
         // slope taken as the shading takes it, across a bench cell.
         constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;
