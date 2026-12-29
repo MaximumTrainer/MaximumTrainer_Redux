@@ -2839,17 +2839,21 @@ void WorkoutDialog::setMessagePlot() {
 
     if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart()) {
         QString groupMessage;
+        int secondsToStart = 0;
         if (m_groupRide->scheduledStartLocalMs() > 0) {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
-            groupMessage = tr("Group ride starts in %1 s").arg((qMax<qint64>(0, remainingMs) + 999) / 1000);
+            secondsToStart = static_cast<int>((qMax<qint64>(0, remainingMs) + 999) / 1000);
+            groupMessage = tr("Group ride starts in %1 s").arg(secondsToStart);
         } else if (m_groupRide->isHost()) {
             groupMessage = tr("When everyone is in, click Start for everyone");
         } else {
             groupMessage = tr("Waiting for the host to start the group ride");
         }
         ui->widget_workoutPlot->updateMessageText(groupMessage);
-        if (m_raceView)
+        if (m_raceView) {
             m_raceView->setMessage(groupMessage);
+            m_raceView->setStartCountdown(secondsToStart);
+        }
         return;
     }
 
@@ -4001,6 +4005,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         m_groupRide->setTelemetryIntervalMs(GroupProtocol::kTogetherTelemetryIntervalMs);
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
         m_groupCourse->setRideStarted();
+        m_raceView->setStartCountdown(0);
         if (!isWorkoutStarted) start_or_pause_workout();
     });
     connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupCourse, &GroupCourseRide::setOwnTelemetry);

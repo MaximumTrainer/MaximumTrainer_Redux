@@ -1452,7 +1452,8 @@ void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
         else if (gap < 0.0 && (behind < 0 || gap > gapM(behind)))
             behind = index;
     }
-    const QString toGo = tr("%1 m to go").arg(qRound(toGoM));
+    // A workout ends the row, not a finish line.
+    const QString toGo = m_workoutMode ? QString() : tr("%1 m to go").arg(qRound(toGoM));
     QString gap;
     if (m_race->keepsTogether())
         gap = tr("Rowing together");
@@ -1463,7 +1464,7 @@ void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
     else if (behind >= 0)
         gap = tr("Leading by %1 m").arg(qRound(-gapM(behind)));
     painter.drawText(lineCell, Qt::AlignHCenter | Qt::AlignVCenter,
-                     gap.isEmpty() ? toGo : gap + QStringLiteral(" \u00b7 ") + toGo);
+                     gap.isEmpty() || toGo.isEmpty() ? gap + toGo : gap + QStringLiteral(" \u00b7 ") + toGo);
 }
 
 void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
@@ -1958,7 +1959,8 @@ void RaceView::addGroupMessage(const QString &name, const QString &text)
 {
     constexpr int kMostMessages = 3;
     constexpr qint64 kShownMs = 10000;
-    m_groupMessages.append({name, text, QDateTime::currentMSecsSinceEpoch() + kShownMs});
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    m_groupMessages.append({name, text, nowMs, nowMs + kShownMs});
     if (m_groupMessages.size() > kMostMessages)
         m_groupMessages.removeFirst();
 }
@@ -1997,7 +1999,10 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     constexpr double kMessagePadPx = 8.0;
     const double textWidth = area.width() - 2 * kMessagePadPx;
-    struct Bubble { QString text; double height; double opacity; };
+    struct Bubble { QString text; double height; double opacity; double offRight; double glow; };
+    // In from the right edge, lit up at first: noticed from the corner of an eye.
+    constexpr double kSlideMs = 450.0;
+    constexpr double kGlowMs = 2500.0;
     QVector<Bubble> bubbles;
     double bubblesHeight = 0.0;
     for (const GroupMessage &message : m_groupMessages) {
@@ -2006,7 +2011,10 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         const QString text = message.name.isEmpty() ? message.text : message.name + QStringLiteral(": ") + message.text;
         const double height = QFontMetricsF(font()).boundingRect(QRectF(0, 0, textWidth, 400), Qt::TextWrapAnywhere | Qt::TextWordWrap, text).height()
             + 2 * kMessagePadPx;
-        bubbles.append({text, height, std::clamp(static_cast<double>(message.untilMs - nowMs) / kMessageFadeMs, 0.0, 1.0)});
+        const auto ageMs = static_cast<double>(nowMs - message.shownMs);
+        const double toCome = 1.0 - std::clamp(ageMs / kSlideMs, 0.0, 1.0);
+        bubbles.append({text, height, std::clamp(static_cast<double>(message.untilMs - nowMs) / kMessageFadeMs, 0.0, 1.0),
+                        toCome * toCome * toCome * (width() - area.left()), 1.0 - std::clamp((ageMs - kSlideMs) / kGlowMs, 0.0, 1.0)});
         bubblesHeight += height + 4;
     }
 
@@ -2057,10 +2065,14 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     painter.setFont(font());
     for (const Bubble &bubble : std::as_const(bubbles)) {
         painter.setOpacity(bubble.opacity);
-        const QRectF box(area.left(), y, area.width(), bubble.height);
+        const QRectF box(area.left() + bubble.offRight, y, area.width(), bubble.height);
         painter.setPen(Qt::NoPen);
         painter.setBrush(shade(215));
         painter.drawRoundedRect(box, 8, 8);
+        if (bubble.glow > 0.0) {
+            painter.setBrush(QColor(0xe8, 0x7a, 0x1e, static_cast<int>(235 * bubble.glow)));
+            painter.drawRoundedRect(box, 8, 8);
+        }
         painter.setPen(Qt::white);
         painter.drawText(box.adjusted(kMessagePadPx, kMessagePadPx, -kMessagePadPx, -kMessagePadPx),
                          Qt::AlignLeft | Qt::AlignTop | Qt::TextWrapAnywhere | Qt::TextWordWrap, bubble.text);

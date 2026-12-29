@@ -192,8 +192,12 @@ public:
     struct GroupMessage {
         QString name;
         QString text;
+        qint64 shownMs = 0;
         qint64 untilMs = 0;
     };
+    /// Seconds to a group's start, on the start banner; 0: it says START.
+    void setStartCountdown(int seconds) { m_startCountdownSec = seconds; }
+    int startCountdown() const { return m_startCountdownSec; }
     const QVector<GroupMessage> &groupMessages() const { return m_groupMessages; }
     QRectF groupCodeRect() const { return m_groupCodeRect; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
@@ -720,6 +724,7 @@ private:
     qint64 m_intervalSummaryUntilMs = 0;
     mutable QRectF m_intervalSummaryRect;
     GroupCard m_groupCard;
+    int m_startCountdownSec = 0;
     QVector<GroupMessage> m_groupMessages;
     mutable QRectF m_groupCodeRect;
     void paintGroupCard(QPainter &painter, const QRectF &mapArea) const;

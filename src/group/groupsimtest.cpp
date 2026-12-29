@@ -137,6 +137,17 @@ void GroupSimTest::onRiderStart(int riderIndex) {
     SimRider &rider = m_riders[riderIndex];
     rider.actualStartMs = nowMs();
     rider.telemetryTimer->start();
+    // In a room of the app's, they talk in turn, so messages can be seen arriving.
+    if (!m_joinRoomCode.isEmpty()) {
+        constexpr int kBetweenMessagesMs = 15000;
+        static const std::array<const char *, 4> kLines{"Nice pace!", "Last one was hard", "Let's go!", "How is everyone doing?"};
+        auto *talk = new QTimer(this);
+        connect(talk, &QTimer::timeout, this, [this, riderIndex, talk] {
+            talk->setInterval(kBetweenMessagesMs * static_cast<int>(m_riders.size()));
+            m_riders[riderIndex].session->sendChat(QString::fromUtf8(kLines.at(static_cast<std::size_t>(riderIndex) % kLines.size())));
+        });
+        talk->start(kBetweenMessagesMs * riderIndex + 6000);
+    }
     if (riderIndex == m_riderCount - 1 && m_joinRoomCode.isEmpty())
         QTimer::singleShot(m_rideSeconds * 1000 / 2, this, &GroupSimTest::dropAndRejoinOneRider);
     if (riderIndex == 0 && !m_joinRoomCode.isEmpty())

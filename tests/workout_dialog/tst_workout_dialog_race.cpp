@@ -250,6 +250,37 @@ private slots:
         QCOMPARE(view.groupMessages().size(), 1);
     }
 
+    // A message comes in lit up from the right, then settles down.
+    void groupOnCourse_aNewMessageStandsOut()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.resize(1280, 720);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        group->setRoster({inRoom(QStringLiteral("r1"), QStringLiteral("Me")), inRoom(QStringLiteral("r2"), QStringLiteral("Julie"))},
+                         QStringLiteral("r1"));
+        const auto litPixels = [&view]() {
+            const QImage shown = view.grab().toImage();
+            int lit = 0;
+            for (int y = 100; y < 420; ++y)
+                for (int x = shown.width() * 3 / 4; x < shown.width(); ++x) {
+                    const QColor colour = shown.pixelColor(x, y);
+                    lit += colour.red() > 180 && colour.green() > 80 && colour.green() < 150 && colour.blue() < 80;
+                }
+            return lit;
+        };
+        const int before = litPixels();
+        group->showChat({QStringLiteral("r2"), QStringLiteral("Julie"), QStringLiteral("Hold on!")});
+        QTest::qWait(700);   // in place, still lit
+        const int lit = litPixels();
+        QVERIFY2(lit > before + 3000, qPrintable(QStringLiteral("%1 then %2").arg(before).arg(lit)));
+        QTest::qWait(2700);
+        QVERIFY(litPixels() < before + 500);
+        QCOMPARE(view.groupMessages().size(), 1);
+    }
+
     void coursesPage_offersARoomOnTheChosenCourse()
     {
         CoursesPage page;
