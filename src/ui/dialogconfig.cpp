@@ -374,7 +374,7 @@ void DialogConfig::addCourseSoundVolume()
     // Which of them you want to hear, over the volumes.
     auto *kinds = new QGroupBox(tr("Course sounds"), this);
     kinds->setObjectName(QStringLiteral("groupBox_courseSounds"));
-    auto *list = new QVBoxLayout(kinds);
+    kinds->setLayout(new QVBoxLayout);
     const std::array<QString, kCourseSoundKinds.size()> labels{tr("Bike, boat and road"), tr("Wind and rain"), tr("Birds and crickets"), tr("Fans")};
     for (std::size_t index = 0; index < labels.size(); ++index) {
         const auto &[key, name] = kCourseSoundKinds.at(index);
@@ -383,7 +383,7 @@ void DialogConfig::addCourseSoundVolume()
         wanted->setMinimumHeight(20);
         wanted->setChecked(AppSettings::read(*key));
         connect(wanted, &QCheckBox::toggled, this, [key = key](bool on) { AppSettings::write(*key, on); });
-        list->addWidget(wanted);
+        kinds->layout()->addWidget(wanted);
     }
     auto *page = qobject_cast<QVBoxLayout *>(ui->widget_soundOptions->layout());
     page->insertWidget(page->indexOf(ui->groupBox_volume), kinds);

@@ -773,7 +773,7 @@ QLabel#label_imageCalories {
            <item>
             <widget class="QGroupBox" name="groupBox">
              <property name="title">
-              <string>Specific Sounds</string>
+              <string>Workout sounds</string>
              </property>
              <property name="alignment">
               <set>Qt::AlignCenter</set>
