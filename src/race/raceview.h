@@ -1,6 +1,8 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include "racecamera.h"
+
 #include <QDateTime>
 #include <QColor>
 #include <QElapsedTimer>
@@ -224,7 +226,7 @@ public:
         bool radioPlaying = false;
     };
     static constexpr qint64 kTopBarFlashMs = 350;
-    enum class TopBarButton { Start, RadioPrevious, RadioPlayPause, RadioNext, Config, Expand, Exit };
+    enum class TopBarButton { Start, RadioPrevious, RadioPlayPause, RadioNext, Config, Camera, Expand, Exit };
     /// Light a top bar button green for a moment: it was pressed.
     void flashTopBarButton(TopBarButton button);
     bool topBarFlashing(TopBarButton button) const
@@ -242,6 +244,10 @@ public:
     void setTopBar(const TopBar &bar) { m_topBar = bar; }
     const TopBar &topBar() const { return m_topBar; }
     void setTopBarShown(bool shown);
+    /// Where you watch the course from; kept for the next ride.
+    RaceCamera::View camera() const { return m_camera; }
+    void nextCamera();
+    static QString cameraName(RaceCamera::View view);
     bool topBarShown() const { return m_topBarShown; }
     /// The radio's status (station, or "Connecting to ..."; may hold HTML):
     /// shown under the music buttons.
@@ -286,6 +292,7 @@ public:
         QPointF eyeMap;             // the camera's
         double originElevationM = 0.0;
         double fovDeg = 60.0;       // the camera's, up and down
+        double nearestM = 1.0;      // how close to its lens the road comes
         double horizonShare = 0.5;  // where the level horizon is, down the road view (0..1)
         QColor skyTop;
         QColor skyHorizon;
@@ -496,9 +503,14 @@ private:
         QVector3D eye;               // world metres from you
         QVector3D target;
         double fovDeg = 60.0;        // up and down: widens with your speed
+        double seesBehindM = 0.0;    // how far back down the road from you it may look
+        bool behindYou = true;       // the riding view, or another camera
+        double nearestM = 1.0;       // how close to the lens the road comes
     };
     /// Turns the camera smoothly towards where the road goes and returns where it is.
     CameraPose moveCamera() const;
+    /// \a behind, the view from behind you, moved to \a view.
+    CameraPose cameraFrom(RaceCamera::View view, const CameraPose &behind, double raceSec) const;
     /// The road view, left of the standings and above the profile.
     QRectF mapRect() const;
     QWidget *m_gpuView = nullptr;
@@ -642,6 +654,10 @@ private:
     QColor gradeColor(double grade) const;
 
     const RaceSimulation *m_race;
+    RaceCamera::View m_camera = RaceCamera::View::Behind;
+    mutable int m_roadsideShot = -1;       // TV's cut the roadside camera was set down for
+    mutable double m_roadsideAtM = 0.0;
+    mutable double m_cameraSide = -1.0;    // which side of you it stands: over the road, eased when you cross it
     mutable double m_cameraYaw = 0.0;       // radians, east = 0; turns smoothly through bends
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at
@@ -765,8 +781,8 @@ private:
     bool m_topBarShown = false;
     QString m_radioStatus;
     qint64 m_mouseMovedAtMs = 0;
-    mutable std::array<QRectF, 7> m_topBarRects;
-    std::array<qint64, 7> m_topBarFlashAtMs {};
+    mutable std::array<QRectF, 8> m_topBarRects;
+    std::array<qint64, 8> m_topBarFlashAtMs {};
     std::array<qint64, 3> m_cardFlashAtMs {};
     QString m_message;
     int m_timeWarp = 1;

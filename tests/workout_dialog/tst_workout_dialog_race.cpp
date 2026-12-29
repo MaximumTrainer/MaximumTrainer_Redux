@@ -53,6 +53,7 @@
 #include "fitactivitydetailreader.h"
 #include "fitactivityreader.h"
 #include "raceview.h"
+#include "setting_keys.h"
 #include "radio.h"
 #include "sensor.h"
 #include "settings.h"
@@ -734,6 +735,14 @@ private slots:
         QVERIFY(!view->topBarFlashing(RaceView::TopBarButton::RadioNext));
         dialog->F8next();   // a key or a Zwift Click: the button lights up
         QVERIFY(view->topBarFlashing(RaceView::TopBarButton::RadioNext));
+        // The camera, by key or button, kept for the next ride.
+        QCOMPARE(view->camera(), RaceCamera::View::Behind);
+        QTest::keyClick(dialog, Qt::Key_C);
+        QCOMPARE(view->camera(), RaceCamera::View::Side);
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->topBarButtonRect(RaceView::TopBarButton::Camera).center().toPoint());
+        QCOMPARE(view->camera(), RaceCamera::View::Front);
+        QCOMPARE(AppSettings::read(QSettings(), SettingKeys::Courses::Camera), QStringLiteral("front"));
+        QSettings().remove(SettingKeys::Courses::Camera.pathString());
         QTest::mouseClick(view, Qt::LeftButton, {}, startButton.center().toPoint());
         QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
 

@@ -145,6 +145,9 @@ private slots:
         ride.course = true;
         ride.rowing = true;
         QCOMPARE(UsageStats::rideEvents(ride), (QStringList{QStringLiteral("course_ride"), QStringLiteral("ride_rowing")}));
+        ride.camera = true;
+        QCOMPARE(UsageStats::rideEvents(ride), (QStringList{QStringLiteral("course_ride"), QStringLiteral("ride_rowing"), QStringLiteral("ride_camera")}));
+        ride.camera = false;
         ride = {};
         ride.completed = ride.workoutOnCourse = ride.group = ride.groupLost = true;
         QCOMPARE(UsageStats::rideEvents(ride), (QStringList{QStringLiteral("workout_course"), QStringLiteral("ride_group"), QStringLiteral("group_lost")}));
@@ -166,7 +169,7 @@ private slots:
             const QString name = match.next().captured(1);
             QVERIFY2(known.contains(QLatin1Char('\'') + name + QLatin1Char('\'')), qPrintable(name));
         }
-        QCOMPARE(events, 29);
+        QCOMPARE(events, 30);
     }
 };
 

@@ -3016,6 +3016,10 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
             m_raceView->setTimeWarp(m_raceWarp);
         }
         return;
+    case Qt::Key_C:
+        if (!event->isAutoRepeat())
+            changeCamera();
+        return;
     case Qt::Key_T:
         if (m_groupCourse && !event->isAutoRepeat())
             m_groupCourse->openChat();
@@ -3800,6 +3804,7 @@ void WorkoutDialog::showRaceView() {
         case RaceView::TopBarButton::RadioPlayPause: emit F7playPause(); break;
         case RaceView::TopBarButton::RadioNext: emit F8next(); break;
         case RaceView::TopBarButton::Config: showConfig(); break;
+        case RaceView::TopBarButton::Camera: changeCamera(); break;
         case RaceView::TopBarButton::Expand: expandWindow(); break;
         case RaceView::TopBarButton::Exit: closeWindow(); break;
         }
@@ -4135,6 +4140,13 @@ void WorkoutDialog::setCourseTopBar(bool overTheRoad) {
     ui->widget_topMenu->setVisible(!overTheRoad);
     m_raceView->setTopBarShown(overTheRoad);
     pushCourseTopBar();
+}
+
+void WorkoutDialog::changeCamera() {
+    if (!m_raceView || !m_raceView->drawsRoad())
+        return;
+    m_raceView->nextCamera();
+    m_used.camera = true;
 }
 
 void WorkoutDialog::pushCourseTopBar() {

@@ -1,0 +1,76 @@
+#ifndef RACECAMERA_H
+#define RACECAMERA_H
+
+#include <QString>
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+/// Where a course is watched from. TV cuts between the others by itself.
+namespace RaceCamera {
+
+enum class View { Behind, Side, Front, Wheel, Helicopter, Tv, Roadside };
+
+/// The views you pick from, in the order the camera button goes through them;
+/// the roadside camera is TV's own.
+inline constexpr std::array<View, 6> kChoices{View::Behind, View::Side, View::Front, View::Wheel, View::Helicopter, View::Tv};
+
+inline constexpr std::array<std::pair<View, const char *>, 6> kKeys{{{View::Behind, "behind"}, {View::Side, "side"},
+                                                                    {View::Front, "front"}, {View::Wheel, "wheel"},
+                                                                    {View::Helicopter, "helicopter"}, {View::Tv, "tv"}}};
+
+inline QString key(View view)
+{
+    for (const auto &[each, name] : kKeys)
+        if (each == view)
+            return QLatin1String(name);
+    return {};
+}
+
+inline View fromKey(const QString &key)
+{
+    for (const auto &[view, name] : kKeys)
+        if (key == QLatin1String(name))
+            return view;
+    return View::Behind;
+}
+
+inline View next(View view)
+{
+    for (std::size_t at = 0; at < kChoices.size(); ++at)
+        if (kChoices.at(at) == view)
+            return kChoices.at((at + 1) % kChoices.size());
+    return View::Behind;
+}
+
+/// TV's cut at \a sceneSec: shots of ten seconds or so, back behind you every
+/// other one so you can read the road.
+struct TvShot {
+    View view = View::Behind;
+    int number = 0;      // counts the cuts
+    double startSec = 0.0;
+};
+inline TvShot tvShot(double sceneSec)
+{
+    struct Cut { View view; double lengthSec; };
+    constexpr std::array<Cut, 8> kCuts{{{View::Behind, 12.0}, {View::Side, 9.0}, {View::Behind, 10.0}, {View::Roadside, 8.0},
+                                        {View::Helicopter, 11.0}, {View::Behind, 12.0}, {View::Front, 9.0}, {View::Wheel, 9.0}}};
+    double roundSec = 0.0;
+    for (const Cut &cut : kCuts)
+        roundSec += cut.lengthSec;
+    const double at = std::max(0.0, sceneSec);
+    const int rounds = static_cast<int>(at / roundSec);
+    double startSec = rounds * roundSec;
+    for (std::size_t index = 0; index < kCuts.size(); ++index) {
+        const Cut &cut = kCuts.at(index);
+        if (at < startSec + cut.lengthSec || index + 1 == kCuts.size())
+            return {cut.view, rounds * static_cast<int>(kCuts.size()) + static_cast<int>(index), startSec};
+        startSec += cut.lengthSec;
+    }
+    return {};
+}
+
+} // namespace RaceCamera
+
+#endif // RACECAMERA_H

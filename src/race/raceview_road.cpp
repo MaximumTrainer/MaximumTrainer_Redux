@@ -651,7 +651,86 @@ RaceView::CameraPose RaceView::moveCamera() const
                              static_cast<float>(std::sin(yaw) * std::cos(pitch)));
         return {origin, originElevation, you + away * static_cast<float>(reachM), you, kFovDeg};
     }
-    return {origin, originElevation, eye, target, water ? kFovDeg : m_cameraFovDeg};
+    const CameraPose behind{origin, originElevation, eye, target, water ? kFovDeg : m_cameraFovDeg, backM};
+    return m_camera == RaceCamera::View::Behind ? behind : cameraFrom(m_camera, behind, raceSec);
+}
+
+RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPose &behind, double raceSec) const
+{
+    const RaceCourse &course = m_race->course();
+    const RaceSimulation::Rider &you = m_race->riders().constFirst();
+    const double yourDistance = std::max(-kStartGridM, you.distanceM);
+    const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
+    const double firstDistance = -kStartGridM - kLeadInM;
+    const RaceScenery::Surroundings *land = course.surroundings();
+    // The road is drawn as far as the finish line: cross it seen from behind, the arch ahead.
+    constexpr double kLastMetresM = 9.0;
+    if (!course.onWater() && yourDistance > lastDistance - kLastMetresM
+        && (view == RaceCamera::View::Front || view == RaceCamera::View::Side))
+        return behind;
+    // Boats are longer and lie further apart than bikes.
+    const bool water = course.onWater();
+    const double size = water ? 2.4 : 1.0;
+    // A spot by the road, \a lateralM right of its middle and \a upM over what is drawn there.
+    auto beside = [&](double distance, double lateralM, double upM) {
+        const double at = std::clamp(distance, firstDistance, lastDistance);
+        const QPointF way = project(std::min(at + 3.0, lastDistance)) - project(std::max(firstDistance, at - 3.0));
+        const double length = std::max(0.01, std::hypot(way.x(), way.y()));
+        // Past the road's end (the finish line) straight on.
+        const QPointF map = project(at) + way / length * (distance - at) + QPointF(way.y(), -way.x()) / length * lateralM;
+        double groundM = course.elevationAt(at);
+        if (land && !water && (std::abs(lateralM) > kRoadHalfWidthM || distance > lastDistance))
+            groundM = std::max(groundM, land->heightAt(map));
+        return QVector3D(static_cast<float>(map.x() - behind.origin.x()),
+                         static_cast<float>((groundM - behind.originElevation) * kElevationScale + upM),
+                         static_cast<float>(-(map.y() - behind.origin.y())));
+    };
+    const double lateral = m_cameraLateral;
+    // Over the road from you, where there is always room; staying put while you are near its middle.
+    constexpr double kOtherSideM = 0.6;
+    if (lateral > kOtherSideM)
+        m_cameraSide = -1.0;
+    else if (lateral < -kOtherSideM)
+        m_cameraSide = 1.0;
+    const double side = m_cameraSide;
+    const QVector3D rider = beside(yourDistance, lateral, 1.0);
+    switch (view) {
+    case RaceCamera::View::Tv: {
+        const RaceCamera::TvShot shot = RaceCamera::tvShot(raceSec);
+        if (shot.view != RaceCamera::View::Roadside)
+            return shot.view == RaceCamera::View::Behind ? behind : cameraFrom(shot.view, behind, raceSec);
+        constexpr double kSlowestMps = 2.0;
+        if (water || you.speedMps < kSlowestMps)
+            return cameraFrom(RaceCamera::View::Side, behind, raceSec);
+        if (m_roadsideShot != shot.number) {
+            m_roadsideShot = shot.number;
+            constexpr double kPassesAfterSec = 5.0;
+            m_roadsideAtM = std::min(yourDistance + std::clamp(you.speedMps * kPassesAfterSec, 14.0, 70.0), lastDistance);
+        }
+        constexpr double kSpotLateralM = kRoadHalfWidthM - 0.4;
+        const QVector3D spot = beside(m_roadsideAtM, side * kSpotLateralM, 1.5);
+        // Zoomed in while you are far, as a cameraman follows a rider in.
+        const double apartM = (spot - rider).length();
+        return {behind.origin, behind.originElevation, spot, rider, std::clamp(700.0 / std::max(apartM, 1.0), 16.0, 52.0), 160.0, false};
+    }
+    case RaceCamera::View::Side:
+        return {behind.origin, behind.originElevation, beside(yourDistance + 0.7 * size, lateral + side * 4.2 * size, 1.35 * size),
+                beside(yourDistance + 0.5 * size, lateral, 0.95), 48.0, 40.0, false};
+    case RaceCamera::View::Front:
+        return {behind.origin, behind.originElevation, beside(yourDistance + 5.2 * size, lateral + side * 1.3 * size, 1.5 * size),
+                beside(yourDistance - 1.0, lateral, 1.05), 50.0, 160.0, false};
+    case RaceCamera::View::Wheel:
+        return {behind.origin, behind.originElevation, beside(yourDistance - 2.3 * size, lateral + side * 0.85 * size, 0.42 * size),
+                beside(yourDistance + 5.0, lateral - side * 0.35, 1.25), 62.0, 10.0, false, 0.2};
+    case RaceCamera::View::Helicopter:
+        // Over the road rather than beside it: no tree or roof comes between.
+        return {behind.origin, behind.originElevation, beside(yourDistance - 15.0 * size, lateral + side * 3.0, 11.0 * size),
+                beside(yourDistance + 5.0 * size, lateral, 0.5), 52.0, 40.0, false};
+    case RaceCamera::View::Behind:
+    case RaceCamera::View::Roadside:
+        break;
+    }
+    return behind;
 }
 
 namespace {
@@ -4331,6 +4410,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.eyeMap = pose.origin + QPointF(pose.eye.x(), -pose.eye.z());
     frame.originElevationM = pose.originElevation;
     frame.fovDeg = pose.fovDeg;
+    frame.nearestM = pose.nearestM;
     frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
@@ -4443,7 +4523,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // longer by powers of two further off), so their edges stay put as you
     // ride rather than sliding over the land. Far enough back that round a
     // hairpin the camera, looking across it, sees the road you came up.
-    constexpr double kRoadBehindM = 80.0;
+    const double roadBehindM = std::max(80.0, 2.0 * pose.seesBehindM);
     auto sliceAt = [yourDistance](double distance) {
         const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
         double slice = 2.0;
@@ -4451,7 +4531,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             slice *= 2.0;
         return slice;
     };
-    double station = std::max(firstDistance, yourDistance - kRoadBehindM);
+    double station = std::max(firstDistance, yourDistance - roadBehindM);
     while (true) {
         const double clamped = std::clamp(station, firstDistance, lastDistance);
         const QPointF along = heading(clamped);
@@ -4612,7 +4692,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     auto pavementAt = [&](double distance, int side) { return pavementWidthBeside(distance, side); };
     // Where the centre line stops for a word painted across it (sorted along the road).
     QVector<QPair<double, double>> centreGaps;
-    for (const RoadWord &word : roadWords(yourDistance - kCameraBackM - 10.0, yourDistance + 230.0))
+    for (const RoadWord &word : roadWords(yourDistance - pose.seesBehindM - 10.0, yourDistance + 230.0))
         if (std::abs(word.lateralM) < word.widthM / 2.0 + 0.2)
             centreGaps.append({word.distanceM - 0.6, word.distanceM + word.lengthM + 0.6});
     // The edge lines' colour: the grade over about 50 m, blended across each
@@ -4993,7 +5073,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
 
     const CameraPose pose = moveCamera();
-    const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
+    const QVector3D toTarget = pose.target - pose.eye;
+    const QVector3D facing = QVector3D(toTarget.x(), 0.0f, toTarget.z()).normalized();
     const QVector3D eye = pose.eye;
     const Lens lens(eye, pose.target, area, pose.fovDeg);
     const DayLight daylight = dayLightAt(hourOfDay());
@@ -5014,7 +5095,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     }
     const RaceScenery::Surroundings *land = course.surroundings();
     const QPointF eyeMap = origin + QPointF(eye.x(), -eye.z());
-    const QPointF mapFacing(std::cos(m_cameraYaw), std::sin(m_cameraYaw));
+    const QPointF mapFacing(facing.x(), -facing.z());
     auto inView = [&](const QPointF &mapMetres, double sizeM) {
         const QPointF offset = mapMetres - eyeMap;
         const double ahead = QPointF::dotProduct(offset, mapFacing);
@@ -5171,7 +5252,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         lanesRightM += RaceSimulation::kLaneWidthM / 2.0;
     }
     for (const Banner &banner : std::as_const(banners)) {
-        if (banner.distance < yourDistance - kCameraBackM || banner.distance > yourDistance + kViewDistanceM
+        if (banner.distance < yourDistance - pose.seesBehindM || banner.distance > yourDistance + kViewDistanceM
             || banner.distance > finishLine)
             continue;
         if (course.onWater()) {
@@ -5236,7 +5317,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kBuoysAheadM = 320.0;
         constexpr double kFinalStretchM = 250.0;
         RiderMesh buoys(m_gpuRiders, 1.0);
-        const double from = std::max(0.0, yourDistance - kCameraBackM - 10.0);
+        const double from = std::max(0.0, yourDistance - pose.seesBehindM - 10.0);
         const double to = std::min(finishLine, yourDistance + kBuoysAheadM);
         for (auto slot = static_cast<qint64>(std::ceil(from / kBuoySpacingM)); static_cast<double>(slot) * kBuoySpacingM <= to; ++slot) {
             const double distance = static_cast<double>(slot) * kBuoySpacingM;
@@ -5295,12 +5376,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
         // Just behind the camera: it follows you round every bend.
-        constexpr double kCrowdBehindM = 10.0;
+        const double crowdBehindM = std::max(10.0, pose.seesBehindM);
         const QVector3D looking = (pose.target - eye).normalized();
         const QVector3D lookingRight = QVector3D::crossProduct(looking, QVector3D(0.0f, 1.0f, 0.0f)).normalized();
         const auto halfWideTan = static_cast<float>(std::tan(qDegreesToRadians(pose.fovDeg) / 2.0) * areaPx.width()
                                                     / std::max(1.0, areaPx.height()));
-        const double from = std::max(firstDistance, yourDistance - kCrowdBehindM);
+        const double from = std::max(firstDistance, yourDistance - crowdBehindM);
         const double to = std::min({finishLine + 30.0, yourDistance + kCrowdAheadM, lastDistance});
         // Where the world's origin (you) lies from a fixed spot on the map.
         const QVector3D fixedSpot(static_cast<float>(origin.x()), static_cast<float>(originElevation * kElevationScale),
@@ -5485,7 +5566,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // Words painted on the road up the climbs (roadWords()).
     {
         constexpr double kWordsAheadM = 220.0;
-        const double from = std::max(0.0, yourDistance - kCameraBackM);
+        const double from = std::max(0.0, yourDistance - pose.seesBehindM);
         const double to = std::min(finishLine, yourDistance + kWordsAheadM);
         for (const RoadWord &word : roadWords(from, to)) {
             const double distance = word.distanceM;
@@ -5497,7 +5578,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             // On the asphalt, which runs straight between the slices gpuFrame()
             // cuts it in (a climb's road bends up between them): the same slices here.
             auto onAsphalt = [&](double at, double acrossM) {
-                double near = std::max(firstDistance, yourDistance - kCameraBackM - 4.0);
+                double near = std::max(firstDistance, yourDistance - pose.seesBehindM - 4.0);
                 double far = near;
                 while (far < at) {
                     near = far;
@@ -5655,6 +5736,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         m_gpuPanels.append(panel);
     };
     std::optional<QPointF> yourFeet;
+    double yourLensM = 0.0;
     double yourPxPerM = 0.0;
     // In the rain each wheel throws up spray (the wet road's reflections are the GPU view's).
     struct WetRider {
@@ -5896,16 +5978,34 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
         if (index == 0) {
             yourFeet = groundOnScreen->first;
+            yourLensM = groundOnScreen->second;
             yourPxPerM = pxPerM;
         }
         // Riders behind you are see-through, so they never hide you, and fade
         // out as they pass right by the camera.
-        const double nearCamera = std::clamp((groundOnScreen->second - 3.0) / 3.0, 0.0, 1.0);
+        // From another camera, so is whoever comes between it and you.
+        constexpr double kSeeThrough = 0.35;
+        const double lensM = groundOnScreen->second;
+        double nearCamera = 1.0;
+        double inTheWay = 1.0;
+        bool hiddenByYou = false;
+        if (pose.behindYou) {
+            nearCamera = std::clamp((lensM - 3.0) / 3.0, 0.0, 1.0);
+            inTheWay = gapM(index) < 0.0 && !oncoming ? kSeeThrough : 1.0;
+        } else if (!rider.isYou && yourFeet) {
+            nearCamera = std::clamp((lensM - 1.0) / 1.2, 0.0, 1.0);
+            const double fromYouM = std::abs(groundOnScreen->first.x() - yourFeet->x()) / pxPerM;
+            const double clearShare = std::max(std::clamp((fromYouM - 0.9) / 0.8, 0.0, 1.0),
+                                               std::clamp((lensM - yourLensM + 0.4) / 0.4, 0.0, 1.0));
+            hiddenByYou = fromYouM < 0.7 && lensM > yourLensM;
+            const bool fromAbove = eye.y() > 6.0f;
+            inTheWay = fromAbove ? 1.0 : kSeeThrough + (1.0 - kSeeThrough) * clearShare;
+        }
         if (!rider.isYou && nearCamera <= 0.0)
             continue;
-        const double opacity = rider.isYou ? 1.0 : (gapM(index) < 0.0 && !oncoming ? 0.35 : 1.0) * nearCamera;
+        const double opacity = rider.isYou ? 1.0 : inTheWay * nearCamera;
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
-        const bool tagged = !rider.isYou && aheadM > 0.0 && aheadM <= kNameRangeM;
+        const bool tagged = !rider.isYou && (pose.behindYou ? aheadM > 0.0 : !hiddenByYou) && std::abs(aheadM) <= kNameRangeM;
         RiderBuild build;
         build.ground = ground;
         build.forward = forward;
@@ -6004,8 +6104,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         return tyre - rider.forward * (reachM * when) + upward * (4.0f * riseM * when * (1.0f - when))
                             + rider.right * (static_cast<float>(scatter(seed, 3) - 0.5) * 0.12f * (1.0f + 3.0f * when));
                     };
+                    // Fading before the lens, where a drop would fill the picture (a low camera behind the wheel).
+                    const float lensShare = std::clamp(((at(age) - eye).length() - 1.6f) / 1.6f, 0.0f, 1.0f);
+                    if (lensShare <= 0.0f)
+                        continue;
                     QColor colour(222, 228, 236);
-                    colour.setAlphaF(0.7f * fade * power * (1.0f - age));
+                    colour.setAlphaF(0.7f * fade * power * (1.0f - age) * lensShare);
                     streak(at(age), at(std::min(1.0f, age + 0.08f)), 0.014f, colour);
                 }
                 if (!back)
