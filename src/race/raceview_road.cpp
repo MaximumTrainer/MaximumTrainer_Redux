@@ -1403,7 +1403,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             }
             constexpr int kPairs = 5;   // more would seem to turn backwards at speed
             for (int spoke = 0; spoke < 2 * kPairs; ++spoke) {
-                const double angle = 2.0 * M_PI * (spoke / 2) / kPairs + (spoke % 2 ? 0.13 : -0.13) - look.wheelAngle;
+                const int pair = spoke / 2;
+                const double angle = 2.0 * M_PI * pair / kPairs + (spoke % 2 ? 0.13 : -0.13) - look.wheelAngle;
                 const double offset = spoke % 2 ? 0.02 : -0.02;
                 mesh.tube(at(hub, offset, kWheelR), at(hub + (kWheelR - 0.06) * std::cos(angle), 0.0, kWheelR + (kWheelR - 0.06) * std::sin(angle)),
                           0.0028, 0.0028, QColor(0x9a, 0x9e, 0xa6), 3, false);
