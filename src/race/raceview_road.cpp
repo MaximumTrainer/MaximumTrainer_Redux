@@ -32,6 +32,7 @@
 #include <QVector3D>
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -247,6 +248,8 @@ struct RiderLook {
     QColor jersey;
     int number = 0;            // the place, on the bib: it changes during the race
     int rider = 0;             // which rider, for what never changes (the helmet, the skin)
+    int team = 0;              // whose kit: teamOf()
+    bool rival = false;
     bool you = false;
     bool woman = false;
     double pedalPhase = 0.0;   // radians
@@ -794,6 +797,14 @@ quint32 packColour(const QColor &colour)
         | (static_cast<quint32>(colour.blue()) << 16) | (static_cast<quint32>(colour.alpha()) << 24);
 }
 
+// The jersey's cloth between two rows of its mesh and two of its seams: one
+// colour, or two that meet along the diagonal so slanted edges stay clean.
+// Rows count up the back, seams round it from the middle of the back.
+struct Cloth {
+    QColor lower, upper;
+    bool leansLeft = false;   // the diagonal climbs away to the left
+};
+
 // Triangles for the graphics card, each face lit by the sun.
 class RiderMesh
 {
@@ -952,8 +963,13 @@ public:
     /// others follow it round the bends.
     void loft(std::initializer_list<LoftRing> rings, const QVector3D &across, int sides = 12)
     {
-        const auto ringCount = static_cast<int>(rings.size());
         const LoftRing *ring = rings.begin();
+        loft(ring, static_cast<int>(rings.size()), across, sides, [ring](int index, int) { return Cloth{ring[index].colour, ring[index].colour}; });
+    }
+    /// The same with each patch's colours from \a clothAt(ring, step).
+    template <typename ClothAt>
+    void loft(const LoftRing *ring, int ringCount, const QVector3D &across, int sides, ClothAt clothAt)
+    {
         const int stride = sides + 1;
         QVarLengthArray<QVector3D, 192> points, normals;
         QVarLengthArray<QVector3D, 192> lights;
@@ -984,8 +1000,11 @@ public:
         for (int index = 0; index + 1 < ringCount; ++index)
             for (int step = 0; step < sides; ++step) {
                 const int a = index * stride + step, b = a + 1, c = b + stride, d = a + stride;
-                for (const std::array<int, 3> &face : {std::array{a, b, c}, std::array{a, c, d}})
-                    smoothFace(face, points.constData(), normals.constData(), lights.constData(), ring[index].colour);
+                const Cloth cloth = clothAt(index, step);
+                const std::array<int, 3> lower = cloth.leansLeft ? std::array{a, b, d} : std::array{a, b, c};
+                const std::array<int, 3> upper = cloth.leansLeft ? std::array{b, c, d} : std::array{a, c, d};
+                smoothFace(lower, points.constData(), normals.constData(), lights.constData(), cloth.lower);
+                smoothFace(upper, points.constData(), normals.constData(), lights.constData(), cloth.upper);
             }
     }
 
@@ -1214,9 +1233,10 @@ void buildPonytail(Mesh &mesh, const QVector3D &head, const QVector3D &back, con
     mesh.tube(low, end, 0.042, 0.008, hair, sides);
 }
 
-// What a rider wears and rides besides the jersey, the same for good: the
-// frame's paint, shorts, socks and helmet, and on most kits a second colour:
-// a band across the back, or the sleeves (what tells kits apart from behind).
+// How the second colour lies on a jersey.
+enum class Pattern { Plain, Hoops, Stripes, Sash, Chevron, Halves, Argyle, Zigzag, Fade, Yoke };
+
+// What a rider wears and rides besides the jersey's own colour, the same for good.
 struct RiderKit {
     QColor frame{0x3a, 0x3d, 0x44};
     QColor shorts = kShorts;
@@ -1224,54 +1244,117 @@ struct RiderKit {
     QColor helmet{0xf2, 0xf2, 0xee};
     std::optional<QColor> band;
     std::optional<QColor> sleeves;   // sleeves and shoulder caps in the second colour
+    Pattern pattern = Pattern::Plain;
+    QColor second;
+    std::optional<QColor> cuffs;
 };
 
-// The bots ride in a handful of team colours: never your orange, the rival's
-// red, or a leader's yellow; the blue of the map's dots the most common.
-QColor teamJersey(int rider)
+// The bots ride for a handful of made-up teams, each its own kit and bikes, so
+// you know a wheel from afar: never your orange, the rival's red, or a
+// leader's yellow.
+struct Team {
+    QColor jersey, second, sleeves, shorts, helmet, socks, frame;
+    Pattern pattern;
+};
+const Team &teamOf(int number)
 {
-    static const std::array<QColor, 10> kTeams{kJersey, QColor(0x2b, 0x3f, 0x78), QColor(0x2a, 0x9d, 0x8f), kJersey,
-                                               QColor(0x3e, 0x9a, 0x5c), QColor(0xf2, 0xf0, 0xea), QColor(0x2a, 0x2b, 0x30),
-                                               QColor(0x7a, 0x4f, 0xb0), QColor(0x8c, 0xc4, 0xec), QColor(0xe9, 0x6f, 0x9b)};
-    // Stepped through evenly (3 shares no factor with 10), so no colour bunches up.
-    return kTeams.at(static_cast<std::size_t>(std::abs(rider) * 3) % kTeams.size());
+    static const QColor kWhite(0xf2, 0xf0, 0xea), kBlack(0x2a, 0x2b, 0x30), kNavy(0x24, 0x33, 0x66), kSky(0x8c, 0xc4, 0xec),
+        kTeal(0x2a, 0x9d, 0x8f), kGreen(0x36, 0x8c, 0x52), kPurple(0x6c, 0x44, 0xa4), kPink(0xec, 0x7a, 0xa4), kGold(0xe2, 0xb4, 0x3c),
+        kWine(0x6e, 0x2a, 0x46), kCream(0xf0, 0xe4, 0xc8), kMint(0x9c, 0xe0, 0xc0),
+        kSilver(0xb4, 0xba, 0xc4);
+    static const std::array<Team, 10> kTeams{{
+        {kJersey, kWhite, kWhite, kNavy, kWhite, kWhite, kNavy, Pattern::Yoke},
+        {kNavy, kGold, kNavy, kNavy, kGold, kNavy, kGold, Pattern::Chevron},
+        {kTeal, kWhite, kTeal, kBlack, kTeal, kWhite, kTeal, Pattern::Sash},
+        {kSky, kNavy, kSky, kNavy, kWhite, kNavy, kSky, Pattern::Hoops},
+        {kGreen, kWhite, kGreen, kBlack, kWhite, kGreen, kWhite, Pattern::Stripes},
+        {kWhite, kPink, kPink, kBlack, kPink, kPink, kWhite, Pattern::Argyle},
+        {kBlack, kMint, kMint, kBlack, kBlack, kMint, kMint, Pattern::Halves},
+        {kPurple, kSky, kSky, kPurple.darker(150), kPurple, kSky, kPurple, Pattern::Fade},
+        {kCream, kWine, kWine, kWine, kCream, kCream, kWine, Pattern::Hoops},
+        {kSilver, kBlack, kSilver, kBlack, kSilver, kBlack, kSilver, Pattern::Zigzag},
+    }};
+    // Stepped through evenly (3 shares no factor with 10), so teammates are spread over the field.
+    return kTeams.at(static_cast<std::size_t>(std::abs(number) * 3) % kTeams.size());
+}
+
+// Bots are spread over the teams; a friend's follows from their name, so everyone in the room sees the same.
+int teamNumber(const RaceSimulation::Rider &rider, int index)
+{
+    if (!rider.isRemote)
+        return index;
+    return std::accumulate(rider.name.cbegin(), rider.name.cend(), 0, [](int sum, QChar letter) { return (sum * 31 + letter.unicode()) % 9973; });
 }
 
 RiderKit riderKit(const RiderLook &look)
 {
     RiderKit kit;
-    if (look.you)
+    if (look.you || look.rival)
         return kit;
-    const auto pick = [&](int salt, std::size_t count) {
-        return static_cast<std::size_t>(scatter(look.rider, salt) * static_cast<double>(count)) % count;
-    };
-    static const std::array<QColor, 10> kFrames{QColor(0x3a, 0x3d, 0x44), QColor(0x1e, 0x1f, 0x23), QColor(0x3a, 0x3d, 0x44),
-                                                QColor(0xe8, 0xe8, 0xe4), QColor(0xc0, 0x39, 0x2b), QColor(0x2f, 0x5d, 0x9c),
-                                                QColor(0x2a, 0x8a, 0x86), QColor(0xe0, 0xb8, 0x3a), QColor(0x8a, 0x8e, 0x94),
-                                                QColor(0x6a, 0x2a, 0x5a)};
-    kit.frame = kFrames.at(pick(51, kFrames.size()));
-    // The second colour: white, black or gold, whichever stands off the jersey.
-    const QColor jersey = look.jersey;
-    static const std::array<QColor, 3> kAccents{QColor(0xf4, 0xf2, 0xec), QColor(0x22, 0x23, 0x28), QColor(0xe8, 0xc0, 0x3c)};
-    QColor accent = kAccents.at(pick(52, kAccents.size()));
-    if (std::abs(accent.lightness() - jersey.lightness()) < 60)
-        accent = jersey.lightness() > 128 ? kAccents.at(1) : kAccents.at(0);
-    const double design = scatter(look.rider, 53);
-    if (design < 0.45)
-        kit.band = accent;
-    else if (design < 0.75)
-        kit.sleeves = accent;
-    const double shorts = scatter(look.rider, 54);
-    kit.shorts = shorts < 0.65 ? kShorts : shorts < 0.8 ? QColor(0x24, 0x2c, 0x48) : jersey.darker(260);
-    const double socks = scatter(look.rider, 55);
-    kit.socks = socks < 0.6 ? QColor(Qt::white) : socks < 0.82 ? QColor(0x22, 0x23, 0x28) : accent;
-    // Most helmets are white or black; some match the kit.
-    static const std::array<QColor, 4> kHelmets{QColor(0xf2, 0xf2, 0xee), QColor(0x24, 0x25, 0x2a), QColor(0xf2, 0xf2, 0xee),
-                                                QColor(0xb8, 0xbc, 0xc4)};
-    const double helmet = scatter(look.rider, 56);
-    kit.helmet = helmet < 0.8 ? kHelmets.at(static_cast<std::size_t>(std::abs(look.rider)) % kHelmets.size())
-                              : helmet < 0.92 ? jersey : accent;
+    const Team &team = teamOf(look.team);
+    kit.frame = team.frame;
+    kit.shorts = team.shorts;
+    kit.socks = team.socks;
+    kit.helmet = team.helmet;
+    kit.sleeves = team.sleeves;
+    kit.cuffs = team.second;
+    kit.pattern = team.pattern;
+    kit.second = team.second;
+    kit.band = team.second;
     return kit;
+}
+
+// The jersey is a mesh of rows up the back and seams round it.
+constexpr int kJerseyRows = 9;
+constexpr int kJerseySeams = 16;
+Cloth clothAt(const RiderKit &kit, const QColor &jersey, int row, int seam)
+{
+    const QColor &second = kit.second;
+    auto both = [](const QColor &colour) { return Cloth{colour, colour}; };
+    auto when = [&](bool on) -> const QColor & { return on ? second : jersey; };
+    const bool right = seam >= 0;
+    switch (kit.pattern) {
+    case Pattern::Plain: break;
+    case Pattern::Hoops: return both(when(row % 3 == 1));
+    case Pattern::Stripes: return both(when((seam + kJerseySeams) % 4 == 1 || (seam + kJerseySeams) % 4 == 2));
+    case Pattern::Halves: return both(when(right));
+    case Pattern::Yoke: return both(when(row >= kJerseyRows - 3));
+    case Pattern::Sash: {
+        // From the left hip over the right shoulder, the chest as the back.
+        constexpr int kSide = kJerseySeams / 4;
+        const bool chest = seam >= kSide || seam < -kSide;
+        const int across = !chest ? seam : right ? 2 * kSide - 1 - seam : -2 * kSide - 1 - seam;
+        const int climb = row - across;
+        auto on = [](int lines) { return lines >= 2 && lines < 5; };
+        return {when(on(climb - 1)), when(on(climb)), chest};
+    }
+    case Pattern::Chevron: {
+        // Points down the spine, the arms climbing round both sides.
+        const int across = right ? seam : -seam - 1;
+        const int climb = row - across;
+        auto on = [](int lines) { return (lines >= 1 && lines < 3) || lines == 4; };
+        return {when(on(climb - 1)), when(on(climb)), !right};
+    }
+    case Pattern::Argyle: {
+        // Diamonds two seams wide: the diagonal turns with every square.
+        const bool leansLeft = ((row + seam) & 1) != 0;
+        const bool lowerOn = leansLeft ? (((row + seam + 1) >> 1) + ((row - seam + 1) >> 1)) & 1 : (((row + seam) >> 1) + ((row - seam - 1) >> 1)) & 1;
+        return {when(lowerOn), when(!lowerOn), leansLeft};
+    }
+    case Pattern::Zigzag: {
+        const bool leansLeft = (seam & 1) != 0;
+        if (row == 6)   // over the race number
+            return {jersey, second, leansLeft};
+        if (row == 8)
+            return {second, jersey, leansLeft};
+        return both(when(row == 7));
+    }
+    case Pattern::Fade: {
+        const double share = std::clamp((row - 1.0) / (kJerseyRows - 3.0), 0.0, 1.0);
+        return both(fade(jersey, second, share));
+    }
+    }
+    return both(jersey);
 }
 
 // A road helmet: one shell over the head, low over the brow and lower at the
@@ -1326,19 +1409,59 @@ void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, co
     for (const float sideSign : {-1.0f, 1.0f}) {
         const QVector3D ear = head + side * (sideSign * 0.105f) - up * 0.02f;
         const QVector3D below = ear - up * 0.05f + level * 0.02f;
-        mesh.tube(ear + level * 0.04f, below, 0.006, 0.006, strap, 4);
-        mesh.tube(ear - level * 0.035f, below, 0.006, 0.006, strap, 4);
-        mesh.tube(below, chin + side * (sideSign * 0.03f), 0.006, 0.006, strap, 4);
+        mesh.tube(ear + level * 0.02f, below, 0.0035, 0.0035, strap, 4);
+        mesh.tube(ear - level * 0.03f, below, 0.0035, 0.0035, strap, 4);
+        mesh.tube(below, chin + side * (sideSign * 0.03f), 0.0035, 0.0035, strap, 4);
     }
-    // Wrap sunglasses round the front of the face.
-    const QColor lens(0x16, 0x18, 0x1e);
-    auto onFace = [&](double degrees) {
-        const double angle = qDegreesToRadians(degrees);
-        return head + up * 0.008f
-            + (level * static_cast<float>(std::cos(angle)) + side * static_cast<float>(std::sin(angle))) * 0.109f;
-    };
-    for (const auto &[from, to] : {std::pair{-78.0, -30.0}, std::pair{-30.0, 30.0}, std::pair{30.0, 78.0}})
-        mesh.tube(onFace(from), onFace(to), 0.021, 0.021, lens, 5);
+}
+
+// Skull, jaw, ears and nose; most of the skull is under the helmet or cap.
+void buildSkull(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, const QColor &skin)
+{
+    mesh.ball(head, 0.107, skin, up, 1.0, true, true);
+    const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
+    mesh.loft({{head + facing * 0.02f - up * 0.03f, 0.088, 0.085, skin}, {head + facing * 0.035f - up * 0.09f, 0.07, 0.064, skin},
+               {head + facing * 0.045f - up * 0.123f, 0.04, 0.036, skin}, {head + facing * 0.047f - up * 0.13f, 0.01, 0.01, skin}},
+              side, 12);
+    mesh.loft({{head + facing * 0.1f + up * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - up * 0.018f, 0.014, 0.017, skin},
+               {head + facing * 0.104f - up * 0.034f, 0.011, 0.01, skin}}, side, 6);
+    for (const float sideSign : {-1.0f, 1.0f})
+        mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - up * 0.022f, 0.022, skin.darker(108), up, 1.25, false);
+}
+
+// A rider's face in the fans' cartoon style: round eyes looking up the road
+// from under the helmet, brows, and a mouth that opens with the \a effort (0..1).
+void buildFace(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, const QColor &skin,
+               const QColor &brow, double effort)
+{
+    const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
+    const float inkM = mesh.inkWidth();
+    for (const float eye : {-1.0f, 1.0f}) {
+        const QVector3D normal = (facing * 0.1f + side * (eye * 0.052f) - up * 0.029f).normalized();
+        const QVector3D across = QVector3D::crossProduct(up, normal).normalized();
+        const QVector3D at = head + normal * 0.107f;
+        mesh.setInkWidth(inkM * 0.6f);
+        mesh.lens(at, normal, across, 0.026, 0.03, 0.0075, QColor(0xfa, 0xf8, 0xf2));
+        mesh.setInkWidth(0.0f);
+        const QVector3D pupil = at + normal * 0.004f + side * (eye * 0.002f);
+        mesh.lens(pupil, normal, across, 0.0135, 0.018, 0.0085, QColor(0x1e, 0x18, 0x16), 10);
+        mesh.lens(pupil + normal * 0.003f + side * 0.005f + up * 0.008f, normal, across, 0.005, 0.006, 0.0085, QColor(0xfa, 0xf8, 0xf2), 6);
+        // The lid, lower with the effort: riding, not startled.
+        mesh.lens(at + up * static_cast<float>(0.024 - 0.006 * effort) + normal * 0.0015f, normal, across, 0.0275, 0.014, 0.0115, skin.darker(106), 10);
+        // Working hard, the brows come down towards the nose.
+        const auto frown = static_cast<float>(0.012 * effort);
+        const QVector3D over = at + up * 0.03f + normal * 0.01f;
+        mesh.tube(over - side * (eye * 0.02f) - up * frown, over + side * (eye * 0.022f) + up * (frown * 0.4f), 0.006, 0.0045, brow, 5);
+    }
+    const QVector3D mouth = head + facing * 0.11f - up * 0.08f;
+    const auto open = static_cast<float>(std::clamp((effort - 0.35) / 0.5, 0.0, 1.0));
+    const QColor lips = skin.darker(170);
+    if (open > 0.15f)
+        mesh.lens(mouth - facing * 0.006f, facing, side, 0.027, 0.005 + 0.01 * static_cast<double>(open), 0.006, fade(skin, QColor(0x2a, 0x14, 0x12), 0.75), 10);
+    else
+        for (const float end : {-1.0f, 1.0f})
+            mesh.tube(mouth, mouth + side * (end * 0.024f) + up * 0.007f - facing * 0.006f, 0.0038, 0.003, lips, 4);
+    mesh.setInkWidth(inkM);
 }
 
 // How far each wheel's hub is from the middle of the bike.
@@ -1684,23 +1807,52 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         auto along = [&](double share) { return hipCentre + spine * static_cast<float>(share) + out * static_cast<float>(kBackArchM * std::sin(M_PI * std::clamp(share, 0.0, 1.0))); };
         const double chest = build.chestM;
         auto widthAt = [&](double share) { return build.waistM + (chest - build.waistM) * std::clamp((share - 0.3) / 0.6, 0.0, 1.0); };
-        const QColor pockets = jersey.darker(112);
-        const QColor middle = kit.band.value_or(jersey);
+        const QColor collar = kit.cuffs.value_or(jersey.darker(140));
         mesh.loft({{body(hipAlong - 0.05, 0, hipUp - 0.07), 0.05, 0.03, kit.shorts},
                    {body(hipAlong - 0.035, 0, hipUp - 0.035), build.hipM - 0.025, 0.09, kit.shorts},
                    {along(0.0), build.hipM, 0.118, kit.shorts},
-                   {along(0.03), build.hipM - 0.002, 0.119, pockets},
-                   {along(0.3), build.waistM, 0.115, jersey},
-                   {along(0.56), widthAt(0.56), 0.121, middle},
-                   {along(0.69), widthAt(0.69), 0.125, jersey},
-                   {along(0.9), chest - 0.006, 0.124, jersey},
-                   {along(1.02), chest - 0.035, 0.108, jersey},
-                   {along(1.09) , 0.105, 0.085, jersey},
-                   {along(1.14) , 0.07, 0.066, jersey.darker(140)},
-                   {along(1.18) + upTheSpine * 0.004f, 0.062, 0.058, jersey.darker(140)}},
-                  bodyAcross, 16);
+                   {along(0.03), build.hipM - 0.002, 0.119, jersey}},
+                  bodyAcross, kJerseySeams);
+        // The jersey in even rows, so a pattern's slanted edges run straight.
+        constexpr double kHemShare = 0.03;
+        constexpr double kShoulderShare = 1.02;
+        QVarLengthArray<RiderMesh::LoftRing, kJerseyRows + 4> rows;
+        for (int row = 0; row <= kJerseyRows; ++row) {
+            const double share = kHemShare + (kShoulderShare - kHemShare) * row / kJerseyRows;
+            const double fromHem = std::clamp((share - kHemShare) / 0.27, 0.0, 1.0);
+            const double toTop = std::clamp((share - 0.9) / 0.12, 0.0, 1.0);
+            const double waisted = build.hipM - 0.002 + (build.waistM - build.hipM + 0.002) * fromHem;
+            const double width = share < 0.3 ? waisted : widthAt(share) - 0.006 * std::clamp((share - 0.69) / 0.21, 0.0, 1.0) - 0.029 * toTop;
+            const double depth = 0.119 - 0.004 * fromHem + 0.01 * std::clamp((share - 0.3) / 0.39, 0.0, 1.0) - 0.017 * toTop;
+            rows.append({along(share), width, depth, jersey});
+        }
+        rows.append({along(1.09), 0.105, 0.085, jersey});
+        rows.append({along(1.14), 0.07, 0.066, collar});
+        rows.append({along(1.18) + upTheSpine * 0.004f, 0.062, 0.058, collar});
+        mesh.loft(rows.constData(), static_cast<int>(rows.size()), bodyAcross, kJerseySeams, [&](int row, int step) {
+            if (row > kJerseyRows + 1)
+                return Cloth{rows[row].colour, rows[row].colour};
+            // Steps go round from the right hand by the belly; the middle of the back is three quarters on.
+            constexpr int kBackStep = kJerseySeams * 3 / 4;
+            const int seam = (step - kBackStep + kJerseySeams + kJerseySeams / 2) % kJerseySeams - kJerseySeams / 2;
+            return clothAt(kit, jersey, std::min(row, kJerseyRows), seam);
+        });
     } else {
-        mesh.tube(hipCentre, shoulderCentre, build.waistM, build.chestM - 0.02, jersey, 5);
+        // Too small for the pattern: its two colours, laid out as roughly as they are seen.
+        const double toRadius = build.chestM - 0.02;
+        if (kit.pattern == Pattern::Halves) {
+            for (const float half : {-1.0f, 1.0f}) {
+                const QVector3D aside = bodyAcross * (half * 0.045f);
+                mesh.tube(hipCentre + aside, shoulderCentre + aside, build.waistM - 0.045, toRadius - 0.045, half > 0.0f ? kit.second : jersey, 5);
+            }
+        } else if (kit.pattern == Pattern::Yoke || kit.pattern == Pattern::Fade || kit.pattern == Pattern::Zigzag) {
+            const QVector3D split = hipCentre + (shoulderCentre - hipCentre) * 0.62f;
+            const double splitRadius = build.waistM + (toRadius - build.waistM) * 0.62;
+            mesh.tube(hipCentre, split, build.waistM, splitRadius, jersey, 5);
+            mesh.tube(split, shoulderCentre, splitRadius, toRadius, kit.pattern == Pattern::Zigzag ? fade(jersey, kit.second, 0.5) : kit.second, 5);
+        } else {
+            mesh.tube(hipCentre, shoulderCentre, build.waistM, toRadius, kit.pattern == Pattern::Plain || kit.pattern == Pattern::Chevron ? jersey : fade(jersey, kit.second, 0.35), 5);
+        }
     }
     auto shoulderOn = [&](int side) {
         const double pull = side * roll;
@@ -1764,6 +1916,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             // the forearm full below the elbow, then a gloved hand round the bar.
             const double m = build.limbs;
             const QColor sleeveColour = kit.sleeves.value_or(jersey);
+            const QColor cuff = kit.cuffs && *kit.cuffs != sleeveColour ? *kit.cuffs : sleeveColour.darker(130);
             const QVector3D upperArm = elbow - shoulder;
             const QVector3D forearm = hand - elbow;
             const QVector3D reach = forearm.normalized();
@@ -1773,7 +1926,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                        {shoulder - outward * 0.02f + bodyUp * 0.008f, ball * 0.9, ball * 0.92, sleeveColour},
                        {shoulder + upperArm * 0.12f + outward * 0.008f, ball * 0.8, ball * 0.84, sleeveColour},
                        {shoulder + upperArm * 0.34f, 0.055 * m, 0.058 * m, sleeveColour},
-                       {shoulder + upperArm * 0.58f, 0.05 * m, 0.052 * m, sleeveColour.darker(130)},
+                       {shoulder + upperArm * 0.5f, 0.0515 * m, 0.0535 * m, cuff},
+                       {shoulder + upperArm * 0.58f, 0.05 * m, 0.052 * m, cuff},
                        {shoulder + upperArm * 0.61f, 0.043 * m, 0.045 * m, skin},
                        {shoulder + upperArm * 0.9f, 0.037 * m, 0.038 * m, skin},
                        {elbow, 0.036 * m, 0.037 * m, skin},
@@ -1801,25 +1955,19 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     if (near) {
         const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
         mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
-        // Skull, jaw, ears and nose; most of the skull is under the helmet.
-        mesh.ball(head, 0.107, skin, headUp, 1.0, true, true);
-        const QVector3D side = QVector3D::crossProduct(facing, headUp).normalized();
-        mesh.loft({{head + facing * 0.02f - headUp * 0.03f, 0.088, 0.085, skin}, {head + facing * 0.035f - headUp * 0.09f, 0.07, 0.064, skin},
-                   {head + facing * 0.045f - headUp * 0.123f, 0.04, 0.036, skin}, {head + facing * 0.047f - headUp * 0.13f, 0.01, 0.01, skin}},
-                  side, 12);
-        mesh.loft({{head + facing * 0.1f + headUp * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - headUp * 0.018f, 0.014, 0.017, skin},
-                   {head + facing * 0.104f - headUp * 0.034f, 0.011, 0.01, skin}}, side, 6);
-        for (const float sideSign : {-1.0f, 1.0f})
-            mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - headUp * 0.022f, 0.022, skin.darker(108), headUp, 1.25, false);
+        buildSkull(mesh, head, facing, headUp, skin);
     } else {
         mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
         mesh.ball(head, 0.11, skin, bodyUp, 1.0, false);
     }
     const QColor helmet = kit.helmet;
-    if (near)
+    if (near) {
         buildHelmet(mesh, head, facing, headUp, helmet, look.jersey);
-    else
+        if (QVector3D::dotProduct(facing, (eye - head).normalized()) > -0.35f)   // seen from behind there is no face
+            buildFace(mesh, head, facing, headUp, skin, riderHair(look).darker(130), look.effort);
+    } else {
         mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, helmet, bodyUp, 0.8, false);
+    }
     if (look.woman && !far) {
         // Swaying once a turn of the pedals, more out of the saddle.
         const double swing = (0.006 + 0.016 * standingShare) * std::cos(look.pedalPhase);
@@ -2030,9 +2178,23 @@ RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, 
     mesh.ovalTube(hips, shoulders, build.waistM, build.chestM, right, 0.62, look.jersey, near ? 10 : 6);
     if (kit.band)
         mesh.ovalTube(hips + trunkUp * 0.2f, hips + trunkUp * 0.3f, widthAt(0.38) - 0.003, widthAt(0.58) - 0.001, right, 0.66, *kit.band, near ? 10 : 6);
-    mesh.ball(head, 0.105, skin, trunkUp, 1.1, near);
+    const QVector3D rowerFacing = (backward - trunkUp * QVector3D::dotProduct(backward, trunkUp)).normalized();
+    if (near)
+        buildSkull(mesh, head, rowerFacing, trunkUp, skin);
+    else
+        mesh.ball(head, 0.105, skin, trunkUp, 1.1, false);
     // A cap on the head, not a helmet: in the kit's second colour, or white.
-    mesh.ball(head + trunkUp * 0.04f, 0.1, kit.band.value_or(kit.helmet), trunkUp, 0.75, near);
+    const QColor cap = kit.band.value_or(kit.helmet);
+    if (near) {
+        mesh.ball(head + trunkUp * 0.042f, 0.116, cap, trunkUp, 0.78, true, true);
+        const QVector3D peak = head + rowerFacing * 0.112f + trunkUp * 0.05f;
+        mesh.lens(peak, (trunkUp + rowerFacing * 0.05f).normalized(), right, 0.075, 0.055, 0.012, cap.darker(112));
+        mesh.lens(peak, (-trunkUp - rowerFacing * 0.05f).normalized(), right, 0.075, 0.055, 0.004, cap.darker(140));
+    } else {
+        mesh.ball(head + trunkUp * 0.04f, 0.1, cap, trunkUp, 0.75, false);
+    }
+    if (near && QVector3D::dotProduct(rowerFacing, (eye - head).normalized()) > -0.35f)
+        buildFace(mesh, head, rowerFacing, trunkUp, skin, riderHair(look).darker(130), look.effort);
     if (look.woman)
         buildPonytail(mesh, head, forward, trunkUp, -trunkUp, right, 0.012 * std::sin(pose.leanRad * 2.0), riderHair(look), near);
     for (int limb = 0; limb < 2; ++limb) {
@@ -6131,10 +6293,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
         if (course.onWater()) {
             RiderLook look;
-            look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamJersey(index);
+            look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
             look.number = positionOf.at(index);
             look.rider = index;
+            look.team = teamNumber(rider, index);
             look.you = rider.isYou;
+            look.rival = rider.isRival;
             look.woman = rider.isYou ? m_avatarWoman : rider.woman;
             // Your rower's stroke rate; without one (and for the bots) the
             // rate a rower holds at that power.
@@ -6147,6 +6311,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 phase = -m_yourPedalPhase / (2.0 * M_PI);
             else if (strokeRateSpm > 0.0)
                 phase = std::fmod(phase + strokeRateSpm / 60.0 * pedalStepSec, 1.0);
+            look.effort = pulling ? 0.55 : 0.0;
             look.pedalPhase = (phase + (rider.isYou ? 0.0 : scatter(index, 62))) * 2.0 * M_PI;
             const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
             if (index == 0) {
@@ -6166,10 +6331,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         }
         RiderLook look;
-        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamJersey(index);
+        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
         look.number = positionOf.at(index);
         look.rider = index;
+        look.team = teamNumber(rider, index);
         look.you = rider.isYou;
+        look.rival = rider.isRival;
         look.woman = rider.isYou ? m_avatarWoman : rider.woman;
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;
         {
@@ -6310,7 +6477,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             hiddenByYou = fromYouM < 0.7 && lensM > yourLensM;
             const bool fromAbove = eye.y() > 6.0f;
             // Down among the wheels a see-through bike over yours is only a tangle: gone altogether.
-            const double least = pose.nearestM < 0.5 ? 0.0 : kSeeThrough;
+            const double least = pose.nearestM < 0.5 ? 0.0 : 0.15;
             inTheWay = fromAbove ? 1.0 : least + (1.0 - least) * clearShare;
         }
         if (!rider.isYou && nearCamera * inTheWay < 0.02)
