@@ -460,8 +460,13 @@ private slots:
                     wrong.append(QStringLiteral("uneven house at ") + where);
             }
         }
+        QHash<int, double> houseAreaM2;
+        for (const auto &building : buildings)
+            houseAreaM2[building.house] += building.areaM2();
         // A house grows storeys only for the slope it stands on.
         for (const auto &building : buildings) {
+            if (building.heightM <= 8.0 && houseAreaM2.value(building.house) < 30.0)
+                wrong.append(QStringLiteral("a shed as tall as a house at %1, %2").arg(building.centre.x()).arg(building.centre.y()));
             double lowM = std::numeric_limits<double>::max();
             double highM = -lowM;
             for (const auto &part : buildings) {
