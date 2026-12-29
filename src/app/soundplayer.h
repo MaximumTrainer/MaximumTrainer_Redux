@@ -56,6 +56,9 @@ private :
     QSoundEffect soundPowerTooHigh;
 #endif
 
+    /// Start, pause and end: gentler than the beeps and alerts you act on.
+    static constexpr double kStartStopShare = 0.35;
+
 #ifdef Q_OS_WASM
     double m_volume = 0.7; // 0.0 – 1.0, set by setVolume(0–100)
 #endif

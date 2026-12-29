@@ -42,9 +42,9 @@ void SoundPlayer::playSoundEffectTest()        { js_play_beep( 880, 200, m_volum
 void SoundPlayer::playSoundAchievement()       { js_play_beep(1047, 500, m_volume); }
 void SoundPlayer::playSoundLastBeepInterval()  { js_play_beep( 880, 300, m_volume); }
 void SoundPlayer::playSoundFirstBeepInterval() { js_play_beep( 660, 150, m_volume); }
-void SoundPlayer::playSoundEndWorkout()        { js_play_beep( 523, 600, m_volume); }
-void SoundPlayer::playSoundStartWorkout()      { js_play_beep( 660, 400, m_volume); }
-void SoundPlayer::playSoundPauseWorkout()      { js_play_beep( 440, 300, m_volume); }
+void SoundPlayer::playSoundEndWorkout()        { js_play_beep( 523, 600, m_volume * kStartStopShare); }
+void SoundPlayer::playSoundStartWorkout()      { js_play_beep( 660, 400, m_volume * kStartStopShare); }
+void SoundPlayer::playSoundPauseWorkout()      { js_play_beep( 440, 300, m_volume * kStartStopShare); }
 void SoundPlayer::playSoundCadenceTooLow()     { js_play_beep( 330, 200, m_volume); }
 void SoundPlayer::playSoundCadenceTooHigh()    { js_play_beep( 990, 200, m_volume); }
 void SoundPlayer::playSoundPowerTooLow()       { js_play_beep( 330, 200, m_volume); }

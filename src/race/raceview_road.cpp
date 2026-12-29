@@ -6328,7 +6328,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 phase = -m_yourPedalPhase / (2.0 * M_PI);
             else if (strokeRateSpm > 0.0)
                 phase = std::fmod(phase + strokeRateSpm / 60.0 * pedalStepSec, 1.0);
-            look.effort = pulling ? 0.55 : 0.0;
+            look.effort = strokeRateSpm > 0.0 ? 0.55 : 0.0;
             look.pedalPhase = (phase + (rider.isYou ? 0.0 : scatter(index, 62))) * 2.0 * M_PI;
             const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
             if (index == 0) {

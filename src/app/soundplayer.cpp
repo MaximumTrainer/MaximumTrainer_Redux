@@ -34,8 +34,8 @@ void SoundPlayer::setVolume(double volume) {
     soundAchievement.setVolume(v);
     soundLastBeepInterval.setVolume(v);
     soundFirstBeepInterval.setVolume(v);
-    soundEndWorkout.setVolume(v);
-    soundStartWorkout.setVolume(v);
+    soundEndWorkout.setVolume(v * kStartStopShare);
+    soundStartWorkout.setVolume(v * kStartStopShare);
     soundCadenceTooLow.setVolume(v);
     soundCadenceTooHigh.setVolume(v);
     soundPowerTooLow.setVolume(v);

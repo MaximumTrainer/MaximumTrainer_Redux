@@ -46,7 +46,7 @@ private:
         float bandPass(float in);
         float lowPass(float in);
     };
-    /// A struck thing ringing out: a click, a drop, a bell's partial.
+    /// A struck thing ringing out: a click, a drop.
     struct Ping {
         float now = 0.0f, before = 0.0f, a1 = 0.0f, a2 = 0.0f, left = 0.0f, right = 0.0f;
         int samples = 0;
@@ -78,7 +78,6 @@ private:
     void burst(float hz, float q, float decaySec, float level, float pan, float delaySec = 0.0f);
     void events();
     void birdsong();
-    void cowbell();
 
     float m_rate;
     std::uint32_t m_seed;
@@ -95,7 +94,6 @@ private:
     Pink m_road, m_air, m_airLeft, m_airRight;
     float m_gust = 0.5f, m_gustTo = 0.5f;
     float m_freewheel = 0.0f, m_link = 0.0f, m_stroke = 0.0f, m_strokeOff = 0.0f, m_cobble = 0.0f, m_nextCobble = 1.0f;
-    float m_bellsLeft = 0.0f, m_bellPitch = 1.0f, m_bellPan = 0.0f, m_bellWait = 0.0f;
     float m_quietSec = 0.5f;   // until the next bird sings
 };
 

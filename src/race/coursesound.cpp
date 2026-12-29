@@ -145,16 +145,6 @@ void Mixer::birdsong()
     }
 }
 
-void Mixer::cowbell()
-{
-    // An alpine bell's partials, struck a little differently each time.
-    constexpr std::array<std::array<float, 3>, 5> kPartials{{{1.0f, 1.0f, 0.22f}, {1.5f, 0.6f, 0.16f}, {2.32f, 0.45f, 0.11f},
-                                                             {3.7f, 0.3f, 0.07f}, {5.3f, 0.18f, 0.04f}}};
-    const float struck = 0.6f + 0.4f * random();
-    for (const auto &[ratio, level, decaySec] : kPartials)
-        ping(610.0f * m_bellPitch * ratio, decaySec, 0.05f * level * struck, m_bellPan);
-}
-
 // What starts this sample: things that click, drop, splash or sing.
 void Mixer::events()
 {
@@ -212,18 +202,6 @@ void Mixer::events()
         const double crowd = m_scene.crowd;
         if (happens(3.0 + 15.0 * crowd))
             burst(1000.0f + 1100.0f * random(), 1.4f, 0.009f, 0.4f * (0.3f + 0.7f * random()), noise());
-        if (m_bellsLeft >= 1.0f) {
-            m_bellWait -= step;
-            if (m_bellWait <= 0.0f) {
-                m_bellWait = 0.15f + 0.05f * random();
-                m_bellsLeft -= 1.0f;
-                cowbell();
-            }
-        } else if (happens(0.12 + 0.75 * crowd)) {
-            m_bellsLeft = 4.0f + 7.0f * random();
-            m_bellPitch = 0.8f + 0.5f * random();
-            m_bellPan = noise() * 0.8f;
-        }
     }
     const double song = m_scene.nature * (1.0 - share(m_scene.rain, 0.1, 0.5));
     if (song > 0.05) {
