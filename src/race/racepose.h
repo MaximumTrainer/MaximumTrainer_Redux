@@ -74,8 +74,8 @@ struct PedalSway {
 
 inline PedalSway pedalSway(double drive, double effort)
 {
-    return {(0.006 + 0.006 * effort) * drive, (0.007 + 0.015 * effort) * drive, (0.003 + 0.006 * effort) * drive,
-            (0.002 + 0.008 * effort) * (2.0 * drive * drive - 1.0)};
+    return {(0.008 + 0.010 * effort) * drive, (0.012 + 0.023 * effort) * drive, (0.005 + 0.011 * effort) * drive,
+            (0.003 + 0.012 * effort) * (2.0 * drive * drive - 1.0)};
 }
 
 /// What cobbles do to bike and rider, metres. The wheels jump from stone to
@@ -103,8 +103,8 @@ inline CobbleJolt cobbleJolt(double sec, double speedMps, int riderIndex)
     jolt.frontWheelM = wheel(beat + 1.9);
     jolt.bikeRollRad = shake * 0.009 * (std::sin(beat * 7.3) + 0.5 * std::sin(beat * 11.1));
     jolt.hipsM = 0.4 * jolt.backWheelM + 0.005 * body(beat);
-    jolt.shouldersM = 0.15 * jolt.frontWheelM + 0.012 * body(beat - 0.25);
-    jolt.headM = 0.010 * body(beat - 0.5);
+    jolt.shouldersM = 0.15 * jolt.frontWheelM + 0.018 * body(beat - 0.25);
+    jolt.headM = 0.014 * body(beat - 0.5);
     return jolt;
 }
 
