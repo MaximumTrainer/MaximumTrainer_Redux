@@ -7,6 +7,7 @@
 
 #include "graphicsquality.h"
 #include "racebot.h"
+#include "racecamera.h"
 #include "racecourse.h"
 #include "racephysics.h"
 #include "racepose.h"
@@ -57,6 +58,71 @@ class TstRace : public QObject
     Q_OBJECT
 
 private slots:
+    void camera_goesRoundEveryViewAndIsRemembered()
+    {
+        RaceCamera::View view = RaceCamera::View::Behind;
+        QSet<QString> seen;
+        for (std::size_t press = 0; press < RaceCamera::kChoices.size(); ++press) {
+            seen.insert(RaceCamera::key(view));
+            QCOMPARE(RaceCamera::fromKey(RaceCamera::key(view)), view);
+            view = RaceCamera::next(view);
+        }
+        QCOMPARE(view, RaceCamera::View::Behind);
+        QCOMPARE(seen.size(), static_cast<qsizetype>(RaceCamera::kChoices.size()));
+        QCOMPARE(RaceCamera::fromKey(QStringLiteral("nonsense")), RaceCamera::View::Behind);
+    }
+
+    // Weaving over the road's middle leaves the camera where it is; staying over there moves it once.
+    void camera_doesNotJumpAboutAsYouWeave()
+    {
+        RaceCamera::SideOfYou side;
+        side.follow(1.2, 0.0, 1, false);
+        QCOMPARE(side.cut(), -1.0);
+        double sec = 0.0;
+        for (int weave = 0; weave < 20; ++weave)
+            for (int frame = 0; frame < 60; ++frame)
+                side.follow(weave % 2 == 0 ? -1.2 : 1.2, sec += 1.0 / 30.0, 1, false);
+        QCOMPARE(side.cut(), -1.0);
+        int cuts = 0;
+        for (int frame = 0; frame < 600; ++frame) {
+            const double before = side.cut();
+            const double easedBefore = side.eased();
+            side.follow(-1.2, sec += 1.0 / 30.0, 1, false);
+            cuts += side.cut() != before;
+            QVERIFY(std::abs(side.eased() - easedBefore) < 0.1);
+        }
+        QCOMPARE(cuts, 1);
+        QCOMPARE(side.cut(), 1.0);
+        // TV holds its side for the whole shot; the next shot picks again.
+        side.follow(1.2, sec, 2, true);
+        QCOMPARE(side.cut(), -1.0);
+        for (int frame = 0; frame < 600; ++frame)
+            side.follow(-1.2, sec += 1.0 / 30.0, 2, true);
+        QCOMPARE(side.cut(), -1.0);
+        side.follow(-1.2, sec, 3, true);
+        QCOMPARE(side.cut(), 1.0);
+    }
+
+    // TV cuts to another view each time, holds each a while, and shows you from behind at the start.
+    void tvCamera_changesEveryFewSeconds()
+    {
+        QCOMPARE(RaceCamera::tvShot(0.0).view, RaceCamera::View::Behind);
+        RaceCamera::TvShot last = RaceCamera::tvShot(0.0);
+        for (int tenth = 1; tenth < 3000; ++tenth) {
+            const double sec = tenth / 10.0;
+            const RaceCamera::TvShot shot = RaceCamera::tvShot(sec);
+            QVERIFY(shot.view != RaceCamera::View::Tv);
+            QVERIFY(shot.startSec <= sec);
+            if (shot.number == last.number)
+                continue;
+            QCOMPARE(shot.number, last.number + 1);
+            QVERIFY(shot.view != last.view);
+            QVERIFY(shot.startSec - last.startSec >= 8.0);
+            QVERIFY(shot.startSec - last.startSec <= 15.0);
+            last = shot;
+        }
+    }
+
     // A weather picked by name holds for the whole ride: no shower.
     void weather_pickedHoldsTheWholeRide()
     {

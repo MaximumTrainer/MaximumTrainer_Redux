@@ -361,6 +361,7 @@ private:
     /// A course: the window's bar drawn over the road (\a overTheRoad), or the bar itself.
     void setCourseTopBar(bool overTheRoad);
     void pushCourseTopBar();
+    void changeCamera();
     /// The course card's skip button: on to the next interval (as clicking it on the graph).
     bool canSkipInterval() const;
     void adjustTargets(Interval interval);

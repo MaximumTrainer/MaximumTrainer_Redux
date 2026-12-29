@@ -47,6 +47,7 @@ DialogKeyboardShortcuts::DialogKeyboardShortcuts(QWidget *parent)
         {tr("F6 / F7 / F8"),     tr("Radio: previous / play-pause / next")},
         {tr("F11"),              tr("Toggle fullscreen")},
         {tr("?  /  F1"),         tr("Show keyboard shortcuts")},
+        {tr("C"),                tr("Change the camera (courses)")},
         {tr("T"),                tr("Message the group (group rides)")},
         {tr("Escape"),           tr("Exit workout (with confirmation)")},
     };

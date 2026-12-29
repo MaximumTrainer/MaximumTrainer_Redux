@@ -230,6 +230,8 @@ inline constexpr SettingKey<bool>   Rival         {"courses/rival",           fa
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 /// The course view's graphics: low, medium or high; empty until first guessed from the card.
 inline const SettingKey<QString> Graphics {"courses/graphics", QString()};
+/// Where a course is watched from: behind, side, front, wheel, helicopter or tv.
+inline const SettingKey<QString> Camera {"courses/camera", QStringLiteral("behind")};
 /// Your rider's body on a course: man or woman.
 inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.

@@ -129,7 +129,7 @@ QStringList rideEvents(const Ride &ride)
     const std::initializer_list<std::pair<bool, const char *>> used{
         {ride.rowing, Each::Rowing},       {ride.group, Each::Group}, {ride.groupLost, Each::GroupLost},           {ride.test, Each::Test},
         {ride.gears, Each::Gears},         {ride.zwiftClick, Each::ZwiftClick}, {ride.videoWeb, Each::VideoWeb},
-        {ride.videoFile, Each::VideoFile}, {ride.radio, Each::Radio}};
+        {ride.videoFile, Each::VideoFile}, {ride.radio, Each::Radio}, {ride.camera, Each::Camera}};
     for (const auto &[was, event] : used)
         if (was)
             events.append(QLatin1String(event));

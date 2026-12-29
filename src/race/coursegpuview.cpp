@@ -2213,7 +2213,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // The near plane in close only while a rider is that near the lens (a bot
     // alongside, low in the picture), else it cuts their wheels away; out at
     // a metre otherwise, for the depth's precision far off.
-    float nearM = kNearM;
+    float nearM = std::min(kNearM, static_cast<float>(frame.nearestM));
     // The depth is minus the view's third row on the point (the view is rigid, w stays 1).
     const float depthX = -frame.view(2, 0);
     const float depthY = -frame.view(2, 1);

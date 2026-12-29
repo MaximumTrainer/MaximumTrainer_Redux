@@ -227,7 +227,7 @@ you check a feature without hardware or a GUI session:
   road drying after it; `MT_RACE_WEATHER=fair|grey|rain|shower` forces one). Once a course is loaded the
   cards are painted into an image the GPU view blends in its last pass (only
   changed 64 px tiles are uploaded); the `RaceOverlay` widget paints them only
-  while loading or when the GPU view isn't ready. Helpers: `--ride-course
+  while loading or when the GPU view isn't ready. Cameras: `racecamera.h` (`MT_PREVIEW_CAMERA=side|front|wheel|helicopter|tv` picks one for a run). Helpers: `--ride-course
   <course> <dir> [secs]` (real window, grabs every 5 s; `MT_COURSE_CHECK_*` env
   vars), `--race-shot out.png [course] [secs]`, `--race-video`, `--graphics-bench
   [secs] [--all]`. Tests: `tests/race/` (logic), `tests/race_perf/`.

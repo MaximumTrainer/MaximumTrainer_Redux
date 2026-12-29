@@ -45,6 +45,7 @@ inline constexpr const char *ZwiftClick     = "ride_zwift_click";
 inline constexpr const char *VideoWeb       = "ride_video_web";
 inline constexpr const char *VideoFile      = "ride_video_file";
 inline constexpr const char *Radio          = "ride_radio";
+inline constexpr const char *Camera         = "ride_camera";    // changed the course's camera
 inline constexpr const char *UploadStrava   = "upload_strava";
 inline constexpr const char *UploadIntervals = "upload_intervals";
 inline constexpr const char *UploadConcept2 = "upload_concept2";
@@ -69,6 +70,7 @@ struct Ride {
     bool videoWeb = false;
     bool videoFile = false;
     bool radio = false;
+    bool camera = false;
 };
 QStringList rideEvents(const Ride &ride);
 

@@ -187,6 +187,8 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
 {
     setObjectName(QStringLiteral("raceView"));
     m_weatherChoice = AppSettings::read(QSettings(), SettingKeys::Courses::Weather);
+    const QString forcedCamera = qEnvironmentVariable("MT_PREVIEW_CAMERA");
+    m_camera = RaceCamera::fromKey(forcedCamera.isEmpty() ? AppSettings::read(QSettings(), SettingKeys::Courses::Camera) : forcedCamera);
     m_avatarWoman = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar) == QLatin1String("woman");
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
@@ -1580,6 +1582,30 @@ void RaceView::flashTopBarButton(TopBarButton button)
     update();
 }
 
+QString RaceView::cameraName(RaceCamera::View view, bool onWater)
+{
+    switch (view) {
+    case RaceCamera::View::Side: return tr("Side");
+    case RaceCamera::View::Front: return onWater ? tr("Ahead of the bow") : tr("Front");
+    case RaceCamera::View::Wheel: return onWater ? tr("Low by the stern") : tr("Low by the wheel");
+    case RaceCamera::View::Helicopter: return tr("Helicopter");
+    case RaceCamera::View::Tv: return tr("TV (changes by itself)");
+    case RaceCamera::View::Behind:
+    case RaceCamera::View::Roadside: break;
+    }
+    return tr("Behind you");
+}
+
+void RaceView::nextCamera()
+{
+    m_camera = RaceCamera::next(m_camera);
+    QSettings settings;
+    AppSettings::write(settings, SettingKeys::Courses::Camera, RaceCamera::key(m_camera));
+    flashTopBarButton(TopBarButton::Camera);
+    constexpr int kShownSec = 2;
+    showNotice(tr("Camera: %1").arg(cameraName(m_camera, m_race->course().onWater())), kShownSec);
+}
+
 void RaceView::flashCardButton(CardButton button)
 {
     m_cardFlashAtMs.at(static_cast<std::size_t>(button)) = QDateTime::currentMSecsSinceEpoch();
@@ -2749,6 +2775,15 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(QPen(glyph, 2.0));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(c, 4.6, 4.6);
+    }
+    right = box.left() - kGap;
+    box = iconButton(TopBarButton::Camera, right - kIcon, top, true);
+    {
+        const QPointF c = box.center();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(glyph);
+        painter.drawRoundedRect(QRectF(c.x() - 8, c.y() - 5, 10.5, 10), 2, 2);
+        painter.drawPolygon(QPolygonF({c + QPointF(3.5, -1), c + QPointF(8, -4.5), c + QPointF(8, 4.5), c + QPointF(3.5, 1)}));
     }
     right = box.left() - kGap - 4;
     painter.setFont(buttonFont);
