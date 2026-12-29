@@ -32,6 +32,7 @@
 #include <QVector3D>
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -247,6 +248,7 @@ struct RiderLook {
     QColor jersey;
     int number = 0;            // the place, on the bib: it changes during the race
     int rider = 0;             // which rider, for what never changes (the helmet, the skin)
+    int team = 0;              // whose kit: teamOf()
     bool rival = false;
     bool you = false;
     bool woman = false;
@@ -1231,12 +1233,10 @@ void buildPonytail(Mesh &mesh, const QVector3D &head, const QVector3D &back, con
     mesh.tube(low, end, 0.042, 0.008, hair, sides);
 }
 
-// What a rider wears and rides besides the jersey, the same for good: the
-// frame's paint, shorts, socks and helmet, and on most kits a second colour:
-// a band across the back, or the sleeves (what tells kits apart from behind).
 // How the second colour lies on a jersey.
 enum class Pattern { Plain, Hoops, Stripes, Sash, Chevron, Halves, Argyle, Zigzag, Fade, Yoke };
 
+// What a rider wears and rides besides the jersey's own colour, the same for good.
 struct RiderKit {
     QColor frame{0x3a, 0x3d, 0x44};
     QColor shorts = kShorts;
@@ -1256,11 +1256,12 @@ struct Team {
     QColor jersey, second, sleeves, shorts, helmet, socks, frame;
     Pattern pattern;
 };
-const Team &teamOf(int rider)
+const Team &teamOf(int number)
 {
     static const QColor kWhite(0xf2, 0xf0, 0xea), kBlack(0x2a, 0x2b, 0x30), kNavy(0x24, 0x33, 0x66), kSky(0x8c, 0xc4, 0xec),
         kTeal(0x2a, 0x9d, 0x8f), kGreen(0x36, 0x8c, 0x52), kPurple(0x6c, 0x44, 0xa4), kPink(0xec, 0x7a, 0xa4), kGold(0xe2, 0xb4, 0x3c),
-        kWine(0x6e, 0x2a, 0x46), kCream(0xf0, 0xe4, 0xc8), kMint(0x9c, 0xe0, 0xc0);
+        kWine(0x6e, 0x2a, 0x46), kCream(0xf0, 0xe4, 0xc8), kMint(0x9c, 0xe0, 0xc0),
+        kSilver(0xb4, 0xba, 0xc4);
     static const std::array<Team, 10> kTeams{{
         {kJersey, kWhite, kWhite, kNavy, kWhite, kWhite, kNavy, Pattern::Yoke},
         {kNavy, kGold, kNavy, kNavy, kGold, kNavy, kGold, Pattern::Chevron},
@@ -1269,12 +1270,20 @@ const Team &teamOf(int rider)
         {kGreen, kWhite, kGreen, kBlack, kWhite, kGreen, kWhite, Pattern::Stripes},
         {kWhite, kPink, kPink, kBlack, kPink, kPink, kWhite, Pattern::Argyle},
         {kBlack, kMint, kMint, kBlack, kBlack, kMint, kMint, Pattern::Halves},
-        {kPurple, kPink, kPink, kPurple.darker(150), kPurple, kPink, kPurple, Pattern::Fade},
+        {kPurple, kSky, kSky, kPurple.darker(150), kPurple, kSky, kPurple, Pattern::Fade},
         {kCream, kWine, kWine, kWine, kCream, kCream, kWine, Pattern::Hoops},
-        {kPink, kBlack, kPink, kBlack, kBlack, kBlack, kPink, Pattern::Zigzag},
+        {kSilver, kBlack, kSilver, kBlack, kSilver, kBlack, kSilver, Pattern::Zigzag},
     }};
     // Stepped through evenly (3 shares no factor with 10), so teammates are spread over the field.
-    return kTeams.at(static_cast<std::size_t>(std::abs(rider) * 3) % kTeams.size());
+    return kTeams.at(static_cast<std::size_t>(std::abs(number) * 3) % kTeams.size());
+}
+
+// Bots are spread over the teams; a friend's follows from their name, so everyone in the room sees the same.
+int teamNumber(const RaceSimulation::Rider &rider, int index)
+{
+    if (!rider.isRemote)
+        return index;
+    return std::accumulate(rider.name.cbegin(), rider.name.cend(), 0, [](int sum, QChar letter) { return (sum * 31 + letter.unicode()) % 9973; });
 }
 
 RiderKit riderKit(const RiderLook &look)
@@ -1282,7 +1291,7 @@ RiderKit riderKit(const RiderLook &look)
     RiderKit kit;
     if (look.you || look.rival)
         return kit;
-    const Team &team = teamOf(look.rider);
+    const Team &team = teamOf(look.team);
     kit.frame = team.frame;
     kit.shorts = team.shorts;
     kit.socks = team.socks;
@@ -1334,11 +1343,11 @@ Cloth clothAt(const RiderKit &kit, const QColor &jersey, int row, int seam)
     }
     case Pattern::Zigzag: {
         const bool leansLeft = (seam & 1) != 0;
-        if (row == 3)
+        if (row == 6)   // over the race number
             return {jersey, second, leansLeft};
-        if (row == 5)
+        if (row == 8)
             return {second, jersey, leansLeft};
-        return both(when(row == 4));
+        return both(when(row == 7));
     }
     case Pattern::Fade: {
         const double share = std::clamp((row - 1.0) / (kJerseyRows - 3.0), 0.0, 1.0);
@@ -1414,27 +1423,27 @@ void buildFace(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, 
     const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
     const float inkM = mesh.inkWidth();
     for (const float eye : {-1.0f, 1.0f}) {
-        const QVector3D normal = (facing * 0.1f + side * (eye * 0.052f) - up * 0.02f).normalized();
+        const QVector3D normal = (facing * 0.1f + side * (eye * 0.052f) - up * 0.029f).normalized();
         const QVector3D across = QVector3D::crossProduct(up, normal).normalized();
         const QVector3D at = head + normal * 0.107f;
         mesh.setInkWidth(inkM * 0.6f);
-        mesh.lens(at, normal, across, 0.026, 0.03, 0.009, QColor(0xfa, 0xf8, 0xf2));
+        mesh.lens(at, normal, across, 0.026, 0.03, 0.0075, QColor(0xfa, 0xf8, 0xf2));
         mesh.setInkWidth(0.0f);
-        const QVector3D pupil = at + normal * 0.004f - side * (eye * 0.003f);
+        const QVector3D pupil = at + normal * 0.004f + side * (eye * 0.002f);
         mesh.lens(pupil, normal, across, 0.0135, 0.018, 0.0085, QColor(0x1e, 0x18, 0x16), 10);
         mesh.lens(pupil + normal * 0.003f + side * 0.005f + up * 0.008f, normal, across, 0.005, 0.006, 0.0085, QColor(0xfa, 0xf8, 0xf2), 6);
         // The lid, lower with the effort: riding, not startled.
         mesh.lens(at + up * static_cast<float>(0.024 - 0.006 * effort) + normal * 0.0015f, normal, across, 0.0275, 0.014, 0.0115, skin.darker(106), 10);
         // Working hard, the brows come down towards the nose.
-        const auto frown = static_cast<float>(0.008 * effort);
-        const QVector3D over = at + up * 0.033f + normal * 0.009f;
-        mesh.tube(over - side * (eye * 0.02f) - up * frown, over + side * (eye * 0.022f) + up * (frown * 0.4f), 0.0045, 0.0035, brow, 5);
+        const auto frown = static_cast<float>(0.012 * effort);
+        const QVector3D over = at + up * 0.03f + normal * 0.01f;
+        mesh.tube(over - side * (eye * 0.02f) - up * frown, over + side * (eye * 0.022f) + up * (frown * 0.4f), 0.006, 0.0045, brow, 5);
     }
-    const QVector3D mouth = head + facing * 0.112f - up * 0.072f;
+    const QVector3D mouth = head + facing * 0.11f - up * 0.08f;
     const auto open = static_cast<float>(std::clamp((effort - 0.35) / 0.5, 0.0, 1.0));
     const QColor lips = skin.darker(170);
     if (open > 0.15f)
-        mesh.lens(mouth - facing * 0.006f, facing, side, 0.02, 0.006 + 0.012 * static_cast<double>(open), 0.006, QColor(0x5a, 0x22, 0x20), 10);
+        mesh.lens(mouth - facing * 0.006f, facing, side, 0.027, 0.005 + 0.01 * static_cast<double>(open), 0.006, fade(skin, QColor(0x2a, 0x14, 0x12), 0.75), 10);
     else
         for (const float end : {-1.0f, 1.0f})
             mesh.tube(mouth, mouth + side * (end * 0.024f) + up * 0.007f - facing * 0.006f, 0.0038, 0.003, lips, 4);
@@ -1807,15 +1816,29 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         rows.append({along(1.14), 0.07, 0.066, collar});
         rows.append({along(1.18) + upTheSpine * 0.004f, 0.062, 0.058, collar});
         mesh.loft(rows.constData(), static_cast<int>(rows.size()), bodyAcross, kJerseySeams, [&](int row, int step) {
-            if (row > kJerseyRows)
+            if (row > kJerseyRows + 1)
                 return Cloth{rows[row].colour, rows[row].colour};
             // Steps go round from the right hand by the belly; the middle of the back is three quarters on.
             constexpr int kBackStep = kJerseySeams * 3 / 4;
             const int seam = (step - kBackStep + kJerseySeams + kJerseySeams / 2) % kJerseySeams - kJerseySeams / 2;
-            return clothAt(kit, jersey, row, seam);
+            return clothAt(kit, jersey, std::min(row, kJerseyRows), seam);
         });
     } else {
-        mesh.tube(hipCentre, shoulderCentre, build.waistM, build.chestM - 0.02, jersey, 5);
+        // Too small for the pattern: its two colours, laid out as roughly as they are seen.
+        const double toRadius = build.chestM - 0.02;
+        if (kit.pattern == Pattern::Halves) {
+            for (const float half : {-1.0f, 1.0f}) {
+                const QVector3D aside = bodyAcross * (half * 0.045f);
+                mesh.tube(hipCentre + aside, shoulderCentre + aside, build.waistM - 0.045, toRadius - 0.045, half > 0.0f ? kit.second : jersey, 5);
+            }
+        } else if (kit.pattern == Pattern::Yoke || kit.pattern == Pattern::Fade || kit.pattern == Pattern::Zigzag) {
+            const QVector3D split = hipCentre + (shoulderCentre - hipCentre) * 0.62f;
+            const double splitRadius = build.waistM + (toRadius - build.waistM) * 0.62;
+            mesh.tube(hipCentre, split, build.waistM, splitRadius, jersey, 5);
+            mesh.tube(split, shoulderCentre, splitRadius, toRadius, kit.pattern == Pattern::Zigzag ? fade(jersey, kit.second, 0.5) : kit.second, 5);
+        } else {
+            mesh.tube(hipCentre, shoulderCentre, build.waistM, toRadius, kit.pattern == Pattern::Plain ? jersey : fade(jersey, kit.second, 0.35), 5);
+        }
     }
     auto shoulderOn = [&](int side) {
         const double pull = side * roll;
@@ -2153,6 +2176,9 @@ RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, 
     mesh.ball(head, 0.105, skin, trunkUp, 1.1, near);
     // A cap on the head, not a helmet: in the kit's second colour, or white.
     mesh.ball(head + trunkUp * 0.04f, 0.1, kit.band.value_or(kit.helmet), trunkUp, 0.75, near);
+    const QVector3D rowerFacing = (backward - trunkUp * QVector3D::dotProduct(backward, trunkUp)).normalized();
+    if (near && QVector3D::dotProduct(rowerFacing, (eye - head).normalized()) > -0.35f)
+        buildFace(mesh, head, rowerFacing, trunkUp, skin, riderHair(look).darker(130), look.effort);
     if (look.woman)
         buildPonytail(mesh, head, forward, trunkUp, -trunkUp, right, 0.012 * std::sin(pose.leanRad * 2.0), riderHair(look), near);
     for (int limb = 0; limb < 2; ++limb) {
@@ -6251,10 +6277,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
         if (course.onWater()) {
             RiderLook look;
-            look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(index).jersey;
+            look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
             look.number = positionOf.at(index);
             look.rider = index;
+            look.team = teamNumber(rider, index);
             look.you = rider.isYou;
+            look.rival = rider.isRival;
             look.woman = rider.isYou ? m_avatarWoman : rider.woman;
             // Your rower's stroke rate; without one (and for the bots) the
             // rate a rower holds at that power.
@@ -6267,6 +6295,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 phase = -m_yourPedalPhase / (2.0 * M_PI);
             else if (strokeRateSpm > 0.0)
                 phase = std::fmod(phase + strokeRateSpm / 60.0 * pedalStepSec, 1.0);
+            look.effort = pulling ? 0.55 : 0.0;
             look.pedalPhase = (phase + (rider.isYou ? 0.0 : scatter(index, 62))) * 2.0 * M_PI;
             const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
             if (index == 0) {
@@ -6286,9 +6315,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         }
         RiderLook look;
-        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(index).jersey;
+        look.jersey = rider.isYou ? kYou : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
         look.number = positionOf.at(index);
         look.rider = index;
+        look.team = teamNumber(rider, index);
         look.you = rider.isYou;
         look.rival = rider.isRival;
         look.woman = rider.isYou ? m_avatarWoman : rider.woman;
@@ -6431,7 +6461,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             hiddenByYou = fromYouM < 0.7 && lensM > yourLensM;
             const bool fromAbove = eye.y() > 6.0f;
             // Down among the wheels a see-through bike over yours is only a tangle: gone altogether.
-            const double least = pose.nearestM < 0.5 ? 0.0 : kSeeThrough;
+            const double least = pose.nearestM < 0.5 ? 0.0 : 0.15;
             inTheWay = fromAbove ? 1.0 : least + (1.0 - least) * clearShare;
         }
         if (!rider.isYou && nearCamera * inTheWay < 0.02)
