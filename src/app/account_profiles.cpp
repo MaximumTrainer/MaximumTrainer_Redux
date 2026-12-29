@@ -2,6 +2,7 @@
 
 #include "account_scope.h"
 #include "credential_store.h"
+#include "setting_keys.h"
 
 #include <QRegularExpression>
 #include <QSettings>
@@ -137,8 +138,16 @@ void adoptPending(const QString &id)
     for (const QString &key : keys)
         values.append({key, settings.value(key)});
     settings.endGroup();
+    // Signing in again must not put the rider's own choices back to the
+    // defaults the pending account started with: only what the sign-in fetched
+    // replaces what is there.
+    const QStringList fetched{QLatin1String(SettingKeys::Account::IntervalsIcuAthleteId.path),
+                              QLatin1String(SettingKeys::Account::Ftp.path), QLatin1String(SettingKeys::Account::Lthr.path),
+                              QLatin1String(SettingKeys::Account::WeightKg.path),
+                              QLatin1String(SettingKeys::Login::IntervalsIcuProfileSyncedAt.path)};
     for (const auto &[key, value] : std::as_const(values))
-        settings.setValue(target.settingsPrefix + key, value);
+        if (fetched.contains(key) || !settings.contains(target.settingsPrefix + key))
+            settings.setValue(target.settingsPrefix + key, value);
     for (const QString &service : kServices)
         for (const QString &token : kTokens) {
             const QString value = CredentialStore::load(service + QLatin1Char('-') + kPendingId, token);

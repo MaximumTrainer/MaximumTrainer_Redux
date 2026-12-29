@@ -190,6 +190,8 @@ private slots:
         AccountProfiles::activatePending();
         {
             Account account;
+            QCOMPARE(account.start_trigger, 3);   // a new rider on this computer gets today's defaults
+            QCOMPARE(account.virtual_shifting, true);
             account.intervals_icu_access_token = QStringLiteral("token-2002");
             account.intervals_icu_athlete_id = QStringLiteral("i2002");
             account.saveIntervalsIcuCredentials();
@@ -213,6 +215,61 @@ private slots:
         QSettings settings;
         settings.beginGroup(QStringLiteral("accounts/_pending"));
         QVERIFY(settings.allKeys().isEmpty());
+    }
+
+    // Signing in again as someone already here keeps their settings; only what
+    // Intervals.icu sends is new.
+    void signingInAgainKeepsYourSettings_data()
+    {
+        QTest::addColumn<QString>("athlete");
+        QTest::newRow("the first account") << QStringLiteral("i1001");
+        QTest::newRow("a second account") << QStringLiteral("i2002");
+    }
+
+    void signingInAgainKeepsYourSettings()
+    {
+        QFETCH(QString, athlete);
+        signedInBeforeAccounts();
+        AccountProfiles::registerExistingAccount();
+        const QString id = AccountProfiles::idForAthlete(athlete);
+        AccountProfiles::ensure(id, athlete, QStringLiteral("Sam"));
+        AccountProfiles::activate(id);
+        {
+            Account account;
+            account.start_trigger = 3;
+            account.virtual_shifting = true;
+            account.show_grid = true;
+            account.sound_player_vol = 40;
+            account.saveDisplayPrefs();
+            account.intervals_icu_auto_upload = !account.intervals_icu_auto_upload;
+            account.saveIntervalsIcuCredentials();
+            account.saveNbSecShowInterval(5);
+        }
+        const bool autoUpload = Account().intervals_icu_auto_upload;
+
+        AccountProfiles::activatePending();
+        {
+            Account account;
+            account.start_trigger = 0;
+            account.saveDisplayPrefs();
+            account.intervals_icu_auto_upload = !autoUpload;
+            account.intervals_icu_access_token = QStringLiteral("token-new");
+            account.intervals_icu_athlete_id = athlete;
+            account.saveIntervalsIcuCredentials();
+            account.saveProfileFields(255, 170, 80.0);
+        }
+        AccountProfiles::adoptPending(id);
+        AccountProfiles::activate(id);
+
+        const Account account;
+        QCOMPARE(account.start_trigger, 3);
+        QCOMPARE(account.virtual_shifting, true);
+        QCOMPARE(account.show_grid, true);
+        QCOMPARE(account.sound_player_vol, 40);
+        QCOMPARE(account.intervals_icu_auto_upload, autoUpload);
+        QCOMPARE(account.nb_sec_show_interval, 5);
+        QCOMPARE(account.intervals_icu_access_token, QStringLiteral("token-new"));
+        QCOMPARE(account.FTP, 255);
     }
 
     // On a fresh install the first sign-in owns the shared data, as before.

@@ -174,7 +174,9 @@ void Account::loadDisplayPrefs() {
 
     // Riders from before virtual shifting and button start became the defaults
     // keep the old ones. Written at once, so a new install stays new next launch.
-    const bool existingInstall = AppSettings::contains(settings, SettingKeys::MainWindow::Size)
+    // The window's size is the computer's: it says nothing of a rider added to it.
+    const bool addedRider = !AccountScope::current().settingsPrefix.isEmpty();
+    const bool existingInstall = (!addedRider && AppSettings::contains(settings, SettingKeys::MainWindow::Size))
                               || AppSettings::contains(settings, Keys::ShowHrWidget);
     if (!AppSettings::contains(settings, Keys::VirtualShifting))
         AppSettings::write(settings, Keys::VirtualShifting, existingInstall ? false : Keys::VirtualShifting.defaultValue);
