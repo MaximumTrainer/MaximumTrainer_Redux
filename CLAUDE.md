@@ -266,7 +266,7 @@ you check a feature without hardware or a GUI session:
   key belongs to the rider or to the computer.
 - **Usage counts** (`src/app/usage_stats.*`, `workers/usage-stats/`): anonymous daily
   totals per feature, dashboard at the worker's `/` (key = `USAGE_DASHBOARD_KEY` secret).
-  Only CI builds count (`APP_RELEASE_BUILD`), after the startup notice; `MT_USAGE_URL`
+  Only CI builds count (`APP_RELEASE_BUILD`); `MT_USAGE_URL`
   points any build at a worker. A new feature worth measuring: add its event (see the
   worker's README). Tests: `tests/usage_stats/`.
 - **Startup**: `--startup-check` (quits after the login dialog; CI's

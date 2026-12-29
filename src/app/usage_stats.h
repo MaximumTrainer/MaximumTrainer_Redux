@@ -6,7 +6,6 @@
 #include <QUrl>
 
 class QNetworkAccessManager;
-class QWidget;
 
 ///
 /// Counts which features are used, to decide what to work on or remove. Only
@@ -14,8 +13,7 @@ class QWidget;
 /// identifier, account, workout or sensor data (workers/usage-stats/).
 ///
 /// Events queue in the settings, so rides done offline are counted later.
-/// Nothing is sent until start(), which only a released app calls once signed
-/// in, until the rider has seen the notice, or when Settings turns it off.
+/// Nothing is sent until start(), which only a released app calls once signed in.
 ///
 namespace UsageStats {
 
@@ -81,13 +79,6 @@ void stop();
 void noteDaily(const char *event);
 void note(const char *event);
 void noteRide(const Ride &ride);
-
-bool enabled();
-void setEnabled(bool enabled);   // off also forgets what was not sent yet
-
-/// Once per computer: what is counted, with a button to turn it off.
-void showNoticeOnce(QWidget *parent);
-void noticeSeen();
 
 } // namespace UsageStats
 

@@ -235,9 +235,6 @@ inline const SettingKey<QString> Laps {"courses/laps", QString()};
 
 /// The anonymous usage counts (usage_stats.h), one set per computer.
 namespace Usage {
-inline constexpr SettingKey<bool> Enabled     {"usage/enabled",      true};
-/// The rider has seen what is counted; nothing is sent before.
-inline constexpr SettingKey<bool> NoticeShown {"usage/notice_shown", false};
 /// Not sent yet: "yyyy-MM-dd event".
 inline const SettingKey<QStringList> Queue      {"usage/queue",       QStringList()};
 /// The day, then the once-a-day events counted that day.

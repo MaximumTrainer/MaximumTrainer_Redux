@@ -88,14 +88,11 @@ private slots:
         QVERIFY(UsageStats::countUrl().isEmpty());
     }
 
-    void nothingIsSentBeforeTheNotice()
+    void onlyTheSystemAndEventsAreSent()
     {
         CountServer server;
         QNetworkAccessManager network;
         UsageStats::start(&network, server.url());
-        QTest::qWait(3500);
-        QVERIFY(server.bodies.isEmpty());
-        UsageStats::noticeSeen();
         QTRY_COMPARE_WITH_TIMEOUT(server.bodies.size(), 1, 6000);
         QCOMPARE(server.names(0), QStringList{QStringLiteral("app_open")});
         QVERIFY(server.lastHead.contains("x-mt-client: desktop"));
@@ -126,22 +123,11 @@ private slots:
     {
         CountServer server;
         server.status = 500;
-        AppSettings::write(SettingKeys::Usage::NoticeShown, true);
         QNetworkAccessManager network;
         UsageStats::start(&network, server.url());
         QTRY_COMPARE_WITH_TIMEOUT(server.bodies.size(), 1, 6000);
         QTest::qWait(200);
         QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).size(), 1);
-    }
-
-    void turnedOffForgetsAndStaysQuiet()
-    {
-        QNetworkAccessManager network;
-        UsageStats::start(&network, QUrl(QStringLiteral("http://127.0.0.1:1/")));
-        UsageStats::setEnabled(false);
-        QVERIFY(AppSettings::read(SettingKeys::Usage::Queue).isEmpty());
-        UsageStats::note(UsageStats::Each::WorkoutGraph);
-        QVERIFY(AppSettings::read(SettingKeys::Usage::Queue).isEmpty());
     }
 
     void ridesAreCountedByKind()
