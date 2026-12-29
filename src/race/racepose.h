@@ -63,24 +63,29 @@ inline double effortFor(double shareOfFtp)
     return std::clamp((shareOfFtp - 0.5) / 0.7, 0.0, 1.0);
 }
 
+/// Bike and body answer the pedals a little late: they lean furthest with the
+/// foot near the bottom of its stroke, not as it pushes past level.
+constexpr double kBodyLagRad = 0.9;
+
 /// How the seated body moves with the pedals, metres. \a drive is 1 with the
-/// right leg pushing down, -1 with the left.
+/// right leg down, -1 with the left. Back, shoulders and head lean as one
+/// from the hips: the head, further from them, moves a touch more.
 struct PedalSway {
     double hipDropM = 0.0;        // the pushing side's hip down, the other's up
     double shouldersAcrossM = 0.0;
-    double headAcrossM = 0.0;     // the neck takes most of it out
-    double headDownM = 0.0;       // a small nod on each push
+    double headAcrossM = 0.0;
+    double upperDownM = 0.0;      // shoulders and head, a little on each push
 };
 
 inline PedalSway pedalSway(double drive, double effort)
 {
-    return {(0.008 + 0.010 * effort) * drive, (0.012 + 0.023 * effort) * drive, (0.005 + 0.011 * effort) * drive,
-            (0.003 + 0.012 * effort) * (2.0 * drive * drive - 1.0)};
+    const double shouldersM = (0.004 + 0.009 * effort) * drive;
+    return {(0.006 + 0.008 * effort) * drive, shouldersM, 1.2 * shouldersM, (0.001 + 0.004 * effort) * (2.0 * drive * drive - 1.0)};
 }
 
 /// What cobbles do to bike and rider, metres. The wheels jump from stone to
-/// stone; the legs, back and arms soak that up, so the shoulders bounce
-/// slower and the head only bobs, a moment behind them.
+/// stone; the legs, back and arms soak that up, so shoulders and head only
+/// bob, slower and together.
 struct CobbleJolt {
     double backWheelM = 0.0;
     double frontWheelM = 0.0;
@@ -102,9 +107,9 @@ inline CobbleJolt cobbleJolt(double sec, double speedMps, int riderIndex)
     jolt.backWheelM = wheel(beat);
     jolt.frontWheelM = wheel(beat + 1.9);
     jolt.bikeRollRad = shake * 0.009 * (std::sin(beat * 7.3) + 0.5 * std::sin(beat * 11.1));
-    jolt.hipsM = 0.4 * jolt.backWheelM + 0.005 * body(beat);
-    jolt.shouldersM = 0.15 * jolt.frontWheelM + 0.018 * body(beat - 0.25);
-    jolt.headM = 0.012 * body(beat - 0.5);
+    jolt.hipsM = 0.4 * jolt.backWheelM + 0.004 * body(beat);
+    jolt.shouldersM = 0.1 * jolt.frontWheelM + 0.010 * body(beat - 0.1);
+    jolt.headM = 0.010 * body(beat - 0.1);
     return jolt;
 }
 

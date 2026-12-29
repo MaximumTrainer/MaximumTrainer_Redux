@@ -1211,8 +1211,9 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     auto blend = [&](double seated, double climbing, double sprinting) {
         return seatedShare * seated + climbShare * climbing + sprintShare * sprinting;
     };
-    const double rockAmplitude = blend(0.0, 0.12, 0.3);
-    const double drive = -std::cos(look.pedalPhase);
+    // Radians, from race footage: about ten degrees each way in a sprint, a degree or two seated and working hard.
+    const double rockAmplitude = blend(0.03 * look.effort, 0.11, 0.19);
+    const double drive = -std::cos(look.pedalPhase + RacePose::kBodyLagRad);
     // Out of the saddle the bike leans away from the leg pushing down, once a stroke.
     const double rock = -rockAmplitude * drive;
     auto tilted = [&](double angle) {
@@ -1338,18 +1339,21 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const Stance stance{blend(-0.2, 0.02, 0.0), blend(0.88, 1.0, 1.06), blend(0.23, 0.35, 0.45),
                         blend(1.11, 1.27, 1.13), blend(0.14, 0.15, 0.2), blend(0.15, 0.13, 0.1)};
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
-    const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * look.pedalPhase);
-    const double roll = blend(0.1 + 0.3 * look.effort, 0.4, 1.0) * drive * (1.0 - footDown);
+    const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * (look.pedalPhase + RacePose::kBodyLagRad));
+    const double roll = blend(0.1 + 0.15 * look.effort, 0.35, 0.6) * drive * (1.0 - footDown);
     // Seated, the body works with the legs, more the harder the effort, and breathes.
     RacePose::PedalSway sway = RacePose::pedalSway(drive, look.effort);
-    for (double *moved : {&sway.hipDropM, &sway.shouldersAcrossM, &sway.headAcrossM, &sway.headDownM})
+    for (double *moved : {&sway.hipDropM, &sway.shouldersAcrossM, &sway.headAcrossM, &sway.upperDownM})
         *moved *= seatedShare * (1.0 - footDown);
+    // Standing, the weight goes over the pushing leg, shoulders and head together.
+    sway.shouldersAcrossM += 0.012 * standingShare * drive;
+    sway.headAcrossM += 0.014 * standingShare * drive;
     const double breathIn = std::sin(look.breath) * (0.5 + 0.5 * look.effort);
     // Off the front of the saddle to reach the road.
     const double hipAlong = stance.hipAlong + 0.1 * footDown;
     const double hipUp = stance.hipUp - bob - 0.04 * footDown + look.jolt.hipsM;
     const double shoulderAlong = stance.shoulderAlong;
-    const double shoulderUp = stance.shoulderUp - bob * 0.4 + 0.005 * breathIn + look.jolt.shouldersM;
+    const double shoulderUp = stance.shoulderUp - bob * 0.4 - sway.upperDownM + 0.003 * breathIn + look.jolt.shouldersM;
 
     const RiderBuild build = riderBuild(look);
     // Legs round the cranks, half a turn apart: thigh, calf, shoe, crank.
@@ -1451,11 +1455,11 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(elbow, hand, 0.035, 0.03, sleeve, sides);
         }
     }
-    // Working hard the head hangs a little lower. It keeps its own height over
-    // the shoulders' bounce: the neck evens that out.
-    const QVector3D head = point(shoulderAlong + stance.headAlong, standingShare * 0.02 * roll + sway.headAcrossM,
-                                 stance.shoulderUp + stance.headUp - 0.02 * look.effort * seatedShare - sway.headDownM
-                                     + 0.002 * breathIn + look.jolt.headM, bodyUp);
+    // Working hard the head hangs a little lower. It moves with the shoulders,
+    // but the neck keeps the cobbles' rattle out of it.
+    const QVector3D head = point(shoulderAlong + stance.headAlong, sway.headAcrossM,
+                                 shoulderUp - look.jolt.shouldersM + look.jolt.headM + stance.headUp
+                                     - 0.02 * look.effort * seatedShare, bodyUp);
     const QVector3D facing = forward * static_cast<float>(std::cos(look.headTurn)) + bodyAcross * static_cast<float>(std::sin(look.headTurn));
     mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
     mesh.ball(head, 0.11, skin, bodyUp, 1.0, near);

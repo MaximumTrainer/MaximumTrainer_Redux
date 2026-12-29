@@ -2230,6 +2230,10 @@ void TstRace::pose_cobblesShakeTheBikeMoreThanTheHead()
     QVERIFY2(headTravelM < 0.6 * bikeTravelM, qPrintable(QStringLiteral("%1 of %2").arg(headTravelM).arg(bikeTravelM)));
     QVERIFY(headTravelM < shoulderTravelM);
     QVERIFY(headHighM - headLowM > 0.01);   // but not frozen
+    for (int frame = 0; frame < 600; ++frame) {
+        const RacePose::CobbleJolt jolt = RacePose::cobbleJolt(frame * kFrameSec, 9.0, 0);
+        QVERIFY(std::abs(jolt.headM - jolt.shouldersM) < 0.003);   // together with the shoulders
+    }
     QCOMPARE(RacePose::cobbleJolt(3.0, 0.0, 0).headM, 0.0);
 }
 
@@ -2241,7 +2245,8 @@ void TstRace::pose_theBodyMovesWithTheEffort()
     const RacePose::PedalSway hard = RacePose::pedalSway(1.0, 1.0);
     QVERIFY(easy.shouldersAcrossM > 0.0);
     QVERIFY(hard.shouldersAcrossM > 2.0 * easy.shouldersAcrossM);
-    QVERIFY(hard.headAcrossM < hard.shouldersAcrossM);
+    // The neck doesn't bend with every stroke: the head stays over the shoulders.
+    QVERIFY(std::abs(hard.headAcrossM - hard.shouldersAcrossM) < 0.005);
     QCOMPARE(RacePose::pedalSway(-1.0, 1.0).shouldersAcrossM, -hard.shouldersAcrossM);
 }
 
