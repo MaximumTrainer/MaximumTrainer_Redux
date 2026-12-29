@@ -127,6 +127,7 @@ private:
     QDateTime m_triedAt;        ///< the last request, answered or not
     QLabel *m_updatedLabel = nullptr;
     QPushButton *m_thisWeekButton = nullptr;
+    QPushButton *m_startWorkout = nullptr;
 
     QNetworkReply *m_calendarReply  = nullptr;
     QNetworkReply *m_downloadReply  = nullptr;

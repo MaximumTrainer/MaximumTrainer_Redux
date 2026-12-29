@@ -151,47 +151,29 @@
    <item>
     <widget class="QWidget" name="widget_calendarPlace" native="true"/>
    </item>
-   <!-- Action buttons -->
+   <!-- Status, then the start button (TabIntervalsIcu) -->
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout_actions">
      <item>
-      <widget class="QPushButton" name="pushButton_startWorkout">
-       <property name="text">
-        <string>Start workout</string>
+      <widget class="QLabel" name="label_status">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
        </property>
-       <property name="enabled">
-        <bool>false</bool>
+       <property name="text">
+        <string>Sign in with Intervals.icu in Settings → Accounts.</string>
+       </property>
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">color: #666;</string>
        </property>
       </widget>
      </item>
-     <item>
-      <spacer name="horizontalSpacer_actions">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
     </layout>
-   </item>
-   <!-- Status label -->
-   <item>
-    <widget class="QLabel" name="label_status">
-     <property name="text">
-      <string>Sign in with Intervals.icu in Settings → Accounts.</string>
-     </property>
-     <property name="wordWrap">
-      <bool>true</bool>
-     </property>
-     <property name="styleSheet">
-      <string notr="true">color: #666;</string>
-     </property>
-    </widget>
    </item>
   </layout>
  </widget>
