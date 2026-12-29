@@ -15,7 +15,7 @@ inline const QColor kRider(0x7f, 0x9f, 0xd6);
 inline const QColor kDraft(0x4c, 0xc0, 0x8f);
 inline const QColor kSprint(0xef, 0x4b, 0x3f);
 inline const QColor kRoad(0x63, 0x62, 0x5f);   // warm grey: the sun warms it, the shade cools it
-inline const QColor kCobbles(0x82, 0x81, 0x7e);   // Flemish porphyry, dusty
+inline const QColor kCobbles(0x82, 0x84, 0x86);   // Flemish porphyry, dusty
 inline const QColor kGhost(0x8f, 0xd8, 0xf5);   // your best ride, raced as a ghost
 
 /// Green (flat) to red (over 9 %).

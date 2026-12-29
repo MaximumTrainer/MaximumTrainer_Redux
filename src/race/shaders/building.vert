@@ -4,7 +4,7 @@ layout(location = 1) in vec4 colour;        // the wall's or the roof's paint
 layout(location = 2) in vec4 wall;          // metres along the wall, metres up from its foot, its length (a railing: its top), windows across (-1 plain, -2 a railing)
 layout(location = 3) in vec4 look;          // floors, a roof's slope metres, a cornice (1), a shop below (+2), brick (+4), the wall's full height
 layout(location = 4) in vec4 shutter;       // shutter colour, alpha 0 for none
-layout(location = 5) in vec4 normal;        // the face's normal, each axis -1..1 as 0..1
+layout(location = 5) in vec4 normal;        // the face's normal, each axis -1..1 as 0..1; a wall's door step, -3..9 metres up as 0..1
 layout(location = 0) out vec4 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec4 vWall;
@@ -23,7 +23,7 @@ void main()
     vec3 world = vec3(mapPosition.x - frame.originEye.x, up, -(mapPosition.y - frame.originEye.y));
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vec3 facing = normal.xyz * 2.0 - 1.0;
-    vColour = vec4(colour.rgb * toonLight(facing), colour.a);
+    vColour = vec4(colour.rgb * toonLight(facing), normal.a * 12.0 - 3.0);
     vDistance = length(fromEye);
     vWall = wall;
     vLook = look;

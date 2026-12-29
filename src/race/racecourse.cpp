@@ -116,7 +116,6 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             }
         }
         surroundings->shapeChurches(road);
-        surroundings->hideSharedWalls();
         if (course.onWater()) {
             // The boats sit on the water as the scenery has it: the course
             // takes its level, rather than the land being shaped to a road.
@@ -126,13 +125,16 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             const auto middle = levels.begin() + static_cast<std::ptrdiff_t>(levels.size() / 2);
             std::nth_element(levels.begin(), middle, levels.end());
             surroundings->stillWater(road, *middle);
+            surroundings->hideSharedWalls();
             for (Point &point : course.m_points)
                 point.elevationM = *middle;
         } else {
-            surroundings->placeShopfronts(road);
             surroundings->keepRoadDry(road);
             surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
             surroundings->benchRoad(road, roadHeights);
+            // Once each house stands on its ground: a neighbour down the slope hides less.
+            surroundings->hideSharedWalls();
+            surroundings->placeShopfronts(road);
         }
         course.m_surroundings = std::make_shared<const RaceScenery::Surroundings>(*surroundings);
     }

@@ -118,6 +118,57 @@ def riviera_rule(elevation, slope):
     return FOREST
 
 
+# What a landmark set out along the road covers: metres across it, metres towards the road.
+LANDMARK_CORNERS = {"flandersflags": [(-3.2, 0.3), (0.0, 0.3), (3.2, 0.3)],
+                    "racetent": [(-12.0, -4.0), (12.0, -4.0), (-12.0, 8.0), (0.0, 8.0), (12.0, 8.0)]}
+CLEAR_OF_HOUSES_M = 4.5
+CLEAR_OF_ROAD_M = 8.0   # from the middle of the road, which the app draws a little inside sharp bends
+
+
+def beside_road(landmark, points, route_xy, footprints):
+    """Where the landmark stands, moved along or away from the road until no part of it is on it (bends) or in a house."""
+    corners = LANDMARK_CORNERS[landmark["kind"]]
+    rings = [] if landmark.get("replaces") else [list(zip(row[5::2], row[6::2])) for row in footprints]
+
+    def in_a_house(px, py):
+        def off(ring):
+            crossings, nearest = 0, float("inf")
+            for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+                dx, dy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ((dx * dx + dy * dy) or 1.0)))
+                nearest = min(nearest, math.hypot(px - ax - t * dx, py - ay - t * dy))
+                if (ay > py) != (by > py) and px < ax + (py - ay) * dx / dy:
+                    crossings += 1
+            return 0.0 if crossings % 2 else nearest
+        return any(off(ring) < CLEAR_OF_HOUSES_M for ring in rings if math.hypot(ring[0][0] - px, ring[0][1] - py) < 150.0)
+
+    def road_from(px, py):
+        best = (float("inf"), 0.0, 0.0)
+        for (ax, ay), (bx, by) in zip(route_xy, route_xy[1:]):
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ((dx * dx + dy * dy) or 1.0)))
+            nx, ny = ax + t * dx, ay + t * dy
+            best = min(best, (math.hypot(px - nx, py - ny), nx, ny))
+        return best
+
+    side = 1.0 if landmark["rightM"] > 0 else -1.0
+    for shift in sorted(range(-80, 81, 10), key=abs):
+        for further in (0.0, 1.5, 3.0):
+            index = min(range(len(points)), key=lambda i: abs(points[i][0] - landmark["atM"] - shift))
+            (ax, ay), (bx, by) = route_xy[max(0, index - 1)], route_xy[min(len(points) - 1, index + 1)]
+            along = math.hypot(bx - ax, by - ay) or 1.0
+            out = landmark["rightM"] + side * further
+            x, y = route_xy[index][0] + (by - ay) / along * out, route_xy[index][1] - (bx - ax) / along * out
+            away, nx, ny = road_from(x, y)
+            fx, fy = (nx - x) / (away or 1.0), (ny - y) / (away or 1.0)
+            if all(road_from(x - fy * across + fx * front, y + fx * across + fy * front)[0] >= CLEAR_OF_ROAD_M
+                   for across, front in corners) and not in_a_house(x, y):
+                if shift or further:
+                    print(f"   {landmark['kind']} at {landmark['atM']} m moved {shift} m along, {further} m out")
+                return x, y
+    raise SystemExit(f"no room beside the road for {landmark}")
+
+
 def flemish_rule(elevation, slope):
     # Fields and pastures; the few hilltops over 110 m are wooded.
     return FOREST if elevation > 110 and slope > 0.04 else FARMLAND
@@ -220,7 +271,7 @@ COURSES = {
             # Race day: flags up both climbs, and the marquee on the plateau past the village.
             *({"kind": "flandersflags", "atM": at, "rightM": right, "height": 7}
               for at, right in ((60, 9.0), (1700, -9.0), (1960, 9.5), (2140, -9.5), (3060, 9.0), (3190, -9.0),
-                                (6400, 10.0), (6560, -9.5), (6700, 9.5), (6820, -10.0))),
+                                (6400, 10.0), (6560, -9.5), (6700, 9.5), (6850, 12.0))),
             {"kind": "racetent", "atM": 2960, "rightM": 26.0, "height": 8, "replaces": 14},
             {"kind": "racetent", "atM": 6860, "rightM": -30.0, "height": 8, "replaces": 14},
         ],
@@ -1295,11 +1346,7 @@ def build(course_id, spec):
     landmarks = []
     for landmark in spec["landmarks"]:
         if "atM" in landmark:   # beside the road: metres along it, to its right (negative: left)
-            index = min(range(len(points)), key=lambda i: abs(points[i][0] - landmark["atM"]))
-            (ax, ay), (bx, by) = route_xy[max(0, index - 1)], route_xy[min(len(points) - 1, index + 1)]
-            along = math.hypot(bx - ax, by - ay) or 1.0
-            x = route_xy[index][0] + (by - ay) / along * landmark["rightM"]
-            y = route_xy[index][1] - (bx - ax) / along * landmark["rightM"]
+            x, y = beside_road(landmark, points, route_xy, footprints)
         else:
             x, y = proj.to_map(landmark["lat"], landmark["lon"])
         landmarks.append({"kind": landmark["kind"], "x": round(x, 1), "y": round(y, 1),

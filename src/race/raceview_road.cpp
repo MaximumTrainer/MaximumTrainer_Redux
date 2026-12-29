@@ -2315,6 +2315,7 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         road.append(project(10.0 * static_cast<double>(sample)));
     m_landmarkRoadAhead.clear();
     m_landmarkRoadAt.clear();
+    m_landmarkRoomM.clear();
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
         qsizetype nearest = 0;
         double nearestM = std::numeric_limits<double>::max();
@@ -2331,6 +2332,16 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         const double length = std::hypot(ahead.x(), ahead.y());
         m_landmarkRoadAhead.append(length > 0.0 ? ahead / length : QPointF(0, 1));
         m_landmarkRoadAt.append(10.0 * static_cast<double>(nearest));
+        // A place's name sign fits between the road's edge and the houses beside it.
+        double roomM = 0.0;
+        if (mark.kind == QLatin1String("placesign")) {
+            const QPointF right = QPointF(m_landmarkRoadAhead.constLast().y(), -m_landmarkRoadAhead.constLast().x());
+            constexpr double kWidestSignM = 8.0;
+            constexpr double kOffTheWallM = 0.2;
+            while (roomM < kWidestSignM && !land->nearBuilding(road.at(nearest) + right * (kRoadHalfWidthM + roomM), kOffTheWallM))
+                roomM += 0.1;
+        }
+        m_landmarkRoomM.append(roomM);
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
@@ -2395,24 +2406,10 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
     const bool shuttered = style == HouseStyle::Riviera || style == HouseStyle::Provence;
     const double houseBelowM = shuttered ? 22.0 : 13.0;
     constexpr double kFloorM = 3.4;
-    // A landmark is a model of its own: the map's building parts that make
-    // it up (the Eiffel Tower is two dozen 330 m blocks) are left out.
-    auto partOfALandmark = [&](const RaceScenery::Surroundings::Building &building) {
-        QPointF middle;
-        for (const QPointF &corner : building.footprint)
-            middle += corner;
-        middle /= static_cast<double>(building.footprint.size());
-        return std::any_of(land->landmarks().cbegin(), land->landmarks().cend(), [&](const auto &mark) {
-            if (mark.kind == QLatin1String("hairpin") || mark.kind == QLatin1String("placesign"))
-                return false;
-            const double reachM = std::max(15.0, 0.5 * mark.heightM);
-            return building.heightM > 0.5 * mark.heightM && QLineF(middle, mark.position).length() < reachM;
-        });
-    };
     for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
         const QVector<QPointF> &footprint = building.footprint;
         const qsizetype count = footprint.size();
-        if (count < 3 || partOfALandmark(building))
+        if (count < 3 || land->replacedByLandmark(building))
             continue;
         const double heightM = building.heightM;
         const double wallHeightM = heightM + 1.0;
@@ -2440,7 +2437,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                                    cornice, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
         };
         for (qsizetype index = 0; index < count; ++index) {
-            if (building.hiddenWalls.value(index, false))
+            if (building.wallHidden(index))
                 continue;
             const QPointF &from = footprint.at(index);
             const QPointF &to = footprint.at((index + 1) % count);
@@ -2451,11 +2448,20 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const QVector3D wallNormal(static_cast<float>(edge.y() / wallM), 0.0f, static_cast<float>(edge.x() / wallM));
             // Lit in the shader, by the sun of the moment.
             const quint32 rgba = packColour(wall);
-            const quint32 normalRgba = packNormal(wallNormal);
+            quint32 normalRgba = packNormal(wallNormal);
             // Towers get a band of glass along each floor; houses separate windows.
             const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
             const double windows = across;
+            if (across >= 1) {
+                // The step of the front door, in the shader's window doorCell, goes on the ground there.
+                const float doorShare = static_cast<float>(wallM) * 0.1137f + static_cast<float>(wallHeightM) * 0.0731f;
+                const double doorU = (std::floor((doorShare - std::floor(doorShare)) * static_cast<float>(across)) + 0.5) / across;
+                const QPointF doorstep = from + edge * doorU + QPointF(edge.y(), -edge.x()) * (0.4 / wallM);
+                const double stepUpM = (land->heightAt(doorstep) - building.baseM) * kElevationScale + 1.0;
+                const auto step = static_cast<quint32>(std::lround(std::clamp((stepUpM + 3.0) / 12.0, 0.0, 1.0) * 255.0));
+                normalRgba = (normalRgba & 0x00ffffffu) | (step << 24);
+            }
             // A shopfront takes the place of the ground floor's windows and
             // front door over the whole window cells it covers: the wall is
             // drawn in stretches, those cells marked, the rest as it was.
@@ -2483,7 +2489,12 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             }
             if (doneM < wallM)
                 stretches.emplace_back(doneM, wallM, false);
-            for (const auto &[startM, endM, shop] : stretches) {
+            const QPointF open = building.openWalls.value(index, QPointF(0.0, 1.0)) * wallM;
+            for (const auto &[stretchFromM, stretchToM, shop] : stretches) {
+                const double startM = std::max(stretchFromM, open.x());
+                const double endM = std::min(stretchToM, open.y());
+                if (startM >= endM)
+                    continue;
                 shopBelow = shop;
                 const QPointF start = from + edge * (startM / wallM);
                 const QPointF end = from + edge * (endM / wallM);
@@ -4718,7 +4729,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double roadAt = m_landmarkRoadAt.at(markIndex);
             const QPointF roadPoint = project(roadAt);
             const QPointF roadRight(ahead.y(), -ahead.x());
-            const double side = QPointF::dotProduct(landmark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
+            const double side = landmark.kind != QLatin1String("placesign")
+                && QPointF::dotProduct(landmark.position - roadPoint, roadRight) < 0.0 ? -1.0 : 1.0;
             const QPointF roadside = roadPoint + roadRight * (side * (kRoadHalfWidthM + 1.0));
             const QPointF offsetFromEye = roadside - eyeMap;
             const double roadsideRise = (course.elevationAt(roadAt) - originElevation) * kElevationScale
@@ -4774,10 +4786,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                    signFont, true, Qt::black);
                 };
             }
-            // A long name's panel stands out from the road, never over it.
+            // A long name's panel stands out from the road, never over it; where
+            // a house is close it moves in to the road's edge, smaller if it must.
             constexpr double kClearOfEdgeM = 0.6;
+            double standOutM = std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0);
+            if (!hairpin) {
+                constexpr double kSmallestShare = 0.6;
+                const double roomM = m_landmarkRoomM.at(markIndex);
+                const double share = std::clamp(roomM / widthM, kSmallestShare, 1.0);
+                widthM *= share;
+                heightM *= share;
+                standOutM = std::min(standOutM, std::max(roomM, widthM) - widthM / 2.0 - 1.0);
+            }
             foot += QVector3D(static_cast<float>(roadRight.x()), 0.0f, static_cast<float>(-roadRight.y()))
-                * static_cast<float>(side * std::max(0.0, widthM / 2.0 + kClearOfEdgeM - 1.0));
+                * static_cast<float>(side * standOutM);
             RiderMesh posts(m_gpuRiders, 1.0);
             const QColor steel(0x9a, 0x9a, 0x9a);
             const std::array<double, 2> postsAt = hairpin ? std::array<double, 2>{0.0, 0.0} : std::array<double, 2>{-0.35, 0.35};

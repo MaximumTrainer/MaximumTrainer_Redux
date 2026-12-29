@@ -31,6 +31,7 @@
 #include "gpushapes.h"
 #include "powerzones.h"
 #include "racebot.h"
+#include "courseterrainmesh.h"
 #include "racecourse.h"
 #include "racescenery.h"
 #include "racesimulation.h"
@@ -144,6 +145,49 @@ private slots:
             for (qsizetype at = 0; at < shape.size(); ++at) {
                 const GpuShapes::Vertex &drawn = corners.at(indices.at(firstIndex + at));
                 QVERIFY(std::memcmp(&drawn, &shape.at(at), sizeof(drawn)) == 0);
+            }
+        }
+    }
+
+    // Trees change to a simpler shape further off: the same outline, or they
+    // seem to grow as you ride up to them.
+    void treeShapes_keepTheirOutlineAtEveryDistance()
+    {
+        constexpr int kSidePx = 300;
+        auto outline = [](const QVector<GpuShapes::Vertex> &shape, double yaw) {
+            QImage image(kSidePx, kSidePx, QImage::Format_Grayscale8);
+            image.fill(0);
+            QPainter painter(&image);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::white);
+            for (qsizetype at = 0; at + 2 < shape.size(); at += 3) {
+                QPolygonF face;
+                for (qsizetype corner = at; corner < at + 3; ++corner) {
+                    const GpuShapes::Vertex &v = shape.at(corner);
+                    face << QPointF(kSidePx * (0.5 + 0.8 * (v.x * std::cos(yaw) + v.z * std::sin(yaw))), kSidePx * (0.97 - 0.85 * v.y));
+                }
+                painter.drawPolygon(face);
+            }
+            return image;
+        };
+        for (int kind = 0; kind < GpuShapes::kTreeKinds; ++kind) {
+            const QVector<GpuShapes::Vertex> distant = GpuShapes::distantTree(kind);
+            for (const double yaw : {0.0, 1.0, 2.0}) {
+                const QImage near = outline(GpuShapes::tree(kind, true), yaw);
+                const QImage far = outline(GpuShapes::tree(kind, false), yaw);
+                const QImage furthest = distant.isEmpty() ? far : outline(distant, yaw);
+                double both = 0, either = 0, farPx = 0, furthestPx = 0;
+                for (int y = 0; y < kSidePx; ++y)
+                    for (int x = 0; x < kSidePx; ++x) {
+                        const bool inNear = near.constScanLine(y)[x] > 127;
+                        const bool inFar = far.constScanLine(y)[x] > 127;
+                        both += inNear && inFar;
+                        either += inNear || inFar;
+                        farPx += inFar;
+                        furthestPx += furthest.constScanLine(y)[x] > 127;
+                    }
+                QVERIFY2(both / either > 0.95, qPrintable(QStringLiteral("kind %1: %2 the same").arg(kind).arg(both / either)));
+                QVERIFY2(std::abs(furthestPx / farPx - 1.0) < 0.15, qPrintable(QStringLiteral("kind %1: %2 of the size").arg(kind).arg(furthestPx / farPx)));
             }
         }
     }
@@ -285,6 +329,132 @@ private slots:
             worstM = std::max(worstM, std::hypot(apart.x(), apart.y()));
         }
         QVERIFY2(worstM < 0.005, qPrintable(QStringLiteral("%1 m off the line").arg(worstM)));
+    }
+
+    void nothingStandsOnTheRoad_data() {
+        QTest::addColumn<QString>("courseId");
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders"})
+            QTest::newRow(id) << QString::fromLatin1(id);
+    }
+
+    // Place signs and landmarks (flags, marquees, chapels) keep off the
+    // asphalt as drawn, at bends too, and no sign or flag goes into a house.
+    void nothingStandsOnTheRoad() {
+        QFETCH(QString, courseId);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        QVERIFY(course && course->surroundings());
+        constexpr double kRoadHalfWidthM = 3.6;
+        constexpr double kStepM = 1.0;
+        const double endM = course->isLoop() ? course->lapDistanceM() : course->totalDistanceM();
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        QVector<QPointF> road;
+        for (double distanceM = 0.0; distanceM < endM; distanceM += kStepM)
+            road.append(view.drawnRoadAt(distanceM));
+        auto fromRoadM = [&](const QPointF &at) {
+            double nearestM = 1e18;
+            for (const QPointF &middle : std::as_const(road))
+                nearestM = std::min(nearestM, QLineF(middle, at).length());
+            return nearestM;
+        };
+        QStringList onTheRoad;
+        for (const auto &mark : course->surroundings()->landmarks())
+            for (const auto &building : course->surroundings()->buildings())
+                for (int step = 0; mark.kind == QLatin1String("flandersflags") && step < 16; ++step) {
+                    const QPointF pole = mark.position + QPointF(std::cos(step * M_PI / 8.0), std::sin(step * M_PI / 8.0)) * 3.2;
+                    if (QPolygonF(building.footprint).containsPoint(pole, Qt::OddEvenFill)) {
+                        onTheRoad.append(QStringLiteral("flags in a house at %1, %2").arg(mark.position.x()).arg(mark.position.y()));
+                        break;
+                    }
+                }
+        for (const RaceView::GpuShapeVertex &corner : view.gpuLandmarks()) {
+            constexpr float kOverRidersM = 4.0f;
+            const QPointF at(corner.eastM, corner.northM);
+            if (corner.upM < kOverRidersM && fromRoadM(at) < kRoadHalfWidthM)
+                onTheRoad.append(QStringLiteral("a landmark at %1, %2").arg(at.x()).arg(at.y()));
+        }
+        QSet<QString> signsSeen;
+        double nextFrameM = 0.0;
+        while (race.you().distanceM < endM) {
+            race.setYourPower(400.0);
+            race.step(0.5);
+            if (race.you().distanceM < nextFrameM)
+                continue;
+            nextFrameM = race.you().distanceM + 40.0;
+            const RaceView::GpuFrame frame = view.gpuFrame(QSizeF(1280, 720));
+            view.buildGpuScene(QSizeF(1280, 720));
+            for (const RaceView::GpuPanel &panel : view.gpuPanels()) {
+                if (!panel.key.startsWith(QLatin1String("place|")) || signsSeen.contains(panel.key))
+                    continue;
+                signsSeen.insert(panel.key);
+                for (int part = 0; part <= 4; ++part) {
+                    const QVector3D spot = panel.corners[0] + (panel.corners[1] - panel.corners[0]) * (static_cast<float>(part) / 4.0f);
+                    const QPointF at = frame.originMap + QPointF(spot.x(), -spot.z());
+                    if (fromRoadM(at) < kRoadHalfWidthM - 0.05)
+                        onTheRoad.append(QStringLiteral("%1: %2 m from the middle").arg(panel.key).arg(fromRoadM(at)));
+                    if (course->surroundings()->nearBuilding(at, 0.0))
+                        onTheRoad.append(panel.key + QStringLiteral(" in a house"));
+                }
+            }
+        }
+        const auto &marks = course->surroundings()->landmarks();
+        if (std::any_of(marks.cbegin(), marks.cend(), [](const auto &mark) { return mark.kind == QLatin1String("placesign"); }))
+            QVERIFY(!signsSeen.isEmpty());
+        QVERIFY2(onTheRoad.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(onTheRoad.size()) + onTheRoad.mid(0, 6).join(QStringLiteral("; "))));
+    }
+
+    void housesHaveAllTheirWalls_data() {
+        QTest::addColumn<QString>("courseId");
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "longchamp", "flanders"})
+            QTest::newRow(id) << QString::fromLatin1(id);
+    }
+
+    // A wall is only left out where a neighbour about as tall touches it: a
+    // slit between two houses showed right through them.
+    void housesHaveAllTheirWalls() {
+        QFETCH(QString, courseId);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        QVERIFY(course && course->surroundings());
+        const auto &buildings = course->surroundings()->buildings();
+        auto topOf = [](const auto &building) { return building.baseM * CourseTerrainMesh::kElevationScale + building.heightM; };
+        constexpr std::array<double, 4> kProbesM{0.15, 0.05, -0.05, -0.15};
+        QStringList open;
+        for (qsizetype index = 0; index < buildings.size(); ++index) {
+            const auto &building = buildings.at(index);
+            const qsizetype corners = building.footprint.size();
+            for (qsizetype edge = 0; edge < corners; ++edge) {
+                const QPointF from = building.footprint.at(edge);
+                const QPointF along = building.footprint.at((edge + 1) % corners) - from;
+                const double lengthM = std::hypot(along.x(), along.y());
+                const QPointF shown = building.openWalls.value(edge, QPointF(0.0, 1.0));
+                if (lengthM < 1.0 || (shown.x() <= 0.0 && shown.y() >= 1.0))
+                    continue;
+                const QPointF outward = QPointF(along.y(), -along.x()) / lengthM;
+                double openM = 0.0;
+                for (double atM = 0.25; atM < lengthM; atM += 0.5) {
+                    const double share = atM / lengthM;
+                    if (share >= shown.x() && share <= shown.y())
+                        continue;
+                    const QPointF onWall = from + along * share;
+                    const bool against = std::any_of(buildings.cbegin(), buildings.cend(), [&](const auto &other) {
+                        if (&other == &building || topOf(other) < topOf(building) - 0.6
+                            || course->surroundings()->replacedByLandmark(other))
+                            return false;
+                        const QPolygonF outline(other.footprint);
+                        if (!outline.boundingRect().adjusted(-1.0, -1.0, 1.0, 1.0).contains(onWall))
+                            return false;
+                        // Against it, or on a wall the two share (thin wedges included).
+                        return std::any_of(kProbesM.cbegin(), kProbesM.cend(), [&](double outM) {
+                            return outline.containsPoint(onWall + outward * outM, Qt::OddEvenFill);
+                        });
+                    });
+                    openM += against ? 0.0 : 0.5;
+                }
+                if (openM > 0.5)
+                    open.append(QStringLiteral("%1 m of a wall at %2, %3").arg(openM).arg(from.x()).arg(from.y()));
+            }
+        }
+        QVERIFY2(open.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(open.size()) + open.mid(0, 5).join(QStringLiteral("; "))));
     }
 
     void standsOnTheGround_data() {

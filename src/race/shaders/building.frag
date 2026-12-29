@@ -232,25 +232,31 @@ void main()
         }
         float blockDetail = smoothstep(0.7, 1.4, min(1.2 / alongPx, 1.4 / upPx));
         // Each wall's front door, under one of its windows, which it takes
-        // the place of on the ground floor: a doorway to 2.5 m with a glazed
+        // the place of on the ground floor: a doorway to 2.15 m with a glazed
         // fanlight over it, a painted frame, two panels and a stone step.
         // The door matches the shutters, or is plain wood.
         float doorCell = floor(fract(wallM * 0.1137 + vLook.w * 0.0731) * max(windows, 1.0));
         // Where a shop has the ground floor, its windows and door give way to it.
         bool shopBelow = mod(vLook.z + 0.25, 4.0) > 1.75;
         float doorColumn = windows > 0.0 && cell == doorCell && !shopBelow ? 1.0 : 0.0;
-        float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(upM, -1.0, 3.12, upPx);
-        float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx), shopBelow ? 1.0 : 0.0) * band(upM, -1.0, 3.6, upPx);
+        // It stands on the ground in front of it, whatever slope the house is on.
+        float doorUp = upM - vColour.a;
+        if (vColour.a + 2.9 > vLook.w)
+            doorColumn = 0.0;
+        float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(doorUp, -1.0, 2.72, upPx);
+        float windowFootM = upM - inFloor;
+        float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx) * step(windowFootM, vColour.a + 3.1),
+                               shopBelow ? band(upM, -1.0, 3.6, upPx) : 0.0);
         colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
         if (doorColumn > 0.0) {
             vec3 wood = shutters ? vShutter.rgb * 0.78 : vec3(0.36, 0.25, 0.17);
-            float leaf = band(fromMiddle, -1.0, 0.56, alongPx) * band(upM, 0.12, 2.5, upPx);
-            float fanlight = band(fromMiddle, -1.0, 0.56, alongPx) * band(upM, 2.6, 3.0, upPx);
+            float leaf = band(fromMiddle, -1.0, 0.56, alongPx) * band(doorUp, 0.12, 2.15, upPx);
+            float fanlight = band(fromMiddle, -1.0, 0.56, alongPx) * band(doorUp, 2.25, 2.6, upPx);
             float panel = band(abs(fromMiddle - 0.27), -1.0, 0.17, alongPx)
-                * (band(upM, 0.4, 1.15, upPx) + band(upM, 1.35, 2.25, upPx));
+                * (band(doorUp, 0.35, 1.0, upPx) + band(doorUp, 1.15, 1.95, upPx));
             vec3 door = mix(frameColour, wood * (1.0 - 0.18 * panel), leaf);
             door = mix(door, glass, fanlight);
-            float doorStep = band(fromMiddle, -1.0, 0.8, alongPx) * band(upM, -1.0, 0.12, upPx);
+            float doorStep = band(fromMiddle, -1.0, 0.8, alongPx) * band(doorUp, -1.0, 0.12, upPx);
             door = mix(door, vec3(0.78, 0.76, 0.72) * (0.92 + 0.14 * sun), doorStep);
             float doorMean = 0.55 * 1.12 / cellM;
             vec3 far = mix(colour, wood, min(doorMean, 1.0));
@@ -259,10 +265,10 @@ void main()
             float hasLamp = step(fract(doorCell * 0.618 + wallM * 0.0917), 0.6);
             float night = frame.grade.y * hasLamp;
             if (night > 0.0) {
-                vec2 fromLamp = vec2(fromMiddle, upM - 3.32);
+                vec2 fromLamp = vec2(fromMiddle, doorUp - 2.92);
                 float pool = exp(-dot(fromLamp, fromLamp) / 0.55);
                 colour = mix(colour, colour + vec3(1.1, 0.75, 0.35) * 0.55, pool * night);
-                float lantern = band(fromMiddle, -1.0, 0.09, alongPx) * band(upM, 3.2, 3.46, upPx);
+                float lantern = band(fromMiddle, -1.0, 0.09, alongPx) * band(doorUp, 2.8, 3.06, upPx);
                 colour = mix(colour, vec3(2.0, 1.5, 0.75), lantern * night * detail);
             }
         }
