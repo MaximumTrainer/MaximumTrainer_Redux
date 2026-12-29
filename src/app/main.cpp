@@ -562,14 +562,23 @@ int main(int argc, char *argv[]) {
         const bool cadenceGiven = qEnvironmentVariableIsSet("MT_RACE_VIDEO_CADENCE");
         const int cadenceRpm = qEnvironmentVariableIntValue("MT_RACE_VIDEO_CADENCE");
         int frame = 0;
+        // MT_PREVIEW_CHAT: a group's messages, "seconds|name|text;seconds|name|text".
+        const QStringList previewChat = qEnvironmentVariable("MT_PREVIEW_CHAT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
         QElapsedTimer grabTimer;
         double grabWorstMs = 0.0;
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
+            if (!previewChat.isEmpty())
+                view.setMessageClockForPreview(std::llround(frame * kFrameSec * 1000.0));
             if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
                 showPreviewWorkout(view, frame * kFrameSec, static_cast<int>(std::lround(power)));
             if (group)
-                GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)));
+                GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)), frame * kFrameSec);
+            for (const QString &line : previewChat) {
+                const double atSec = line.section(QLatin1Char('|'), 0, 0).toDouble();
+                if (static_cast<int>(std::lround(atSec / kFrameSec)) == frame)
+                    view.addGroupMessage(line.section(QLatin1Char('|'), 1, 1), line.section(QLatin1Char('|'), 2));
+            }
             if (cadenceGiven) {
                 view.setLiveMetrics(cadenceRpm, qEnvironmentVariableIntValue("MT_RACE_VIDEO_HR"));
                 view.noteCadenceReading();

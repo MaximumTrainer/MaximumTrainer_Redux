@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 
 using namespace GroupProtocol;
@@ -280,18 +281,20 @@ GroupCourseRide *GroupSimTest::previewGroup(RaceSimulation *race, RaceView *view
     group->setRoomCodeForPreview(QStringLiteral("V2AT"));
     group->setRoster(roster, QStringLiteral("r0"));
     group->setRideStarted();
-    group->showChat({QStringLiteral("r1"), roster.value(1).name, QStringLiteral("Last one, hold on!")});
+    if (!qEnvironmentVariableIsSet("MT_PREVIEW_CHAT"))
+        group->showChat({QStringLiteral("r1"), roster.value(1).name, QStringLiteral("Last one, hold on!")});
     return group;
 }
 
-void GroupSimTest::updatePreview(GroupCourseRide *group, int friends, int yourWatts)
+void GroupSimTest::updatePreview(GroupCourseRide *group, int friends, int yourWatts, double seconds)
 {
     for (int index = 0; index <= friends; ++index) {
         RiderTelemetry telemetry;
         telemetry.riderId = QStringLiteral("r%1").arg(index);
         const int target = yourWatts + index * 17 % 80 - 30 * (index % 2);
         telemetry.targetPowerWatts = target;
-        telemetry.powerWatts = index % 4 == 3 ? target * 9 / 10 : target + index % 3;
+        const auto wobble = static_cast<int>(std::lround(4.0 * std::sin(std::floor(seconds) * 1.7 + index * 2.1)));
+        telemetry.powerWatts = (index % 4 == 3 ? target * 9 / 10 : target + index % 3) + (index > 0 && seconds >= 1.0 ? wobble : 0);
         if (index == 0)
             group->setOwnTelemetry(telemetry);
         else

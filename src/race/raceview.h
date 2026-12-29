@@ -201,6 +201,8 @@ public:
     void setStartCountdown(std::optional<int> seconds) { m_startCountdownSec = seconds; }
     std::optional<int> startCountdown() const { return m_startCountdownSec; }
     const QVector<GroupMessage> &groupMessages() const { return m_groupMessages; }
+    /// The messages' clock, for a video stepped frame by frame.
+    void setMessageClockForPreview(qint64 nowMs) { m_previewMessageMs = nowMs; }
     QRectF groupCodeRect() const { return m_groupCodeRect; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
     QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
@@ -728,6 +730,8 @@ private:
     GroupCard m_groupCard;
     std::optional<int> m_startCountdownSec;
     QVector<GroupMessage> m_groupMessages;
+    std::optional<qint64> m_previewMessageMs;
+    qint64 messageClockMs() const;
     mutable QRectF m_groupCodeRect;
     void paintGroupCard(QPainter &painter, const QRectF &mapArea) const;
     QString m_notice;

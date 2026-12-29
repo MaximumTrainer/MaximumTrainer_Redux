@@ -31,7 +31,7 @@ public:
     /// \a friends made-up riders beside you on \a race, for the docs' pictures.
     static GroupCourseRide *previewGroup(RaceSimulation *race, RaceView *view, int friends);
     /// Their numbers now, yours at \a yourWatts.
-    static void updatePreview(GroupCourseRide *group, int friends, int yourWatts);
+    static void updatePreview(GroupCourseRide *group, int friends, int yourWatts, double seconds = 0.0);
 
 signals:
     void finished(int exitCode);
