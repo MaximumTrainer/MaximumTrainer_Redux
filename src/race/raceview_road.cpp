@@ -1415,6 +1415,20 @@ void buildHelmet(Mesh &mesh, const QVector3D &head, const QVector3D &forward, co
     }
 }
 
+// Skull, jaw, ears and nose; most of the skull is under the helmet or cap.
+void buildSkull(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, const QColor &skin)
+{
+    mesh.ball(head, 0.107, skin, up, 1.0, true, true);
+    const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
+    mesh.loft({{head + facing * 0.02f - up * 0.03f, 0.088, 0.085, skin}, {head + facing * 0.035f - up * 0.09f, 0.07, 0.064, skin},
+               {head + facing * 0.045f - up * 0.123f, 0.04, 0.036, skin}, {head + facing * 0.047f - up * 0.13f, 0.01, 0.01, skin}},
+              side, 12);
+    mesh.loft({{head + facing * 0.1f + up * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - up * 0.018f, 0.014, 0.017, skin},
+               {head + facing * 0.104f - up * 0.034f, 0.011, 0.01, skin}}, side, 6);
+    for (const float sideSign : {-1.0f, 1.0f})
+        mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - up * 0.022f, 0.022, skin.darker(108), up, 1.25, false);
+}
+
 // A rider's face in the fans' cartoon style: round eyes looking up the road
 // from under the helmet, brows, and a mouth that opens with the \a effort (0..1).
 void buildFace(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, const QColor &skin,
@@ -1837,7 +1851,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(hipCentre, split, build.waistM, splitRadius, jersey, 5);
             mesh.tube(split, shoulderCentre, splitRadius, toRadius, kit.pattern == Pattern::Zigzag ? fade(jersey, kit.second, 0.5) : kit.second, 5);
         } else {
-            mesh.tube(hipCentre, shoulderCentre, build.waistM, toRadius, kit.pattern == Pattern::Plain ? jersey : fade(jersey, kit.second, 0.35), 5);
+            mesh.tube(hipCentre, shoulderCentre, build.waistM, toRadius, kit.pattern == Pattern::Plain || kit.pattern == Pattern::Chevron ? jersey : fade(jersey, kit.second, 0.35), 5);
         }
     }
     auto shoulderOn = [&](int side) {
@@ -1941,16 +1955,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     if (near) {
         const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
         mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
-        // Skull, jaw, ears and nose; most of the skull is under the helmet.
-        mesh.ball(head, 0.107, skin, headUp, 1.0, true, true);
-        const QVector3D side = QVector3D::crossProduct(facing, headUp).normalized();
-        mesh.loft({{head + facing * 0.02f - headUp * 0.03f, 0.088, 0.085, skin}, {head + facing * 0.035f - headUp * 0.09f, 0.07, 0.064, skin},
-                   {head + facing * 0.045f - headUp * 0.123f, 0.04, 0.036, skin}, {head + facing * 0.047f - headUp * 0.13f, 0.01, 0.01, skin}},
-                  side, 12);
-        mesh.loft({{head + facing * 0.1f + headUp * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - headUp * 0.018f, 0.014, 0.017, skin},
-                   {head + facing * 0.104f - headUp * 0.034f, 0.011, 0.01, skin}}, side, 6);
-        for (const float sideSign : {-1.0f, 1.0f})
-            mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - headUp * 0.022f, 0.022, skin.darker(108), headUp, 1.25, false);
+        buildSkull(mesh, head, facing, headUp, skin);
     } else {
         mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
         mesh.ball(head, 0.11, skin, bodyUp, 1.0, false);
@@ -2173,10 +2178,21 @@ RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, 
     mesh.ovalTube(hips, shoulders, build.waistM, build.chestM, right, 0.62, look.jersey, near ? 10 : 6);
     if (kit.band)
         mesh.ovalTube(hips + trunkUp * 0.2f, hips + trunkUp * 0.3f, widthAt(0.38) - 0.003, widthAt(0.58) - 0.001, right, 0.66, *kit.band, near ? 10 : 6);
-    mesh.ball(head, 0.105, skin, trunkUp, 1.1, near);
-    // A cap on the head, not a helmet: in the kit's second colour, or white.
-    mesh.ball(head + trunkUp * 0.04f, 0.1, kit.band.value_or(kit.helmet), trunkUp, 0.75, near);
     const QVector3D rowerFacing = (backward - trunkUp * QVector3D::dotProduct(backward, trunkUp)).normalized();
+    if (near)
+        buildSkull(mesh, head, rowerFacing, trunkUp, skin);
+    else
+        mesh.ball(head, 0.105, skin, trunkUp, 1.1, false);
+    // A cap on the head, not a helmet: in the kit's second colour, or white.
+    const QColor cap = kit.band.value_or(kit.helmet);
+    if (near) {
+        mesh.ball(head + trunkUp * 0.042f, 0.116, cap, trunkUp, 0.78, true, true);
+        const QVector3D peak = head + rowerFacing * 0.112f + trunkUp * 0.05f;
+        mesh.lens(peak, (trunkUp + rowerFacing * 0.05f).normalized(), right, 0.075, 0.055, 0.012, cap.darker(112));
+        mesh.lens(peak, (-trunkUp - rowerFacing * 0.05f).normalized(), right, 0.075, 0.055, 0.004, cap.darker(140));
+    } else {
+        mesh.ball(head + trunkUp * 0.04f, 0.1, cap, trunkUp, 0.75, false);
+    }
     if (near && QVector3D::dotProduct(rowerFacing, (eye - head).normalized()) > -0.35f)
         buildFace(mesh, head, rowerFacing, trunkUp, skin, riderHair(look).darker(130), look.effort);
     if (look.woman)
