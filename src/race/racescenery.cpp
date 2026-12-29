@@ -127,6 +127,13 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
             building.centre += building.footprint.constLast();
         }
         building.centre /= static_cast<double>(building.footprint.size());
+        // The builder writes the parts of one house one after the other.
+        if (!result.m_buildings.isEmpty()) {
+            const Building &before = result.m_buildings.constLast();
+            const bool samePlace = before.heightM == building.heightM && before.wallRgb == building.wallRgb
+                                   && before.roofRgb == building.roofRgb && before.baseM == building.baseM;
+            building.house = before.house + (samePlace ? 0 : 1);
+        }
         result.m_buildings.append(building);
     }
     for (const auto &value : scenery.value(QStringLiteral("landmarks")).toArray()) {
@@ -775,32 +782,47 @@ void Surroundings::settleOnGround()
         tree.baseM = heightAt(tree.position);
     // The builder set each house on the ground as it was before the road was
     // settled into it; where that raised the ground, a house was buried.
-    for (Building &building : m_buildings) {
-        double lowestM = std::numeric_limits<double>::max();
-        for (const QPointF &corner : building.footprint)
-            lowestM = std::min(lowestM, heightAt(corner));
-        building.baseM = std::max(building.baseM, lowestM);
-        building.footM = std::min(building.baseM, lowestM);
+    for (qsizetype first = 0; first < m_buildings.size();) {
+        qsizetype end = first;
+        double baseM = -std::numeric_limits<double>::max();
+        double footM = std::numeric_limits<double>::max();
+        for (; end < m_buildings.size() && m_buildings.at(end).house == m_buildings.at(first).house; ++end) {
+            // Settled again after each change to the ground: from where it stood.
+            Building &part = m_buildings[end];
+            part.baseM += part.cellarM;
+            part.heightM -= part.cellarM * CourseTerrainMesh::kElevationScale;
+            part.cellarM = 0.0;
+            double lowestM = std::numeric_limits<double>::max();
+            for (const QPointF &corner : part.footprint)
+                lowestM = std::min(lowestM, heightAt(corner));
+            baseM = std::max({baseM, part.baseM, lowestM});
+            footM = std::min(footM, lowestM);
+        }
+        footM = std::min(footM, baseM);
         // Where the ground falls away under a house (a road cut below it), it
         // has more storeys on the low side, as houses on a Ligurian hillside
         // do, rather than standing on a tall blank plinth.
         constexpr double kPlinthM = 1.0;
-        const double extraM = building.baseM - building.footM - kPlinthM;
-        if (extraM > 0.0) {
-            building.baseM -= extraM;
-            building.heightM += extraM;
+        const double extraM = std::max(0.0, baseM - footM - kPlinthM);
+        for (qsizetype index = first; index < end; ++index) {
+            Building &building = m_buildings[index];
+            building.cellarM = extraM;
+            building.baseM = baseM - extraM;
+            building.footM = footM;
+            building.heightM += extraM * CourseTerrainMesh::kElevationScale;
+            // Its walls run down into the lowest ground along them too, not only
+            // at the corners: a long wall can cross a dip (a road's cut, a bank).
+            constexpr double kAlongWallStepM = 0.5;
+            const qsizetype corners = building.footprint.size();
+            for (qsizetype corner = 0; corner < corners; ++corner) {
+                const QPointF from = building.footprint.at(corner);
+                const QPointF to = building.footprint.at((corner + 1) % corners);
+                const int steps = static_cast<int>(std::ceil(std::hypot(to.x() - from.x(), to.y() - from.y()) / kAlongWallStepM));
+                for (int step = 1; step < steps; ++step)
+                    building.footM = std::min(building.footM, heightAt(from + (to - from) * (static_cast<double>(step) / steps)));
+            }
         }
-        // Its walls run down into the lowest ground along them too, not only
-        // at the corners: a long wall can cross a dip (a road's cut, a bank).
-        constexpr double kAlongWallStepM = 0.5;
-        const qsizetype corners = building.footprint.size();
-        for (qsizetype index = 0; index < corners; ++index) {
-            const QPointF from = building.footprint.at(index);
-            const QPointF to = building.footprint.at((index + 1) % corners);
-            const int steps = static_cast<int>(std::ceil(std::hypot(to.x() - from.x(), to.y() - from.y()) / kAlongWallStepM));
-            for (int step = 1; step < steps; ++step)
-                building.footM = std::min(building.footM, heightAt(from + (to - from) * (static_cast<double>(step) / steps)));
-        }
+        first = end;
     }
 }
 

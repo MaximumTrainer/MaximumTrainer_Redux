@@ -403,9 +403,91 @@ private slots:
         QVERIFY2(onTheRoad.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(onTheRoad.size()) + onTheRoad.mid(0, 6).join(QStringLiteral("; "))));
     }
 
+    void streetsAreClear_data() { nothingStandsOnTheRoad_data(); }
+
+    // Along the whole course as drawn: no house, tree trunk or lamp on the
+    // asphalt, and every part of a house has the same eave.
+    void streetsAreClear() {
+        QFETCH(QString, courseId);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        QVERIFY(course && course->surroundings());
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        constexpr double kRoadHalfWidthM = 3.6;
+        constexpr double kCellM = 8.0;
+        auto cellOf = [](const QPointF &at) {
+            return QPair<int, int>(static_cast<int>(std::floor(at.x() / kCellM)), static_cast<int>(std::floor(at.y() / kCellM)));
+        };
+        QHash<QPair<int, int>, QVector<QPointF>> road;
+        const double endM = course->isLoop() ? course->lapDistanceM() : course->totalDistanceM();
+        for (double distanceM = 0.0; distanceM < endM; distanceM += 1.0) {
+            const QPointF middle = view.drawnRoadAt(distanceM);
+            road[cellOf(middle)].append(middle);
+        }
+        auto onRoad = [&](const QPointF &at) {
+            const auto [x, y] = cellOf(at);
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (const QPointF &middle : road.value({x + dx, y + dy}))
+                        if (QLineF(middle, at).length() < kRoadHalfWidthM)
+                            return true;
+            return false;
+        };
+        QStringList wrong;
+        const auto &buildings = course->surroundings()->buildings();
+        for (qsizetype index = 0; index < buildings.size(); ++index) {
+            const auto &building = buildings.at(index);
+            if (course->surroundings()->replacedByLandmark(building))
+                continue;
+            const QString where = QStringLiteral("%1, %2").arg(building.centre.x(), 0, 'f', 0).arg(building.centre.y(), 0, 'f', 0);
+            bool blocked = false;
+            for (qsizetype corner = 0; corner < building.footprint.size() && !blocked; ++corner) {
+                const QLineF wall(building.footprint.at(corner), building.footprint.at((corner + 1) % building.footprint.size()));
+                const int steps = std::max(1, static_cast<int>(wall.length()));
+                for (int step = 0; step < steps && !blocked; ++step)
+                    blocked = onRoad(wall.pointAt(static_cast<double>(step) / steps));
+            }
+            if (blocked)
+                wrong.append(QStringLiteral("house on the road at ") + where);
+            // A church's tower is meant to stand over its nave.
+            const auto &marks = course->surroundings()->landmarks();
+            const bool church = std::any_of(marks.cbegin(), marks.cend(), [&](const auto &mark) {
+                return mark.kind == QLatin1String("steeple") && QLineF(mark.position, building.centre).length() < 40.0;
+            });
+            if (index > 0 && !church && buildings.at(index - 1).house == building.house) {
+                const auto &part = buildings.at(index - 1);
+                if (std::abs(part.baseM - building.baseM) > 0.01 || std::abs(part.heightM - building.heightM) > 0.01)
+                    wrong.append(QStringLiteral("uneven house at ") + where);
+            }
+        }
+        // A house grows storeys only for the slope it stands on.
+        for (const auto &building : buildings) {
+            double lowM = std::numeric_limits<double>::max();
+            double highM = -lowM;
+            for (const auto &part : buildings) {
+                if (part.house != building.house)
+                    continue;
+                for (const QPointF &corner : part.footprint) {
+                    lowM = std::min(lowM, course->surroundings()->heightAt(corner));
+                    highM = std::max(highM, course->surroundings()->heightAt(corner));
+                }
+            }
+            const double slopeM = std::max(highM, building.baseM + building.cellarM) - lowM;
+            if (building.cellarM > slopeM + 0.5)
+                wrong.append(QStringLiteral("a tower of a house at %1, %2").arg(building.centre.x()).arg(building.centre.y()));
+        }
+        for (const RaceView::GpuTree &tree : view.gpuTrees())
+            if (onRoad(QPointF(tree.eastM, tree.northM)))
+                wrong.append(QStringLiteral("tree on the road at %1, %2").arg(tree.eastM).arg(tree.northM));
+        for (const auto &lamp : course->surroundings()->lamps())
+            if (onRoad(lamp.position))
+                wrong.append(QStringLiteral("lamp on the road at %1, %2").arg(lamp.position.x()).arg(lamp.position.y()));
+        QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(wrong.size()) + wrong.mid(0, 6).join(QStringLiteral("; "))));
+    }
+
     void housesHaveAllTheirWalls_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "longchamp", "flanders"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "longchamp", "flanders", "mont-royal", "central-park"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 

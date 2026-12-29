@@ -53,7 +53,9 @@ public:
         double heightM = 0.0;
         double baseM = 0.0;            // what it stands on: the street beside a road, else the lowest ground
         double footM = 0.0;            // the lowest ground under it: on a slope its walls reach down to it
+        double cellarM = 0.0;          // how far baseM went down a slope, for more storeys on the low side
         QVector<QPointF> footprint;    // convex, anticlockwise
+        int house = 0;                 // the parts of one house, cut up to be convex, share it: one floor, one eave
         QPointF centre;
         quint32 wallRgb = 0xd8d0c0;
         quint32 roofRgb = 0x606064;
