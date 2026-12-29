@@ -171,7 +171,7 @@ void main()
         bounce.y = abs(bounce.y);
         float facing = clamp(dot(-view, surface), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-        vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 0.5, 1.25, 0.4);
+        vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 0.5, 1.25, 0.4, 1e6);
         float foam = smoothstep(0.82, 0.95, min(colour.r, min(colour.g, colour.b)));
         // Painted water keeps its own blue under the mirror image, which takes its tint.
         float reflectance = clamp(0.1 + 0.9 * fresnel, 0.0, 0.6) * (1.0 - 0.45 * smoothstep(150.0, 1200.0, vDistance))
