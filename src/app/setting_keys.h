@@ -182,7 +182,6 @@ inline constexpr SettingKey<bool> WorkoutBrowserYoutubeResetDone {"webBrowserWor
 } // namespace Media
 
 namespace Login {
-inline constexpr SettingKey<bool> WorkOffline     {"login/workOffline", false};
 inline const SettingKey<QString> LastLoggedUsername {"SettingsGeneral/lastLoggedUsername", QString()};
 inline const SettingKey<QString> LastLoggedKey      {"SettingsGeneral/lastLoggedKey",      QString()};
 /// ISO-8601 time of the last FTP/LTHR/weight sync from intervals.icu.

@@ -95,7 +95,6 @@
 #include "account_scope.h"
 #include <QJsonObject>
 #include <QEventLoop>
-#include <QCheckBox>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -1030,16 +1029,12 @@ private slots:
     // testDialogLoginOfflineFlow
     //
     // Verifies the complete offline login UI flow using the real DialogLogin
-    // widget in test mode (no network requests; widget_bottom immediately
-    // visible).  The test clicks checkBox_workOffline, verifies that
-    // pushButton_startOffline becomes visible, then clicks it and confirms
-    // the dialog emits accepted() and that the Account object is populated
-    // with the correct offline-mode values.
+    // widget in test mode (no network requests). The test clicks
+    // pushButton_startOffline and confirms the dialog emits accepted() and
+    // that the Account object is populated with the offline-mode values.
     //
     // Acceptance criteria:
-    //   • checkBox_workOffline starts unchecked.
-    //   • pushButton_startOffline starts hidden.
-    //   • After clicking checkBox_workOffline: pushButton_startOffline visible.
+    //   • pushButton_startOffline is visible from the start.
     //   • After clicking pushButton_startOffline: dialog accepted() emitted.
     //   • account->isOffline == true.
     //   • account->id == 0.
@@ -1054,55 +1049,24 @@ private slots:
         // platforms before any isVisible() or mouseClick() calls.
         (void)QTest::qWaitForWindowExposed(&dialog);
 
-        auto *checkBox   = dialog.findChild<QCheckBox  *>("checkBox_workOffline");
         auto *btnOffline = dialog.findChild<QPushButton *>("pushButton_startOffline");
 
-        QVERIFY2(checkBox   != nullptr,
-                 "checkBox_workOffline must exist in DialogLogin");
         QVERIFY2(btnOffline != nullptr,
                  "pushButton_startOffline must exist in DialogLogin");
 
-        // Ensure the dialog has a real geometry before simulating mouse events.
-        // Without an explicit resize on Xvfb / headless platforms the window may
-        // have a 0-size layout, causing QTest::mouseClick to hit at (0,0) of an
-        // uninitialized widget and the checkbox never toggles.
         dialog.resize(1280, 720);
         QTest::qWait(100);
-
-        // The dialog restores the developer's persisted "work offline" choice
-        // (QSettings login/workOffline), so normalize to unchecked instead of
-        // asserting on machine-dependent state.
-        if (checkBox->isChecked()) {
-            checkBox->click();
-            QCoreApplication::processEvents();
-        }
-        QVERIFY2(!checkBox->isChecked(),
-                 "checkBox_workOffline must be unchecked before the test");
-        QVERIFY2(!btnOffline->isVisible(),
-                 "pushButton_startOffline must be hidden while unchecked");
-
-        // Click the checkbox to enter offline mode.
-        // Use QAbstractButton::click() instead of QTest::mouseClick() — the
-        // API-level click emits clicked(bool) and toggled(bool) correctly on
-        // headless Xvfb runners regardless of widget geometry, whereas
-        // mouseClick() can miss if the widget hasn't been laid out yet.
-        checkBox->click();
-        QCoreApplication::processEvents();
-
-        QVERIFY2(checkBox->isChecked(),
-                 "checkBox_workOffline must be checked after click");
-        QVERIFY2(btnOffline->isVisible(),
-                 "pushButton_startOffline must be visible after checking offline");
+        QVERIFY2(btnOffline->isVisible(), "pushButton_startOffline must be visible");
 
         // Spy on accepted() so we can confirm the dialog accepted.
         QSignalSpy acceptedSpy(&dialog, &QDialog::accepted);
 
-        // Click "Start Offline".
+        // Click "Continue offline".
         btnOffline->click();
         QCoreApplication::processEvents();
 
         QVERIFY2(acceptedSpy.count() == 1,
-                 "DialogLogin must emit accepted() after clicking Start Offline");
+                 "DialogLogin must emit accepted() after clicking Continue offline");
         QVERIFY2(m_account->isOffline,
                  "Account.isOffline must be true after offline login");
         QCOMPARE(m_account->id, 0);

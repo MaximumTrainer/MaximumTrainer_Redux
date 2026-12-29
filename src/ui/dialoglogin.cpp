@@ -192,16 +192,6 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode, bool pickAccount)
 
     ui->label_version->setText(Environnement::getVersion());
 
-    // Restore the last "work offline" choice so users who always run offline
-    // do not have to re-tick the box every launch.
-#ifndef Q_OS_WASM
-    {
-        const bool rememberOffline = AppSettings::read(SettingKeys::Login::WorkOffline);
-        ui->checkBox_workOffline->setChecked(rememberOffline);
-        ui->pushButton_startOffline->setVisible(rememberOffline);
-    }
-#endif
-
     m_testMode = testMode;
 
     // Browser-wait page (page 1) controls — desktop system-browser OAuth flow.
@@ -242,8 +232,8 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode, bool pickAccount)
     // browser popup to the authorization URL; the popup redirects to
     // oauth_callback.html which posts the code back via window.opener.postMessage.
     // Offline mode is not available on WASM.
-    ui->checkBox_workOffline->setVisible(false);
     ui->pushButton_startOffline->setVisible(false);
+    ui->label_offlineNote->setVisible(false);
     ui->line_separator->setVisible(false);
 
     // Rewire the Intervals.icu button to the WASM popup handler.
@@ -446,15 +436,6 @@ void DialogLogin::startSilentAuth()
 
 
 // Offline mode
-
-void DialogLogin::on_checkBox_workOffline_clicked(bool checked)
-{
-    ui->pushButton_startOffline->setVisible(checked);
-
-    // Remember the choice so it is pre-selected on the next launch.
-    AppSettings::write(SettingKeys::Login::WorkOffline, checked);
-}
-
 
 void DialogLogin::on_pushButton_startOffline_clicked()
 {
