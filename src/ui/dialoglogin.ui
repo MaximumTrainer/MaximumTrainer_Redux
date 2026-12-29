@@ -410,19 +410,25 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
            </widget>
           </item>
           <item>
-           <widget class="QCheckBox" name="checkBox_workOffline">
+           <widget class="QPushButton" name="pushButton_startOffline">
             <property name="text">
-             <string>Work Offline</string>
+             <string>Continue offline</string>
             </property>
            </widget>
           </item>
           <item>
-           <widget class="QPushButton" name="pushButton_startOffline">
-            <property name="visible">
-             <bool>false</bool>
-            </property>
+           <widget class="QLabel" name="label_offlineNote">
             <property name="text">
-             <string>Start Offline</string>
+             <string>No account needed. Rides stay on this computer.</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">color: palette(placeholder-text); font-size: 11px;</string>
             </property>
            </widget>
           </item>

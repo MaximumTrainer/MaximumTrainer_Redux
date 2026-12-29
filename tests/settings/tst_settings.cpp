@@ -347,7 +347,6 @@ void TstSettings::testUiStateKeys_onDiskNamesAndDefaults()
     checkKey(Media::RadioDefaultsHash, "radios/defaultsHash",    QString());
     checkKey(Media::WorkoutBrowserHomePage, "webBrowserWorkout/defaultUrl", QStringLiteral("https://www.youtube.com"));
     checkKey(Media::WorkoutBrowserYoutubeResetDone, "webBrowserWorkout/youtubeResetDone", false);
-    checkKey(Login::WorkOffline,        "login/workOffline", false);
     checkKey(Login::LastLoggedUsername, "SettingsGeneral/lastLoggedUsername", QString());
     checkKey(Login::LastLoggedKey,      "SettingsGeneral/lastLoggedKey",      QString());
     checkKey(Login::IntervalsIcuProfileSyncedAt, "intervalsIcu/profileSyncedAt", QString());

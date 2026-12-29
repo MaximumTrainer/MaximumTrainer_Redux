@@ -51,7 +51,6 @@ private slots:
     void onSilentAuthFinished();
     void onSilentAuthTimeout();
 
-    void on_checkBox_workOffline_clicked(bool checked);
     void on_pushButton_startOffline_clicked();
 
 #ifdef Q_OS_WASM

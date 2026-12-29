@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Renders the landing page's "Ride Real Roads" video: a workout on Milan-San
-# Remo, in the draft behind two bots by the sea, 8 s at 60 fps, 1280x720.
+# Renders the landing page's "Ride Real Roads" video: a workout on Alpe
+# d'Huez, in a group riding up to the old church, 8 s at 60 fps, 1280x720.
 # The frames come from --race-video (stepped frame by frame, the same on any
 # computer); ffmpeg encodes them to H.264 (every browser plays it).
 #
@@ -29,12 +29,12 @@ mkdir -p "$WORK/profile/.config" "$DEST"
 export HOME="$WORK/profile" XDG_CONFIG_HOME="$WORK/profile/.config" \
        XDG_DATA_HOME="$WORK/profile/.local/share" XDG_CACHE_HOME="$WORK/profile/.cache"
 
-# 28.5 km from the line: 3 km in, where 2.7 W/kg sits on the front group's wheels.
+# 5.9 km from the top, the church ahead: 2.98 W/kg sits on the front group's wheels.
 MT_NO_NETWORK=1 MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair \
   MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
   MT_RACE_VIDEO_FPS=60 MT_RACE_VIDEO_FRAMES=540 MT_RACE_VIDEO_SIZE=1280x720 \
-  MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
-  "${RUN[@]}" --race-video "$WORK/frames" milan-sanremo 28500
+  MT_RACE_VIDEO_WKG=2.98 MT_RACE_VIDEO_CADENCE=88 MT_RACE_VIDEO_HR=158 \
+  "${RUN[@]}" --race-video "$WORK/frames" alpe-dhuez 5945
 
 # The first second left out: the sensors' first readings come in during it.
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/frames/frame-%05d.png" -frames:v 480 \
