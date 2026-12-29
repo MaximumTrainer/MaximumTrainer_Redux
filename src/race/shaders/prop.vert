@@ -24,12 +24,13 @@ void main()
     // 11 a length of vine row, 12 and 13 stones in the grass (grey, limestone),
     // 14 a fallen log by its stump, 15 a snow pole, 16 to 23 a
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
-    // bikes, a length of stone wall). Its fraction, if any, the way it faces.
+    // bikes, a length of stone wall), 24 to 28 Flanders (a length of hedge, a chip
+    // stand, a beer table, a heap of beet, a post box). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);

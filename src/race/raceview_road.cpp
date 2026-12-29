@@ -3056,7 +3056,9 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         // In the Alps: a timber upper storey over the plaster, painted
         // shutters, geraniums, and eaves that keep the snow off it all.
         const bool chalet = style == HouseStyle::Alpine && !hall && heightM < houseBelowM;
-        const bool dressed = chalet && besideRoad.contains(nearRoadCell(building.centre));
+        const bool roadside = besideRoad.contains(nearRoadCell(building.centre));
+        const bool dressed = chalet && roadside;
+        const bool flemishHouse = style == HouseStyle::Flemish && !hall && heightM < houseBelowM;
         const auto houseRoll = [&](int salt) { return scatter(building.house, salt); };
         const bool timbered = chalet && building.pitched && floors >= 2 && houseRoll(121) < 0.6;
         const double timberFromM = timbered ? (floors - 1) * kFloorM + 1.6 : wallHeightM;
@@ -3068,15 +3070,32 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         static const std::array<QColor, 4> kPetals{QColor(0xdc, 0x28, 0x30), QColor(0xdc, 0x4c, 0x86), QColor(0xdc, 0x3a, 0x24),
                                                    QColor(0xdc, 0xd4, 0xd0)};
         const QColor petals = kPetals.at(static_cast<std::size_t>(houseRoll(123) * 4.0));
-        const bool flowery = dressed && houseRoll(124) < 0.7;
+        const bool flowery = (dressed && houseRoll(124) < 0.7) || (flemishHouse && roadside && houseRoll(124) < 0.3);
+        // In Flanders the whitewashed houses have shutters, and some of the
+        // brick ones; the others at least a painted door.
+        const bool whitewashed = flemishHouse && wall.lightnessF() >= 0.72F;
+        const bool flemishShutters = flemishHouse && houseRoll(136) < (whitewashed ? 0.75 : 0.22);
+        static const std::array<QColor, 6> kFlemishPaints{QColor(0x2e, 0x5c, 0x42), QColor(0x32, 0x50, 0x70), QColor(0x8c, 0x30, 0x2c),
+                                                          QColor(0x44, 0x46, 0x48), QColor(0x5c, 0x80, 0x78), QColor(0x6a, 0x48, 0x30)};
+        const QColor flemishPaint = kFlemishPaints.at(static_cast<std::size_t>(houseRoll(137) * 6.0));
+        QPointF nearestRoad;
+        if (flemishHouse && roadside)
+            nearestRoad = *std::min_element(m_projected.cbegin(), m_projected.cend(), [&](const QPointF &a, const QPointF &b) {
+                return QLineF(a, building.centre).length() < QLineF(b, building.centre).length();
+            });
         const QColor shutter = chalet ? kChaletShutters.at(static_cast<std::size_t>(houseRoll(125) * 5.0))
             : style == HouseStyle::Riviera
             ? std::array<QColor, 3>{QColor(0x3e, 0x6a, 0x44), QColor(0x3f, 0x66, 0x7e), QColor(0x7a, 0x5a, 0x3a)}.at(pick)
             : std::array<QColor, 3>{QColor(0x6e, 0x8e, 0x9c), QColor(0x86, 0x96, 0x68), QColor(0xb4, 0xa4, 0x86)}.at(pick);
-        const quint32 shutterRgba = shuttered || chalet ? packColour(shutter) : 0u;
+        constexpr quint32 kDoorOnly = 0x60000000u;   // the shader: paint for the door, no shutters
+        const quint32 shutterRgba = shuttered || chalet ? packColour(shutter)
+            : flemishShutters                           ? packColour(flemishPaint)
+            : flemishHouse                              ? (packColour(flemishPaint) & 0x00ffffffu) | kDoorOnly
+                                                        : 0u;
         // The cornice slot also says (plus 2) that a shop takes this stretch's ground floor.
         bool shopBelow = false;
         bool planks = false;
+        double fullHeightM = wallHeightM;   // the shader inks the eaves there
         // Flanders builds in brick, but for the whitewashed houses.
         const bool brick = !hall && style == HouseStyle::Flemish && wall.lightnessF() < 0.72F;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
@@ -3086,7 +3105,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             m_gpuBuildings.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(building.baseM),
                                    rgba, static_cast<float>(alongM), static_cast<float>(upM), static_cast<float>(wallM),
                                    static_cast<float>(windows), static_cast<float>(wallFloors), static_cast<float>(roofSlopeM),
-                                   cornice, static_cast<float>(wallHeightM), shutterRgba, normalRgba});
+                                   cornice, static_cast<float>(fullHeightM), shutterRgba, normalRgba});
         };
         for (qsizetype index = 0; index < count; ++index) {
             if (building.wallHidden(index))
@@ -3185,7 +3204,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2),
                                              std::size_t(3)}) {
                     const auto &[u, upM, outM] = spots.at(at);
-                    corner(from + edge * u + outward * outM, faceRgba, u * wallM + (cut == Cut::Iron ? 0.0 : outM), upM + faceLiftM + 1.0, railTopM + 1.0,
+                    corner(from + edge * u + outward * outM, faceRgba, u * wallM + (cut == Cut::Iron ? 0.0 : outM), upM + faceLiftM + 1.0, railTopM > 0.0 ? railTopM + 1.0 : 0.0,
                            railTopM > 0.0 ? static_cast<double>(cut) : -1.0, 0, 0.0, normalRgba);
                 }
             };
@@ -3299,6 +3318,91 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 face(petals, {{fromU, topM - 0.14, outM}, {toU, topM - 0.14, outM}, {toU, topM - 0.32, frontM},
                               {fromU, topM - 0.32, frontM}}, topM, Cut::Flowers);
             };
+            if (flemishHouse && roadside && across >= 1) {
+                const QPointF wallMiddle = from + edge / 2.0;
+                const QPointF toRoad = nearestRoad - wallMiddle;
+                const double toRoadM = std::max(0.1, std::hypot(toRoad.x(), toRoad.y()));
+                const bool facesRoad = (toRoad.x() * outward.x() + toRoad.y() * outward.y()) / toRoadM > 0.75;
+                const bool whole = open.x() < 0.05 && open.y() > wallM - 0.05;
+                // The old gables of Flanders: steps of brick over the front, each capped in pale stone.
+                if (facesRoad && whole && building.pitched && wallM > 4.5 && wallM < 11.5 && houseRoll(138) < 0.45) {
+                    constexpr int kSteps = 5;
+                    constexpr double kFrontM = 0.04;
+                    constexpr double kBackM = -0.34;
+                    constexpr double kCapM = 0.12;
+                    const double stepM = std::clamp(0.4 * wallM, 2.2, 3.8) / kSteps;
+                    // Laid in the wall's own brick or plaster.
+                    fullHeightM = wallHeightM + (kSteps + 1) * stepM;
+                    auto masonry = [&](double fromU, double toU, double lowM, double highM, double outM) {
+                        const std::array<std::pair<double, double>, 4> spots{{{fromU, lowM}, {toU, lowM}, {toU, highM}, {fromU, highM}}};
+                        for (const std::size_t at : {std::size_t(0), std::size_t(1), std::size_t(2), std::size_t(0), std::size_t(2), std::size_t(3)})
+                            corner(from + edge * spots.at(at).first + outward * outM, packColour(wall), spots.at(at).first * wallM,
+                                   spots.at(at).second + 1.0, wallM, -1.0, 0, 0.0, normalRgba);
+                    };
+                    for (int step = 0; step < kSteps; ++step) {
+                        const double halfU = 0.5 - 0.42 * step / (kSteps - 1);
+                        const double leftU = 0.5 - halfU;
+                        const double rightU = 0.5 + halfU;
+                        const double lowM = heightM + step * stepM;
+                        const double topM = lowM + stepM;
+                        for (const double outM : {kFrontM, kBackM})
+                            masonry(leftU, rightU, lowM, topM, outM);
+                        for (const double endU : {leftU, rightU})
+                            face(wall.darker(112), {{endU, lowM, kBackM}, {endU, lowM, kFrontM}, {endU, topM, kFrontM}, {endU, topM, kBackM}});
+                        const QColor stone(0xe4, 0xdc, 0xca);
+                        const double lipU = 0.06 / wallM;
+                        // Only the steps are capped, not the wall between them.
+                        const double treadU = step + 1 < kSteps ? 0.42 / (kSteps - 1) + 0.5 * lipU : halfU;
+                        for (const double outM : {kFrontM + 0.06, kBackM - 0.06})
+                            for (const double fromU : {leftU - lipU, rightU + lipU - treadU - lipU})
+                                face(stone, {{fromU, topM - kCapM, outM}, {fromU + treadU + lipU, topM - kCapM, outM},
+                                             {fromU + treadU + lipU, topM, outM}, {fromU, topM, outM}});
+                        face(stone.lighter(106), {{leftU - lipU, topM, kFrontM + 0.06}, {rightU + lipU, topM, kFrontM + 0.06},
+                                                  {rightU + lipU, topM, kBackM - 0.06}, {leftU - lipU, topM, kBackM - 0.06}});
+                    }
+                    fullHeightM = wallHeightM;
+                    // A small attic window in the middle.
+                    const double paneU = 0.42 / wallM;
+                    const double sillM = heightM + 0.7 * stepM;
+                    face(QColor(0xed, 0xe8, 0xdb), {{0.5 - 1.3 * paneU, sillM - 0.12, 0.06}, {0.5 + 1.3 * paneU, sillM - 0.12, 0.06},
+                                                    {0.5 + 1.3 * paneU, sillM + 1.12, 0.06}, {0.5 - 1.3 * paneU, sillM + 1.12, 0.06}});
+                    face(QColor(0x4f, 0x5d, 0x6b), {{0.5 - paneU, sillM, 0.08}, {0.5 + paneU, sillM, 0.08}, {0.5 + paneU, sillM + 1.0, 0.08},
+                                                    {0.5 - paneU, sillM + 1.0, 0.08}});
+                }
+                if (flowery && facesRoad)
+                    for (int floor = 1; floor < floors; ++floor)
+                        for (int column = 0; column < across; ++column) {
+                            const double middleU = (column + 0.5) / across;
+                            if (middleU * wallM < open.x() + 0.8 || middleU * wallM > open.y() - 0.8
+                                || (column == doorColumn && floor * kFloorM + 0.5 < doorTopM))
+                                continue;
+                            flowerBox(middleU - 0.62 / wallM, middleU + 0.62 / wallM, floor * kFloorM + 0.62, 0.02);
+                        }
+                // Out for the race: Flanders' yellow flag with its black lion, square to the road.
+                if (facesRoad && floors >= 2 && across >= 2 && houseRoll(139) < 0.3 && wallM / across > open.x() && wallM / across < open.y()) {
+                    const double poleU = 1.0 / across;
+                    const double footM = kFloorM + 0.7;
+                    const double thinU = 0.03 / wallM;
+                    face(QColor(0xea, 0xe6, 0xdc), {{poleU - thinU, footM, 0.0}, {poleU + thinU, footM, 0.0}, {poleU + thinU, footM + 1.3, 1.5},
+                                                    {poleU - thinU, footM + 1.3, 1.5}});
+                    const QColor yellow(0xf6, 0xcc, 0x28);
+                    const QColor lion(0x22, 0x20, 0x1c);
+                    auto cloth = [&](const QColor &colour, double fromOutM, double toOutM, double lowM, double highM, double asideM) {
+                        const double u = poleU + asideM / wallM;
+                        face(colour, {{u, footM + lowM, fromOutM}, {u, footM + lowM, toOutM}, {u, footM + highM, toOutM}, {u, footM + highM, fromOutM}});
+                    };
+                    cloth(yellow, 0.45, 1.45, -0.55, 0.42, 0.0);
+                    face(yellow, {{poleU, footM + 0.42, 0.45}, {poleU, footM + 0.42, 1.45}, {poleU, footM + 1.24, 1.45}, {poleU, footM + 0.42, 0.5}});
+                    for (const double asideM : {-0.02, 0.02}) {
+                        cloth(lion, 0.85, 1.05, -0.2, 0.5, asideM);    // body
+                        cloth(lion, 1.0, 1.22, 0.4, 0.62, asideM);     // head
+                        cloth(lion, 1.05, 1.27, 0.12, 0.22, asideM);   // forepaw
+                        cloth(lion, 0.95, 1.22, -0.3, -0.18, asideM);  // hind paw
+                        cloth(lion, 0.68, 0.76, -0.12, 0.45, asideM);  // tail
+                        cloth(lion, 0.68, 0.9, -0.12, -0.04, asideM);
+                    }
+                }
+            }
             // A longer wall is a school or a hospital, not a plex.
             constexpr double kPlexMaxWallM = 20.0;
             const bool plex = style == HouseStyle::Montreal && heightM < houseBelowM && wallM < kPlexMaxWallM;
@@ -4035,7 +4139,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const int rails = 3 + static_cast<int>(scatter(key, 62) * 7.0);
             // In the Alps some pastures keep their old dry stone walls.
             constexpr double kStoneWallShare = 0.4;
-            const int runKind = houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine && scatter(key, 63) < kStoneWallShare ? 23 : 2;
+            // Flanders parts its fields with clipped hedges as often.
+            constexpr double kHedgeShare = 0.6;
+            const HouseStyle country = houseStyleNamed(land->houseStyle());
+            const int runKind = country == HouseStyle::Alpine && scatter(key, 63) < kStoneWallShare ? 23
+                : country == HouseStyle::Flemish && scatter(key, 63) < kHedgeShare                 ? 24
+                                                                                                  : 2;
             for (int rail = 0; rail < rails; ++rail) {
                 const double distance = start + (rail + 0.5) * kFenceRailM;
                 if (distance > toDistance)
@@ -4302,10 +4411,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         }
     }
-    if (houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine) {
-        // What a mountain village sets out: benches, tubs of geraniums, a
-        // trough of spring water and parked bikes by the pavement, firewood
-        // stacked against the houses, a few market stalls where there is room.
+    const bool flanders = houseStyleNamed(land->houseStyle()) == HouseStyle::Flemish;
+    if (flanders || houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine) {
+        // What a village sets out by the pavement: benches, tubs of geraniums
+        // and parked bikes. In the mountains also a trough of spring water,
+        // firewood stacked against the houses, a few market stalls where
+        // there is room; in Flanders a post box, beers on a barrel, a chip stand.
         auto levelUnder = [&](const QPointF &at, const QPointF &along, double halfM) {
             constexpr double kLevelM = 0.12;
             const double middleM = land->heightAt(at);
@@ -4341,10 +4452,17 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     return clearOfRoad(at, kRoadHalfWidthM + 2.0) && !land->nearBuilding(at, clearM) && !nearSignPosts(at)
                         && !crowded(at, halfM / 2.0) && !beforeShop(at, 4.0 + halfM) && levelUnder(at, along, halfM);
                 };
-                const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.4);
+                const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
                 // A market now and then: three stalls in a row, set back.
                 constexpr qint64 kMarketEvery = 9;
+                if (flanders && slot % kMarketEvery == 4) {
+                    constexpr double kStandBackM = 1.3;
+                    const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
+                    if (fits(at, 1.9, 1.8))
+                        put(at, 25, yaw);
+                    continue;
+                }
                 if (slot % kMarketEvery == 4) {
                     constexpr double kStallBackM = 1.6;
                     constexpr double kStallEveryM = 3.5;
@@ -4357,16 +4475,17 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 }
                 const double roll = scatter(key, 133);
-                const int kind = roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1;
+                const int kind = flanders ? (roll < 0.18 ? 16 : roll < 0.36 ? 17 : roll < 0.42 ? 28 : roll < 0.58 ? 26 : roll < 0.74 ? 22 : -1)
+                                          : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
                 if (kind < 0 || !fits(spot, 0.7, 1.0))
                     continue;
                 put(spot, kind, yaw);
                 if (kind == 16)   // a tub at one end of the bench
-                    put(mapPoint(distance + 1.5, lateral), 17, yaw);
+                    put(mapPoint(distance + 1.75, lateral), 17, yaw);
             }
         for (const RaceScenery::Surroundings::Building &building : buildings) {
             constexpr double kLogsNearM = 40.0;
-            if (building.heightM > 13.0 || clearOfRoad(building.centre, kLogsNearM))
+            if (flanders || building.heightM > 13.0 || clearOfRoad(building.centre, kLogsNearM))
                 continue;
             for (qsizetype wall = 0; wall < building.footprint.size(); ++wall) {
                 const qint64 key = static_cast<qint64>(building.house) * 16 + wall;
@@ -4387,6 +4506,38 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     put(at, 19, std::atan2(-along.y(), along.x()) + M_PI);   // its cut ends out
             }
         }
+    }
+    // Out in Flanders' fields: beers behind the fans on the cobbled climbs,
+    // and now and then a heap of sugar beet waiting for its lorry.
+    if (flanders) {
+        constexpr double kFieldSlotM = 26.0;
+        constexpr qint64 kBeetEvery = 9;
+        const auto lastField = static_cast<qint64>(std::min(toDistance, lapLength) / kFieldSlotM);
+        for (qint64 slot = 0; slot <= lastField; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                const double distance = (static_cast<double>(slot) + scatter(key, 145)) * kFieldSlotM;
+                const bool cobbled = course.surfaceAt(distance) == RaceCourse::Surface::Cobbles;
+                const bool beet = !cobbled && (slot + (side > 0 ? 4 : 0)) % kBeetEvery == 2;
+                if ((!cobbled && !beet) || (cobbled && scatter(key, 146) > 0.45))
+                    continue;
+                const double outM = beet ? 8.5 : 3.6 + 1.2 * scatter(key, 147);
+                const double halfM = beet ? 4.0 : 1.0;
+                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                const QPointF along = mapPoint(distance + 0.5, 0.0) - mapPoint(distance - 0.5, 0.0);
+                const Cover under = land->coverAt(at);
+                const bool field = under == Cover::Farmland || under == Cover::Meadow;
+                const double middleM = land->heightAt(at);
+                constexpr double kLevelShare = 0.1;
+                if (!field || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, halfM + 1.0) || crowded(at, halfM)
+                    || nearSignPosts(at) || std::abs(land->heightAt(at + along * halfM) - middleM) > kLevelShare * halfM
+                    || std::abs(land->heightAt(at - along * halfM) - middleM) > kLevelShare * halfM)
+                    continue;
+                const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
+                                   static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : middleM),
+                                   facing(beet ? 27 : 26, alongRoad(distance) + (side > 0 ? 0.0 : M_PI))});
+            }
     }
     // Sailing boats at their moorings off the Riviera's shore, by ones,
     // twos and threes, on the sea (not a pond or a pool inland).
