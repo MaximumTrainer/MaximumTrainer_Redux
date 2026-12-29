@@ -361,8 +361,10 @@ void DialogLogin::showAccountPicker()
         auto *row = new QWidget(m_pickerRows);
         auto *line = new QHBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
-        const QString detail = profile.isOffline() ? tr("Offline, on this computer only") : tr("Intervals.icu");
-        auto *choose = new QPushButton(profile.name + QLatin1Char('\n') + detail, row);
+        const QString label = profile.isOffline()
+            ? profile.name + QLatin1Char('\n') + tr("Offline, on this computer only")
+            : profile.name;
+        auto *choose = new QPushButton(label, row);
         choose->setObjectName(QStringLiteral("accountButton_") + profile.id);
         choose->setMinimumHeight(54);
         choose->setStyleSheet(QStringLiteral("text-align: left; padding: 6px 14px;"));

@@ -1328,12 +1328,13 @@ private slots:
         AccountProfiles::activate(QString());
         AccountProfiles::ensure(QStringLiteral("icu_i1"), QStringLiteral("i1"), QStringLiteral("Ana"));
         AccountProfiles::ensure(QStringLiteral("icu_i2"), QStringLiteral("i2"), QStringLiteral("Ben"));
+        AccountProfiles::ensure(AccountProfiles::kOfflineId, QString(), QStringLiteral("Cleo"));
         m_account->intervals_icu_access_token.clear();
         m_account->intervals_icu_athlete_id.clear();
         QStringList ids;
         for (const AccountProfiles::Profile &profile : AccountProfiles::all())
             ids << profile.id;
-        QCOMPARE(ids.size(), 2);
+        QCOMPARE(ids.size(), 3);
 
         auto dlg = std::make_unique<DialogLogin>(nullptr, /*testMode=*/false);
         dlg->show();
@@ -1342,7 +1343,10 @@ private slots:
         QCOMPARE(stack->currentWidget()->objectName(), QStringLiteral("accountPicker"));
         auto *ben = dlg->findChild<QPushButton *>(QStringLiteral("accountButton_icu_i2"));
         QVERIFY(ben);
-        QVERIFY(ben->text().startsWith(QStringLiteral("Ben")));
+        QCOMPARE(ben->text(), QStringLiteral("Ben"));
+        auto *offline = dlg->findChild<QPushButton *>(QStringLiteral("accountButton_") + AccountProfiles::kOfflineId);
+        QVERIFY(offline);
+        QCOMPARE(offline->text(), QStringLiteral("Cleo\nOffline, on this computer only"));
         QVERIFY(dlg->findChild<QPushButton *>(QStringLiteral("accountButton_icu_i1")));
         QTest::qWait(50);
         QVERIFY(dlg->grab().save(m_outDir + QStringLiteral("/login_account_picker.png")));
@@ -1357,6 +1361,7 @@ private slots:
 
         // With only one account it signs in by itself, as it always has.
         AccountProfiles::forget(QStringLiteral("icu_i2"));
+        AccountProfiles::forget(AccountProfiles::kOfflineId);
         AccountProfiles::activate(QString());
         {
             DialogLogin single(nullptr, /*testMode=*/false);
