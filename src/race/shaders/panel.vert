@@ -1,7 +1,7 @@
 #version 440
 layout(location = 0) in vec3 position;   // world metres from you
 layout(location = 1) in vec2 uv;         // on the face atlas
-layout(location = 2) in vec2 front;      // the way its front faces (world x, z)
+layout(location = 2) in vec2 front;      // the way its front faces (world x, z of a unit vector)
 layout(location = 0) out vec2 vUv;
 layout(location = 1) out float vDistance;
 layout(location = 2) out float vFront;
@@ -19,7 +19,8 @@ void main()
     // A sign is a thin sheet that casts its own shadow: read the shadow a
     // little off its sunny side, or with the sun low across it, it shades
     // itself in stripes. Its other side is in its own shade (panel.frag).
-    vec3 facing = length(front) > 0.0 ? normalize(vec3(front.x, 0.0, front.y)) : vec3(0.0);
+    // A bib leans with the rider's back: what is missing to one is upwards.
+    vec3 facing = length(front) > 0.0 ? vec3(front.x, sqrt(max(0.0, 1.0 - dot(front, front))), front.y) : vec3(0.0);
     vSunSide = dot(facing, frame.sun.xyz);
     vec3 sunward = facing * (vSunSide >= 0.0 ? 1.0 : -1.0);
     vSunMap = sunMapPoint(position + sunward * (0.1 + 0.004 * vDistance), 0.05);
