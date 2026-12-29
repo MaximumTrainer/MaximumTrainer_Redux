@@ -72,7 +72,7 @@ QVector<Vertex> distantTree(int kind);
 QVector<Vertex> landmark(const QString &kind, double heightM);
 
 /// A roadside post (kind 0: white, a red top, a metre tall) or a street
-/// lamp (kind 1: an iron pole and its lantern), in metres, its foot at the origin.
+/// lamp (kind 1: an iron pole and its lantern), and the rest prop.vert lists, in metres, its foot at the origin.
 QVector<Vertex> prop(int kind);
 
 /// How many tree kinds there are.
