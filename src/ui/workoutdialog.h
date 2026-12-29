@@ -247,6 +247,8 @@ public slots:
     void start_or_pause_workout();
     /// The start button: as start_or_pause_workout(), and the host's starts the group.
     void startClicked();
+    /// Start, pause or resume asked for by the rider: with friends there is no pause, and it says so.
+    void pauseByHand();
 
     // Invoked when the BLE hub emits connectionError() — on WASM the DOM overlay
     // already shows the Reconnect button; this slot logs and pauses the workout.
@@ -580,6 +582,8 @@ private:
     bool isWorkoutOver = false;
     bool isWorkoutPaused = true;
 
+    bool groupKeepsGoing() const;
+    bool m_leavingRide = false;
     QPointer<GroupSession> m_groupSession;
     GroupCourseRide *m_groupCourse = nullptr;   // goes with the course view
     GroupRideCoordinator *m_groupRide = nullptr;

@@ -34,6 +34,8 @@ public:
     void setRoomCodeForPreview(const QString &roomCode) { m_previewCode = roomCode; refresh(); }
     void setRideStarted();
     void showChat(const GroupProtocol::ChatMessage &message);
+    /// A line of the app's own, among the messages.
+    void showNote(const QString &note);
     /// Opens the message box over the road (the T key); it goes once sent or left.
     void openChat();
     void copyRoomCode();
@@ -43,7 +45,6 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void showNote(const QString &note);
     void closeChat();
     void placeRiders();
     QString statusLine() const;

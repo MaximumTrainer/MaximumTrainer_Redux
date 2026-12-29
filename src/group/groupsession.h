@@ -73,6 +73,7 @@ private slots:
     void onTextMessage(const QString &frame);
     void onReconnectTimer();
     void onClockProbeTimer();
+    void checkAlive();
 
 private:
     void openSocket(const QUrl &url);
@@ -96,6 +97,8 @@ private:
     int m_reconnectAttempt = 0;
     QTimer m_reconnectTimer;
     QTimer m_clockProbeTimer;
+    QTimer m_aliveTimer;
+    qint64 m_lastHeardMs = 0;
     QList<GroupProtocol::ClockSample> m_clockSamples;
     int m_clockProbesRemaining = 0;
     std::optional<qint64> m_serverOffsetMs;

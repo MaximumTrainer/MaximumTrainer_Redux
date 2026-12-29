@@ -63,6 +63,13 @@
 #include "stravarelink.h"
 #include "groupcourseride.h"
 #include "groupridersmodel.h"
+#include "groupsession.h"
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QWebSocket>
+#include <QWebSocketServer>
 #include "hostgroupdialog.h"
 #include "joingroupdialog.h"
 #include <QAction>
@@ -208,6 +215,68 @@ private slots:
         QVERIFY(race.riders().at(1).away);
         view.resize(1280, 720);
         view.grab();   // nobody else left: nothing to trip over
+    }
+
+    // With friends the workout runs on for everyone; once they have left, pausing is back.
+    void groupOnCourse_noPauseWhileOthersRide()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        QWebSocketServer relay(QStringLiteral("relay"), QWebSocketServer::NonSecureMode);
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        QWebSocket *toApp = nullptr;
+        const auto say = [&toApp](const QJsonObject &message) {
+            toApp->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+        };
+        const auto roster = [&say](const QStringList &ids) {
+            QJsonArray riders;
+            for (const QString &id : ids)
+                riders.append(QJsonObject{{"id", id}, {"name", id}, {"host", id == ids.first()}, {"ready", true}});
+            say({{"type", "roster"}, {"hostId", ids.first()}, {"riders", riders}});
+        };
+        connect(&relay, &QWebSocketServer::newConnection, this, [&]() {
+            toApp = relay.nextPendingConnection();
+            const auto now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+            say({{"type", "welcome"}, {"code", "7KQ2"}, {"you", "r1"}, {"token", "t"}, {"host", true}, {"serverMs", now}, {"startAt", now - 1000}});
+            roster({QStringLiteral("r1"), QStringLiteral("r2")});
+        });
+        GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(relay.serverPort())));
+        session.hostRoom(QStringLiteral("Me"));
+        QTRY_COMPARE(session.roster().size(), 2);
+
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        Interval steady;
+        steady.setTime(QTime(0, 20, 0));
+        steady.setPowerStepType(Interval::FLAT);
+        steady.setTargetFTP_start(0.75);
+        steady.setTargetFTP_end(0.75);
+        steady.setRightPowerTarget(-1.0);
+        auto *dialog = new WorkoutDialog(Workout("steady.workout", Workout::USER_MADE, {steady}, "Steady", "MaximumTrainer", "", "Base",
+                                                 Workout::T_ENDURANCE), QList<Radio>(), nullptr);
+        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{0, 2.0, 3.0});
+        dialog->setGroupSession(&session, true);
+        dialog->show();
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view);
+        const auto rodeOn = [&]() {
+            const double beforeM = view->race()->you().distanceM;
+            ride(dialog, kThreeWattsPerKg, 1500);
+            return view->race()->you().distanceM > beforeM + 0.2;
+        };
+        QVERIFY(rodeOn());
+        QTest::keyClick(dialog, Qt::Key_Space);
+        QCOMPARE(view->groupMessages().size(), 1);   // told why
+        dialog->start_or_pause_workout();            // what a lost sensor or stopped pedals call
+        QVERIFY(rodeOn());
+
+        roster({QStringLiteral("r1")});
+        QTRY_COMPARE(session.roster().size(), 1);
+        QTest::keyClick(dialog, Qt::Key_Space);
+        QTest::qWait(300);
+        QVERIFY(!rodeOn());
+        delete dialog;
     }
 
     // At your own pace the card says how far up the road each one is.

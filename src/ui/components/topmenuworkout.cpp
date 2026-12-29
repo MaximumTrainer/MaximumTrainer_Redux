@@ -428,7 +428,7 @@ void TopMenuWorkout::setWorkoutNameLabel(QString label) {
 
 TopMenuWorkout::CourseState TopMenuWorkout::courseState() const {
     CourseState state;
-    state.start = ui->pushButton_start->isHidden() ? CourseState::Start::Hidden : m_startKind;
+    state.start = ui->pushButton_start->isHidden() || (m_startKind == CourseState::Start::Pause && !m_pauseOffered) ? CourseState::Start::Hidden : m_startKind;
     state.startText = ui->pushButton_start->text().replace(QStringLiteral("&&"), QStringLiteral("&"));
     state.workoutName = ui->label_nameWorkout->text();
     state.elapsed = ui->label_timeElapsed->text();
@@ -450,6 +450,11 @@ void TopMenuWorkout::setStartLabel(const QString &label) {
     emit courseStateChanged();
 }
 
+
+void TopMenuWorkout::setPauseOffered(bool offered) {
+    m_pauseOffered = offered;
+    emit courseStateChanged();
+}
 
 void TopMenuWorkout::setButtonStartPaused(bool showPause) {
 

@@ -29,6 +29,7 @@ public:
     };
 
     static constexpr qint64 kStaleAfterMs = 6000;
+    static constexpr qint64 kGoneAfterMs = 20000;   // off the road too, in a group kept together
     /// A paused rider sends far less often (kPausedTelemetryIntervalMs).
     static constexpr qint64 kPausedStaleAfterMs = 25000;
     /// A chat line replaces the rider's detail line this long.

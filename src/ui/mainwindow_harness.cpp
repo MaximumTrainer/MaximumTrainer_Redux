@@ -57,6 +57,9 @@
 #include "xmlutil.h"
 #include "managerachievement.h"
 #include "racesimulation.h"
+#include "groupconfig.h"
+#include "groupsession.h"
+#include "groupworkoutcodec.h"
 #include "simulator_hub.h"
 #include <QKeyEvent>
 #include "networkmonitor.h"
@@ -865,6 +868,16 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
     if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
         openGroupRoom(makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
+    // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
+    if (const QString code = qEnvironmentVariable("MT_COURSE_CHECK_JOIN"); !code.isEmpty()) {
+        auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
+        connect(session, &GroupSession::workoutReceived, this, [this, session, course = *course](const GroupProtocol::SharedWorkout &shared) {
+            session->disconnect(this);
+            if (const std::optional<Workout> workout = GroupWorkoutCodec::decode(shared))
+                startGroupWorkout(*workout, course, session, shared.keepTogether);
+        }, Qt::QueuedConnection);
+        session->joinRoom(code, QStringLiteral("Friend"));
+    } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_WORKOUT")) {
         m_pendingRaceCourse = *course;
@@ -912,9 +925,27 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 QMetaObject::invokeMethod(ride, "startClicked");
             });
             everyoneIn->start(500);
-        } else {
+        } else if (!qEnvironmentVariableIsSet("MT_COURSE_CHECK_JOIN")) {
             QMetaObject::invokeMethod(ride, "start_or_pause_workout");
         }
+        // MT_COURSE_CHECK_PLACES=1: where everyone is on this copy's road, four times a second,
+        // to lay beside another copy's.
+        if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_PLACES")) {
+            auto *places = new QTimer(ride);
+            connect(places, &QTimer::timeout, ride, [ride]() {
+                if (!ride->race())
+                    return;
+                QStringList line;
+                for (const RaceSimulation::Rider &rider : ride->race()->riders())
+                    line << QStringLiteral("%1=%2/%3").arg(rider.name).arg(rider.distanceM, 0, 'f', 2).arg(rider.away ? 1 : 0);
+                qInfo().noquote() << "Places" << QDateTime::currentMSecsSinceEpoch() << line.join(QLatin1Char(' '));
+            });
+            places->start(250);
+        }
+        // MT_COURSE_CHECK_PAUSE=from,to: paused between those seconds of the check.
+        if (const QStringList pause = qEnvironmentVariable("MT_COURSE_CHECK_PAUSE").split(QLatin1Char(',')); pause.size() == 2)
+            for (const QString &atSec : pause)
+                QTimer::singleShot(atSec.toInt() * 1000, ride, [ride]() { QMetaObject::invokeMethod(ride, "start_or_pause_workout"); });
         // MT_FAST_FORWARD=1 with MT_COURSE_CHECK_WARP=n: ']' n times, to reach a spot sooner.
         const int warps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP");
         for (int press = 0; press < warps; ++press) {

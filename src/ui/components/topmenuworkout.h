@@ -20,6 +20,8 @@ public:
 
     void setMinExpandExitVisible(bool visible);
 
+    /// No pause button over the course while riding with friends.
+    void setPauseOffered(bool offered);
     void setButtonStartPaused(bool showPause);
     void setButtonStartReady(bool ready);
     /// After the workout, riding on: the start button closes the ride instead.
@@ -163,6 +165,7 @@ private:
     bool dontShowRemainingTime;
     bool m_startButtonExits = false;
     CourseState::Start m_startKind = CourseState::Start::Start;
+    bool m_pauseOffered = true;
     bool m_radioPlaying = false;
 
 };

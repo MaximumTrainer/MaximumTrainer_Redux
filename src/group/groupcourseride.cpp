@@ -119,15 +119,15 @@ void GroupCourseRide::placeRiders()
         case RowState::OffTarget:
             shown = m_keepTogether || (rider.telemetry && rider.telemetry->distanceM);
             break;
-        case RowState::Paused:   // stopped by the road, or out of the group until they go on
-            shown = !m_keepTogether && rider.telemetry && rider.telemetry->distanceM;
+        case RowState::Stale:   // a short gap in their connection: still beside you
+            shown = m_keepTogether && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
             break;
         case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
             shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
             break;
         case RowState::Connecting:
         case RowState::Finished:
-        case RowState::Stale:
+        case RowState::Paused:   // only alone in the room: out of the group until they go on
             break;
         }
         onRoad.insert(rider.riderId, shown);

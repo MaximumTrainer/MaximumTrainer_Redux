@@ -1492,7 +1492,7 @@ void WorkoutDialog::checkSensorDropout()
     const bool signalLost = powerLost;   // future: add HR option here
 
     if (!m_dropoutPaused) {
-        if (!isWorkoutPaused && signalLost) {
+        if (!isWorkoutPaused && signalLost && !groupKeepsGoing()) {
             m_dropoutPaused = true;
             m_recoveryCountdown = 0;
             LOG_INFO("WorkoutDialog", "Sensor dropout detected — auto-pausing workout");
@@ -1597,6 +1597,8 @@ void WorkoutDialog::start_or_pause_workout() {
     }
     // If not paused, we pause it
     else if (isWorkoutStarted && !isWorkoutPaused) {
+        if (groupKeepsGoing())
+            return;
         qInfo() << "Workout paused";
         if (account->enable_sound  && account->sound_pause_resume_workout)
             soundPlayer->playSoundPauseWorkout();
@@ -2284,7 +2286,7 @@ void WorkoutDialog::connectZwiftClick()
     connect(m_clickManager, &ZwiftClickManager::radioNext, this, &WorkoutDialog::F8next);
     connect(m_clickManager, &ZwiftClickManager::radioPrev, this, &WorkoutDialog::F6previous);
     connect(m_clickManager, &ZwiftClickManager::startPauseWorkout,
-            this, [this]{ start_or_pause_workout(); });
+            this, [this]{ pauseByHand(); });
 #endif
 }
 
@@ -2978,7 +2980,7 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
     switch (event->key()) {
     case Qt::Key_Space:
         if (!event->isAutoRepeat())
-            start_or_pause_workout();
+            pauseByHand();
         return;
     case Qt::Key_Right:
         if (!event->isAutoRepeat() &&
@@ -3120,6 +3122,9 @@ void WorkoutDialog::sureYouWantToQuit() {
                     QDialog::accept();
                     return;
                 }
+                m_leavingRide = true;
+                if (!isWorkoutPaused)
+                    start_or_pause_workout();
                 endRideEarly();
             }
             else if (reply == QMessageBox::No) {
@@ -4010,9 +4015,26 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     });
     connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupCourse, &GroupCourseRide::setOwnTelemetry);
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
+    const auto offerPause = [this]() { ui->widget_topMenu->setPauseOffered(!groupKeepsGoing()); };
+    connect(session, &GroupSession::rosterChanged, this, offerPause);
+    connect(session, &GroupSession::stateChanged, this, offerPause);
+    offerPause();
     ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
     m_groupRide->begin();
     setMessagePlot();
+}
+
+// With others in the room the workout never pauses, so everyone stays on the same second of it.
+bool WorkoutDialog::groupKeepsGoing() const {
+    return m_groupSession && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
+        && m_groupSession->roster().size() > 1;
+}
+
+void WorkoutDialog::pauseByHand() {
+    if (isWorkoutStarted && !isWorkoutPaused && !isWorkoutOver && groupKeepsGoing())
+        m_groupCourse->showNote(tr("No pause in a group ride. Need a break? Stop pedalling."));
+    else
+        start_or_pause_workout();
 }
 
 void WorkoutDialog::startClicked() {
@@ -4021,7 +4043,7 @@ void WorkoutDialog::startClicked() {
     if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart() && m_groupRide->isHost())
         m_groupRide->requestStart();
     else
-        start_or_pause_workout();
+        pauseByHand();
 }
 
 void WorkoutDialog::showIntervalMessage(bool next, const QString &message) {
