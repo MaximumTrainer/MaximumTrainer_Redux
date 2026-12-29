@@ -13,7 +13,6 @@ constexpr int kClockProbesOnJoin = 5;
 constexpr int kClockProbeSpacingMs = 200;
 constexpr int kClockResyncIntervalMs = 60 * 1000;
 constexpr int kMaxReconnectDelayMs = 15 * 1000;
-constexpr int kAliveCheckMs = 4000;
 constexpr qint64 kSilentTooLongMs = 12000;
 constexpr qint64 kStartResyncThresholdMs = 10;
 constexpr qint64 kReadyResendMinIntervalMs = 2000;
@@ -42,6 +41,7 @@ GroupSession::GroupSession(const QUrl &relayBaseUrl, QObject *parent)
 #ifndef Q_OS_WASM   // a browser sends no pings
     connect(&m_socket, &QWebSocket::pong, this, [this] { m_lastHeardMs = nowMs(); });
     connect(&m_aliveTimer, &QTimer::timeout, this, &GroupSession::checkAlive);
+    constexpr int kAliveCheckMs = 4000;
     m_aliveTimer.start(kAliveCheckMs);
 #endif
 }
