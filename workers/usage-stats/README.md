@@ -22,7 +22,12 @@ identifier because each install sends `app_open` and the page events at most onc
 ## Adding an event
 
 Add it to `src/app/usage_stats.h`, to `EVENTS` in `worker.js` (a test checks they agree) and to `NAMES`
-in `dashboard.html`.
+in `dashboard.html`. Every new feature gets one.
+
+## Group relay load
+
+The group relay reports its rooms, riders and messages through a service binding (`RelayUsage`),
+stored as system `relay`. Not reachable from outside.
 
 ## Local copy
 

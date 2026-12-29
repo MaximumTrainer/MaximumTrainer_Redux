@@ -236,14 +236,16 @@ you check a feature without hardware or a GUI session:
   Concept2 PM5, Concept2 Logbook upload (`src/persistence/db/concept2_*`,
   token exchange via `workers/concept2-token-proxy/`). Tests: `tests/rowing/`,
   `tests/concept2/`. Real-hardware validation is still open (#387).
-- **Group workouts** (`src/group/`): `GroupSession` (QWebSocket client),
-  `GroupPanel` riders column in `WorkoutDialog`. Relay = Cloudflare Worker + one
-  Durable Object per room in `workers/group-relay/` (`deploy-group-relay.yml`,
-  probed by `proxy-healthcheck.yml`). `MT_GROUP_RELAY_URL` points the app at
-  another relay. Helpers: `--group-sim [riders] [secs] [--relay URL] [--join
-  CODE]`, `--group-panel-shot out.png [riders]`. Tests: `tests/group/` (live test
-  needs `GROUP_RELAY_URL`). Durable Object gotcha: with the hibernation API,
-  `webSocketClose` must call `ws.close()` or the client's close hangs.
+- **Group rides** (`src/group/`): a workout on a course with friends, opened or joined from the
+  Courses page. `GroupSession` (QWebSocket client), `GroupCourseRide` (friends on the road, group
+  card, messages; a child of the `RaceView`), `RaceSimulation::setKeepTogether`. No bots: each
+  client would simulate them differently. Relay = Cloudflare Worker + one Durable Object per room in
+  `workers/group-relay/` (`deploy-group-relay.yml`, probed by `proxy-healthcheck.yml`); its load
+  against the free limit is on the usage dashboard. `MT_GROUP_RELAY_URL` points the app at another
+  relay. Helpers: `--group-sim [riders] [secs] [--relay URL] [--join CODE]`, `MT_COURSE_CHECK_ROOM=n`
+  with `--ride-course` (opens a room, starts with n riders in it), `MT_PREVIEW_GROUP=n` with
+  `--race-video`. Tests: `tests/group/` (live test needs `GROUP_RELAY_URL`). Durable Object gotcha:
+  with the hibernation API, `webSocketClose` must call `ws.close()` or the client's close hangs.
 - **Strava upload**: per-user OAuth via the **system browser** (loopback
   redirect, not an embedded webview), token exchange/refresh through
   `workers/strava-token-proxy/` (holds the client secret). Code:
@@ -267,7 +269,7 @@ you check a feature without hardware or a GUI session:
 - **Usage counts** (`src/app/usage_stats.*`, `workers/usage-stats/`): anonymous daily
   totals per feature, dashboard at the worker's `/` (key = `USAGE_DASHBOARD_KEY` secret).
   Only CI builds count (`APP_RELEASE_BUILD`); `MT_USAGE_URL`
-  points any build at a worker. A new feature worth measuring: add its event (see the
+  points any build at a worker. **Every new feature gets its event**, in the same PR (see the
   worker's README). Tests: `tests/usage_stats/`.
 - **Startup**: `--startup-check` (quits after the login dialog; CI's
   `scripts/startup-smoke.sh` checks its log), `--stall-check`.

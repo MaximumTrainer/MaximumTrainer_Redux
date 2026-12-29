@@ -148,7 +148,7 @@ QString GroupCourseRide::statusLine() const
     }
     if (!m_rideStarted)
         return tr("Click the code to copy it");
-    return m_keepTogether ? tr("Riding together · T to chat") : tr("Own pace · T to chat");
+    return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
 }
 
 void GroupCourseRide::refresh()

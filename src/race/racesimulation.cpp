@@ -189,7 +189,8 @@ double RaceSimulation::groupAheadM(int place)
 {
     constexpr double kNearestM = 2.6;
     constexpr double kRowM = 2.3;
-    return kNearestM + place / 2 * kRowM + (place % 2) * 0.5;
+    const int row = place / 2;
+    return kNearestM + row * kRowM + (place % 2) * 0.5;
 }
 
 double RaceSimulation::groupLateralM(int place)
@@ -199,10 +200,11 @@ double RaceSimulation::groupLateralM(int place)
 }
 
 // Two abreast up the road from you, each swaying a little of their own. On
-// water: in the lanes either side of yours, a second row ahead of the first.
+// water: in the lanes either side of yours, a little ahead.
 void RaceSimulation::placeGroup(double dtSec)
 {
     constexpr double kSettleSec = 2.0;
+    constexpr double kFirstBoatsM = 20.0;   // beside you they would be out of the picture
     constexpr double kBoatRowM = 25.0;
     const Rider &me = m_riders.constFirst();
     const double share = 1.0 - std::exp(-dtSec / kSettleSec);
@@ -216,7 +218,8 @@ void RaceSimulation::placeGroup(double dtSec)
         double lateral = groupLateralM(place) + 0.15 * std::sin(m_elapsedSec * 0.17 + index * 2.3);
         if (m_course.onWater()) {
             const int lane = place % (kMaxLanes - 1);
-            ahead = place / (kMaxLanes - 1) * kBoatRowM + 0.6 * sway;
+            const int row = place / (kMaxLanes - 1);
+            ahead = kFirstBoatsM + row * kBoatRowM + 0.6 * sway;
             lateral = me.lateralM + laneLateralM(lane + 1);
         }
         const double gap = rider.distanceM - me.distanceM;

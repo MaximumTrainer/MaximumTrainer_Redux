@@ -1,9 +1,9 @@
-# MaximumTrainer group-workout relay
+# MaximumTrainer group-ride relay
 
 A Cloudflare Worker with one Durable Object per room. Riders connect over a
 WebSocket and the room passes small JSON messages between them: the roster,
-the host's workout (the `.workout` XML), a shared start time, and 1 Hz live
-numbers. Trainer control never depends on it.
+the host's workout (the `.workout` XML), a shared start time, and live
+numbers every second or two. Trainer control never depends on it.
 
 Nothing about a ride is kept. A room stores only what a reconnecting rider
 needs (roster tokens, the workout, the start time) and deletes it 30 minutes
@@ -19,15 +19,16 @@ an `error` frame and a close (`room_not_found`, `room_full`, `protocol_mismatch`
 | Message   | From            | Fields                                  |
 |-----------|-----------------|-----------------------------------------|
 | `roster`  | relay           | `hostId`, `riders[{id,name,host,ready,sensors}]` |
-| `workout` | host            | `name`, `xml` (≤ 64 KB)                 |
+| `workout` | host            | `name`, `xml` (≤ 64 KB), `course`, `together` |
 | `ready`   | rider           | `ready`, `sensors{power,hr,cad}`        |
 | `ping`/`pong` | rider/relay | `t0` / `t0`, `serverMs`                 |
 | `start`   | host            | `at` (server epoch ms, ≤ 5 min ahead)   |
-| `tel`     | rider           | `t,p,tgt,hr,cad,iv,st`; relay adds `id` |
+| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,st`; relay adds `id` |
 | `leave`   | rider           |                                         |
 
 Limits: 20 riders per room, telemetry at most every 300 ms per rider, rooms
-expire after 12 hours.
+expire after 12 hours, or after 30 minutes without activity (`room_idle`; clock pings and
+paused riders do not count).
 
 ## Run locally
 
@@ -52,7 +53,8 @@ npx wrangler deploy
 curl https://mt-group-relay.<account-subdomain>.workers.dev/health
 ```
 
-Free-plan usage: incoming WebSocket messages are billed at 20:1 and outgoing
-ones are free, so a one-hour ride with 20 riders is about 3,600 requests of the
-100,000 daily allowance. Room run time (about 28 room-hours a day) is the
-tighter free-plan limit.
+Free-plan usage: 100,000 requests a day. Incoming WebSocket messages count 20:1, outgoing ones are
+free. A rider sends one message every 2 s when the group stays together (1 s at their own pace,
+10 s paused), so a day holds about 1,100 rider-hours together, or 550 apart. Rooms hibernate
+between messages, so a quiet room uses no run time. The relay reports its rooms, riders and
+messages to the usage worker, whose dashboard shows the share of the limit used each day.

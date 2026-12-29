@@ -700,8 +700,11 @@ and the gap to it is made up over about a second (no jumps). Every client
 simulates everyone, so riders move smoothly between reports. Tests:
 `remoteRider_*` in `tests/race/`.
 
-Plan for the rest:
-- **Relay:** one room per event on the group-workouts relay
+Private group rides use this today (`GroupCourseRide`, off the race: no
+results, and by default the group is drawn together, `setKeepTogether`).
+
+Plan for public events:
+- **Relay:** one room per event on the group-ride relay
   (`workers/group-relay/`, a Durable Object per room). Each client sends
   about once a second: rider id, race time, distance, watts, weight.
 - **Start:** the room holds the start time; clients line up and count down

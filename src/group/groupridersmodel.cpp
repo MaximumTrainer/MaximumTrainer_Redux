@@ -112,7 +112,7 @@ GroupRidersModel::RowState GroupRidersModel::stateOf(const RiderRow &row, qint64
 
 QString GroupRidersModel::powerText(const RiderRow &row, qint64 nowLocalMs) const {
     const RowState state = stateOf(row, nowLocalMs);
-    if (state != RowState::OnTarget && state != RowState::OffTarget) return QString();
+    if (!row.telemetry || (state != RowState::OnTarget && state != RowState::OffTarget)) return QString();
     const RiderTelemetry &telemetry = *row.telemetry;
     const QString power = telemetry.powerWatts ? QString::number(*telemetry.powerWatts) : QStringLiteral("-");
     return telemetry.targetPowerWatts && *telemetry.targetPowerWatts > 0

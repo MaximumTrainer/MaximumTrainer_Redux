@@ -16,7 +16,8 @@ const MIN_CHAT_INTERVAL_MS = 2000;
 const MAX_CHAT_PER_HOUR = 60;
 const EMPTY_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_ROOM_AGE_MS = 12 * 60 * 60 * 1000;
-// A room nobody rides or talks in is closed (showsActivity()), so a forgotten one cannot eat into the free plan's daily messages.
+// A room nobody rides or talks in is closed (showsActivity()), so a forgotten one cannot eat into
+// the free plan's daily messages.
 const IDLE_ROOM_MS = 30 * 60 * 1000;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
 const CODE_LENGTH = 4;
