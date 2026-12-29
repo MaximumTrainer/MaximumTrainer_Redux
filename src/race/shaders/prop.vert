@@ -46,9 +46,11 @@ void main()
     // People (GpuShapes' marketGoer): shifting their weight, their hands at work.
     vec3 at = position;
     if (colour.a < 0.95) {
-        float rhythm = colour.a * 97.0 + hash(prop.xy) * 6.2832;
+        // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
+        bool arm = colour.a < 0.7;
+        float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
         at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * 0.045 * position.y;
-        if (colour.a < 0.7)
+        if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }
     vec2 across = turn * at.xz * widen;
