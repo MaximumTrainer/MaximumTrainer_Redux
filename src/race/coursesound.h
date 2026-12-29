@@ -63,9 +63,9 @@ private:
     };
     /// Someone shouting: a voice through its mouth's two resonances.
     struct Shout {
-        Filter first, second;
+        Filter first, second, firstAfter, secondAfter;   // the second pair from \a split on, if any
         float phase = 0.0f, hz = 0.0f, rise = 0.0f, left = 0.0f, right = 0.0f;
-        int at = 0, length = 0;
+        int at = 0, length = 0, split = 0;
     };
     struct Levels {
         float tyres = 0.0f, wind = 0.0f, chain = 0.0f, wet = 0.0f, rain = 0.0f, murmur = 0.0f, lapping = 0.0f, all = 0.0f;

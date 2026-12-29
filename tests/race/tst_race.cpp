@@ -68,7 +68,7 @@ private slots:
             CourseSound::Mixer mixer(kRate);
             mixer.setVolume(volume);
             mixer.setScene(scene);
-            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 4);
+            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 24);
             constexpr std::size_t kBlock = 480;
             for (std::size_t frame = 0; frame < samples.size() / 2; frame += kBlock)
                 mixer.render(&samples.at(2 * frame), kBlock);
@@ -100,10 +100,15 @@ private slots:
             CourseSound::Scene busier = road;
             busier.*more = 1.0;
             const Heard busy = hear(busier, 100);
-            QVERIFY(busy.loudness > plain.loudness * 1.15);
+            QVERIFY(busy.loudness > plain.loudness * 1.03);
             QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
         }
         CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
+        // On the water each stroke stands out of the hull's wash.
+        CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        CourseSound::Scene rowing = gliding;
+        rowing.cadenceRpm = 26.0;
+        QVERIFY(hear(rowing, 100).peak > hear(gliding, 100).peak * 1.5);
         QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
     }
 
