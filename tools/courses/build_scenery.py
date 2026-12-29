@@ -838,15 +838,16 @@ def polygon_area(points):
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
 
 
-def clear_of_road(hull, route_xy):
+def clear_of_road(hull, route_xy, further=0.0):
     """Cuts a convex footprint back from every stretch of road it comes
     within ROAD_CLEARANCE_M of; the road line comes from routing and the
     buildings from OSM, so they do not always agree by a few metres."""
+    clearance = ROAD_CLEARANCE_M + further
     if not hull:
         return hull
     cx = sum(p[0] for p in hull) / len(hull)
     cy = sum(p[1] for p in hull) / len(hull)
-    reach = max(math.hypot(p[0] - cx, p[1] - cy) for p in hull) + ROAD_CLEARANCE_M
+    reach = max(math.hypot(p[0] - cx, p[1] - cy) for p in hull) + clearance
     for a, b in zip(route_xy, route_xy[1:]):
         dx, dy = b[0] - a[0], b[1] - a[1]
         length = math.hypot(dx, dy)
@@ -861,13 +862,13 @@ def clear_of_road(hull, route_xy):
         side = 1.0 if (cx - a[0]) * nx + (cy - a[1]) * ny >= 0 else -1.0
         def inside(p):
             along = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length
-            if along < -ROAD_CLEARANCE_M or along > length + ROAD_CLEARANCE_M:
+            if along < -clearance or along > length + clearance:
                 return True
-            return side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) >= ROAD_CLEARANCE_M
+            return side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) >= clearance
         def cross(p, q):
             # Where p-q meets the clearance line.
-            dp = side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) - ROAD_CLEARANCE_M
-            dq = side * ((q[0] - a[0]) * nx + (q[1] - a[1]) * ny) - ROAD_CLEARANCE_M
+            dp = side * ((p[0] - a[0]) * nx + (p[1] - a[1]) * ny) - clearance
+            dq = side * ((q[0] - a[0]) * nx + (q[1] - a[1]) * ny) - clearance
             # Kept on the edge: past a stretch's end the kept region is not a
             # plain half plane, and an unclamped crossing can fly off.
             u = min(1.0, max(0.0, dp / (dp - dq))) if dp != dq else 0.0
@@ -941,7 +942,13 @@ def buildings(spec, route_geo, proj, bbox, route_xy, base_of):
             pitched = 0   # a roof per piece would look like a row of tents; wings of an L keep theirs
         base = None
         for piece in pieces:
-            piece = clear_of_road(clear_of_road(piece, route_xy), route_xy)
+            # A little further back where one cut leaves it on the road's edge
+            # (bends): dropping the piece left a gap in the building.
+            for further in (0.0, 0.5, 1.0, 2.0, 3.0):
+                trimmed = clear_of_road(clear_of_road(piece, route_xy, further), route_xy, further)
+                if not trimmed or not too_close(trimmed, route_xy):
+                    break
+            piece = trimmed
             if len(piece) < 3 or polygon_area(piece) < (12.0 if len(pieces) == 1 else 4.0) or too_close(piece, route_xy):
                 continue
             if base is None:

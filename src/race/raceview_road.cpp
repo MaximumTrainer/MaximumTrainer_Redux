@@ -2427,6 +2427,9 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
     const bool shuttered = style == HouseStyle::Riviera || style == HouseStyle::Provence;
     const double houseBelowM = shuttered ? 22.0 : 13.0;
     constexpr double kFloorM = 3.4;
+    QHash<int, double> houseAreaM2;
+    for (const RaceScenery::Surroundings::Building &building : land->buildings())
+        houseAreaM2[building.house] += building.areaM2();
     for (const RaceScenery::Surroundings::Building &building : land->buildings()) {
         const QVector<QPointF> &footprint = building.footprint;
         const qsizetype count = footprint.size();
@@ -2436,8 +2439,13 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         const double wallHeightM = heightM + 1.0;
         // On a slope the walls go down into the lowest ground under the building, so none hangs in the air.
         const double belowM = std::min(0.0, (building.footM - building.baseM) * kElevationScale) - 0.3;
-        const QColor wall = paintedWall(building, style);
-        const QColor roof = QColor::fromRgb(building.roofRgb);
+        // A works or a warehouse, not a house a hundred metres long.
+        constexpr double kHallFromM2 = 1200.0;
+        const bool hall = style == HouseStyle::Flemish && heightM - building.cellarM * kElevationScale < houseBelowM
+            && houseAreaM2.value(building.house) >= kHallFromM2;
+        const QColor cladding = building.house % 2 == 0 ? QColor(0xb4, 0xba, 0xbe) : QColor(0xc6, 0xc0, 0xb2);
+        const QColor wall = hall ? cladding : paintedWall(building, style);
+        const QColor roof = hall ? QColor(0x7c, 0x80, 0x84) : QColor::fromRgb(building.roofRgb);
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
         const bool rowHouse = (style == HouseStyle::NewYork || style == HouseStyle::Montreal) && heightM < 30.0;
         const int pick = static_cast<int>((wall.rgb() >> 3) % 3);
@@ -2448,7 +2456,7 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         // The cornice slot also says (plus 2) that a shop takes this stretch's ground floor.
         bool shopBelow = false;
         // Flanders builds in brick, but for the whitewashed houses.
-        const bool brick = style == HouseStyle::Flemish && wall.lightnessF() < 0.72F;
+        const bool brick = !hall && style == HouseStyle::Flemish && wall.lightnessF() < 0.72F;
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
                           int wallFloors, double roofSlopeM, quint32 normalRgba) {
             const float cornice = (rowHouse ? 1.0f : 0.0f) + (shopBelow ? 2.0f : 0.0f) + (brick ? 4.0f : 0.0f);
@@ -2471,9 +2479,9 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const quint32 rgba = packColour(wall);
             quint32 normalRgba = packNormal(wallNormal);
             // Towers get a band of glass along each floor; houses separate windows.
-            const int across = heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
+            const int across = !hall && heightM < houseBelowM ? static_cast<int>(wallM / 3.2) : 0;
             const int wallFloors = heightM < houseBelowM && across < 1 ? 0 : floors;
-            const double windows = across;
+            const double windows = hall ? -1.0 : across;
             if (across >= 1) {
                 // The step of the front door, in the shader's window doorCell, goes on the ground there.
                 const float doorShare = static_cast<float>(wallM) * 0.1137f + static_cast<float>(wallHeightM) * 0.0731f;
@@ -2544,6 +2552,35 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                            railTopM > 0.0 ? -2.0 : -1.0, 0, 0.0, normalRgba);
                 }
             };
+            if (hall) {
+                const double fromU = open.x() / wallM;
+                const double toU = open.y() / wallM;
+                constexpr double kProudM = 0.03;
+                auto band = [&](const QColor &colour, double bandFromU, double bandToU, double lowM, double highM, double outM) {
+                    face(colour, {{bandFromU, lowM, outM}, {bandToU, lowM, outM}, {bandToU, highM, outM}, {bandFromU, highM, outM}});
+                };
+                const QColor trim = building.house % 3 == 0 ? QColor(0x2f, 0x5d, 0x8a) : building.house % 3 == 1 ? QColor(0x3f, 0x6e, 0x52) : QColor(0x8e, 0x3a, 0x34);
+                band(trim, fromU, toU, heightM - 0.7, heightM, kProudM);
+                band(QColor(0x86, 0x5c, 0x4c), fromU, toU, belowM - 1.0, 0.3, kProudM);   // a brick foot
+                // Each bay: windows high up, in every third one a loading door, and a post between two.
+                constexpr double kBayM = 8.0;
+                const int bays = std::max(1, static_cast<int>(wallM / kBayM));
+                for (int bay = 0; bay < bays; ++bay) {
+                    const double bayU = 1.0 / bays;
+                    const double leftU = bay * bayU;
+                    if (leftU < fromU - 1e-6 || leftU + bayU > toU + 1e-6)
+                        continue;
+                    if (bay > 0)
+                        band(cladding.darker(118), leftU - 0.12 / wallM, leftU + 0.12 / wallM, 0.3, heightM - 0.7, kProudM);
+                    band(QColor(0x4a, 0x58, 0x64), leftU + 0.14 * bayU, leftU + 0.86 * bayU, heightM - 2.6, heightM - 1.4, kProudM);
+                    if (bay % 3 == 1 && wallM > 20.0) {
+                        band(QColor(0x5a, 0x60, 0x66), leftU + 0.22 * bayU, leftU + 0.78 * bayU, -1.0, 3.5, 2.0 * kProudM);
+                        band(QColor(0xe4, 0xe6, 0xe6), leftU + 0.25 * bayU, leftU + 0.75 * bayU, -1.0, 3.35, 3.0 * kProudM);
+                        for (const double lineM : {0.4, 1.4, 2.4})
+                            band(QColor(0xb8, 0xbc, 0xbe), leftU + 0.25 * bayU, leftU + 0.75 * bayU, lineM, lineM + 0.08, 4.0 * kProudM);
+                    }
+                }
+            }
             for (const auto &shop : building.shopfronts) {
                 if (shop.wall != index)
                     continue;
@@ -2666,15 +2703,9 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 }
             }
         }
-        if (building.pitched) {
+        if (building.pitched && !hall) {
             // A roof about a third as high as the building is wide.
-            double area = 0.0;
-            for (qsizetype index = 0; index < count; ++index) {
-                const QPointF &p = footprint.at(index);
-                const QPointF &q = footprint.at((index + 1) % count);
-                area += p.x() * q.y() - q.x() * p.y();
-            }
-            const double roofM = std::clamp(0.3 * std::sqrt(std::abs(area) / 2.0), 1.5, 7.0);
+            const double roofM = std::clamp(0.3 * std::sqrt(building.areaM2()), 1.5, 7.0);
             const QVector3D apex(static_cast<float>(building.centre.x()), static_cast<float>(wallHeightM + roofM),
                                  static_cast<float>(-building.centre.y()));
             for (qsizetype index = 0; index < count; ++index) {
