@@ -124,6 +124,22 @@ jobs:
           MaximumTrainer-macos.dmg
           MaximumTrainer-wasm.zip
 
+  # ────────────────────────────────────── WEBSITE ────────────────────────────────────
+  # GitHub starts no workflow for a push made with GITHUB_TOKEN, so the publish
+  # job's docs/app commit doesn't trigger pages.yml; a dispatch does.
+  deploy_website:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      actions: write
+    steps:
+    - name: Start the GitHub Pages deploy
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
+
   # ────────────────────────────────────── VERIFY ─────────────────────────────────────
   verify_assets:
     needs: publish
