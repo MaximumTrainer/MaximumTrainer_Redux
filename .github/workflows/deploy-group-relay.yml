@@ -58,4 +58,9 @@ jobs:
             sleep 10
           done
           case "$BODY" in *'"ok":true'*) ;; *) echo "FAIL - relay not healthy"; exit 1 ;; esac
-          node workers/group-relay/test/relay.smoke.mjs "${WORKER_URL/https:/wss:}"
+          # The version just replaced can still answer for a few seconds.
+          for attempt in $(seq 1 6); do
+            node workers/group-relay/test/relay.smoke.mjs "${WORKER_URL/https:/wss:}" && exit 0
+            sleep 10
+          done
+          echo "FAIL - relay smoke test"; exit 1
