@@ -1315,6 +1315,22 @@ private slots:
         QTest::qWait(50);
         QVERIFY(dlg->grab().save(m_outDir + QStringLiteral("/login_account_picker.png")));
 
+        // Adding an account: a way back, and no second offer of the offline account the list has.
+        auto *add = dlg->findChild<QPushButton *>(QStringLiteral("pushButton_addAccount"));
+        auto *back = dlg->findChild<QPushButton *>(QStringLiteral("pushButton_switchAccount"));
+        auto *startOffline = dlg->findChild<QPushButton *>(QStringLiteral("pushButton_startOffline"));
+        QVERIFY(add && back && startOffline);
+        add->click();
+        QCOMPARE(stack->currentIndex(), 0);
+        QVERIFY(back->isVisible());
+        QVERIFY(!startOffline->isVisible());
+        QTest::qWait(50);
+        QVERIFY(dlg->grab().save(m_outDir + QStringLiteral("/login_add_account.png")));
+        back->click();
+        QCOMPARE(stack->currentWidget()->objectName(), QStringLiteral("accountPicker"));
+        ben = dlg->findChild<QPushButton *>(QStringLiteral("accountButton_icu_i2"));
+        QVERIFY(ben);
+
         // Ben was signed out: picking him asks him to sign in, on his own data.
         ben->click();
         QCOMPARE(stack->currentIndex(), 0);

@@ -52,6 +52,19 @@ QPushButton#pushButton_loginIntervalsIcu {
     font-weight: bold;
     font-size: 13px;
 }
+QPushButton#pushButton_switchAccount {
+    border: none;
+    background: transparent;
+    padding: 6px 0px;
+    text-align: left;
+    font-size: 13px;
+}
+QPushButton#pushButton_switchAccount:hover {
+    text-decoration: underline;
+}
+QLabel#label_welcomeNote {
+    font-size: 13px;
+}
 QPushButton#pushButton_loginIntervalsIcu:hover {
     background-color: #cf5e0c;
 }
@@ -232,17 +245,39 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
            <number>48</number>
           </property>
           <property name="topMargin">
-           <number>8</number>
+           <number>16</number>
           </property>
           <property name="rightMargin">
            <number>48</number>
           </property>
           <property name="bottomMargin">
-           <number>8</number>
+           <number>16</number>
           </property>
           <property name="spacing">
-           <number>6</number>
+           <number>10</number>
           </property>
+          <item>
+           <widget class="QPushButton" name="pushButton_switchAccount">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="cursor">
+             <cursorShape>PointingHandCursor</cursorShape>
+            </property>
+            <property name="text">
+             <string>← Back to accounts</string>
+            </property>
+            <property name="flat">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
           <item>
            <spacer name="verticalSpacer_form_top">
             <property name="orientation">
@@ -262,13 +297,26 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
           <item>
            <widget class="QLabel" name="label_welcomeHeading">
             <property name="text">
-             <string>Sign in with Intervals.icu</string>
+             <string>Welcome</string>
             </property>
             <property name="alignment">
              <set>Qt::AlignCenter</set>
             </property>
             <property name="styleSheet">
-             <string notr="true">font-size: 15px; font-weight: bold;</string>
+             <string notr="true">font-size: 22px; font-weight: bold;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="label_welcomeNote">
+            <property name="text">
+             <string>Sync your calendar, workouts and rides.</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -292,63 +340,6 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
            </widget>
           </item>
           <item>
-           <widget class="QWidget" name="widget_returningUser" native="true">
-            <property name="visible">
-             <bool>false</bool>
-            </property>
-            <layout class="QHBoxLayout" name="horizontalLayout_returningUser">
-             <property name="leftMargin">
-              <number>0</number>
-             </property>
-             <property name="topMargin">
-              <number>0</number>
-             </property>
-             <property name="rightMargin">
-              <number>0</number>
-             </property>
-             <property name="bottomMargin">
-              <number>0</number>
-             </property>
-             <item>
-              <widget class="QLabel" name="label_returningPill">
-               <property name="text">
-                <string>Signed in as i12345</string>
-               </property>
-               <property name="styleSheet">
-                <string notr="true">background: #f0f4f8; border-radius: 10px; padding: 4px 10px; color: #444; font-size: 11px;</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="pushButton_switchAccount">
-               <property name="text">
-                <string>Switch account</string>
-               </property>
-               <property name="flat">
-                <bool>true</bool>
-               </property>
-               <property name="styleSheet">
-                <string notr="true">color: #666; font-size: 11px; text-decoration: underline;</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="horizontalSpacer_returningUser">
-               <property name="orientation">
-                <enum>Qt::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>40</width>
-                 <height>20</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
            <spacer name="verticalSpacer_form_mid">
             <property name="orientation">
              <enum>Qt::Vertical</enum>
@@ -359,7 +350,7 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
             <property name="sizeHint" stdset="0">
              <size>
               <width>20</width>
-              <height>8</height>
+              <height>18</height>
              </size>
             </property>
            </spacer>
@@ -386,7 +377,7 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
              <string>Create a free Intervals.icu account</string>
             </property>
             <property name="text">
-             <string>&lt;a href=&quot;https://intervals.icu/register&quot;&gt;No Intervals.icu account? Register here&lt;/a&gt;</string>
+             <string>&lt;a href=&quot;https://intervals.icu/register&quot;&gt;New to Intervals.icu? Create a free account&lt;/a&gt;</string>
             </property>
             <property name="alignment">
              <set>Qt::AlignCenter</set>
@@ -400,19 +391,63 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
            </widget>
           </item>
           <item>
-           <widget class="QFrame" name="line_separator">
-            <property name="frameShape">
-             <enum>QFrame::HLine</enum>
-            </property>
-            <property name="frameShadow">
-             <enum>QFrame::Sunken</enum>
-            </property>
+           <widget class="QWidget" name="widget_or" native="true">
+            <layout class="QHBoxLayout" name="horizontalLayout_or">
+             <property name="spacing">
+              <number>12</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>22</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>16</number>
+             </property>
+             <item>
+              <widget class="QFrame" name="line_separator">
+               <property name="frameShape">
+                <enum>QFrame::HLine</enum>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_or">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+               <property name="text">
+                <string>or</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QFrame" name="line_separatorRight">
+               <property name="frameShape">
+                <enum>QFrame::HLine</enum>
+               </property>
+              </widget>
+             </item>
+            </layout>
            </widget>
           </item>
           <item>
            <widget class="QPushButton" name="pushButton_startOffline">
             <property name="text">
              <string>Continue offline</string>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>40</height>
+             </size>
             </property>
            </widget>
           </item>
@@ -428,7 +463,7 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
              <bool>true</bool>
             </property>
             <property name="styleSheet">
-             <string notr="true">color: palette(placeholder-text); font-size: 11px;</string>
+             <string notr="true">font-size: 12px;</string>
             </property>
            </widget>
           </item>

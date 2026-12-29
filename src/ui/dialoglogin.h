@@ -101,6 +101,8 @@ private:
     void beginSignIn();
     void abandonSignIn();
     void showReturningUser(const QString &name);
+    /// The "or, continue offline" half of the form.
+    void showOfflineChoice(bool shown);
 
     Ui::DialogLogin          *ui;
 

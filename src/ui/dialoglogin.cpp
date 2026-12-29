@@ -234,7 +234,7 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode, bool pickAccount)
     // Offline mode is not available on WASM.
     ui->pushButton_startOffline->setVisible(false);
     ui->label_offlineNote->setVisible(false);
-    ui->line_separator->setVisible(false);
+    ui->widget_or->setVisible(false);
 
     // Rewire the Intervals.icu button to the WASM popup handler.
     disconnect(ui->pushButton_loginIntervalsIcu, &QPushButton::clicked,
@@ -264,14 +264,21 @@ DialogLogin::DialogLogin(QWidget *parent, bool testMode, bool pickAccount)
 
 void DialogLogin::showReturningUser(const QString &name)
 {
-    if (!account->intervals_icu_athlete_id.isEmpty()) {
-        ui->widget_returningUser->setVisible(true);
-        ui->label_returningPill->setText(tr("Signed in as %1").arg(name));
-        ui->label_welcomeHeading->setText(tr("Welcome back"));
-    } else {
-        ui->widget_returningUser->setVisible(false);
-        ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
-    }
+    const bool returning = !account->intervals_icu_athlete_id.isEmpty();
+    ui->label_welcomeHeading->setText(returning ? tr("Welcome back, %1").arg(name) : tr("Welcome"));
+    ui->pushButton_switchAccount->setText(tr("← Other accounts"));
+    ui->pushButton_switchAccount->setVisible(returning);
+    showOfflineChoice(true);
+}
+
+void DialogLogin::showOfflineChoice(bool shown)
+{
+#ifdef Q_OS_WASM
+    shown = false;   // no offline mode in the browser
+#endif
+    ui->widget_or->setVisible(shown);
+    ui->pushButton_startOffline->setVisible(shown);
+    ui->label_offlineNote->setVisible(shown);
 }
 
 void DialogLogin::useAccount(const QString &id)
@@ -400,10 +407,11 @@ void DialogLogin::pickAccount(const QString &id)
 void DialogLogin::addAccount()
 {
     cancelPendingRequests();
-    // The bar's Switch account link leads back to the list.
-    ui->widget_returningUser->setVisible(true);
-    ui->label_returningPill->setText(tr("Adding an account"));
-    ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
+    ui->label_welcomeHeading->setText(tr("Add an account"));
+    ui->pushButton_switchAccount->setText(tr("← Back to accounts"));
+    ui->pushButton_switchAccount->setVisible(true);
+    // The list already has the offline account, once there is one.
+    showOfflineChoice(!AccountProfiles::find(AccountProfiles::kOfflineId));
     showLoginForm(false);
 }
 
@@ -622,8 +630,7 @@ void DialogLogin::onSwitchAccountClicked()
     settings->lastLoggedUsername.clear();
     settings->saveGeneralSettings();
 
-    ui->widget_returningUser->setVisible(false);
-    ui->label_welcomeHeading->setText(tr("Sign in with Intervals.icu"));
+    showReturningUser(QString());
     showLoginForm(false);
 }
 
