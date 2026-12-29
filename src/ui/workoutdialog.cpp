@@ -54,6 +54,7 @@
 #include "strava_service.h"
 #include "intervalsicuservice.h"
 #include "extrequest.h"
+#include "intervalsummary.h"
 #include "intervalsummaryutil.h"
 #include "postworkoutpanel.h"
 #include "groupsession.h"
@@ -394,7 +395,8 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
         constexpr int kUnderTheCardPx = 10;
         constexpr int kUnderTheTopBarPx = 48;
         if (m_raceView && m_raceView->isVisible() && !m_raceView->metricCardRect().isEmpty()) {
-            const QRectF card = m_raceView->metricCardRect();
+            QRectF card = m_raceView->metricCardRect();
+            card.setBottom(qMax(card.bottom(), m_raceView->intervalSummaryRect().bottom()));
             return m_raceView->mapTo(this, QPointF(card.center().x(), card.bottom() + kUnderTheCardPx)).toPoint();
         }
         return QPoint(width() / 2, kUnderTheTopBarPx);
@@ -650,8 +652,8 @@ void WorkoutDialog::addToControlList(int deviceId, int fromHubNumber) {
 void WorkoutDialog::batteryStatusReceived(QString sensorType, int percentage) {
 
 
-    // Check against configurable threshold
-    if (percentage > account->battery_warning_threshold)
+    constexpr int kWarnAtPercent = 20;
+    if (percentage > kWarnAtPercent)
         return;
 
     // Suppress re-warning unless level dropped ≥ 5% below the last warned level
@@ -663,10 +665,16 @@ void WorkoutDialog::batteryStatusReceived(QString sensorType, int percentage) {
 
     m_warnedBatteryLevels[sensorType] = percentage;
 
+    constexpr int kShownSeconds = 15;
+    const QString warning = tr("%1 sensor battery: %2%").arg(sensorType).arg(percentage);
+    // A course hides the metric cards this label sits on.
+    if (m_raceView) {
+        m_raceView->showNotice(warning, kShownSeconds);
+        return;
+    }
     labelBatteryStatus->setVisible(true);
-    labelBatteryStatus->setText(
-        tr("%1 sensor battery: %2%").arg(sensorType).arg(percentage));
-    labelBatteryStatus->fadeInAndFadeOutAfterPause(400, 1000, 15000);
+    labelBatteryStatus->setText(warning);
+    labelBatteryStatus->fadeInAndFadeOutAfterPause(400, 1000, kShownSeconds * 1000);
 }
 
 
@@ -1476,7 +1484,7 @@ void WorkoutDialog::checkSensorDropout()
     if (!isWorkoutStarted || isWorkoutOver) return;
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const qint64 timeout_ms = (qint64)account->sensor_dropout_timeout_s * 1000;
+    constexpr qint64 timeout_ms = 5000;
 
     // Only check a sensor if we've ever received data from it (m_last*Ms > 0)
     const bool powerLost = (m_lastPowerMs > 0) && (now - m_lastPowerMs) > timeout_ms;
@@ -1488,8 +1496,7 @@ void WorkoutDialog::checkSensorDropout()
             m_recoveryCountdown = 0;
             LOG_INFO("WorkoutDialog", "Sensor dropout detected — auto-pausing workout");
             start_or_pause_workout();  // pause
-            ui->widget_workoutPlot->setAlertMessage(false, false,
-                tr("Sensor signal lost — workout paused"), 0);
+            showDropoutMessage(tr("Sensor signal lost: paused until it is back"));
         }
         return;
     }
@@ -1499,15 +1506,13 @@ void WorkoutDialog::checkSensorDropout()
         // Signal still absent (or dropped again during countdown)
         if (m_recoveryCountdown > 0) {
             m_recoveryCountdown = 0;
-            ui->widget_workoutPlot->setAlertMessage(false, false,
-                tr("Sensor signal lost — workout paused"), 0);
+            showDropoutMessage(tr("Sensor signal lost: paused until it is back"));
         }
     } else {
         // Signal has returned
         if (m_recoveryCountdown == 0) {
             m_recoveryCountdown = 3;
-            ui->widget_workoutPlot->setAlertMessage(false, false,
-                tr("Signal recovered — resuming in 3…"), 0);
+            showDropoutMessage(tr("Signal recovered: resuming in %1…").arg(m_recoveryCountdown));
         } else {
             m_recoveryCountdown--;
             if (m_recoveryCountdown == 0) {
@@ -1517,11 +1522,19 @@ void WorkoutDialog::checkSensorDropout()
                 if (isWorkoutPaused)
                     start_or_pause_workout();  // resume
             } else {
-                ui->widget_workoutPlot->setAlertMessage(false, false,
-                    tr("Signal recovered — resuming in %1…").arg(m_recoveryCountdown), 0);
+                showDropoutMessage(tr("Signal recovered: resuming in %1…").arg(m_recoveryCountdown));
             }
         }
     }
+}
+
+void WorkoutDialog::showDropoutMessage(const QString &message)
+{
+    m_dropoutMessage = message;
+    ui->widget_workoutPlot->setAlertMessage(false, false, message, 0);
+    // A course hides the graph: there it replaces the prompt to resume.
+    if (m_raceView)
+        m_raceView->setMessage(message);
 }
 
 void WorkoutDialog::start_or_pause_workout() {
@@ -2895,7 +2908,7 @@ void WorkoutDialog::setMessagePlot() {
         ui->widget_workoutPlot->setMessage(toShow);
         // A course hides the workout graph, so the prompt goes on the map too.
         if (m_raceView)
-            m_raceView->setMessage(toShow);
+            m_raceView->setMessage(m_dropoutPaused && !m_dropoutMessage.isEmpty() ? m_dropoutMessage : toShow);
     }
 }
 
@@ -3462,48 +3475,31 @@ void WorkoutDialog::showIntervalSummaryOverlay(double avgPower, double avgHr, do
                                                int durationSec, double targetPowerFraction)
 {
     const double targetWatts = targetPowerFraction * account->FTP;
-    const auto adherence = IntervalSummaryUtil::classifyPowerAdherence(avgPower, targetWatts);
-
-    QString colorHex;
-    switch (adherence) {
-    case IntervalSummaryUtil::PowerAdherence::Met:      colorHex = "#4CAF50"; break; // green
-    case IntervalSummaryUtil::PowerAdherence::NearMiss: colorHex = "#FF9800"; break; // amber
-    default:                                            colorHex = "#F44336"; break; // red
+    IntervalSummary summary;
+    switch (IntervalSummaryUtil::classifyPowerAdherence(avgPower, targetWatts)) {
+    case IntervalSummaryUtil::PowerAdherence::Met:      summary.colour = QColor(0x4C, 0xAF, 0x50); break;
+    case IntervalSummaryUtil::PowerAdherence::NearMiss: summary.colour = QColor(0xFF, 0x98, 0x00); break;
+    case IntervalSummaryUtil::PowerAdherence::Missed:   summary.colour = QColor(0xF4, 0x43, 0x36); break;
     }
 
-    const int mins = durationSec / 60;
-    const int secs = durationSec % 60;
-    const QString duration = (mins > 0)
-        ? QString("%1:%2").arg(mins).arg(secs, 2, 10, QChar('0'))
-        : QString("%1s").arg(secs);
+    // The interval that ended: currentInterval moves on after this.
+    summary.title = tr("SUMMARY · INTERVAL %1 / %2 · %3").arg(currentInterval + 1).arg(workout.getNbInterval())
+                        .arg(RaceView::clockText(durationSec));
+    summary.power = tr("%1 W").arg(qRound(avgPower));
+    if (account->FTP > 0)
+        summary.power += QStringLiteral(" · ") + tr("%1 % FTP").arg(qRound(avgPower * 100.0 / account->FTP));
+    QStringList others;
+    if (avgHr > 0)
+        others << tr("%1 bpm").arg(qRound(avgHr));
+    if (avgCad > 0)
+        others << tr("%1 rpm").arg(qRound(avgCad));
+    summary.others = others.join(QStringLiteral(" · "));
 
-    const int powerPct = (account->FTP > 0)
-        ? qRound(avgPower * 100.0 / account->FTP)
-        : 0;
-
-    // The same icons as the metric cards below the graph stand in for labels.
-    const auto icon = [](const char *resource) {
-        return QStringLiteral("<img src='%1' width='18' height='18' style='vertical-align:middle'>")
-            .arg(QLatin1String(resource));
-    };
-    QString html = QString(
-        "<div style='text-align:center; line-height:1.5;'>"
-        "<b>%1</b><br>"
-        "<span style='color:%2;font-size:1.2em;'>" + icon(":/image/icon/power2") + " %3 W (%4% FTP)</span><br>"
-        "<span>" + icon(":/image/icon/heart2") + " %5 bpm &nbsp;&nbsp; "
-        + icon(":/image/icon/crank2") + " %6 rpm</span><br>"
-        "<span style='color:#aaa;font-size:0.85em;'>%7</span>"
-        "</div>")
-        .arg(tr("Interval Complete"))
-        .arg(colorHex)
-        .arg(qRound(avgPower))
-        .arg(powerPct)
-        .arg(qRound(avgHr))
-        .arg(qRound(avgCad))
-        .arg(duration);
-
-    ui->widget_workoutPlot->setDisplayIntervalMessage(
-        true, html, account->interval_summary_duration_s);
+    // Apart from the interval messages, which come up at the same moment.
+    if (m_courseCard && m_raceView)
+        m_raceView->showIntervalSummary(summary);
+    else
+        ui->widget_workoutPlot->showIntervalSummary(summary);
 }
 
 

@@ -166,7 +166,6 @@ public slots:
     void showWorkoutCreator();
 
 
-    void setPmForCadence(bool usedFor);
 
 
     void workoutExecuting();

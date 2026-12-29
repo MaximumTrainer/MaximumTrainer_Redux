@@ -23,6 +23,7 @@
 #include <QVector4D>
 #include <array>
 
+#include "intervalsummary.h"
 #include "climbsplits.h"
 
 class CourseRecords;
@@ -161,6 +162,14 @@ public:
     /// A message in large white type over the road for \a seconds.
     void showCue(const QString &message, int seconds);
     const QString &cue() const { return m_cue; }
+    /// How the interval that just ended went, under the metric card.
+    void showIntervalSummary(const IntervalSummary &summary);
+    const IntervalSummary &intervalSummary() const { return m_intervalSummary; }
+    /// Where it is drawn, empty when not shown.
+    QRectF intervalSummaryRect() const { return m_intervalSummaryRect; }
+    /// A warning low over the road for \a seconds (a sensor's battery).
+    void showNotice(const QString &notice, int seconds);
+    const QString &notice() const { return m_notice; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
     QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
     QRectF workoutCardEasierRect() const { return m_workoutCardEasierRect; }
@@ -574,6 +583,8 @@ private:
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
     QRectF workoutCardRect(const QRectF &mapArea) const;
     void paintCue(QPainter &painter, const QRectF &mapArea) const;
+    void paintIntervalSummary(QPainter &painter, const QRectF &mapArea) const;
+    void paintNotice(QPainter &painter, const QRectF &mapArea) const;
     QRectF overviewRect(const QRectF &mapArea) const;
     /// The elevation strip at the bottom of the course card.
     QRectF profileRect(const QRectF &mapArea) const;
@@ -678,6 +689,11 @@ private:
     mutable QPixmap m_workoutProfile;   // drawn once per size
     QString m_cue;
     qint64 m_cueUntilMs = 0;
+    IntervalSummary m_intervalSummary;
+    qint64 m_intervalSummaryUntilMs = 0;
+    mutable QRectF m_intervalSummaryRect;
+    QString m_notice;
+    qint64 m_noticeUntilMs = 0;
     bool m_workoutCardHidden = false;
     mutable QRectF m_workoutCardToggleRect;
     mutable QRectF m_workoutCardSkipRect;

@@ -23,6 +23,7 @@ private slots:
     void testRideDefaults_existingInstallKeepsOldOnes();
     void testRetiredSpeedCard_turnsOnTheWorkoutStatsCard();
     void testRetiredSpeedTrigger_becomesPower();
+    void testRetiredNumbers_areRemoved();
     void testDisplayPrefs_saveUsesOnDiskKeyNames();
     void testDisplayPrefs_roundTripsEveryField();
     void testUiStateKeys_onDiskNamesAndDefaults();
@@ -73,7 +74,6 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.use_zwift_click, false);
         QCOMPARE(account.distance_in_km, true);
         QCOMPARE(account.force_workout_window_on_top, false);
-        QCOMPARE(account.use_pm_for_cadence, false);
         QCOMPARE(account.show_included_workout, true);
         QCOMPARE(account.rowing_mode, false);
         QCOMPARE(account.show_interval_remaining, true);
@@ -136,6 +136,20 @@ void TstSettings::testRetiredSpeedCard_turnsOnTheWorkoutStatsCard()
     QCOMPARE(account.show_calories_widget, false);
 }
 
+void TstSettings::testRetiredNumbers_areRemoved()
+{
+    const QStringList retired = {QStringLiteral("account/sensor_dropout_timeout_s"),
+                                 QStringLiteral("account/battery_warning_threshold"),
+                                 QStringLiteral("account/interval_summary_duration_s"),
+                                 QStringLiteral("displayPrefs/use_pm_for_cadence")};
+    QSettings settings;
+    for (const QString &key : retired)
+        settings.setValue(key, 7);
+    const Account account;
+    for (const QString &key : retired)
+        QVERIFY2(!settings.contains(key), qPrintable(key));
+}
+
 void TstSettings::testRetiredSpeedTrigger_becomesPower()
 {
     AppSettings::write(SettingKeys::DisplayPrefs::StartTrigger, 2);
@@ -170,7 +184,6 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "use_zwift_click",
         "distance_in_km",
         "force_workout_window_on_top",
-        "use_pm_for_cadence",
         "show_included_workout",
         "rowing_mode",
         "show_interval_remaining",
@@ -223,7 +236,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.use_zwift_click = true;
         writer.distance_in_km = false;
         writer.force_workout_window_on_top = true;
-        writer.use_pm_for_cadence = true;
         writer.show_included_workout = false;
         writer.rowing_mode = true;
         writer.show_interval_remaining = false;
@@ -271,7 +283,6 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.use_zwift_click, true);
         QCOMPARE(reader.distance_in_km, false);
         QCOMPARE(reader.force_workout_window_on_top, true);
-        QCOMPARE(reader.use_pm_for_cadence, true);
         QCOMPARE(reader.show_included_workout, false);
         QCOMPARE(reader.rowing_mode, true);
         QCOMPARE(reader.show_interval_remaining, false);

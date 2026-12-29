@@ -103,8 +103,6 @@ void TstConfigBootstrap::testFirstRun_writesDefaults()
     QCOMPARE(settings.value("account/nb_sec_show_interval_before").toInt(), 4);
     QCOMPARE(settings.value("account/erg_smoothing_duration_s").toInt(), 5);
     QCOMPARE(settings.value("account/sensor_dropout_enabled").toBool(), true);
-    QCOMPARE(settings.value("account/sensor_dropout_timeout_s").toInt(), 5);
-    QCOMPARE(settings.value("account/battery_warning_threshold").toInt(), 20);
 
     // Persisted, not just held in memory.
     QSettings reread(ini(QStringLiteral("new.ini")), QSettings::IniFormat);

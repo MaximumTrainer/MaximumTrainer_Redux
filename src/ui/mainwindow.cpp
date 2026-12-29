@@ -1466,12 +1466,6 @@ void MainWindow::slotSystemThemeChanged()
 }
 
 
-void MainWindow::setPmForCadence(bool usedFor) {
-
-    account->use_pm_for_cadence = usedFor;
-}
-
-
 QString MainWindow::groupDisplayName() const {
     if (!account->first_name.trimmed().isEmpty()) return account->first_name.trimmed();
     if (!account->display_name.trimmed().isEmpty()) return account->display_name.trimmed();

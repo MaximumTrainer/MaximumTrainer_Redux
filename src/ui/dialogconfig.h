@@ -183,8 +183,7 @@ private:
     bool isConnecting = false;
 
     // Interval Summary overlay controls
-    QCheckBox    *checkIntervalSummary         = nullptr;
-    QSpinBox     *spinIntervalSummaryDuration  = nullptr;
+    QCheckBox    *checkIntervalSummary = nullptr;
 };
 
 #endif // DIALOGCONFIG_H
