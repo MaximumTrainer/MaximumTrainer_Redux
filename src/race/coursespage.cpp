@@ -450,7 +450,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     countRow->addSpacing(16);
     countRow->addWidget(m_botsFollowWorkout);
     countRow->addStretch(1);
-    auto *botsBox = new QGroupBox(tr("Bots"), this);
+    auto *botsBox = new QGroupBox(tr("Bots (solo rides)"), this);
     botsBox->setObjectName(QStringLiteral("coursesBotsBox"));
     auto *botsForm = new QFormLayout(botsBox);
     botsForm->addRow(tr("How many"), countRow);
@@ -507,7 +507,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     auto *friends = new QPushButton(this);
     friends->setObjectName(QStringLiteral("coursesFriends"));
     friends->setText(tr("Ride with friends"));
-    friends->setToolTip(tr("Ride the workout on this course with friends over the internet, each at your own targets"));
+    friends->setToolTip(tr("Ride the workout on this course with friends over the internet, each at your own targets. "
+                            "Just you and your friends, no bots."));
     friends->setFocusPolicy(Qt::NoFocus);   // as the Start button beside it
     friends->setMinimumHeight(m_start->minimumHeight());
     auto *friendsMenu = new QMenu(friends);

@@ -29,7 +29,7 @@ HostGroupDialog::HostGroupDialog(const QString &workoutName, const QString &cour
     m_keepTogether->setObjectName(QStringLiteral("hostGroupKeepTogether"));
     m_keepTogether->setChecked(true);
     layout->addWidget(m_keepTogether);
-    auto *note = new QLabel(tr("Everyone rides at their own targets. Together, you stay side by side on the road whatever your watts. "
+    auto *note = new QLabel(tr("Just you and your friends, no bots. Everyone rides at their own targets. Together, you stay side by side on the road whatever your watts. "
                                "Off, each rider is where their own distance puts them."), this);
     note->setWordWrap(true);
     layout->addWidget(note);
