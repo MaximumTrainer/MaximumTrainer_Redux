@@ -595,6 +595,24 @@ jobs:
           MaximumTrainer-wasm.zip
 
   # ──────────────────────────────────────────────────────────────────────────
+  # Website — put the new web build online.
+  # GitHub starts no workflow for a push made with GITHUB_TOKEN, so the publish
+  # job's docs/app commit doesn't trigger pages.yml; a dispatch does.
+  # ──────────────────────────────────────────────────────────────────────────
+  deploy_website:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && needs.publish.result == 'success' }}
+    permissions:
+      actions: write
+    steps:
+    - name: Start the GitHub Pages deploy
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
+
+  # ──────────────────────────────────────────────────────────────────────────
   # Verify — smoke-test that all required release assets are downloadable.
   # ──────────────────────────────────────────────────────────────────────────
   verify_assets:

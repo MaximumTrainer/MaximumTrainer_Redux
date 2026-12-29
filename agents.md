@@ -464,7 +464,7 @@ Push to branch
         publish: create GitHub Release + attach artefacts + commit WASM to docs/app/
               │
               ▼
-        pages.yml: deploy docs/ + WASM to GitHub Pages
+        pages.yml: deploy docs/ + WASM to GitHub Pages (started by the deploy_website job)
               │
               ▼
         test_playwright (Chromium headless)
