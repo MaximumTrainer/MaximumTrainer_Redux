@@ -4475,11 +4475,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 }
                 const double roll = scatter(key, 133);
-                const int kind = flanders ? (roll < 0.18 ? 16 : roll < 0.36 ? 17 : roll < 0.42 ? 28 : roll < 0.58 ? 26 : roll < 0.74 ? 22 : -1)
+                const int kind = flanders ? (slot % 3 == 0 ? (roll < 0.55 ? 26 : 17) : roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
                 if (kind < 0 || !fits(spot, 0.7, 1.0))
                     continue;
-                put(spot, kind, yaw);
+                put(spot, kind, kind == 26 ? yaw + (scatter(key, 148) - 0.5) * 2.0 : yaw);
                 if (kind == 16)   // a tub at one end of the bench
                     put(mapPoint(distance + 1.75, lateral), 17, yaw);
             }
@@ -4536,7 +4536,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
                 m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
                                    static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : middleM),
-                                   facing(beet ? 27 : 26, alongRoad(distance) + (side > 0 ? 0.0 : M_PI))});
+                                   facing(beet ? 27 : 26, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (beet ? 0.0 : (scatter(key, 148) - 0.5) * 2.0))});
             }
     }
     // Sailing boats at their moorings off the Riviera's shore, by ones,
