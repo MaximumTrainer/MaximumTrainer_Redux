@@ -4440,6 +4440,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                facing(kind, yaw)});
         };
         QVector<std::pair<QPointF, double>> placed;   // where, and how far each reaches: the route may pass here twice
+        auto apart = [&](const QPointF &at, double reachM) {
+            return std::none_of(placed.cbegin(), placed.cend(), [&](const auto &other) { return QLineF(other.first, at).length() < other.second + reachM; });
+        };
         QVector<QPointF> shopDoors;
         for (const RaceScenery::Surroundings::Building &building : buildings)
             for (const auto &shop : building.shopfronts) {
@@ -4463,8 +4466,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF along = mapPoint(distance + 0.5, 0.0) - mapPoint(distance - 0.5, 0.0);
                 auto fits = [&](const QPointF &at, double clearM, double halfM) {
                     return clearOfRoad(at, kRoadHalfWidthM + 2.0) && !land->nearBuilding(at, clearM) && !nearSignPosts(at)
-                        && !crowded(at, halfM / 2.0) && !beforeShop(at, 4.0 + halfM) && levelUnder(at, along, halfM)
-                        && std::none_of(placed.cbegin(), placed.cend(), [&](const auto &other) { return QLineF(other.first, at).length() < other.second + halfM + 0.3; });
+                        && !crowded(at, halfM / 2.0) && !beforeShop(at, 4.0 + halfM) && levelUnder(at, along, halfM);
                 };
                 const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
@@ -4473,7 +4475,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (flanders && slot % kMarketEvery == 4) {
                     constexpr double kStandBackM = 1.3;
                     const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
-                    if (fits(at, 1.9, 1.8)) {
+                    if (fits(at, 1.9, 1.8) && apart(at, 2.2)) {
                         put(at, 25, yaw);
                         placed.append({at, 2.2});
                     }
@@ -4483,24 +4485,29 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     constexpr double kStallBackM = 1.6;
                     constexpr double kStallEveryM = 3.5;
                     constexpr double kClearOfShopM = 11.0;
+                    if (!apart(mapPoint(distance, lateral + side * kStallBackM), kStallEveryM + 1.5))
+                        continue;
                     for (const int stall : {-1, 0, 1}) {
                         const QPointF at = mapPoint(distance + stall * kStallEveryM, lateral + side * kStallBackM);
-                        if (fits(at, 1.7, 1.2) && !beforeShop(at, kClearOfShopM))
+                        if (fits(at, 1.7, 1.2) && !beforeShop(at, kClearOfShopM)) {
                             put(at, 20 + static_cast<int>(scatter(key * 4 + stall, 132) * 2.0), yaw);
+                            placed.append({at, 1.5});
+                        }
                     }
                     continue;
                 }
                 const double roll = scatter(key, 133);
                 const int kind = flanders ? (slot % 3 == 0 ? (roll < 0.55 ? 26 : 17) : roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
-                if (kind < 0 || !fits(spot, 0.7, 1.0))
+                constexpr double kBenchAndTubM = 2.2;
+                const double reachM = kind == 16 ? kBenchAndTubM : 1.1;
+                if (kind < 0 || !fits(spot, 0.7, 1.0) || !apart(spot, reachM))
                     continue;
                 if (kind == 26)
                     put(spot, scatter(key, 149) < 0.5 ? 26 : 29, yaw + (scatter(key, 148) - 0.5) * 2.0);
                 else
                     put(spot, kind, yaw);
-                constexpr double kBenchAndTubM = 2.2;
-                placed.append({spot, kind == 16 ? kBenchAndTubM : 1.1});
+                placed.append({spot, reachM});
                 if (kind == 16)   // a tub at one end of the bench
                     put(mapPoint(distance + 1.75, lateral), 17, yaw);
             }

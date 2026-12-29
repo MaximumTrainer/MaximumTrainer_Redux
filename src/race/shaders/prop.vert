@@ -43,11 +43,19 @@ void main()
     // Never thinner than a pixel and a bit, so far posts do not flicker away.
     float thinnest = kind > 0.5 ? 0.15 : 0.1;
     float widen = kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 1.0 : max(1.0, 1.2 * max(distance, 1.0) * frame.props.y / thinnest);
-    vec2 across = turn * position.xz * widen;
+    // People (GpuShapes' marketGoer): shifting their weight, their hands at work.
+    vec3 at = position;
+    if (colour.a < 0.95) {
+        float rhythm = colour.a * 97.0 + hash(prop.xy) * 6.2832;
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * 0.045 * position.y;
+        if (colour.a < 0.7)
+            at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
+    }
+    vec2 across = turn * at.xz * widen;
     vec2 flatNormal = turn * normal.xz;
     float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
-    vec3 world = foot + vec3(across.x, position.y + position.x * rise * frame.params.y, across.y);
+    vec3 world = foot + vec3(across.x, at.y + position.x * rise * frame.params.y, across.y);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = sunMapPoint(world, 0.3);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));

@@ -346,7 +346,7 @@ void main()
         colour *= mix(0.76, 1.0, smoothstep(0.7, 2.6, vWall.y));
     // Shadows cast on it; a wall turned from the sun is in its own shade already.
     float lit = sunLit(vSunMap);
-    if (windows > -1.5 && vWall.z > -0.5)
+    if ((windows > -1.5 || windows < -3.5) && vWall.z > -0.5)
         lit = mix(1.0, lit, smoothstep(-0.05, 0.15, vLook.y));
     colour = sunShaded(colour, lit);
     fragColour = vec4(aerial(colour, vDistance), 1.0);
