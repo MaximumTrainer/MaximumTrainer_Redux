@@ -788,7 +788,6 @@ int main(int argc, char *argv[]) {
             if (auto *account = qApp->property("Account").value<Account *>())
                 StravaRelink::showOnceAtStartup(mainWindow, *account);
             UsageStats::start(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), UsageStats::countUrl());
-            UsageStats::showNoticeOnce(mainWindow);
             loginDlg->deleteLater();
         });
         QObject::connect(loginDlg, &QDialog::rejected, loginDlg, [loginDlg]() {

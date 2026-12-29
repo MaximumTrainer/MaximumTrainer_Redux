@@ -16,8 +16,8 @@ identifier because each install sends `app_open` and the page events at most onc
 - **Completed** rides: `workout_graph`, `workout_course`, `course_ride` (course without a workout) and
   `free_ride` (counted when saved). A ride cut short and saved is `ride_ended_early`; one thrown away or
   only opened is not counted. Rides on simulated sensors are only `ride_simulated`.
-- Only CI builds count, only after sign-in, and only once the rider has seen the notice. Settings >
-  General > *Send anonymous usage counts* turns it off.
+- Only CI builds count, only after sign-in. There is no notice or switch in the app; the user
+  guide's FAQ says what is counted.
 
 ## Adding an event
 

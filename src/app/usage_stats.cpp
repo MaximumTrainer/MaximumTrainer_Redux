@@ -53,13 +53,13 @@ QString systemName()
 #endif
 }
 
-bool counting() { return state().network && enabled(); }
+bool counting() { return state().network; }
 
 void send()
 {
     State &now = state();
     now.scheduled = false;
-    if (now.sending || !counting() || !AppSettings::read(SettingKeys::Usage::NoticeShown))
+    if (now.sending || !counting())
         return;
     const QStringList queued = AppSettings::read(SettingKeys::Usage::Queue);
     if (queued.isEmpty())
@@ -197,23 +197,6 @@ void noteRide(const Ride &ride)
 {
     for (const QString &event : rideEvents(ride))
         note(event.toLatin1().constData());
-}
-
-bool enabled() { return AppSettings::read(SettingKeys::Usage::Enabled); }
-
-void setEnabled(bool enabled)
-{
-    AppSettings::write(SettingKeys::Usage::Enabled, enabled);
-    if (!enabled) {
-        AppSettings::remove(SettingKeys::Usage::Queue);
-        AppSettings::remove(SettingKeys::Usage::NotedToday);
-    }
-}
-
-void noticeSeen()
-{
-    AppSettings::write(SettingKeys::Usage::NoticeShown, true);
-    scheduleSend();
 }
 
 } // namespace UsageStats
