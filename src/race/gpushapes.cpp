@@ -1954,15 +1954,21 @@ void villageProp(Builder &shapes, int kind)
                 shapes.ball({x - 0.17f + 0.17f * static_cast<float>(piece % 3), 1.0f, piece < 3 ? -0.26f : 0.01f},
                             {0.1f, 0.09f, 0.12f}, piece % 2 == 0 ? goods.at(crate) : goods.at(crate).lighter(112), 2, 5);
         }
-        // Its keeper behind, a shopper choosing.
+        // Its keeper behind; the shoppers are props of their own, so no two stalls are as busy.
         const bool fruit = kind == 20;
         marketGoer(shapes, {0.2f, 0, 0.78f}, 0.0f, fruit ? QColor(0x3f, 0x74, 0x9c) : QColor(0xe8, 0xe4, 0xdc), QColor(0x3a, 0x3c, 0x44),
                    fruit ? QColor(0x5c, 0x3c, 0x26) : QColor(0xb8, 0xb4, 0xac), QColor(0xe2, 0xb0, 0x8c));
-        marketGoer(shapes, {fruit ? -0.75f : 0.6f, 0, -0.95f}, fruit ? static_cast<float>(M_PI) + 0.35f : -0.4f,   // buying, or watching the race
-                   fruit ? QColor(0xd8, 0x8a, 0x3a) : QColor(0x7c, 0x4c, 0x82), QColor(0x4c, 0x5a, 0x78),
-                   fruit ? QColor(0x2c, 0x22, 0x1e) : QColor(0xc8, 0x92, 0x4a), fruit ? QColor(0x9a, 0x68, 0x48) : QColor(0xec, 0xc0, 0x9c));
         break;
     }
+    case 30:
+        marketGoer(shapes, {0, 0, 0}, 0.0f, QColor(0xd8, 0x8a, 0x3a), QColor(0x4c, 0x5a, 0x78), QColor(0x2c, 0x22, 0x1e), QColor(0x9a, 0x68, 0x48));
+        break;
+    case 31:
+        marketGoer(shapes, {0, 0, 0}, 0.0f, QColor(0x7c, 0x4c, 0x82), QColor(0x4c, 0x5a, 0x78), QColor(0xc8, 0x92, 0x4a), QColor(0xec, 0xc0, 0x9c));
+        break;
+    case 32:
+        marketGoer(shapes, {0, 0, 0}, 0.0f, QColor(0x3e, 0x86, 0x6a), QColor(0x6a, 0x54, 0x40), QColor(0xb4, 0xb0, 0xa8), QColor(0xe8, 0xb8, 0x94));
+        break;
     case 22: {   // a rack with three road bikes
         const QColor steel(0x8c, 0x90, 0x94);
         const std::array<QColor, 3> frames{QColor(0xd0, 0x34, 0x30), QColor(0x2f, 0x6c, 0xb0), QColor(0xec, 0xec, 0xe8)};

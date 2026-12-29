@@ -4508,9 +4508,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 };
                 const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
-                // A market now and then: three stalls in a row, set back.
-                constexpr qint64 kMarketEvery = 9;
-                if (flanders && slot % kMarketEvery == 4) {
+                constexpr qint64 kChipStandEvery = 9;
+                if (flanders && slot % kChipStandEvery == 4) {
                     constexpr double kStandBackM = 1.3;
                     const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
                     if (fits(at, 1.9, 1.8) && apart(at, 2.2)) {
@@ -4519,17 +4518,30 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     }
                     continue;
                 }
-                if (slot % kMarketEvery == 4) {
+                // Few enough to be an event, on one side of the street.
+                constexpr qint64 kVillageMarketEvery = 18;
+                if (!flanders && slot % kVillageMarketEvery == 4
+                    && ((scatter(slot, 134) < 0.5) == (side > 0) || pavementWidthBeside(distance, -side) <= 0.0)) {
                     constexpr double kStallBackM = 1.6;
                     constexpr double kStallEveryM = 3.5;
                     constexpr double kClearOfShopM = 11.0;
+                    constexpr double kShopperBackM = 0.62;
+                    const double busy = scatter(slot, 135);   // some markets are quiet, some full
                     if (!apart(mapPoint(distance, lateral + side * kStallBackM), kStallEveryM + 1.5))
                         continue;
                     for (const int stall : {-1, 0, 1}) {
-                        const QPointF at = mapPoint(distance + stall * kStallEveryM, lateral + side * kStallBackM);
-                        if (fits(at, 1.7, 1.2) && !beforeShop(at, kClearOfShopM)) {
-                            put(at, 20 + static_cast<int>(scatter(key * 4 + stall, 132) * 2.0), yaw);
-                            placed.append({at, 1.5});
+                        const double stallAlong = distance + stall * kStallEveryM;
+                        const QPointF at = mapPoint(stallAlong, lateral + side * kStallBackM);
+                        if ((stall != 0 && scatter(slot * 4 + stall, 136) < 0.3) || !fits(at, 1.7, 1.2) || beforeShop(at, kClearOfShopM))
+                            continue;
+                        put(at, 20 + static_cast<int>(scatter(key * 4 + stall, 132) * 2.0), yaw);
+                        placed.append({at, 1.5});
+                        for (const int shopper : {-1, 0, 1}) {
+                            const qint64 who = (slot * 4 + stall) * 4 + shopper;
+                            if (scatter(who, 137) > 0.1 + 0.9 * busy)
+                                continue;
+                            put(mapPoint(stallAlong + shopper * 0.85 + (scatter(who, 138) - 0.5) * 0.3, lateral + side * kShopperBackM),
+                                30 + (static_cast<int>(scatter(slot * 4 + stall, 139) * 3.0) + shopper + 1) % 3, yaw + M_PI + (scatter(who, 140) - 0.5) * 0.9);
                         }
                     }
                     continue;
