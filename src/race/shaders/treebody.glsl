@@ -15,7 +15,9 @@ void main()
 #else
     int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
     bool keepsFar = abs(picture - 8.0) < 0.5;
-#ifdef MIRROR_LOD
+#ifdef DISTANT_FROM_M
+    int wanted = (distance < DISTANT_FROM_M || keepsFar) ? 1 : 2;
+#elif defined(MIRROR_LOD)
     int wanted = (distance < frame.props.w || keepsFar) ? 1 : 2;
 #else
     int wanted = distance < frame.props.z ? 0 : (distance < frame.props.w || keepsFar) ? 1 : 2;

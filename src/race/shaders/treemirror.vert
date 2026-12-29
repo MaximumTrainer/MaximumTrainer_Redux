@@ -11,7 +11,7 @@ layout(location = 2) out vec4 vSunMap;
 #include "shadowspace.glsl"
 #include "toon.glsl"
 
-// The wet road's reflections and the sun shafts' mask: half size and blurred, the far shape will do up close.
+// The wet road's reflections: half size and blurred, the far shape will do up close.
 #define MIRROR_LOD 1
 
 #include "treebody.glsl"
