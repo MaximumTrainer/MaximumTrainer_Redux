@@ -59,7 +59,7 @@ const NAMES = {
   app_open: 'Opened the app', page_courses: 'Courses page', page_calendar: 'Calendar page', page_stats: 'Stats page',
   page_achievements: 'Achievements page', page_devices: 'Devices page', page_settings: 'Settings page',
   workout_editor: 'Workout editor', workout_import: 'Workout import',
-  workout_graph: 'Workout with graph', workout_course: 'Workout on a course', course_ride: 'Course, no workout', free_ride: 'Free ride',
+  workout_graph: 'Workout with graph', workout_course: 'Workout on a course', course_ride: 'Course, no workout',
   ride_ended_early: 'Ended early, saved', ride_simulated: 'Simulated ride',
   ride_rowing: 'Rowing', ride_group: 'Group ride', ride_test: 'FTP / CP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
   ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio',
@@ -68,7 +68,7 @@ const NAMES = {
 };
 // Cloudflare's free plan: 100,000 requests a day, 20 messages to a room counting as one, joining a room as one.
 const FREE_REQUESTS_PER_DAY = 100000;
-const RIDES = ['workout_graph', 'workout_course', 'course_ride', 'free_ride'];
+const RIDES = ['workout_graph', 'workout_course', 'course_ride'];
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const svg = (tag, attributes) => { const node = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const name in attributes) node.setAttribute(name, attributes[name]); return node; };
@@ -143,7 +143,7 @@ function draw() {
     columns('People per day', 'Installs that opened the app that day', days, [
       { name: 'Desktop', colour: '--s1', values: perDay((row) => row.event === 'app_open' && row.os !== 'web') },
       { name: 'Web', colour: '--s2', values: perDay((row) => row.event === 'app_open' && row.os === 'web') }]),
-    columns('Rides completed per day', 'Finished, not just opened. A free ride counts when it is saved.', days, RIDES.map((event, index) => (
+    columns('Rides completed per day', 'Finished, not just opened.', days, RIDES.map((event, index) => (
       { name: NAMES[event], colour: `--s${index + 1}`, values: perDay((row) => row.event === event) }))),
     bars('Pages and tools', 'Share of each day’s people who used it. Click one to see it over time.', pages, total, people),
     bars('Rides and uploads', 'Share of all rides, ended early included. Click one to see it over time.', extras, total, rides),

@@ -713,7 +713,6 @@ void WorkoutDialog::initUI() {
     ui->widget_topMenu->setWorkoutNameLabel(workout.getName());
 
     if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) {
-        ui->widget_topMenu->setWorkoutNameLabel(tr("Free Ride"));
         ui->widget_topMenu->setFreeRideMode();
     }
     else if (workout.getWorkoutNameEnum() == Workout::MAP_TEST) {
@@ -1433,7 +1432,6 @@ void WorkoutDialog::countRide(bool completed) const
     ride.simulated = m_simulatedDataNotice;
     ride.course = isCourseRide();
     ride.workoutOnCourse = m_workoutOnCourse;
-    ride.freeRide = workout.getWorkoutNameEnum() == Workout::OPEN_RIDE;
     ride.rowing = account->rowing_mode;
     ride.group = m_groupRide != nullptr;
     ride.groupLost = ride.group && (!m_groupSession || m_groupSession->state() != GroupSession::State::Connected);

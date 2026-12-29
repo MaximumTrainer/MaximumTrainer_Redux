@@ -35,7 +35,6 @@ namespace Each {
 inline constexpr const char *WorkoutGraph   = "workout_graph";
 inline constexpr const char *WorkoutCourse  = "workout_course";
 inline constexpr const char *CourseRide     = "course_ride";
-inline constexpr const char *FreeRide       = "free_ride";
 inline constexpr const char *EndedEarly     = "ride_ended_early";
 inline constexpr const char *Simulated      = "ride_simulated";
 inline constexpr const char *Rowing         = "ride_rowing";
@@ -61,7 +60,6 @@ struct Ride {
     bool simulated = false;
     bool course = false;            // on a course without a workout
     bool workoutOnCourse = false;
-    bool freeRide = false;
     bool rowing = false;
     bool group = false;
     bool groupLost = false;

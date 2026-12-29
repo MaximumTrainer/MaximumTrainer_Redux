@@ -332,10 +332,6 @@ bool TopMenuWorkout::eventFilter(QObject *watched, QEvent *event) {
 }
 
 
-////-----------------------------------------------------------------------------------------------------------------------------------
-//void TopMenuWorkout::setFreeRideMode() {
-
-
 void TopMenuWorkout::setMinExpandExitVisible(bool visible) {
 
 

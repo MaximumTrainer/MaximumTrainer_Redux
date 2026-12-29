@@ -411,11 +411,6 @@ void Main_WorkoutPage::customMenuRequested(const QPoint& pos) {
     if (!index.isValid() )
         return;
 
-    // A free ride has no steps to put on a bike computer.
-    if (actionExportFit)
-        actionExportFit->setEnabled(tableModel->getWorkoutAtRow(indexSourceSelected).getWorkoutNameEnum()
-                                    != Workout::OPEN_RIDE);
-
     contextMenu->popup(ui->tableView_workout->viewport()->mapToGlobal(pos));
 
 }

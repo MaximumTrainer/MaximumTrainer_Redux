@@ -66,7 +66,6 @@ WorkoutPlot::WorkoutPlot(QWidget *parent) : QwtPlot(parent) {
     // Remove the extra on the right in the canvas caused by extra label width on bottom axis scale
     this->plotLayout()->setAlignCanvasToScales(true);
 
-    bottomAxisLimitSec = 300;
     showingMessage = false;
 
     d_picker = new MyQwtPlotPicker( QwtPlot::xBottom, QwtPlot::yLeft,
@@ -139,24 +138,7 @@ void WorkoutPlot::updateAxisHelper() {
     QTime timeStartWorkout(0, 0, 0);
     setAxisScaleDraw( QwtPlot::xBottom, new TimeScaleDraw( timeStartWorkout ) );
 
-    if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) {
-
-        QList<double> minorTicks;
-        QList<double> mediumTicks;
-        QList<double> majorTicks;
-
-        minorTicks.append(60);
-        minorTicks.append(120);
-        minorTicks.append(180);
-        minorTicks.append(240);
-
-        majorTicks.append(0);
-        majorTicks.append(300);
-
-        QwtScaleDiv myDiv(0, 300, minorTicks, mediumTicks, majorTicks);
-        setAxisScaleDiv(QwtPlot::xBottom, myDiv);
-    }
-    else {
+    if (workout.getWorkoutNameEnum() != Workout::OPEN_RIDE) {
         int secTotal = Util::convertQTimeToSecD(workout.getDurationQTime());
         //----------------------------- 90min (1:30) -----------------------
         if (secTotal <= 5400) {
@@ -861,119 +843,15 @@ void WorkoutPlot::pointClicked(QPointF pt) {
 
 void WorkoutPlot::updateMarkerTimeNow(double timeNow_sec) {
 
-
-    bool updateAxisBottom = false;
-
-
     if (showingMessage) {
         removeMainMessage();
     }
 
-
-    if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE) {
-
-        /// Only ajust axes once every 5min
-        if (timeNow_sec >= bottomAxisLimitSec ) {
-            bottomAxisLimitSec += 300;
-            updateAxisBottom = true;
-        }
-
-        if (updateAxisBottom) {
-            //-----------------------------------  <1:30 ------------------------
-            if (timeNow_sec < 5400) {
-
-                QList<double> minorTicks;
-                QList<double> mediumTicks;
-                QList<double> majorTicks;
-
-                int tick = 60; //1min
-                int lastValue = 0;
-                for (int i=1; i<=bottomAxisLimitSec/60; i++) {
-                    minorTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-
-                tick = 300; //5min
-                lastValue = 0;
-                majorTicks.append(0);
-                for (int i=1; i<=bottomAxisLimitSec/300; i++) {
-                    majorTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-
-                QwtScaleDiv myDiv(0, bottomAxisLimitSec, minorTicks, mediumTicks, majorTicks);
-                setAxisScaleDiv(QwtPlot::xBottom, myDiv);
-            }
-            //-----------------------------------  <3:00 --------------------------
-            else if (timeNow_sec < 10800)  {
-
-                QList<double> minorTicks;
-                QList<double> mediumTicks;
-                QList<double> majorTicks;
-
-                int tick = 60; //1min
-                int lastValue = 0;
-                for (int i=1; i<=bottomAxisLimitSec/60; i++) {
-                    minorTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-
-                tick = 300; //5min
-                lastValue = 0;
-                for (int i=1; i<=bottomAxisLimitSec/300; i++) {
-                    mediumTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-                tick = 600; //10min
-                lastValue = 0;
-                majorTicks.append(0);
-                for (int i=1; i<=bottomAxisLimitSec/600; i++) {
-                    majorTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-
-                QwtScaleDiv myDiv(0, bottomAxisLimitSec, minorTicks, mediumTicks, majorTicks);
-                setAxisScaleDiv(QwtPlot::xBottom, myDiv);
-            }
-            //-----------------------------------  > 3:00 --------------------------
-            else {
-
-                QList<double> minorTicks;
-                QList<double> mediumTicks;
-                QList<double> majorTicks;
-
-                int tick = 300; //5min
-                int lastValue = 0;
-                for (int i=1; i<=bottomAxisLimitSec/300; i++) {
-                    mediumTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-                tick = 600; //10min
-                lastValue = 0;
-                majorTicks.append(0);
-                for (int i=1; i<=bottomAxisLimitSec/600; i++) {
-                    majorTicks.append(tick + lastValue);
-                    lastValue += tick;
-                }
-
-
-                QwtScaleDiv myDiv(0, bottomAxisLimitSec, minorTicks, mediumTicks, majorTicks);
-                setAxisScaleDiv(QwtPlot::xBottom, myDiv);
-            }
-        }
-    }
+    if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE)
+        return;   // on a course: the road is shown, not this graph
 
     zoneDone->setInterval( 0, timeNow_sec );
-    if (workout.getWorkoutNameEnum() == Workout::OPEN_RIDE)
-        zoneToDo->setInterval( timeNow_sec, bottomAxisLimitSec );
-    else
-        zoneToDo->setInterval( timeNow_sec, Util::convertQTimeToSecD(workout.getDurationQTime()) );
+    zoneToDo->setInterval( timeNow_sec, Util::convertQTimeToSecD(workout.getDurationQTime()) );
 
 
     replot();

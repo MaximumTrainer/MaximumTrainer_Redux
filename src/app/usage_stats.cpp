@@ -120,10 +120,7 @@ QStringList rideEvents(const Ride &ride)
     if (ride.simulated)
         return {QLatin1String(Each::Simulated)};
     QStringList events;
-    // A free ride has no end of its own: saving it is finishing it.
-    if (ride.freeRide && !ride.course && !ride.workoutOnCourse)
-        events.append(QLatin1String(Each::FreeRide));
-    else if (!ride.completed)
+    if (!ride.completed)
         events.append(QLatin1String(Each::EndedEarly));
     else if (ride.course)
         events.append(QLatin1String(Each::CourseRide));

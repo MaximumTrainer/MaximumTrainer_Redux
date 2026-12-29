@@ -83,7 +83,7 @@ public slots:
     /// report then quits. Entry: --sensor-check [dir].
     void runSensorCheck(const QString &outDir);
     /// --device-session-check: real hardware. Connects the saved sensors at
-    /// startup, opens a free ride, closes it, opens a second one, and reports
+    /// startup, opens a ride, closes it, opens a second one, and reports
     /// whether the trainer stayed connected and how fast power reached each ride.
     void runDeviceSessionCheck(const QString &outDir);
     /// --ride-course ID [dir] [seconds]: opens a course ride on simulated
