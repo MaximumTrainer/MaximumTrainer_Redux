@@ -260,6 +260,8 @@ private slots:
     void surroundings_groundStaysUnderTheRoadBehindTheStart();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
+    void pose_cobblesShakeTheBikeMoreThanTheHead();
+    void pose_theBodyMovesWithTheEffort();
     void pose_botsPedalAtARealCadence();
     void start_ridersLineUpInRowsBehindTheLine();
     void surroundings_treesKnowWhereTheHousesAre();
@@ -2207,6 +2209,40 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     QVERIFY(youStanding(false, 60, 0.5, true, false, 0.0, 1.2));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.0, 0.5));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, -0.07, 1.2));   // a fast descent: seated
+}
+
+// On cobbles the bike rattles, the body soaks it up: the head bobs slowly.
+void TstRace::pose_cobblesShakeTheBikeMoreThanTheHead()
+{
+    constexpr double kFrameSec = 1.0 / 60.0;
+    double bikeTravelM = 0.0, shoulderTravelM = 0.0, headTravelM = 0.0, headLowM = 0.0, headHighM = 0.0;
+    RacePose::CobbleJolt before = RacePose::cobbleJolt(0.0, 9.0, 0);
+    for (int frame = 1; frame < 600; ++frame) {
+        const RacePose::CobbleJolt jolt = RacePose::cobbleJolt(frame * kFrameSec, 9.0, 0);
+        QVERIFY(jolt.backWheelM >= 0.0 && jolt.frontWheelM >= 0.0);   // no tyre in the road
+        bikeTravelM += std::abs(jolt.frontWheelM - before.frontWheelM);
+        shoulderTravelM += std::abs(jolt.shouldersM - before.shouldersM);
+        headTravelM += std::abs(jolt.headM - before.headM);
+        headLowM = std::min(headLowM, jolt.headM);
+        headHighM = std::max(headHighM, jolt.headM);
+        before = jolt;
+    }
+    QVERIFY2(headTravelM < 0.6 * bikeTravelM, qPrintable(QStringLiteral("%1 of %2").arg(headTravelM).arg(bikeTravelM)));
+    QVERIFY(headTravelM < shoulderTravelM);
+    QVERIFY(headHighM - headLowM > 0.01);   // but not frozen
+    QCOMPARE(RacePose::cobbleJolt(3.0, 0.0, 0).headM, 0.0);
+}
+
+void TstRace::pose_theBodyMovesWithTheEffort()
+{
+    QCOMPARE(RacePose::effortFor(0.4), 0.0);
+    QCOMPARE(RacePose::effortFor(1.3), 1.0);
+    const RacePose::PedalSway easy = RacePose::pedalSway(1.0, 0.0);
+    const RacePose::PedalSway hard = RacePose::pedalSway(1.0, 1.0);
+    QVERIFY(easy.shouldersAcrossM > 0.0);
+    QVERIFY(hard.shouldersAcrossM > 2.0 * easy.shouldersAcrossM);
+    QVERIFY(hard.headAcrossM < hard.shouldersAcrossM);
+    QCOMPARE(RacePose::pedalSway(-1.0, 1.0).shouldersAcrossM, -hard.shouldersAcrossM);
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.

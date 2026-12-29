@@ -1,6 +1,9 @@
 #ifndef RACEPOSE_H
 #define RACEPOSE_H
 
+#include <algorithm>
+#include <cmath>
+
 namespace RacePose {
 
 constexpr int kStandBelowRpm = 65;
@@ -51,6 +54,58 @@ inline int botCadenceRpm(int riderIndex, bool pedalling, Effort effort)
         break;
     }
     return 82 + (riderIndex * 7) % 11;
+}
+
+/// How hard a rider works, 0 easy to 1 well over their FTP: how much the
+/// upper body moves with it.
+inline double effortFor(double shareOfFtp)
+{
+    return std::clamp((shareOfFtp - 0.5) / 0.7, 0.0, 1.0);
+}
+
+/// How the seated body moves with the pedals, metres. \a drive is 1 with the
+/// right leg pushing down, -1 with the left.
+struct PedalSway {
+    double hipDropM = 0.0;        // the pushing side's hip down, the other's up
+    double shouldersAcrossM = 0.0;
+    double headAcrossM = 0.0;     // the neck takes most of it out
+    double headDownM = 0.0;       // a small nod on each push
+};
+
+inline PedalSway pedalSway(double drive, double effort)
+{
+    return {(0.006 + 0.006 * effort) * drive, (0.007 + 0.015 * effort) * drive, (0.003 + 0.006 * effort) * drive,
+            (0.002 + 0.008 * effort) * (2.0 * drive * drive - 1.0)};
+}
+
+/// What cobbles do to bike and rider, metres. The wheels jump from stone to
+/// stone; the legs, back and arms soak that up, so the shoulders bounce
+/// slower and the head only bobs, a moment behind them.
+struct CobbleJolt {
+    double backWheelM = 0.0;
+    double frontWheelM = 0.0;
+    double bikeRollRad = 0.0;
+    double hipsM = 0.0;
+    double shouldersM = 0.0;
+    double headM = 0.0;
+};
+
+inline CobbleJolt cobbleJolt(double sec, double speedMps, int riderIndex)
+{
+    constexpr double kTurn = 2.0 * 3.14159265358979323846;
+    const double shake = std::clamp(speedMps / 8.0, 0.0, 1.0);
+    const double beat = sec * kTurn + riderIndex * 1.3;
+    // Never below the road: the tyres only leave it upwards.
+    auto wheel = [&](double at) { return shake * 0.006 * (1.0 + 0.6 * std::sin(at * 9.0) + 0.4 * std::sin(at * 13.7)); };
+    auto body = [&](double at) { return shake * (0.65 * std::sin(at * 2.3) + 0.35 * std::sin(at * 3.7)); };
+    CobbleJolt jolt;
+    jolt.backWheelM = wheel(beat);
+    jolt.frontWheelM = wheel(beat + 1.9);
+    jolt.bikeRollRad = shake * 0.009 * (std::sin(beat * 7.3) + 0.5 * std::sin(beat * 11.1));
+    jolt.hipsM = 0.4 * jolt.backWheelM + 0.005 * body(beat);
+    jolt.shouldersM = 0.15 * jolt.frontWheelM + 0.012 * body(beat - 0.25);
+    jolt.headM = 0.010 * body(beat - 0.5);
+    return jolt;
 }
 
 } // namespace RacePose
