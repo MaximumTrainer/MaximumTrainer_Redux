@@ -185,6 +185,7 @@ private slots:
         QCOMPARE(race.riders().size(), 2);
 
         group->setRideStarted();
+        QVERIFY(!race.riders().at(1).away);   // before their first numbers
         group->setTelemetry(numbers(friendly.riderId, 210, 40.0));
         group->refresh();
         QCOMPARE(view.groupCard().rows.at(1).name, QStringLiteral("Julie"));

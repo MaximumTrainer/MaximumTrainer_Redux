@@ -3,6 +3,7 @@
 
 #include "groupprotocol.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -53,6 +54,7 @@ private:
     GroupRidersModel *m_riders;
     bool m_keepTogether;
     bool m_rideStarted = false;
+    QElapsedTimer m_sinceStart;
     bool m_codeCopied = false;
     QHash<QString, int> m_onRoad;   // rider id to index in the race
     QString m_previewCode;

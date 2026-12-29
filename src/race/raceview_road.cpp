@@ -4724,15 +4724,14 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         double distance;
         QString text;
         QColor colour;
-        bool counting = false;   // hangs lower, its number under the numbers at the top of the screen
     };
     QVector<Banner> banners;
     const double finishLine = course.totalDistanceM();
     const QColor kCountdown(0x2f, 0x6f, 0xd6);
-    if (m_startCountdownSec > 0)
-        banners.append({0.0, QString::number(m_startCountdownSec), QColor(0xe8, 0x7a, 0x1e), true});
+    if (m_startCountdownSec.value_or(0) > 0)
+        banners.append({0.0, QString::number(*m_startCountdownSec), QColor(0xe8, 0x7a, 0x1e)});
     else
-        banners.append({0.0, tr("START"), QColor(0x2e, 0x7d, 0x4f)});
+        banners.append({0.0, m_startCountdownSec ? tr("GO!") : tr("START"), QColor(0x2e, 0x7d, 0x4f)});
     for (int lap = 1; course.isLoop() && lap < course.laps(); ++lap)
         banners.append({lap * lapLength,
                         // On the endless road (riding on, a workout) the number of laps means nothing.
@@ -4766,20 +4765,20 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         if (course.onWater()) {
             // A gantry over all the lanes, on a pontoon at each end.
-            const double clothLowM = banner.counting ? 3.3 : 5.0;
-            const double clothHighM = banner.counting ? 4.9 : 7.5;
+            constexpr double kClothLowM = 5.0;
+            constexpr double kClothHighM = 7.5;
             RiderMesh posts(m_gpuRiders, 1.0);
             for (const double lateral : {lanesLeftM, lanesRightM}) {
-                posts.tube(world(banner.distance, lateral, -0.2), world(banner.distance, lateral, clothHighM + 0.1), 0.15, 0.15,
+                posts.tube(world(banner.distance, lateral, -0.2), world(banner.distance, lateral, kClothHighM + 0.1), 0.15, 0.15,
                            QColor(0xdd, 0xdd, 0xdd), 8);
                 posts.tube(world(banner.distance, lateral, -0.1), world(banner.distance, lateral, 0.25), 1.2, 1.2,
                            QColor(0x8a, 0x8e, 0x94), 8);
             }
             const double widthM = lanesRightM - lanesLeftM;
             const QString key = QStringLiteral("gantry|%1|%2|%3").arg(banner.text, banner.colour.name()).arg(qRound(widthM));
-            m_gpuPanels.append({{world(banner.distance, lanesLeftM, clothLowM), world(banner.distance, lanesRightM, clothLowM),
-                                 world(banner.distance, lanesRightM, clothHighM), world(banner.distance, lanesLeftM, clothHighM)},
-                                key, QSizeF(widthM, clothHighM - clothLowM),
+            m_gpuPanels.append({{world(banner.distance, lanesLeftM, kClothLowM), world(banner.distance, lanesRightM, kClothLowM),
+                                 world(banner.distance, lanesRightM, kClothHighM), world(banner.distance, lanesLeftM, kClothHighM)},
+                                key, QSizeF(widthM, kClothHighM - kClothLowM),
                                 [banner, bannerFont = font()](QPainter &face, const QRectF &box) {
                                     face.fillRect(box, banner.colour);
                                     const QSizeF words(box.width() * 0.5, box.height() * 0.62);
@@ -4794,16 +4793,14 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         for (const double side : {-1.0, 1.0})
             posts.tube(world(banner.distance, side * postLateral), world(banner.distance, side * postLateral, 5.3), 0.09,
                        0.09, QColor(0xdd, 0xdd, 0xdd), 8);
-        const double clothLowM = banner.counting ? 2.9 : 4.0;
         const QString key = QStringLiteral("banner|%1|%2").arg(banner.text, banner.colour.name());
-        m_gpuPanels.append({{world(banner.distance, -postLateral, clothLowM), world(banner.distance, postLateral, clothLowM),
+        m_gpuPanels.append({{world(banner.distance, -postLateral, 4.0), world(banner.distance, postLateral, 4.0),
                              world(banner.distance, postLateral, 5.2), world(banner.distance, -postLateral, 5.2)},
-                            key, QSizeF(2.0 * postLateral, 5.2 - clothLowM),
+                            key, QSizeF(2.0 * postLateral, 1.2),
                             [banner, bannerFont = font()](QPainter &face, const QRectF &box) {
                                 face.fillRect(box, banner.colour);
                                 const QSizeF words(box.width() * 0.92, box.height() * 0.62);
-                                const double middle = box.top() + box.height() * (banner.counting ? 0.6 : 0.5);
-                                drawFittedText(face, QRectF(QPointF(box.center().x() - words.width() / 2, middle - words.height() / 2), words),
+                                drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words),
                                                banner.text, bannerFont, true, Qt::white);
                             }});
     }

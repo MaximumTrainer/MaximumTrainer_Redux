@@ -104,6 +104,7 @@ void GroupCourseRide::setOwnTelemetry(const RiderTelemetry &telemetry)
 void GroupCourseRide::setRideStarted()
 {
     m_rideStarted = true;
+    m_sinceStart.start();
     refresh();
 }
 
@@ -121,8 +122,8 @@ void GroupCourseRide::placeRiders()
         case RowState::Paused:   // stopped by the road, or out of the group until they go on
             shown = !m_keepTogether && rider.telemetry && rider.telemetry->distanceM;
             break;
-        case RowState::Waiting:   // on the start line with you
-            shown = !m_rideStarted;
+        case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
+            shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
             break;
         case RowState::Connecting:
         case RowState::Finished:

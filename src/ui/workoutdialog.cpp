@@ -2839,11 +2839,11 @@ void WorkoutDialog::setMessagePlot() {
 
     if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart()) {
         QString groupMessage;
-        int secondsToStart = 0;
+        std::optional<int> secondsToStart;
         if (m_groupRide->scheduledStartLocalMs() > 0) {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
             secondsToStart = static_cast<int>((qMax<qint64>(0, remainingMs) + 999) / 1000);
-            groupMessage = tr("Group ride starts in %1 s").arg(secondsToStart);
+            groupMessage = tr("Group ride starts in %1 s").arg(*secondsToStart);
         } else if (m_groupRide->isHost()) {
             groupMessage = tr("When everyone is in, click Start for everyone");
         } else {
