@@ -10,6 +10,8 @@ namespace {
 // the app comes back to the front (usually after editing the calendar).
 constexpr qint64 kShowRefreshSeconds = 300;
 constexpr qint64 kActivateRefreshSeconds = 30;
+// While the tab stays open.
+constexpr qint64 kOpenRefreshSeconds = 300;
 } // namespace
 
 #include <QDir>
@@ -18,7 +20,7 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include <QRegularExpression>
 #include <QButtonGroup>
 #include <QSettings>
-#include <QMessageBox>
+#include <QMenu>
 #include <QDebug>
 #include <QApplication>
 #include <QLabel>
@@ -35,7 +37,6 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 #include "util.h"
 #include "importerworkoutzwo.h"
 #include "logger.h"
-#include "xmlutil.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WASM test hooks: allow Playwright to inject credentials and trigger a
@@ -46,7 +47,7 @@ constexpr qint64 kActivateRefreshSeconds = 30;
 //   so the service also picks them up.  This bypasses QSettings/localStorage
 //   format concerns and works regardless of browser-storage backend.
 //
-// mt_intervalsRefresh() — queues an onRefreshClicked() call on the Qt event
+// mt_intervalsRefresh() — queues an refresh() call on the Qt event
 //   loop.  The test must wait for the next event-loop tick (e.g., 5 s) for
 //   the request to be dispatched.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -62,7 +63,7 @@ EMSCRIPTEN_KEEPALIVE
 void mt_intervals_icu_do_refresh()
 {
     if (g_intervalsTab)
-        QMetaObject::invokeMethod(g_intervalsTab.data(), "onRefreshClicked",
+        QMetaObject::invokeMethod(g_intervalsTab.data(), "refresh",
                                   Qt::QueuedConnection);
 }
 
@@ -126,32 +127,32 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
     g_intervalsTab = this;
     js_exposeIntervalsTestApi();
 #endif
-    // A small reload icon with the schedule's age, instead of a Refresh button:
-    // the week loads by itself.
-    ui->pushButton_refresh->setText(QString());
-    ui->pushButton_refresh->setFlat(true);
-    ui->pushButton_refresh->setToolTip(tr("Reload this week from Intervals.icu"));
     m_updatedLabel = new QLabel(this);
     m_updatedLabel->setStyleSheet(QStringLiteral("color: #8d8d8d;"));
-    ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_refresh), m_updatedLabel);
+    ui->horizontalLayout_nav->addWidget(m_updatedLabel);
     auto *freshnessTimer = new QTimer(this);
     freshnessTimer->setInterval(30000);
-    connect(freshnessTimer, &QTimer::timeout, this, &TabIntervalsIcu::updateFreshnessLabel);
+    connect(freshnessTimer, &QTimer::timeout, this, [this]() {
+        updateFreshnessLabel();
+        // Counted from the last try, so an unreachable server is not asked every time.
+        if (!m_triedAt.isValid() || m_triedAt.secsTo(QDateTime::currentDateTime()) >= kOpenRefreshSeconds)
+            autoRefresh(kOpenRefreshSeconds);
+    });
     freshnessTimer->start();
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive)
             autoRefresh(kActivateRefreshSeconds);
     });
-    connect(ui->pushButton_refresh,  &QPushButton::clicked,
-            this, &TabIntervalsIcu::onRefreshClicked);
     connect(ui->pushButton_prevWeek, &QPushButton::clicked,
             this, &TabIntervalsIcu::onPrevWeekClicked);
     connect(ui->pushButton_nextWeek, &QPushButton::clicked,
             this, &TabIntervalsIcu::onNextWeekClicked);
-    connect(ui->pushButton_loadWorkout, &QPushButton::clicked,
-            this, &TabIntervalsIcu::onLoadWorkoutClicked);
-    connect(ui->pushButton_syncAll, &QPushButton::clicked,
-            this, &TabIntervalsIcu::onSyncAllClicked);
+    connect(ui->pushButton_startWorkout, &QPushButton::clicked, this, &TabIntervalsIcu::startPicked);
+    ui->pushButton_startWorkout->setMinimumHeight(36);
+    ui->pushButton_startWorkout->setStyleSheet(QStringLiteral(
+        "QPushButton { padding: 4px 18px; font-weight: bold; }"
+        "QPushButton:enabled { background: #3f86d0; color: white; border: none; border-radius: 4px; }"
+        "QPushButton:enabled:hover { background: #5297de; }"));
     m_thisWeekButton = new QPushButton(tr("Today"), this);
     m_thisWeekButton->setToolTip(tr("Back to today"));
     ui->horizontalLayout_nav->insertWidget(ui->horizontalLayout_nav->indexOf(ui->pushButton_nextWeek) + 1,
@@ -185,14 +186,9 @@ TabIntervalsIcu::TabIntervalsIcu(QWidget *parent)
     ui->verticalLayout->replaceWidget(ui->widget_calendarPlace, m_grid);
     delete ui->widget_calendarPlace;
     ui->widget_calendarPlace = nullptr;
-    connect(m_grid, &CalendarGrid::activated, this, [this]() {
-        if (!m_downloadReply)
-            onLoadWorkoutClicked();
-    });
-    connect(m_grid, &CalendarGrid::selectionChanged, this, [this]() {
-        const CalendarGrid::Entry *picked = m_grid->selectedEntry();
-        ui->pushButton_loadWorkout->setEnabled(picked && !picked->eventId.isEmpty());
-    });
+    connect(m_grid, &CalendarGrid::activated, this, &TabIntervalsIcu::startPicked);
+    connect(m_grid, &CalendarGrid::menuRequested, this, &TabIntervalsIcu::showPickedMenu);
+    connect(m_grid, &CalendarGrid::selectionChanged, this, &TabIntervalsIcu::updateStartButton);
 
     const bool month = AppSettings::read(QSettings(), SettingKeys::Calendar::MonthView);
     (month ? m_monthButton : m_weekButton)->setChecked(true);
@@ -248,7 +244,7 @@ void TabIntervalsIcu::refreshCredentials()
     }
 
     setCalendarAvailable(true);
-    setStatus(tr("Ready."));
+    setStatus(QString());
     autoRefresh(kShowRefreshSeconds);
 }
 
@@ -263,12 +259,12 @@ void TabIntervalsIcu::autoRefresh(qint64 maxAgeSeconds)
 {
     if (!isVisible() || !m_calendarAvailable)
         return;
-    if (m_calendarReply || m_downloadReply || m_syncCalendarReply || m_syncDownloadReply)
+    if (m_calendarReply || m_downloadReply)
         return;
     if (maxAgeSeconds > 0 && m_loadedStart == m_rangeStart && m_loadedAt.isValid()
         && m_loadedAt.secsTo(QDateTime::currentDateTime()) < maxAgeSeconds)
         return;
-    onRefreshClicked();
+    refresh();
 }
 
 void TabIntervalsIcu::updateFreshnessLabel()
@@ -301,8 +297,7 @@ void TabIntervalsIcu::setOnlineMode(bool isOnline)
 
 void TabIntervalsIcu::abortCalendarRequests()
 {
-    for (QNetworkReply **reply : {&m_calendarReply, &m_downloadReply,
-                                  &m_syncCalendarReply, &m_syncDownloadReply}) {
+    for (QNetworkReply **reply : {&m_calendarReply, &m_downloadReply}) {
         if (*reply) {
             (*reply)->abort();
             (*reply)->deleteLater();
@@ -318,13 +313,13 @@ void TabIntervalsIcu::setCalendarAvailable(bool available, const QString &banner
     ui->label_offline->setVisible(!available);
     // The week and your rides stay; what needs Intervals.icu goes.
     for (QWidget *control : std::initializer_list<QWidget *>{
-             ui->pushButton_refresh, ui->pushButton_loadWorkout, ui->pushButton_syncAll, ui->label_status, m_updatedLabel})
+             ui->pushButton_startWorkout, ui->label_status, m_updatedLabel})
         if (control)
             control->setVisible(available);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::onRefreshClicked()
+void TabIntervalsIcu::refresh()
 {
     auto *account = qApp->property("Account").value<Account *>();
     if (!account) {
@@ -348,7 +343,7 @@ void TabIntervalsIcu::onRefreshClicked()
     }
 
     setBusy(true);
-    setStatus(tr("Fetching calendar…"));
+    m_triedAt = QDateTime::currentDateTime();
     m_updatedLabel->setText(tr("Updating..."));
 
     m_fetchingStart = m_rangeStart;
@@ -358,7 +353,7 @@ void TabIntervalsIcu::onRefreshClicked()
         setBusy(false);
         setStatus(tr("Network error: could not initiate calendar request."));
         LOG_WARN("TabIntervalsIcu",
-                 QStringLiteral("onRefreshClicked: fetchCalendar returned null reply"));
+                 QStringLiteral("refresh: fetchCalendar returned null reply"));
         return;
     }
     connect(m_calendarReply, &QNetworkReply::finished,
@@ -384,19 +379,30 @@ void TabIntervalsIcu::onNextWeekClicked()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::onLoadWorkoutClicked()
+void TabIntervalsIcu::startPicked()
 {
     const CalendarGrid::Entry *picked = m_grid->selectedEntry();
-    if (!picked || picked->eventId.isEmpty())
+    if (!picked || m_downloadReply)
         return;
-    const QString eventId = picked->eventId;
+    if (picked->dimmed)
+        setStatus(picked->toolTip);
+    else if (picked->plan)
+        emit startRequested(Workout(*picked->plan));   // a copy: a refresh replaces the entries
+    else
+        downloadPicked(true);
+}
 
-    // Disconnect first: abort() emits finished(), whose handler nulls the member.
-    if (QNetworkReply *previous = std::exchange(m_downloadReply, nullptr)) {
-        previous->disconnect(this);
-        previous->abort();
-        previous->deleteLater();
-    }
+void TabIntervalsIcu::addPickedToLibrary()
+{
+    if (m_grid->selectedEntry() && !m_downloadReply)
+        downloadPicked(false);
+}
+
+void TabIntervalsIcu::downloadPicked(bool thenStart)
+{
+    const CalendarGrid::Entry *picked = m_grid->selectedEntry();
+    const QString eventId = picked->eventId;
+    m_startDownloaded = thenStart;
 
     setBusy(true);
     setStatus(tr("Downloading workout file…"));
@@ -409,6 +415,7 @@ void TabIntervalsIcu::onLoadWorkoutClicked()
     m_grid->setEnabled(false);
 
     m_downloadReply = m_service->downloadEventZwo(eventId);
+    updateStartButton();
     connect(m_downloadReply, &QNetworkReply::finished,
             this, &TabIntervalsIcu::onWorkoutDownloadFinished);
 }
@@ -447,7 +454,7 @@ void TabIntervalsIcu::onCalendarFetchFinished()
     if (events.isEmpty()) {
         setStatus(m_monthView ? tr("No events found for this month.") : tr("No events found for this week."));
     } else {
-        setStatus(tr("%1 event(s) loaded.").arg(events.size()));
+        setStatus(QString());
     }
 }
 
@@ -467,6 +474,7 @@ void TabIntervalsIcu::onWorkoutDownloadFinished()
         m_downloadReply->deleteLater();
         m_downloadReply = nullptr;
         m_grid->setEnabled(true);
+        updateStartButton();
         return;
     }
 
@@ -475,15 +483,23 @@ void TabIntervalsIcu::onWorkoutDownloadFinished()
     m_downloadReply = nullptr;
 
     m_grid->setEnabled(true);
+    updateStartButton();
 
     // Intervals.icu exports an empty <workout/> when it could not read the
     // steps (e.g. "10min 80%" instead of "10m 80%"): say so instead of saving
     // a file the library then silently rejects.
-    if (ImporterWorkoutZwo::importFromByteArray(zwoData, m_pendingWorkoutName).getLstInterval().isEmpty()) {
+    const Workout downloaded = ImporterWorkoutZwo::importFromByteArray(zwoData, m_pendingWorkoutName);
+    if (downloaded.getLstInterval().isEmpty()) {
         LOG_WARN("TabIntervalsIcu", QStringLiteral("Workout '%1' has no steps in Intervals.icu; not imported")
                                         .arg(m_pendingWorkoutName));
-        setStatus(tr("'%1' has no steps in Intervals.icu (its graph there is empty), so there is nothing to load. "
+        setStatus(tr("'%1' has no steps in Intervals.icu (its graph there is empty), so there is nothing to ride. "
                      "Write each step as a duration and a target, for example 10m 80%.").arg(m_pendingWorkoutName));
+        return;
+    }
+
+    if (m_startDownloaded) {
+        setStatus(QString());
+        emit startRequested(downloaded);
         return;
     }
 
@@ -535,7 +551,6 @@ void TabIntervalsIcu::updateWeekLabel()
     }
     ui->pushButton_prevWeek->setToolTip(m_monthView ? tr("Previous month") : tr("Previous week"));
     ui->pushButton_nextWeek->setToolTip(m_monthView ? tr("Next month") : tr("Next week"));
-    ui->pushButton_syncAll->setText(m_monthView ? tr("Sync All This Month") : tr("Sync All This Week"));
     if (m_thisWeekButton)
         m_thisWeekButton->setEnabled(!showsToday && ui->pushButton_prevWeek->isEnabled());
 }
@@ -692,8 +707,40 @@ void TabIntervalsIcu::fillWeek()
         sorted.append(entries.at(index));
     m_grid->setRange(m_rangeStart, rangeDays() / 7, m_monthView ? m_month : QDate());
     m_grid->setEntries(sorted);
+    pickToday();
+    updateStartButton();
+}
+
+void TabIntervalsIcu::pickToday()
+{
+    if (m_grid->selectedEntry())
+        return;
+    const QDate today = QDate::currentDate();
+    for (const CalendarGrid::Entry &entry : m_grid->entries())
+        if (entry.date == today && !entry.eventId.isEmpty() && !entry.dimmed) {
+            m_grid->select(entry.eventId);
+            return;
+        }
+}
+
+void TabIntervalsIcu::updateStartButton()
+{
     const CalendarGrid::Entry *picked = m_grid->selectedEntry();
-    ui->pushButton_loadWorkout->setEnabled(picked && !picked->eventId.isEmpty());
+    ui->pushButton_startWorkout->setEnabled(picked && !picked->dimmed && !m_downloadReply);
+    QString name = picked ? picked->name : QString();
+    name.replace(QLatin1Char('&'), QLatin1String("&&"));
+    ui->pushButton_startWorkout->setText(picked ? tr("Start %1").arg(name) : tr("Start workout"));
+    ui->pushButton_startWorkout->setToolTip(picked ? picked->toolTip : tr("Click a planned workout first"));
+}
+
+void TabIntervalsIcu::showPickedMenu(const QPoint &globalPos)
+{
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const bool ready = ui->pushButton_startWorkout->isEnabled();
+    menu->addAction(tr("Start workout"), this, &TabIntervalsIcu::startPicked)->setEnabled(ready);
+    menu->addAction(tr("Add to my workouts"), this, &TabIntervalsIcu::addPickedToLibrary)->setEnabled(ready);
+    menu->popup(globalPos);
 }
 
 void TabIntervalsIcu::showPreview(const QVector<CalendarGrid::Entry> &entries)
@@ -716,179 +763,7 @@ void TabIntervalsIcu::setStatus(const QString &msg)
 // ─────────────────────────────────────────────────────────────────────────────
 void TabIntervalsIcu::setBusy(bool busy)
 {
-    ui->pushButton_refresh->setEnabled(!busy);
     ui->pushButton_prevWeek->setEnabled(!busy);
     ui->pushButton_nextWeek->setEnabled(!busy);
-    ui->pushButton_syncAll->setEnabled(!busy);
     updateWeekLabel();   // "This week" follows the arrows
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::startBatchSync(const QDate &from, const QDate &to)
-{
-    auto *account = qApp->property("Account").value<Account *>();
-    if (!account) {
-        emit syncFailed(tr("Not signed in to Intervals.icu. Sign in in Settings → Accounts."));
-        return;
-    }
-
-    const bool hasCredentials = !account->intervals_icu_athlete_id.isEmpty() &&
-        (!account->intervals_icu_api_key.isEmpty() ||
-         !account->intervals_icu_access_token.isEmpty());
-    if (!hasCredentials) {
-        emit syncFailed(tr("Not signed in to Intervals.icu. Sign in in Settings → Accounts."));
-        return;
-    }
-
-    if (m_syncCalendarReply) {
-        m_syncCalendarReply->abort();
-        m_syncCalendarReply->deleteLater();
-        m_syncCalendarReply = nullptr;
-    }
-    if (m_syncDownloadReply) {
-        m_syncDownloadReply->abort();
-        m_syncDownloadReply->deleteLater();
-        m_syncDownloadReply = nullptr;
-    }
-    m_syncQueue.clear();
-    m_syncCount = 0;
-    m_syncTotal = 0;
-
-    setBusy(true);
-    setStatus(tr("Sync: fetching calendar…"));
-
-    m_syncCalendarReply = m_service->fetchCalendar(from, to);
-    connect(m_syncCalendarReply, &QNetworkReply::finished,
-            this, &TabIntervalsIcu::onSyncCalendarFetched);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::onSyncAllClicked()
-{
-    if (m_monthView)
-        startBatchSync(m_month, m_month.addMonths(1).addDays(-1));
-    else
-        startBatchSync(m_rangeStart, m_rangeStart.addDays(6));
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::onSyncCalendarFetched()
-{
-    if (!m_syncCalendarReply) return;
-
-    if (m_syncCalendarReply->error() != QNetworkReply::NoError) {
-        const QString err = m_syncCalendarReply->errorString();
-        LOG_WARN("TabIntervalsIcu",
-                 QStringLiteral("Sync calendar fetch failed: ") + err);
-        m_syncCalendarReply->deleteLater();
-        m_syncCalendarReply = nullptr;
-        setBusy(false);
-        setStatus(tr("Sync failed: %1").arg(err));
-        emit syncFailed(err);
-        return;
-    }
-
-    const QByteArray data = m_syncCalendarReply->readAll();
-    m_syncCalendarReply->deleteLater();
-    m_syncCalendarReply = nullptr;
-
-    const QList<IntervalsIcuService::CalendarEvent> allEvents =
-        IntervalsIcuService::parseEvents(data);
-
-    for (const IntervalsIcuService::CalendarEvent &ev : allEvents) {
-        if (ev.isDownloadableWorkout())
-            m_syncQueue.append(ev);
-    }
-
-    m_syncTotal = m_syncQueue.size();
-    m_syncCount = 0;
-
-    if (m_syncQueue.isEmpty()) {
-        setBusy(false);
-        setStatus(tr("Sync: no downloadable workouts found for this week."));
-        emit syncFinished(0);
-        return;
-    }
-
-    setStatus(tr("Sync: downloading %1 workout(s)…").arg(m_syncTotal));
-    downloadNextSyncWorkout();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::downloadNextSyncWorkout()
-{
-    if (m_syncQueue.isEmpty()) {
-        setBusy(false);
-        setStatus(tr("Sync complete — %1 workout(s) imported.").arg(m_syncCount));
-        emit syncFinished(m_syncCount);
-        return;
-    }
-
-    const IntervalsIcuService::CalendarEvent ev = m_syncQueue.takeFirst();
-    m_pendingSyncWorkoutName = ev.name.trimmed();
-    if (m_pendingSyncWorkoutName.isEmpty())
-        m_pendingSyncWorkoutName = ev.id;
-
-    m_syncDownloadReply = m_service->downloadEventZwo(ev.id);
-    connect(m_syncDownloadReply, &QNetworkReply::finished,
-            this, &TabIntervalsIcu::onSyncWorkoutDownloaded);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-void TabIntervalsIcu::onSyncWorkoutDownloaded()
-{
-    if (!m_syncDownloadReply) return;
-
-    const QNetworkReply::NetworkError err = m_syncDownloadReply->error();
-    if (err != QNetworkReply::NoError) {
-        LOG_WARN("TabIntervalsIcu",
-                 QStringLiteral("Sync download failed for workout '")
-                 + m_pendingSyncWorkoutName + QStringLiteral("': ")
-                 + m_syncDownloadReply->errorString());
-        // Continue with remaining queue rather than aborting the whole sync
-        m_syncDownloadReply->deleteLater();
-        m_syncDownloadReply = nullptr;
-        downloadNextSyncWorkout();
-        return;
-    }
-
-    const QByteArray zwoData = m_syncDownloadReply->readAll();
-    m_syncDownloadReply->deleteLater();
-    m_syncDownloadReply = nullptr;
-
-    Workout imported = ImporterWorkoutZwo::importFromByteArray(zwoData, m_pendingSyncWorkoutName);
-    if (!imported.getLstInterval().isEmpty()) {
-        QString safeName = imported.getName();
-        safeName.replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")),
-                         QStringLiteral("_"));
-        if (safeName.isEmpty())
-            safeName = m_pendingSyncWorkoutName;
-        safeName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_\\-. ]")),
-                         QStringLiteral("_"));
-
-        const QString workoutDir =
-            Util::getSystemPathWorkout() + QDir::separator() + QStringLiteral("intervals");
-        if (QDir().mkpath(workoutDir)) {
-            QString uniqueName = safeName;
-            for (int n = 1;
-                 QFile::exists(workoutDir + QDir::separator() + uniqueName + QStringLiteral(".workout"));
-                 ++n)
-            {
-                uniqueName = safeName + QStringLiteral("_") + QString::number(n);
-            }
-
-            const QString destPath =
-                workoutDir + QDir::separator() + uniqueName + QStringLiteral(".workout");
-            if (XmlUtil::createWorkoutXml(imported, destPath)) {
-                ++m_syncCount;
-                const int remaining = m_syncQueue.size();
-                if (remaining > 0)
-                    setStatus(tr("Sync: imported '%1' (%2 remaining)…")
-                                  .arg(imported.getName())
-                                  .arg(remaining));
-            }
-        }
-    }
-
-    downloadNextSyncWorkout();
 }

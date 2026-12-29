@@ -268,8 +268,9 @@ private:
     std::optional<RaceCourse> m_pendingRaceCourse;
     RaceBot::FieldSettings m_pendingRaceBots;
     bool m_pendingWorkoutOnCourse = false;
-    void executeWorkoutFromList(const Workout &workout);
+    void askRideOn(const Workout &workout);
     QList<Workout> m_courseWorkouts;   // the Courses page's "Workout" choices
+    std::optional<Workout> m_plannedWorkout;   ///< the last one started from the calendar, for a course
     void refreshCourseWorkouts();
     bool canRideInGroup(const Workout &workout);
     QString groupDisplayName() const;

@@ -1,5 +1,6 @@
 #include "calendargrid.h"
 
+#include <QContextMenuEvent>
 #include <QHelpEvent>
 #include <QLocale>
 #include <QMouseEvent>
@@ -104,6 +105,18 @@ void CalendarGrid::clearSelection()
     m_selected = -1;
     update();
     emit selectionChanged();
+}
+
+void CalendarGrid::select(const QString &eventId)
+{
+    for (int index = 0; index < m_entries.size(); ++index) {
+        if (eventId.isEmpty() || m_entries.at(index).eventId != eventId || index == m_selected)
+            continue;
+        m_selected = index;
+        update();
+        emit selectionChanged();
+        return;
+    }
 }
 
 QSize CalendarGrid::minimumSizeHint() const
@@ -330,7 +343,7 @@ void CalendarGrid::mousePressEvent(QMouseEvent *event)
     layOut();
     const int at = cardAt(event->position());
     const int entry = at >= 0 ? m_cards.at(at).entry : -1;
-    // Only a planned workout can be picked: it is what Load opens.
+    // Only a planned workout can be picked: it is what Start rides.
     const int picked = entry >= 0 && !m_entries.at(entry).eventId.isEmpty() ? entry : -1;
     if (picked != m_selected) {
         m_selected = picked;
@@ -350,6 +363,16 @@ void CalendarGrid::mouseDoubleClickEvent(QMouseEvent *event)
             emit activated(eventId);
     }
     QWidget::mouseDoubleClickEvent(event);
+}
+
+void CalendarGrid::contextMenuEvent(QContextMenuEvent *event)
+{
+    layOut();
+    const int at = cardAt(event->pos());
+    if (at < 0 || m_cards.at(at).entry < 0 || m_entries.at(m_cards.at(at).entry).eventId.isEmpty())
+        return;
+    select(m_entries.at(m_cards.at(at).entry).eventId);
+    emit menuRequested(event->globalPos());
 }
 
 void CalendarGrid::mouseMoveEvent(QMouseEvent *event)
@@ -399,7 +422,7 @@ bool CalendarGrid::event(QEvent *event)
             if (!entry.toolTip.isEmpty())
                 lines << entry.toolTip;
             if (!entry.eventId.isEmpty() && !entry.dimmed)
-                lines << tr("Double-click to load it into your workouts");
+                lines << tr("Double-click to start it");
         }
         QToolTip::showText(help->globalPos(), lines.join(QLatin1Char('\n')), this);
         return true;

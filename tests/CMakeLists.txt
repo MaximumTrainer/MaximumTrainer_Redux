@@ -311,7 +311,7 @@ mt_add_test(ui_navigation_tests QWT
     INCLUDES ${APP_INCLUDES})
 
 mt_add_test(ui_screens_tests QWT
-    SOURCES ${LOGGER} ${APP_MODEL} ${CRED_STUB} ${REPEAT_WIDGET}
+    SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB} ${REPEAT_WIDGET}
         "${SRC}/ui/components/faderlabel.cpp" "${SRC}/ui/components/shapefactory.cpp"
         "${SRC}/ui/components/sensorstatusstrip.cpp" "${SRC}/ui/components/calendargrid.cpp" "${SRC}/ui/plots/workoutprofile.cpp"
         "${SRC}/ui/plots/curvedatacadence.cpp" "${SRC}/ui/plots/curvedataheartrate.cpp"
@@ -320,8 +320,12 @@ mt_add_test(ui_screens_tests QWT
         "${SRC}/fitness/powerzones.cpp"
         "${SRC}/ui/workout_editor/myqwtpickermachine.cpp"
         "${SRC}/ui/workout_editor/myqwtplotpicker.cpp"
+        "${SRC}/ui/tab_intervals_icu.cpp" "${SRC}/ui/tab_intervals_icu.ui"
+        "${SRC}/persistence/db/intervalsicuservice.cpp" "${SRC}/persistence/file/importerworkoutzwo.cpp"
+        "${SRC}/persistence/file/fitactivityreader.cpp" "${SRC}/fitness/mmpcalculator.cpp" "${SRC}/fitness/powerbests.cpp"
         integration/tst_ui_screens.cpp
     QT Gui Widgets Network
+    LIBS mt_fit
     INCLUDES ${APP_INCLUDES})
 
 mt_add_test(workout_io_tests QWT
