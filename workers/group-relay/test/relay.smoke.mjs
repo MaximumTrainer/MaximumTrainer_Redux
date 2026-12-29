@@ -53,8 +53,16 @@ assert.deepEqual(roster.riders.map((r) => r.name), ["Host", "Julie"]);
 rider.send({ type: "workout", name: "x", xml: "<x/>" });
 assert.equal((await rider.next((m) => m.type === "error")).code, "host_only");
 
-host.send({ type: "workout", name: "Over-Unders", xml: "<workout/>" });
-assert.equal((await rider.next((m) => m.type === "workout")).name, "Over-Unders");
+host.send({ type: "workout", name: "Over-Unders", xml: "<workout/>", course: "longchamp", together: false });
+const shared = await rider.next((m) => m.type === "workout");
+assert.equal(shared.name, "Over-Unders");
+assert.equal(shared.course, "longchamp");
+assert.equal(shared.together, false);
+// An older app names no course; a made-up one is dropped.
+host.send({ type: "workout", name: "Over-Unders", xml: "<workout/>", course: "../etc" });
+const plain = await rider.next((m) => m.type === "workout");
+assert.equal(plain.course, null);
+assert.equal(plain.together, true);
 
 rider.send({ type: "ready", ready: true, sensors: { power: true } });
 const readyRoster = await host.next((m) => m.type === "roster" && m.riders.some((r) => r.ready));
@@ -69,10 +77,11 @@ const at = Date.now() + 2000;
 host.send({ type: "start", at });
 assert.equal((await rider.next((m) => m.type === "start")).at, at);
 
-host.send({ type: "tel", t: 1, p: 250, hr: 140 });
+host.send({ type: "tel", t: 1, p: 250, hr: 140, d: 1234.5 });
 const tel = await rider.next((m) => m.type === "tel");
 assert.equal(tel.id, hostWelcome.you);
 assert.equal(tel.p, 250);
+assert.equal(tel.d, 1234.5);
 assert.equal(host.messages.some((m) => m.type === "tel"), false, "sender must not get its own telemetry");
 
 // Chat: cleaned, echoed to everyone (sender included), and rate limited.
@@ -114,6 +123,18 @@ await overflow.closed;
 await host.close();
 const handover = await again.next((m) => m.type === "roster" && m.hostId === againWelcome.you);
 assert.equal(handover.riders.length, 19);
+
+// Only against a local relay started with a short IDLE_ROOM_MS.
+if (process.env.IDLE_ROOM_MS) {
+  const forgotten = new Client({ create: "1", name: "Forgetful" });
+  const { code: idleCode } = await forgotten.welcome;
+  const idle = await forgotten.next((m) => m.type === "error", Number(process.env.IDLE_ROOM_MS) * 3 + 2000);
+  assert.equal(idle.code, "room_idle");
+  await forgotten.closed;
+  const late = new Client({ code: idleCode, name: "Late" });
+  assert.equal((await late.next((m) => m.type === "error")).code, "room_not_found");
+  await late.closed;
+}
 
 const badVersion = new Client({ code, name: "Old", v: "0" });
 assert.equal((await badVersion.next((m) => m.type === "error")).code, "protocol_mismatch");

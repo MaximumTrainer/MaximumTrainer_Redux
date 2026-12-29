@@ -61,6 +61,18 @@
 #include "workout.h"
 #include "workoutdialog.h"
 #include "stravarelink.h"
+#include "groupcourseride.h"
+#include "groupridersmodel.h"
+#include "groupsession.h"
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QWebSocket>
+#include <QWebSocketServer>
+#include "hostgroupdialog.h"
+#include "joingroupdialog.h"
+#include <QAction>
 
 namespace {
 constexpr double kRiderKg = 72.0;
@@ -145,6 +157,274 @@ private slots:
         qApp->setProperty("SoundPlayer", QVariant::fromValue<SoundPlayer *>(new SoundPlayer(qApp)));
         qApp->setProperty("ManagerAchievement",
                           QVariant::fromValue<ManagerAchievement *>(new ManagerAchievement(qApp)));
+    }
+
+    static GroupProtocol::RosterEntry inRoom(const QString &riderId, const QString &name)
+    {
+        GroupProtocol::RosterEntry entry;
+        entry.riderId = riderId;
+        entry.name = name;
+        entry.isReady = true;
+        return entry;
+    }
+
+    static GroupProtocol::RiderTelemetry numbers(const QString &riderId, int watts, double distanceM)
+    {
+        GroupProtocol::RiderTelemetry telemetry;
+        telemetry.riderId = riderId;
+        telemetry.powerWatts = telemetry.targetPowerWatts = watts;
+        telemetry.distanceM = distanceM;
+        return telemetry;
+    }
+
+    // Friends of a room come and go on the road and on the card; the ride never minds.
+    void groupOnCourse_ridersComePauseAndLeave()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        const auto you = inRoom(QStringLiteral("r1"), QStringLiteral("Me"));
+        const auto friendly = inRoom(QStringLiteral("r2"), QStringLiteral("Julie"));
+        group->setRoster({you, friendly}, you.riderId);
+        QCOMPARE(view.groupCard().rows.size(), 2);
+        QCOMPARE(race.riders().size(), 2);
+
+        group->setRideStarted();
+        QVERIFY(!race.riders().at(1).away);   // before their first numbers
+        group->setTelemetry(numbers(friendly.riderId, 210, 40.0));
+        group->refresh();
+        QCOMPARE(view.groupCard().rows.at(1).name, QStringLiteral("Julie"));
+        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("210 / 210 W"));
+        QVERIFY(view.groupCard().rows.at(1).gap.isEmpty());   // together: no gap to show
+        QVERIFY(!race.riders().at(1).away);
+
+        GroupProtocol::RiderTelemetry paused = numbers(friendly.riderId, 0, 40.0);
+        paused.status = GroupProtocol::RiderStatus::Paused;
+        group->setTelemetry(paused);
+        group->refresh();
+        QVERIFY(race.riders().at(1).away);
+        group->setTelemetry(numbers(friendly.riderId, 210, 60.0));
+        group->refresh();
+        QVERIFY(!race.riders().at(1).away);
+
+        group->setRoster({you}, you.riderId);
+        group->refresh();
+        QCOMPARE(view.groupCard().rows.size(), 1);
+        QVERIFY(race.riders().at(1).away);
+        view.resize(1280, 720);
+        view.grab();   // nobody else left: nothing to trip over
+    }
+
+    // The "In the draft" line goes the moment you are past, not a second later.
+    void draftLine_goesAsYouPass()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        const int other = race.addRemoteRider(QStringLiteral("Other"), 75.0);
+        RaceView view(&race);
+        view.resize(800, 500);
+        auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(race.riders());
+        const auto showWithThemAhead = [&](double gapM) {
+            riders[0].distanceM = 500.0;
+            riders[other].distanceM = 500.0 + gapM;
+            riders[0].lateralM = riders[other].lateralM = 0.0;
+            riders[0].speedMps = riders[other].speedMps = 11.0;
+            race.step(0.001);
+            view.grab();
+        };
+        for (int frame = 0; frame < 25; ++frame)
+            showWithThemAhead(2.0);
+        QVERIFY(view.shownDraftSaving() > 0.2);
+        showWithThemAhead(-0.2);
+        QCOMPARE(view.shownDraftSaving(), 0.0);
+    }
+
+    // With friends the workout runs on for everyone; once they have left, pausing is back.
+    void groupOnCourse_noPauseWhileOthersRide()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        QWebSocketServer relay(QStringLiteral("relay"), QWebSocketServer::NonSecureMode);
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        QWebSocket *toApp = nullptr;
+        const auto say = [&toApp](const QJsonObject &message) {
+            toApp->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+        };
+        const auto roster = [&say](const QStringList &ids) {
+            QJsonArray riders;
+            for (const QString &id : ids)
+                riders.append(QJsonObject{{"id", id}, {"name", id}, {"host", id == ids.first()}, {"ready", true}});
+            say({{"type", "roster"}, {"hostId", ids.first()}, {"riders", riders}});
+        };
+        connect(&relay, &QWebSocketServer::newConnection, this, [&]() {
+            toApp = relay.nextPendingConnection();
+            const auto now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+            say({{"type", "welcome"}, {"code", "7KQ2"}, {"you", "r1"}, {"token", "t"}, {"host", true}, {"serverMs", now}, {"startAt", now - 1000}});
+            roster({QStringLiteral("r1"), QStringLiteral("r2")});
+        });
+        GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(relay.serverPort())));
+        session.hostRoom(QStringLiteral("Me"));
+        QTRY_COMPARE(session.roster().size(), 2);
+
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        Interval steady;
+        steady.setTime(QTime(0, 20, 0));
+        steady.setPowerStepType(Interval::FLAT);
+        steady.setTargetFTP_start(0.75);
+        steady.setTargetFTP_end(0.75);
+        steady.setRightPowerTarget(-1.0);
+        const std::unique_ptr<WorkoutDialog> ridden(new WorkoutDialog(Workout("steady.workout", Workout::USER_MADE, {steady, steady}, "Steady", "MaximumTrainer", "", "Base",
+                                                                      Workout::T_ENDURANCE), QList<Radio>(), nullptr));
+        WorkoutDialog *const dialog = ridden.get();
+        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{0, 2.0, 3.0});
+        dialog->setGroupSession(&session, true);
+        dialog->show();
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view);
+        const auto rodeOn = [&]() {
+            const double beforeM = view->race()->you().distanceM;
+            ride(dialog, kThreeWattsPerKg, 1500);
+            return view->race()->you().distanceM > beforeM + 0.2;
+        };
+        QVERIFY(rodeOn());
+        QTest::keyClick(dialog, Qt::Key_Space);
+        QCOMPARE(view->groupMessages().size(), 1);   // told why
+        QTest::keyClick(dialog, Qt::Key_Right);
+        QCOMPARE(view->groupMessages().size(), 2);
+        dialog->start_or_pause_workout();            // what a lost sensor or stopped pedals call
+        QVERIFY(rodeOn());
+
+        roster({QStringLiteral("r1")});
+        QTRY_COMPARE(session.roster().size(), 1);
+        QTest::keyClick(dialog, Qt::Key_Space);
+        QTest::qWait(300);
+        QVERIFY(!rodeOn());
+    }
+
+    // At your own pace the card says how far up the road each one is.
+    void groupOnCourse_ownPaceShowsTheGap()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, false);
+        group->setRoster({inRoom(QStringLiteral("r1"), QStringLiteral("Me")), inRoom(QStringLiteral("r2"), QStringLiteral("Julie"))},
+                         QStringLiteral("r1"));
+        group->setRideStarted();
+        group->setTelemetry(numbers(QStringLiteral("r2"), 210, race.you().distanceM + 400.0));
+        group->refresh();
+        QVERIFY2(view.groupCard().rows.at(1).gap.startsWith(QLatin1Char('+')), qPrintable(view.groupCard().rows.at(1).gap));
+        QVERIFY(view.groupCard().rows.at(0).gap.isEmpty());
+    }
+
+    // The message box is only there while you write.
+    void groupOnCourse_messageBoxOpensAndCloses()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.resize(1280, 720);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        auto *edit = view.findChild<QLineEdit *>(QStringLiteral("groupChatEdit"));
+        QVERIFY(edit);
+        QVERIFY(edit->isHidden());
+        group->openChat();
+        QVERIFY(!edit->isHidden());
+        QTest::keyClicks(edit, QStringLiteral("hi"));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QVERIFY(edit->isHidden());
+        group->openChat();
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(edit->isHidden());
+        group->showChat({QStringLiteral("r2"), QStringLiteral("Julie"), QStringLiteral("Hold on!")});
+        QCOMPARE(view.groupMessages().size(), 1);
+    }
+
+    // A message comes in lit up from the right, then settles down.
+    void groupOnCourse_aNewMessageStandsOut()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.resize(1280, 720);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        group->setRoster({inRoom(QStringLiteral("r1"), QStringLiteral("Me")), inRoom(QStringLiteral("r2"), QStringLiteral("Julie"))},
+                         QStringLiteral("r1"));
+        const auto litPixels = [&view]() {
+            const QImage shown = view.grab().toImage();
+            int lit = 0;
+            for (int y = 100; y < 420; ++y)
+                for (int x = shown.width() * 3 / 4; x < shown.width(); ++x) {
+                    const QColor colour = shown.pixelColor(x, y);
+                    lit += colour.red() > 180 && colour.green() > 80 && colour.green() < 150 && colour.blue() < 80;
+                }
+            return lit;
+        };
+        const int before = litPixels();
+        group->showChat({QStringLiteral("r2"), QStringLiteral("Julie"), QStringLiteral("Hold on!")});
+        QTest::qWait(700);   // in place, still lit
+        const int lit = litPixels();
+        QVERIFY2(lit > before + 3000, qPrintable(QStringLiteral("%1 then %2").arg(before).arg(lit)));
+        QTest::qWait(2700);
+        QVERIFY(litPixels() < before + 500);
+        QCOMPARE(view.groupMessages().size(), 1);
+    }
+
+    void coursesPage_offersARoomOnTheChosenCourse()
+    {
+        CoursesPage page;
+        QSignalSpy hosting(&page, &CoursesPage::hostRequested);
+        QSignalSpy joining(&page, &CoursesPage::joinRequested);
+        auto *host = page.findChild<QAction *>(QStringLiteral("coursesHostRoom"));
+        auto *join = page.findChild<QAction *>(QStringLiteral("coursesJoinRoom"));
+        QVERIFY(host && join);
+        host->trigger();
+        join->trigger();
+        QCOMPARE(hosting.size(), 1);
+        QCOMPARE(joining.size(), 1);
+        QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
+    }
+
+    void hostDialog_keepsTheGroupTogetherUnlessTold()
+    {
+        for (const bool together : {true, false}) {
+            HostGroupDialog dialog(QStringLiteral("Tempo"), QStringLiteral("Longchamp loop"), QStringLiteral("Me"));
+            QSignalSpy requested(&dialog, &HostGroupDialog::roomRequested);
+            auto *keep = dialog.findChild<QCheckBox *>();
+            QVERIFY(keep && keep->isChecked());
+            keep->setChecked(together);
+            dialog.accept();
+            if (requested.isEmpty())
+                for (auto *button : dialog.findChildren<QPushButton *>())
+                    if (button->isDefault())
+                        button->click();
+            QCOMPARE(requested.size(), 1);
+            QCOMPARE(requested.at(0).at(0).toString(), QStringLiteral("Me"));
+            QCOMPARE(requested.at(0).at(1).toBool(), together);
+        }
+    }
+
+    void joining_saysWhyARoomCannotBeRidden()
+    {
+        std::optional<RaceCourse> course;
+        const auto room = [](const char *courseId) {
+            return GroupProtocol::SharedWorkout{QStringLiteral("Tempo"), "<Workout/>", QString::fromLatin1(courseId), true};
+        };
+        QVERIFY(JoinGroupDialog::whyNot(room("longchamp"), false, &course).isEmpty());
+        QVERIFY(course);
+        QVERIFY(!JoinGroupDialog::whyNot(room(""), false, &course).isEmpty());
+        QVERIFY(!JoinGroupDialog::whyNot(room("not-a-course"), false, &course).isEmpty());
+        QVERIFY(!JoinGroupDialog::whyNot(room("longchamp"), true, &course).isEmpty());
+        QVERIFY(!JoinGroupDialog::whyNot(room("montreal-olympic-basin"), false, &course).isEmpty());
+        QVERIFY(JoinGroupDialog::whyNot(room("montreal-olympic-basin"), true, &course).isEmpty());
     }
 
     // Riders linked to Strava are asked once, at startup, to link again;

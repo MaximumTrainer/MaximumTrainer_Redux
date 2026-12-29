@@ -1,0 +1,66 @@
+#ifndef GROUPCOURSERIDE_H
+#define GROUPCOURSERIDE_H
+
+#include "groupprotocol.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+
+class GroupRidersModel;
+class GroupSession;
+class QLineEdit;
+class RaceSimulation;
+class RaceView;
+
+/// The other riders of a room on your course: puts them on the road, and
+/// everyone's numbers and messages on the course's group card. A child of the
+/// course view, so it goes with it.
+class GroupCourseRide : public QObject
+{
+    Q_OBJECT
+
+public:
+    /// \a session may be null, for previews.
+    GroupCourseRide(GroupSession *session, RaceSimulation *race, RaceView *view, bool keepTogether);
+
+    GroupRidersModel *ridersModel() const { return m_riders; }
+    void setRoster(const QList<GroupProtocol::RosterEntry> &roster, const QString &yourRiderId);
+    void setTelemetry(const GroupProtocol::RiderTelemetry &telemetry);
+    /// Your own numbers come from the workout, not the relay.
+    void setOwnTelemetry(const GroupProtocol::RiderTelemetry &telemetry);
+    void setRoomCodeForPreview(const QString &roomCode) { m_previewCode = roomCode; refresh(); }
+    void setRideStarted();
+    void showChat(const GroupProtocol::ChatMessage &message);
+    /// A line of the app's own, among the messages.
+    void showNote(const QString &note);
+    /// Opens the message box over the road (the T key); it goes once sent or left.
+    void openChat();
+    void copyRoomCode();
+    void refresh();
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    void closeChat();
+    void placeRiders();
+    QString statusLine() const;
+
+    QPointer<GroupSession> m_session;
+    RaceSimulation *m_race;
+    RaceView *m_view;
+    GroupRidersModel *m_riders;
+    bool m_keepTogether;
+    bool m_rideStarted = false;
+    QElapsedTimer m_sinceStart;
+    bool m_codeCopied = false;
+    QHash<QString, int> m_onRoad;   // rider id to index in the race
+    QString m_previewCode;
+    QLineEdit *m_chatEdit;
+    QTimer m_refreshTimer;
+};
+
+#endif // GROUPCOURSERIDE_H

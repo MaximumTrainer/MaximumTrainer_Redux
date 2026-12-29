@@ -52,8 +52,8 @@ target_sources(mt_core PRIVATE
     workout/workoututil.cpp workout/sensorsecondaccumulator.cpp workout/maptesttracker.cpp workout/targetalert.cpp
     # group workouts
     group/groupprotocol.cpp group/groupsession.cpp group/groupridecoordinator.cpp
-    group/groupsimtest.cpp group/groupworkoutcodec.cpp group/grouppanel.cpp
-    group/joingroupdialog.cpp group/groupridersmodel.cpp group/groupriderdelegate.cpp
+    group/groupsimtest.cpp group/groupworkoutcodec.cpp group/groupcourseride.cpp
+    group/joingroupdialog.cpp group/hostgroupdialog.cpp group/groupridersmodel.cpp
     # race
     race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/climbsplits.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/raceweather.cpp race/gpushapes.cpp race/graphicsquality.cpp race/graphicssettings.cpp race/ridersettings.cpp race/coursespage.cpp
     # ui

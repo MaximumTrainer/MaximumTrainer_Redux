@@ -243,10 +243,6 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     actionOpenFolder = contextMenu->addAction(QIcon(":/image/icon/folder"), tr("Open in folder"));
     contextMenu->addSeparator();
 #ifndef GC_WASM_BUILD
-    QAction *actionHostGroup = contextMenu->addAction(tr("Host Group Workout…"));
-    connect(actionHostGroup, &QAction::triggered, this, [this] {
-        emit hostGroupWorkout(tableModel->getWorkoutAtRow(indexSourceSelected));
-    });
     actionExportFit = contextMenu->addAction(tr("Export for Bike Computer (.fit)…"));
     connect(actionExportFit, &QAction::triggered, this, &Main_WorkoutPage::exportForBikeComputer);
 #endif

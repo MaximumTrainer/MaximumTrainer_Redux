@@ -16,6 +16,9 @@ const MIN_CHAT_INTERVAL_MS = 2000;
 const MAX_CHAT_PER_HOUR = 60;
 const EMPTY_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_ROOM_AGE_MS = 12 * 60 * 60 * 1000;
+// A room nobody rides or talks in is closed (showsActivity()), so a forgotten one cannot eat into
+// the free plan's daily messages.
+const IDLE_ROOM_MS = 30 * 60 * 1000;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
 const CODE_LENGTH = 4;
 const CREATE_ATTEMPTS = 8;
@@ -25,6 +28,18 @@ function cleanChatText(raw) {
   if (typeof raw !== "string") return "";
   const flat = raw.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   return Array.from(flat).slice(0, MAX_CHAT_LENGTH).join("");
+}
+
+// The bundled course's id, or null: rooms of older apps have none.
+function cleanCourseId(raw) {
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null;
+}
+
+// Someone is there: riding, talking or setting the room up. The app's clock
+// checks and a paused or finished rider's numbers come without anyone.
+function showsActivity(message) {
+  return message.type === "tel" ? message.st !== "paused" && message.st !== "done"
+                                : ["workout", "start", "chat"].includes(message.type);
 }
 
 function randomCode() {
@@ -188,12 +203,14 @@ export class GroupRoom {
     if (!this.meta.hostId) this.meta.hostId = riderId;
     await this.saveMeta();
     await this.saveRiders();
-    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.setAlarm(now + this.idleMs());
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ riderId, ready: false, sensors: {}, lastTelemetryAt: 0, chat });
+    server.serializeAttachment({ riderId, ready: false, sensors: {}, lastTelemetryAt: 0, chat,
+                                 lastActiveAt: now, messages: 0 });
+    this.reportUse({ rooms: create ? 1 : 0, riders: 1 });
 
     this.send(server, {
       type: "welcome",
@@ -210,6 +227,18 @@ export class GroupRoom {
     this.broadcastRoster();
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Shorter in the smoke test (wrangler dev --var IDLE_ROOM_MS:...).
+  idleMs() { return Number(this.env.IDLE_ROOM_MS) || IDLE_ROOM_MS; }
+
+  // Totals for the usage dashboard: how much of the free plan the rooms use.
+  // Never in the way of a ride: without the usage worker nothing is counted.
+  reportUse(totals) {
+    if (!this.env.USAGE) return;
+    this.ctx.waitUntil((async () => {
+      try { await this.env.USAGE.add(totals); } catch (_) { /* not counted */ }
+    })());
   }
 
   roster() {
@@ -261,6 +290,10 @@ export class GroupRoom {
     catch (_) { this.error(ws, "bad_json"); return; }
 
     const att = ws.deserializeAttachment();
+    if (!att?.riderId) return;
+    att.messages = (att.messages || 0) + 1;
+    if (showsActivity(message)) att.lastActiveAt = Date.now();
+    ws.serializeAttachment(att);
     const isHost = att.riderId === this.meta.hostId;
 
     switch (message.type) {
@@ -291,7 +324,12 @@ export class GroupRoom {
         if (typeof message.xml !== "string" || message.xml.length > MAX_WORKOUT_BYTES) {
           this.error(ws, "bad_workout"); return;
         }
-        this.workout = { name: String(message.name || "").slice(0, 200), xml: message.xml };
+        this.workout = {
+          name: String(message.name || "").slice(0, 200),
+          xml: message.xml,
+          course: cleanCourseId(message.course),
+          together: message.together !== false,
+        };
         await this.ctx.storage.put("workout", this.workout);
         this.broadcast({ type: "workout", ...this.workout });
         return;
@@ -361,6 +399,7 @@ export class GroupRoom {
     const att = ws.deserializeAttachment();
     if (!att?.riderId) return;
     ws.serializeAttachment({});
+    this.reportUse({ messages: att.messages || 0 });
 
     const stillConnected = this.socketsFor(att.riderId).length > 0;
     if (!stillConnected && leftOnPurpose) {
@@ -383,7 +422,18 @@ export class GroupRoom {
 
   async alarm() {
     await this.load();
-    if (this.connectedSockets().length === 0) await this.wipe();
+    const sockets = this.connectedSockets();
+    if (sockets.length === 0) { await this.wipe(); return; }
+    const lastActiveAt = Math.max(...sockets.map((ws) => ws.deserializeAttachment().lastActiveAt || 0));
+    const quietUntil = lastActiveAt + this.idleMs();
+    if (Date.now() < quietUntil) { await this.ctx.storage.setAlarm(quietUntil); return; }
+    for (const ws of sockets) {
+      this.error(ws, "room_idle");
+      this.reportUse({ messages: ws.deserializeAttachment().messages || 0 });
+      ws.serializeAttachment({});
+      ws.close(4005, "room_idle");
+    }
+    await this.wipe();
   }
 
   async wipe() {

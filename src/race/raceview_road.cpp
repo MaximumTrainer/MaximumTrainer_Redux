@@ -4728,7 +4728,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     QVector<Banner> banners;
     const double finishLine = course.totalDistanceM();
     const QColor kCountdown(0x2f, 0x6f, 0xd6);
-    banners.append({0.0, tr("START"), QColor(0x2e, 0x7d, 0x4f)});
+    if (m_startCountdownSec.value_or(0) > 0)
+        banners.append({0.0, QString::number(*m_startCountdownSec), QColor(0xe8, 0x7a, 0x1e)});
+    else
+        banners.append({0.0, m_startCountdownSec ? tr("GO!") : tr("START"), QColor(0x2e, 0x7d, 0x4f)});
     for (int lap = 1; course.isLoop() && lap < course.laps(); ++lap)
         banners.append({lap * lapLength,
                         // On the endless road (riding on, a workout) the number of laps means nothing.
@@ -5263,6 +5266,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     };
     for (int index = 0; index < riderCount; ++index) {
         const RaceSimulation::Rider &rider = riders.at(index);
+        if (rider.away)
+            continue;
         double onRoadM = onThisRoad(rider.distanceM);
         // A bot past the line of a point-to-point road turns and rides back
         // down it; once you ride on, the road is up and back, and

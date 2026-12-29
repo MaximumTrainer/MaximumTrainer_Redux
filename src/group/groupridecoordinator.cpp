@@ -114,9 +114,18 @@ void GroupRideCoordinator::sendTelemetry()
     if (telemetry.powerWatts && ride.ftpWatts > 0)
         telemetry.percentFtp = qRound(100.0 * *telemetry.powerWatts / ride.ftpWatts);
 
-    emit telemetrySent(telemetry);
-    if (m_session)
+    telemetry.distanceM = ride.distanceM;
+
+    emit telemetrySent(telemetry);   // your own row, every second
+    const bool changed = telemetry.status != m_lastSentStatus;
+    const int intervalMs = telemetry.status == GroupProtocol::RiderStatus::Paused
+        ? GroupProtocol::kPausedTelemetryIntervalMs : m_rideIntervalMs;
+    constexpr int kTimerSlackMs = 100;
+    if (m_session && (changed || m_lastSentMs == 0 || nowMs - m_lastSentMs >= intervalMs - kTimerSlackMs)) {
         m_session->sendTelemetry(telemetry);
+        m_lastSentMs = nowMs;
+        m_lastSentStatus = telemetry.status;
+    }
     if (ride.over)
         m_telemetryTimer.stop();
 }

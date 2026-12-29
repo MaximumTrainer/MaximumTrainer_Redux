@@ -2,7 +2,7 @@
 
 An open-source, high-performance indoor cycling training application built with the **Qt framework (C++20)**. MaximumTrainer delivers structured interval workouts with real-time power, cadence, heart rate, and speed feedback, and controls smart trainers automatically via FTMS ERG mode. Browse and sync workouts from [intervals.icu](https://www.intervals.icu), or import your own `.erg` / `.mrc` files. Ride **courses** on real roads, from Central Park to Alpe d'Huez, with computer riders to draft and your trainer following the slope. Ride the same workout with friends over the internet with **group workouts**. Train on an FTMS rowing machine or a Concept2 PM5 with **Rowing mode (Beta)** (see the User Guide's [Rowing section](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html#rowing-beta)). No account or subscription needed.
 
-> 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** - pairing sensors, finding & building workouts, training, group workouts, and more.
+> 📖 **Want to use the app?** See the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)** - pairing sensors, finding & building workouts, training, group rides, and more.
 
 ## Download
 
@@ -51,11 +51,11 @@ Prefer to compile it yourself? See [Building](#building) below.
 | **Sensor profiles** | Heart Rate (0x180D) · Cycling Speed & Cadence (0x1816) · Cycling Power (0x1818) · Moxy Muscle Oxygen (0xAAB0) |
 | **Workout formats** | `.erg`, `.mrc` import (converted to the native XML format) · Intervals.icu calendar sync · export as `.fit` |
 | **Workout source** | Integrated intervals.icu for online workout plans |
-| **Group workouts** | Small relay on Cloudflare Workers (`workers/group-relay/`) passes room messages over WebSockets; trainer control stays local |
+| **Group rides** | Small relay on Cloudflare Workers (`workers/group-relay/`) passes room messages over WebSockets; trainer control stays local |
 
 ## Using MaximumTrainer
 
-For everything about **using** the app - pairing sensors, finding / importing / creating workouts, ERG vs Slope, the workout player (video · web), group workouts, activity uploads, and troubleshooting - see the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)**.
+For everything about **using** the app - pairing sensors, finding / importing / creating workouts, ERG vs Slope, the workout player (video · web), group rides, activity uploads, and troubleshooting - see the **[User Guide](https://maximumtrainer.github.io/MaximumTrainer_Redux/user-guide.html)**.
 
 > **No hardware?** Turn on **Devices → Simulated Sensors**: the simulator emits realistic drifting
 > power / HR / cadence (plus a 2nd power meter for dual recording), shifts gear and freewheels now and then, and responds to ERG commands, so you can exercise the full workout flow - handy for
@@ -195,7 +195,7 @@ MaximumTrainer has a multi-tier test suite covering BLE parsing, service APIs, U
 | Logger tests | `tests/logger/` | Log level filtering, output format, file write enable/disable |
 | Workout export tests | `tests/workout_export/` | FIT workout steps (ramps, % FTP, cadence, intensity), file decodes as a FIT workout |
 | Course race tests | `tests/race/` | Bundled courses, lap wrapping, grades and next climb, speed from power/weight/grade, drafting, bots, standings; a 3 W/kg rider can stay with the 3 W/kg pace bots |
-| Group workout tests | `tests/group/` | Room-code parsing, message encode/decode, clock-offset estimate, rider-row states, group-ride start and telemetry; live relay test when `GROUP_RELAY_URL` is set |
+| Group ride tests | `tests/group/` | Room-code parsing, message encode/decode, clock-offset estimate, rider-row states, group-ride start and telemetry; live relay test when `GROUP_RELAY_URL` is set |
 | Workout logic tests | `tests/workout/` | Per-second sensor averaging per rider, MAP ramp-test failure rules and result formula |
 | Usage count tests | `tests/usage_stats/` | Once-a-day events, only the system and event names sent, failed sends kept, ride kinds, the worker knowing every event |
 | Achievement tests | `tests/achievements/` | Achievement list (unique keys, categories), history stats (totals, streaks, 7-day windows, time of day), unlock rules, live peak-effort tracker (sprints, FTP efforts, cadence) and local storage |
@@ -222,9 +222,9 @@ Every suite is a CMake target of the same name; `ctest --test-dir build -R btle`
 
 The BLE suite covers HR parsing, CSC, Power, FTMS, trainer simulations, SimulatorHub, battery, and interval summary. See the [CI run status](https://github.com/MaximumTrainer/MaximumTrainer_Redux/actions) for pass/fail counts on Linux, Windows, and macOS.
 
-### Group workout relay
+### Group ride relay
 
-The group-workout relay is a Cloudflare Worker with one Durable Object per room
+The group-ride relay is a Cloudflare Worker with one Durable Object per room
 (`workers/group-relay/`, deployed by `deploy-group-relay.yml`). To develop
 against a local copy and simulate riders:
 
@@ -236,7 +236,7 @@ LD_LIBRARY_PATH=/tmp/qwt6/lib ./build/release/MaximumTrainer --group-sim 20 30  
 ```
 
 `--group-sim 19 600 --join XXXX --relay <url>` adds 19 simulated riders to a
-room hosted in the app, to check the riders column with a full room.
+room hosted in the app, to check a full room.
 
 ### Usage counts
 

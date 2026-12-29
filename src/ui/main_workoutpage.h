@@ -43,7 +43,6 @@ signals :
     void editWorkout(Workout);
 
     void executeWorkout(Workout);
-    void hostGroupWorkout(const Workout &workout);
 
 
 

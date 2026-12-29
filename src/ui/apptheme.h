@@ -99,6 +99,8 @@ public:
                                                       : mode == Light ? Qt::ColorScheme::Light
                                                                       : Qt::ColorScheme::Unknown);
 #endif
+        // The scheme change reloads the desktop's fonts for labels and buttons.
+        app->setFont(app->font());
         const Mode resolved = resolveMode(mode);
         installEdgeStyle(app);
 

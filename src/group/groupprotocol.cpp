@@ -44,6 +44,8 @@ SharedWorkout workoutFromJson(const QJsonObject &object) {
     SharedWorkout workout;
     workout.name = object.value(QStringLiteral("name")).toString();
     workout.xml = object.value(QStringLiteral("xml")).toString().toUtf8();
+    workout.courseId = object.value(QStringLiteral("course")).toString();
+    workout.keepTogether = object.value(QStringLiteral("together")).toBool(true);
     return workout;
 }
 
@@ -96,7 +98,9 @@ QByteArray encodeReady(bool isReady, const SharedSensors &sensors) {
 QByteArray encodeWorkout(const SharedWorkout &workout) {
     return toFrame({{QStringLiteral("type"), QStringLiteral("workout")},
                     {QStringLiteral("name"), workout.name},
-                    {QStringLiteral("xml"), QString::fromUtf8(workout.xml)}});
+                    {QStringLiteral("xml"), QString::fromUtf8(workout.xml)},
+                    {QStringLiteral("course"), workout.courseId},
+                    {QStringLiteral("together"), workout.keepTogether}});
 }
 
 QByteArray encodeStart(qint64 startAtServerMs) {
@@ -114,6 +118,8 @@ QByteArray encodeTelemetry(const RiderTelemetry &telemetry) {
     if (telemetry.heartRateBpm) object.insert(QStringLiteral("hr"), *telemetry.heartRateBpm);
     if (telemetry.cadenceRpm) object.insert(QStringLiteral("cad"), *telemetry.cadenceRpm);
     if (telemetry.percentFtp) object.insert(QStringLiteral("pf"), *telemetry.percentFtp);
+    if (telemetry.sentServerMs) object.insert(QStringLiteral("at"), static_cast<double>(*telemetry.sentServerMs));
+    if (telemetry.distanceM) object.insert(QStringLiteral("d"), qRound(*telemetry.distanceM * 10.0) / 10.0);
     return toFrame(object);
 }
 
@@ -194,6 +200,10 @@ IncomingMessage decode(const QByteArray &frame) {
         telemetry.heartRateBpm = optionalInt(object, QStringLiteral("hr"));
         telemetry.cadenceRpm = optionalInt(object, QStringLiteral("cad"));
         telemetry.percentFtp = optionalInt(object, QStringLiteral("pf"));
+        if (const QJsonValue distance = object.value(QStringLiteral("d")); distance.isDouble())
+            telemetry.distanceM = distance.toDouble();
+        if (const QJsonValue sentAt = object.value(QStringLiteral("at")); sentAt.isDouble())
+            telemetry.sentServerMs = static_cast<qint64>(sentAt.toDouble());
         telemetry.intervalIndex = object.value(QStringLiteral("iv")).toInt();
         telemetry.status = statusFromWire(object.value(QStringLiteral("st")).toString());
     } else if (type == QLatin1String("pong")) {

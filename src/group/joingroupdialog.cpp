@@ -1,6 +1,7 @@
 #include "joingroupdialog.h"
 
 #include "groupworkoutcodec.h"
+#include "usage_stats.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -15,7 +16,7 @@ using namespace GroupProtocol;
 JoinGroupDialog::JoinGroupDialog(const QUrl &relayBaseUrl, const QString &defaultName, QWidget *parent)
     : QDialog(parent), m_relayBaseUrl(relayBaseUrl)
 {
-    setWindowTitle(tr("Join Group Workout"));
+    setWindowTitle(tr("Join friends"));
     setAttribute(Qt::WA_DeleteOnClose);
 
     auto *layout = new QVBoxLayout(this);
@@ -79,6 +80,9 @@ void JoinGroupDialog::join() {
         setBusy(true, tr("Joined. Waiting for the host's workout…"));
     });
     connect(m_session, &GroupSession::relayError, this, [this](const QString &errorCode) {
+        // A wrong code or a full room is no fault of the server's.
+        if (errorCode != QLatin1String("room_not_found") && errorCode != QLatin1String("room_full"))
+            UsageStats::note(UsageStats::Each::GroupFailed);
         showError(describeRelayError(errorCode));
     });
     connect(m_session, &GroupSession::workoutReceived, this, [this](const SharedWorkout &sharedWorkout) {
@@ -87,15 +91,33 @@ void JoinGroupDialog::join() {
             showError(tr("The host's workout could not be read."));
             return;
         }
+        std::optional<RaceCourse> course;
+        if (const QString why = whyNot(sharedWorkout, m_rowing, &course); !why.isEmpty()) {
+            showError(why);
+            return;
+        }
+        UsageStats::note(UsageStats::Each::GroupJoin);
         GroupSession *session = m_session;
         session->setParent(nullptr);
         session->disconnect(this);
         m_session = nullptr;
-        emit workoutReady(session, *workout);
+        emit workoutReady(session, *workout, *course, sharedWorkout.keepTogether);
         accept();
     });
 
     m_session->joinRoom(code, name);
+}
+
+QString JoinGroupDialog::whyNot(const SharedWorkout &shared, bool rowing, std::optional<RaceCourse> *course) {
+    if (shared.courseId.isEmpty())
+        return tr("The host has an older MaximumTrainer. You all need the latest version to ride together.");
+    *course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(shared.courseId));
+    if (!*course)
+        return tr("This room is on a course your version does not have. Please update MaximumTrainer.");
+    if ((*course)->onWater() != rowing)
+        return rowing ? tr("This room is for cycling. Turn Rowing mode off to join it.")
+                      : tr("This room is for rowing. Turn Rowing mode on to join it.");
+    return {};
 }
 
 void JoinGroupDialog::showError(const QString &message) {

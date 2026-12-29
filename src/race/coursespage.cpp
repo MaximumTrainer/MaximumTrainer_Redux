@@ -27,6 +27,7 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QButtonGroup>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -270,7 +271,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     title->setFont(titleFont);
     layout->addWidget(title);
 
-    m_intro = new QLabel(tr("Ride a real road against bots."), this);
+    m_intro = new QLabel(tr("Ride a real road against bots, or with friends."), this);
     layout->addWidget(m_intro);
 
     // A workout to ride on the course: the workout sets the trainer (ERG).
@@ -502,6 +503,28 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_start = makeStartButton(tr("Start course"), this);
     m_start->setObjectName(QStringLiteral("coursesStart"));
     m_start->setToolTip(tr("Start the selected course (or double-click it)"));
+#ifndef GC_WASM_BUILD
+    auto *friends = new QPushButton(this);
+    friends->setObjectName(QStringLiteral("coursesFriends"));
+    friends->setText(tr("Ride with friends"));
+    friends->setToolTip(tr("Ride the workout on this course with friends over the internet, each at your own targets"));
+    friends->setFocusPolicy(Qt::NoFocus);   // as the Start button beside it
+    friends->setMinimumHeight(m_start->minimumHeight());
+    auto *friendsMenu = new QMenu(friends);
+    QAction *host = friendsMenu->addAction(tr("Open a room…"));
+    host->setObjectName(QStringLiteral("coursesHostRoom"));
+    connect(host, &QAction::triggered, this, [this]() {
+        const QTreeWidgetItem *item = m_courseList->currentItem();
+        if (item && !item->isHidden())
+            emit hostRequested(m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt()));
+    });
+    QAction *join = friendsMenu->addAction(tr("Join with a code…"));
+    join->setObjectName(QStringLiteral("coursesJoinRoom"));
+    connect(join, &QAction::triggered, this, &CoursesPage::joinRequested);
+    friends->setMenu(friendsMenu);
+    bottomRow->addWidget(friends, 0, Qt::AlignBottom);
+    bottomRow->addSpacing(8);
+#endif
     bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
     layout->addLayout(bottomRow);
     connect(m_start, &QPushButton::clicked, this, [this]() {
@@ -573,7 +596,7 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
     const bool rowing = sport == RaceCourse::Sport::Rowing;
     const bool changed = sport != m_sport;
     m_sport = sport;
-    m_intro->setText(rowing ? tr("Row a real course against other boats.") : tr("Ride a real road against bots."));
+    m_intro->setText(rowing ? tr("Row a real course against other boats, or with friends.") : tr("Ride a real road against bots, or with friends."));
     m_workout->setItemText(0, rowing ? tr("None - row the course") : tr("None - ride the course"));
     if (changed) {
         const QSignalBlocker quiet(m_botCount);

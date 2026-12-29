@@ -363,7 +363,7 @@ mt_add_test(workout_dialog_tests
 
 mt_add_test(race_dialog_tests
     SOURCES workout_dialog/tst_workout_dialog_race.cpp
-    QT Gui Widgets
+    QT Gui Widgets WebSockets
     LIBS mt_core)
 
 mt_add_test(race_perf_tests

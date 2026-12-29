@@ -108,6 +108,8 @@ public:
     /// Your draft, as the ring under your wheels shows it.
     enum class DraftState { None, Drafting };
     DraftState draftState() const;
+    /// The saving the dashboard shows, eased while you sit on a wheel.
+    double shownDraftSaving() const { return m_dashSaving; }
     /// The standings order as last drawn.
     const QVector<int> &displayOrder() const { return m_displayOrder; }
 
@@ -170,6 +172,36 @@ public:
     /// A warning low over the road for \a seconds (a sensor's battery).
     void showNotice(const QString &notice, int seconds);
     const QString &notice() const { return m_notice; }
+    /// A group ride: everyone's power against their target, in place of the standings.
+    struct GroupCard {
+        struct Row {
+            QString name;
+            QString numbers;   ///< "212 / 220 W", or why there are none
+            QString gap;       ///< "+120 m" up the road, when each rides at their own pace
+            QColor colour;     ///< on or off their target
+            bool isYou = false;
+            bool dimmed = false;
+        };
+        bool shown = false;
+        QString code;          ///< the room's; a click copies it
+        QString status;
+        QVector<Row> rows;
+    };
+    void setGroupCard(const GroupCard &card) { m_groupCard = card; }
+    const GroupCard &groupCard() const { return m_groupCard; }
+    /// A message under the group card for a while; \a name empty: a note.
+    void addGroupMessage(const QString &name, const QString &text);
+    struct GroupMessage {
+        QString name;
+        QString text;
+        qint64 shownMs = 0;
+        qint64 untilMs = 0;
+    };
+    /// Seconds to a group's start, on the start banner; 0: GO!, none: START.
+    void setStartCountdown(std::optional<int> seconds) { m_startCountdownSec = seconds; }
+    std::optional<int> startCountdown() const { return m_startCountdownSec; }
+    const QVector<GroupMessage> &groupMessages() const { return m_groupMessages; }
+    QRectF groupCodeRect() const { return m_groupCodeRect; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
     QRectF workoutCardSkipRect() const { return m_workoutCardSkipRect; }
     QRectF workoutCardEasierRect() const { return m_workoutCardEasierRect; }
@@ -430,6 +462,7 @@ public:
     double gpuDrawMs() const;
 
 signals:
+    void groupCodeClicked();
     void gearUpClicked();
     void gearDownClicked();
     void wattsLockClicked();
@@ -692,6 +725,11 @@ private:
     IntervalSummary m_intervalSummary;
     qint64 m_intervalSummaryUntilMs = 0;
     mutable QRectF m_intervalSummaryRect;
+    GroupCard m_groupCard;
+    std::optional<int> m_startCountdownSec;
+    QVector<GroupMessage> m_groupMessages;
+    mutable QRectF m_groupCodeRect;
+    void paintGroupCard(QPainter &painter, const QRectF &mapArea) const;
     QString m_notice;
     qint64 m_noticeUntilMs = 0;
     bool m_workoutCardHidden = false;

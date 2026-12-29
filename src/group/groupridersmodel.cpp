@@ -98,15 +98,26 @@ std::optional<double> GroupRidersModel::ownElapsedSeconds() const {
 GroupRidersModel::RowState GroupRidersModel::stateOf(const RiderRow &row, qint64 nowLocalMs) const {
     if (!row.isReady) return RowState::Connecting;
     if (!row.telemetry) return RowState::Waiting;
-    if (!row.isYou && nowLocalMs - row.lastTelemetryLocalMs > kStaleAfterMs) return RowState::Stale;
     const RiderTelemetry &telemetry = *row.telemetry;
-    if (telemetry.status == RiderStatus::Done) return RowState::Finished;
+    if (telemetry.status == RiderStatus::Done) return RowState::Finished;   // the last thing they send
+    const qint64 staleAfterMs = telemetry.status == RiderStatus::Paused ? kPausedStaleAfterMs : kStaleAfterMs;
+    if (!row.isYou && nowLocalMs - row.lastTelemetryLocalMs > staleAfterMs) return RowState::Stale;
     if (telemetry.status == RiderStatus::Paused) return RowState::Paused;
     if (!telemetry.powerWatts || !telemetry.targetPowerWatts || *telemetry.targetPowerWatts <= 0)
         return RowState::OnTarget;
     const int deviationPercent = qRound(100.0 * (*telemetry.powerWatts - *telemetry.targetPowerWatts)
                                         / *telemetry.targetPowerWatts);
     return qAbs(deviationPercent) <= kOnTargetTolerancePercent ? RowState::OnTarget : RowState::OffTarget;
+}
+
+QString GroupRidersModel::powerText(const RiderRow &row, qint64 nowLocalMs) const {
+    const RowState state = stateOf(row, nowLocalMs);
+    if (!row.telemetry || (state != RowState::OnTarget && state != RowState::OffTarget)) return QString();
+    const RiderTelemetry &telemetry = *row.telemetry;
+    const QString power = telemetry.powerWatts ? QString::number(*telemetry.powerWatts) : QStringLiteral("-");
+    return telemetry.targetPowerWatts && *telemetry.targetPowerWatts > 0
+        ? tr("%1 / %2 W").arg(power).arg(*telemetry.targetPowerWatts)
+        : tr("%1 W").arg(power);
 }
 
 QString GroupRidersModel::detailLine(const RiderRow &row, qint64 nowLocalMs) const {

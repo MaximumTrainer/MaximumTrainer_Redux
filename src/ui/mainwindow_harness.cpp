@@ -1,7 +1,6 @@
 // MainWindow's demo and test tooling: the --screenshots tour, the
 // --sensor-check BLE validation run and the demo workout view. Kept out
 // of mainwindow.cpp so product code and tooling don't interleave.
-#include "groupsimtest.h"
 #include <QPainter>
 #include "mainwindow.h"
 #include "clock.h"
@@ -19,6 +18,7 @@
 #include <QFileDialog>
 #include <QElapsedTimer>
 #include <QScreen>
+#include <QPointer>
 #include <QTimer>
 #include <QDir>
 #include <cmath>
@@ -57,6 +57,9 @@
 #include "xmlutil.h"
 #include "managerachievement.h"
 #include "racesimulation.h"
+#include "groupconfig.h"
+#include "groupsession.h"
+#include "groupworkoutcodec.h"
 #include "simulator_hub.h"
 #include <QKeyEvent>
 #include "networkmonitor.h"
@@ -92,7 +95,6 @@
 #include "groupconfig.h"
 #include "groupsession.h"
 #include "groupworkoutcodec.h"
-#include "joingroupdialog.h"
 
 namespace {
 
@@ -569,18 +571,6 @@ void MainWindow::screenshotNextStep()
             const QImage ride = m_ssWorkoutDlg->grab().toImage();
             ride.save(m_ssOutputDir + QLatin1String("/screenshot_workout_running.png"), "PNG");
             qInfo() << "Screenshot: workout_running";
-            // The same ride with a group's riders column beside it, as a group ride shows.
-            const QImage riders = GroupSimTest::panelPreviewImage(7, ride.height() / static_cast<int>(ride.devicePixelRatio()));
-            QImage group(ride.width() + riders.width(), ride.height(), QImage::Format_ARGB32_Premultiplied);
-            group.fill(palette().color(QPalette::Window));
-            QPainter composer(&group);
-            composer.drawImage(0, 0, ride);
-            composer.drawImage(ride.width(), 0, riders);
-            composer.end();
-            group.save(m_ssOutputDir + QLatin1String("/screenshot_group_workout.png"), "PNG");
-            group.copy(group.width() - 770, 0, 770, group.height())
-                .save(m_ssOutputDir + QLatin1String("/screenshot_group_ride_column.png"), "PNG");
-            qInfo() << "Screenshot: group_workout";
         }
         break;
 
@@ -872,6 +862,28 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
         return;
     }
+    // MT_COURSE_CHECK_ROOM=n: the demo workout in a room opened on MT_GROUP_RELAY_URL
+    // (its code is logged), started once n riders are in it (--group-sim --join
+    // brings some). MT_COURSE_CHECK_APART=1: each at their own distance.
+    if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
+        // MT_COURSE_CHECK_FREE=1: one interval without a target instead, everyone on their own watts.
+        Interval free;
+        free.setTime(QTime(0, 20, 0));
+        free.setPowerStepType(Interval::NONE);
+        free.setRightPowerTarget(-1.0);
+        const Workout freeInterval("free.workout", Workout::USER_MADE, {free}, "Free interval", "MaximumTrainer", "", "Race", Workout::T_OTHERS);
+        openGroupRoom(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
+    } else
+    // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
+    if (const QString code = qEnvironmentVariable("MT_COURSE_CHECK_JOIN"); !code.isEmpty()) {
+        auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
+        connect(session, &GroupSession::workoutReceived, this, [this, session, course = *course](const GroupProtocol::SharedWorkout &shared) {
+            session->disconnect(this);
+            if (const std::optional<Workout> workout = GroupWorkoutCodec::decode(shared))
+                startGroupWorkout(*workout, course, session, shared.keepTogether);
+        }, Qt::QueuedConnection);
+        session->joinRoom(code, QStringLiteral("Friend"));
+    } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_WORKOUT")) {
         m_pendingRaceCourse = *course;
@@ -910,7 +922,38 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             ride->resize(size.at(0).toInt(), size.at(1).toInt());
         }
         qInfo() << "CourseCheck: ride open, course view on the" << (view->drawsOnGpu() ? "GPU" : "CPU");
-        QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        if (const int riders = qEnvironmentVariableIntValue("MT_COURSE_CHECK_ROOM"); riders > 0) {
+            auto *everyoneIn = new QTimer(ride);
+            connect(everyoneIn, &QTimer::timeout, ride, [ride, view, everyoneIn, riders]() {
+                if (view->groupCard().rows.size() < riders)
+                    return;
+                everyoneIn->stop();
+                QMetaObject::invokeMethod(ride, "startClicked");
+            });
+            everyoneIn->start(500);
+        } else if (!qEnvironmentVariableIsSet("MT_COURSE_CHECK_JOIN")) {
+            QMetaObject::invokeMethod(ride, "start_or_pause_workout");
+        }
+        // MT_COURSE_CHECK_PLACES=1: where everyone is on this copy's road, four times a second,
+        // to lay beside another copy's.
+        if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_PLACES")) {
+            auto *places = new QTimer(ride);
+            connect(places, &QTimer::timeout, ride, [ride]() {
+                if (!ride->race())
+                    return;
+                QStringList line;
+                for (const RaceSimulation::Rider &rider : ride->race()->riders())
+                    line << QStringLiteral("%1=%2/%3").arg(rider.name).arg(rider.distanceM, 0, 'f', 2).arg(rider.away ? 1 : 0);
+                const RaceSimulation::Rider &you = ride->race()->you();
+                line << QStringLiteral("watts %1 km/h %2 saving %3%").arg(you.powerW, 0, 'f', 0).arg(you.speedMps * 3.6, 0, 'f', 1).arg(you.powerSaving * 100.0, 0, 'f', 0);
+                qInfo().noquote() << "Places" << QDateTime::currentMSecsSinceEpoch() << line.join(QLatin1Char(' '));
+            });
+            places->start(250);
+        }
+        // MT_COURSE_CHECK_PAUSE=from,to: paused between those seconds of the check.
+        if (const QStringList pause = qEnvironmentVariable("MT_COURSE_CHECK_PAUSE").split(QLatin1Char(',')); pause.size() == 2)
+            for (const QString &atSec : pause)
+                QTimer::singleShot(atSec.toInt() * 1000, ride, [ride]() { QMetaObject::invokeMethod(ride, "start_or_pause_workout"); });
         // MT_FAST_FORWARD=1 with MT_COURSE_CHECK_WARP=n: ']' n times, to reach a spot sooner.
         const int warps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WARP");
         for (int press = 0; press < warps; ++press) {
@@ -956,10 +999,13 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             // Frames drawn on screen since the last shot, before the grab draws one more.
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 GPU frames on screen so far").arg(view->gpuFrames());
             // What the window really shows (not drawn again for the grab).
-            if (QScreen *screen = ride->screen())
+            // Pictures hold the ride up for half a second: none while places are measured.
+            const bool pictures = !qEnvironmentVariableIsSet("MT_COURSE_CHECK_PLACES");
+            if (QScreen *screen = pictures ? ride->screen() : nullptr)
                 screen->grabWindow(ride->winId())
                     .save(QStringLiteral("%1/screen-%2.png").arg(outDir).arg(*shots + 1, 2, 10, QLatin1Char('0')));
-            ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
+            if (pictures)
+                ride->grab().save(QStringLiteral("%1/ride-%2.png").arg(outDir).arg(*shots, 2, 10, QLatin1Char('0')));
             qInfo().noquote() << QStringLiteral("CourseCheck: %1 s, paint %2 ms, GPU record %3 ms, %4x%5")
                                      .arg(*shots * 5).arg(view->recentPaintMs(), 0, 'f', 1).arg(view->gpuRecordMs(), 0, 'f', 2)
                                      .arg(view->width()).arg(view->height());
@@ -969,10 +1015,11 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             delete shots;
             // Leave without saving: the "not completed" question gets No.
             QMetaObject::invokeMethod(ride, "reject");
-            QTimer::singleShot(500, this, [ride]() {
-                for (auto *box : ride->findChildren<QMessageBox *>())
-                    if (QAbstractButton *no = box->button(QMessageBox::No))
-                        no->click();
+            QTimer::singleShot(500, this, [ride = QPointer<WorkoutDialog>(ride)]() {
+                if (ride)
+                    for (auto *box : ride->findChildren<QMessageBox *>())
+                        if (QAbstractButton *no = box->button(QMessageBox::No))
+                            no->click();
                 QTimer::singleShot(1500, qApp, []() { qApp->exit(0); });
             });
         });

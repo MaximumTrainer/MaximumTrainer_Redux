@@ -70,6 +70,7 @@ private:
     double m_speed   =  28.0;
     double m_power   = 200.0;
     double m_powerTarget = -1.0;   ///< last ERG load; < 0 = none, drift in the default band
+    int    m_ticks = 0;
     double m_smo2    =  65.0;   // SmO2 % – typical mid-exercise value
     double m_thb     =  13.0;   // tHb g/dL – typical value
     double m_rowerMeters  = 0.0;   ///< the simulated monitor's totals

@@ -13,6 +13,7 @@ constexpr int kClockProbesOnJoin = 5;
 constexpr int kClockProbeSpacingMs = 200;
 constexpr int kClockResyncIntervalMs = 60 * 1000;
 constexpr int kMaxReconnectDelayMs = 15 * 1000;
+constexpr qint64 kSilentTooLongMs = 12000;
 constexpr qint64 kStartResyncThresholdMs = 10;
 constexpr qint64 kReadyResendMinIntervalMs = 2000;
 
@@ -21,7 +22,8 @@ qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 bool isFatalJoinError(const QString &errorCode) {
     return errorCode == QLatin1String("room_not_found")
         || errorCode == QLatin1String("room_full")
-        || errorCode == QLatin1String("protocol_mismatch");
+        || errorCode == QLatin1String("protocol_mismatch")
+        || errorCode == QLatin1String("room_idle");
 }
 
 } // namespace
@@ -36,6 +38,12 @@ GroupSession::GroupSession(const QUrl &relayBaseUrl, QObject *parent)
     m_reconnectTimer.setSingleShot(true);
     connect(&m_reconnectTimer, &QTimer::timeout, this, &GroupSession::onReconnectTimer);
     connect(&m_clockProbeTimer, &QTimer::timeout, this, &GroupSession::onClockProbeTimer);
+#ifndef Q_OS_WASM   // a browser sends no pings
+    connect(&m_socket, &QWebSocket::pong, this, [this] { m_lastHeardMs = nowMs(); });
+    connect(&m_aliveTimer, &QTimer::timeout, this, &GroupSession::checkAlive);
+    constexpr int kAliveCheckMs = 4000;
+    m_aliveTimer.start(kAliveCheckMs);
+#endif
 }
 
 GroupSession::~GroupSession() {
@@ -91,7 +99,9 @@ void GroupSession::startIn(int delayMs) {
 
 void GroupSession::sendTelemetry(const RiderTelemetry &telemetry) {
     if (m_state != State::Connected) return;
-    send(encodeTelemetry(telemetry));
+    RiderTelemetry stamped = telemetry;
+    if (hasClockOffset()) stamped.sentServerMs = localToServerMs(nowMs());
+    send(encodeTelemetry(stamped));
 }
 
 void GroupSession::sendChat(const QString &text) {
@@ -103,6 +113,7 @@ void GroupSession::openSocket(const QUrl &url) {
     m_leaving = false;
     setState(m_everJoined ? State::Reconnecting : State::Connecting);
     m_socket.abort();
+    m_lastHeardMs = nowMs();
     m_socket.open(url);
 }
 
@@ -144,11 +155,26 @@ void GroupSession::onDisconnected() {
     m_reconnectTimer.start(delayMs);
 }
 
+// A connection that dies without a word (Wi-Fi gone, computer asleep) stays open for minutes
+// otherwise. The relay answers these pings on its own: they cost none of its daily messages.
+void GroupSession::checkAlive() {
+    if (m_leaving || m_socket.state() == QAbstractSocket::UnconnectedState) return;
+    if (nowMs() - m_lastHeardMs <= kSilentTooLongMs) {
+        if (m_socket.state() == QAbstractSocket::ConnectedState) m_socket.ping();
+        return;
+    }
+    qCWarning(lcGroup) << "nothing heard from the relay, connecting again";
+    m_socket.abort();
+    // Still being opened, a socket goes without saying so.
+    if (m_state != State::Closed && !m_reconnectTimer.isActive()) onDisconnected();
+}
+
 void GroupSession::onReconnectTimer() {
     openSocket(joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken));
 }
 
 void GroupSession::onTextMessage(const QString &frame) {
+    m_lastHeardMs = nowMs();
     const IncomingMessage message = decode(frame.toUtf8());
     switch (message.type) {
     case MessageType::Welcome:
@@ -220,6 +246,11 @@ void GroupSession::handleWelcome(const Welcome &welcome) {
 }
 
 void GroupSession::onClockProbeTimer() {
+    // The clocks only have to agree on the start.
+    if (m_announcedStartServerMs && serverToLocalMs(*m_announcedStartServerMs) < nowMs()) {
+        m_clockProbeTimer.stop();
+        return;
+    }
     if (m_clockProbesRemaining > 0) {
         sendNextClockProbe();
         if (m_clockProbesRemaining == 0) m_clockProbeTimer.start(kClockResyncIntervalMs);

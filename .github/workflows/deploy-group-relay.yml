@@ -23,6 +23,14 @@ jobs:
         with:
           node-version: '24'
 
+      # The relay is bound to the usage worker, which must be there first.
+      - name: Deploy the usage worker it reports to
+        working-directory: workers/usage-stats
+        run: npx wrangler@4 deploy --config wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Deploy worker
         id: deploy
         working-directory: workers/group-relay

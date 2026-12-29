@@ -36,6 +36,8 @@ private slots:
     void coordinatorFutureStartCountsDownThenRides();
     void coordinatorOmitsMissingSensorsAndStopsWhenDone();
     void coordinatorIgnoresStartAfterRideBegan();
+    void courseAndKeepTogetherAreShared();
+    void aPausedRiderIsNotLost();
     void liveTwoRidersShareStartAndTelemetry();
     void liveHostReadyAfterDelaySurvivesJoins();
 
@@ -104,6 +106,8 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     sent.powerWatts = 281;
     sent.targetPowerWatts = 290;
     sent.percentFtp = 105;
+    sent.distanceM = 15321.44;
+    sent.sentServerMs = 1798544263824;
     sent.intervalIndex = 6;
     sent.status = RiderStatus::Paused;
 
@@ -112,7 +116,7 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(object.value("type").toString(), QStringLiteral("tel"));
     QVERIFY(!object.contains("hr"));
     QVERIFY(!object.contains("cad"));
-    QVERIFY(frame.size() < 120);
+    QVERIFY(frame.size() < 140);
 
     QJsonObject relayed = object;
     relayed.insert("id", "r3");
@@ -124,6 +128,8 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(message.telemetry.targetPowerWatts, std::optional<int>(290));
     QCOMPARE(message.telemetry.percentFtp, std::optional<int>(105));
     QVERIFY(!message.telemetry.heartRateBpm.has_value());
+    QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.4));
+    QCOMPARE(message.telemetry.sentServerMs, std::optional<qint64>(1798544263824));
     QCOMPARE(message.telemetry.intervalIndex, 6);
     QCOMPARE(message.telemetry.status, RiderStatus::Paused);
 }
@@ -439,6 +445,39 @@ void TstGroup::coordinatorIgnoresStartAfterRideBegan()
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 1);
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 1);
     QCOMPARE(started.count(), 1);
+}
+
+void TstGroup::courseAndKeepTogetherAreShared()
+{
+    const IncomingMessage shared = decode(encodeWorkout({QStringLiteral("Tempo"), "<Workout/>", QStringLiteral("longchamp"), false}));
+    QCOMPARE(shared.workout.courseId, QStringLiteral("longchamp"));
+    QVERIFY(!shared.workout.keepTogether);
+    // From an app before courses: no course, and nothing assumed about it.
+    const IncomingMessage old = decode(R"({"type":"workout","name":"Tempo","xml":"<Workout/>","course":null})");
+    QVERIFY(old.workout.courseId.isEmpty());
+    QVERIFY(old.workout.keepTogether);
+}
+
+void TstGroup::aPausedRiderIsNotLost()
+{
+    GroupRidersModel model;
+    RosterEntry entry;
+    entry.riderId = QStringLiteral("r2");
+    entry.isReady = true;
+    model.setRoster({entry}, QStringLiteral("r1"));
+    RiderTelemetry telemetry;
+    telemetry.riderId = entry.riderId;
+    telemetry.powerWatts = 212;
+    telemetry.targetPowerWatts = 220;
+    model.updateTelemetry(telemetry, 1000);
+    QCOMPARE(model.powerText(model.rowAt(0), 1000), QStringLiteral("212 / 220 W"));
+    // They send only every kPausedTelemetryIntervalMs then.
+    const qint64 laterMs = 1000 + kPausedTelemetryIntervalMs + 2000;
+    QCOMPARE(model.stateOf(model.rowAt(0), laterMs), GroupRidersModel::RowState::Stale);
+    telemetry.status = RiderStatus::Paused;
+    model.updateTelemetry(telemetry, 1000);
+    QCOMPARE(model.stateOf(model.rowAt(0), laterMs), GroupRidersModel::RowState::Paused);
+    QVERIFY(model.powerText(model.rowAt(0), laterMs).isEmpty());
 }
 
 QTEST_MAIN(TstGroup)

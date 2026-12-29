@@ -6,7 +6,7 @@
 # workout and dumps PNGs, then quits. This script runs that mode in dark theme
 # (what the docs use) and copies the freshly captured images over the ones the
 # docs already reference. Files the docs use but the capture mode does not
-# produce (e.g. the group workout images) are left untouched.
+# produce are left untouched.
 #
 # The capture runs on a throwaway profile (its own HOME and XDG dirs, dark
 # theme only), so the images show defaults and never your weight, trainer or
@@ -91,6 +91,17 @@ if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
     "${RUN[@]}" --race-video "$SHOTS/workout" mont-ventoux 18000
   cp "$SHOTS/workout/frame-00020.png" "$DEST/screenshot_course_workout.png"
   echo "  updated screenshot_course_workout.png"
+  updated=$((updated + 1))
+fi
+
+# A workout with five friends on the Central Park loop, rendered frame by frame.
+if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
+  MT_GRAPHICS=high MT_RACE_HOUR=10 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
+    MT_PREVIEW_GROUP=5 MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=31 MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
+    "${RUN[@]}" --race-video "$SHOTS/group" central-park 7000
+  cp "$SHOTS/group/frame-00030.png" "$DEST/screenshot_group_workout.png"
+  echo "  updated screenshot_group_workout.png"
   updated=$((updated + 1))
 fi
 

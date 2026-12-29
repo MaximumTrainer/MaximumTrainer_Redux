@@ -1,0 +1,258 @@
+#include "groupcourseride.h"
+
+#include "groupridersmodel.h"
+#include "groupsession.h"
+#include "racesimulation.h"
+#include "raceview.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QKeyEvent>
+#include <QLineEdit>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace GroupProtocol;
+using RowState = GroupRidersModel::RowState;
+
+namespace {
+
+constexpr int kRefreshMs = 500;
+// Another rider's weight is theirs to keep: it only smooths them between two reports.
+constexpr double kAssumedRiderKg = 75.0;
+
+qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+
+QColor stateColour(RowState state)
+{
+    switch (state) {
+    case RowState::OnTarget:  return {0x5f, 0xd0, 0x8a};
+    case RowState::OffTarget: return {0xff, 0xd1, 0x66};
+    case RowState::Finished:  return {0x6c, 0xa8, 0xff};
+    default:                  return {0x9a, 0x9a, 0xa6};
+    }
+}
+
+} // namespace
+
+GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, RaceView *view, bool keepTogether)
+    : QObject(view), m_session(session), m_race(race), m_view(view), m_riders(new GroupRidersModel(this)),
+      m_keepTogether(keepTogether), m_chatEdit(new QLineEdit(view))
+{
+    m_race->setKeepTogether(keepTogether);
+
+    m_chatEdit->setObjectName(QStringLiteral("groupChatEdit"));
+    m_chatEdit->setPlaceholderText(tr("Message the group, Enter to send"));
+    m_chatEdit->setMaxLength(kMaxChatLength);
+    m_chatEdit->installEventFilter(this);
+    m_chatEdit->hide();
+
+    connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
+    m_refreshTimer.setInterval(kRefreshMs);
+    connect(&m_refreshTimer, &QTimer::timeout, this, &GroupCourseRide::refresh);
+    m_refreshTimer.start();
+
+    if (m_session) {
+        connect(m_session, &GroupSession::rosterChanged, this, [this](const QList<RosterEntry> &roster) {
+            setRoster(roster, m_session->riderId());
+        });
+        connect(m_session, &GroupSession::telemetryReceived, this, &GroupCourseRide::setTelemetry);
+        connect(m_session, &GroupSession::stateChanged, this, &GroupCourseRide::refresh);
+        connect(m_session, &GroupSession::chatReceived, this, &GroupCourseRide::showChat);
+        connect(m_session, &GroupSession::relayError, this, [this](const QString &code) {
+            if (code == QLatin1String("chat_too_fast"))
+                showNote(tr("One message every 2 seconds."));
+            else if (code == QLatin1String("chat_hourly_limit"))
+                showNote(tr("Message limit reached (60 an hour)."));
+        });
+        setRoster(m_session->roster(), m_session->riderId());
+    }
+    refresh();
+}
+
+void GroupCourseRide::setRoster(const QList<RosterEntry> &roster, const QString &yourRiderId)
+{
+    m_riders->setRoster(roster, yourRiderId);
+    for (const RosterEntry &entry : roster)
+        if (entry.riderId != yourRiderId && !m_onRoad.contains(entry.riderId))
+            m_onRoad.insert(entry.riderId, m_race->addRemoteRider(entry.name, kAssumedRiderKg));
+    refresh();
+}
+
+void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
+{
+    m_riders->updateTelemetry(telemetry, nowMs());
+    const auto index = m_onRoad.constFind(telemetry.riderId);
+    if (index == m_onRoad.cend())
+        return;
+    // Until a rider without a distance (an older app) says otherwise, they are where they are drawn.
+    const double drawnAtM = m_race->riders().at(*index).distanceM;
+    // How old their place is. Guessed from your own connection it would be wrong both ways between
+    // a fast and a slow one, and each of the two would sit in the other's draft.
+    constexpr qint64 kOldestMs = 5000;
+    const qint64 ageMs = m_session && telemetry.sentServerMs
+        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
+    const bool riding = telemetry.status == RiderStatus::Riding;
+    m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
+                           riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0);
+    placeRiders();
+}
+
+void GroupCourseRide::setOwnTelemetry(const RiderTelemetry &telemetry)
+{
+    m_riders->updateOwnTelemetry(telemetry, nowMs());
+}
+
+void GroupCourseRide::setRideStarted()
+{
+    m_rideStarted = true;
+    m_sinceStart.start();
+    refresh();
+}
+
+void GroupCourseRide::placeRiders()
+{
+    QHash<QString, bool> onRoad;
+    for (int row = 0; row < m_riders->rowCount(); ++row) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        bool shown = false;
+        switch (m_riders->stateOf(rider, nowMs())) {
+        case RowState::OnTarget:
+        case RowState::OffTarget:
+            shown = m_keepTogether || (rider.telemetry && rider.telemetry->distanceM);
+            break;
+        case RowState::Stale:   // a short gap in their connection: still beside you
+            shown = m_keepTogether && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
+            break;
+        case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
+            shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
+            break;
+        case RowState::Connecting:
+        case RowState::Finished:
+        case RowState::Paused:   // only alone in the room: out of the group until they go on
+            break;
+        }
+        onRoad.insert(rider.riderId, shown);
+    }
+    for (auto rider = m_onRoad.cbegin(); rider != m_onRoad.cend(); ++rider)
+        m_race->setRemoteAway(rider.value(), !onRoad.value(rider.key(), false));   // left the room: gone
+}
+
+QString GroupCourseRide::statusLine() const
+{
+    if (m_codeCopied)
+        return tr("Code copied");
+    if (m_session) {
+        switch (m_session->state()) {
+        case GroupSession::State::Reconnecting: return tr("Connection lost, reconnecting…");
+        case GroupSession::State::Closed:       return tr("Disconnected. Your ride goes on.");
+        default: break;
+        }
+    }
+    if (!m_rideStarted)
+        return tr("Click the code to copy it");
+    return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
+}
+
+void GroupCourseRide::refresh()
+{
+    placeRiders();
+    const qint64 now = nowMs();
+    RaceView::GroupCard card = m_view->groupCard();
+    card.shown = true;
+    card.code = m_session ? m_session->roomCode() : m_previewCode;
+    card.status = statusLine();
+    card.rows.clear();
+    for (int row = 0; row < m_riders->rowCount(); ++row) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        const RowState state = m_riders->stateOf(rider, now);
+        RaceView::GroupCard::Row shown;
+        shown.name = rider.isYou ? tr("You") : rider.name;
+        shown.numbers = m_riders->powerText(rider, now);
+        if (shown.numbers.isEmpty())
+            shown.numbers = state == RowState::Waiting ? tr("ready")
+                : state == RowState::Paused            ? tr("paused")
+                                                       : m_riders->detailLine(rider, now);
+        const auto index = m_onRoad.constFind(rider.riderId);
+        if (!m_keepTogether && m_rideStarted && index != m_onRoad.cend() && !m_race->riders().at(*index).away) {
+            const double aheadM = m_race->riders().at(*index).distanceM - m_race->you().distanceM;
+            const QString sign = aheadM >= 0.0 ? QStringLiteral("+") : QStringLiteral("\u2212");
+            shown.gap = std::abs(aheadM) < 1000.0 ? tr("%1%2 m").arg(sign).arg(qRound(std::abs(aheadM)))
+                                                  : tr("%1%2 km").arg(sign).arg(std::abs(aheadM) / 1000.0, 0, 'f', 1);
+        }
+        shown.colour = stateColour(state);
+        shown.isYou = rider.isYou;
+        shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
+        card.rows.append(shown);
+    }
+    m_view->setGroupCard(card);
+}
+
+void GroupCourseRide::showChat(const ChatMessage &message)
+{
+    const bool mine = m_session && message.riderId == m_session->riderId();
+    m_view->addGroupMessage(mine ? tr("You") : message.name, message.text);
+}
+
+void GroupCourseRide::showNote(const QString &note)
+{
+    m_view->addGroupMessage(QString(), note);
+}
+
+void GroupCourseRide::copyRoomCode()
+{
+    QApplication::clipboard()->setText(m_view->groupCard().code);
+    m_codeCopied = true;
+    refresh();
+    constexpr int kCopiedShownMs = 2000;
+    QTimer::singleShot(kCopiedShownMs, this, [this]() {
+        m_codeCopied = false;
+        refresh();
+    });
+}
+
+void GroupCourseRide::openChat()
+{
+    constexpr int kWidth = 440;
+    constexpr int kHeight = 36;
+    constexpr int kFromBottom = 140;   // clear of the prompts under it
+    const int width = std::min(kWidth, m_view->width() - 40);
+    m_chatEdit->setGeometry((m_view->width() - width) / 2, m_view->height() - kFromBottom, width, kHeight);
+    m_chatEdit->show();
+    m_chatEdit->raise();
+    m_chatEdit->setFocus(Qt::ShortcutFocusReason);
+}
+
+void GroupCourseRide::closeChat()
+{
+    m_chatEdit->clear();
+    m_chatEdit->hide();
+    // Back to the workout so Space, the arrows and Enter work again.
+    m_view->window()->setFocus(Qt::OtherFocusReason);
+}
+
+bool GroupCourseRide::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != m_chatEdit)
+        return QObject::eventFilter(watched, event);
+    // Enter and Esc must not reach the workout window (pause / close).
+    if (event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            const QString text = m_chatEdit->text().trimmed();
+            if (!text.isEmpty() && m_session)
+                m_session->sendChat(text);   // shown when the relay echoes it back
+            closeChat();
+            return true;
+        }
+        if (key == Qt::Key_Escape) {
+            closeChat();
+            return true;
+        }
+    } else if (event->type() == QEvent::FocusOut && m_chatEdit->text().trimmed().isEmpty()) {
+        m_chatEdit->hide();
+    }
+    return QObject::eventFilter(watched, event);
+}
