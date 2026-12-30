@@ -1133,8 +1133,15 @@ void CourseGpuView::buildScene(PreparedScene prepared)
             tube({x * 0.14f, 1.27f, 0.94f}, {x * 0.3f, 1.22f, 0.9f}, 0.05f, 0.03f, 0.06f, 0.02f, tag(kCoat, 0, 1), 5);
             tube({x * 0.13f, 1.2f, 1.08f}, {x * 0.15f, 1.2f, 1.1f}, 0.03f, 0.03f, 0.03f, 0.03f, tag(dark, 0, 1), 5);
         }
-        tube({0, 1.24f, -0.76f}, {0, 0.62f, -0.86f}, 0.03f, 0.03f, 0.02f, 0.02f, tag(kCoat, 0, 2), 5);
-        tube({0, 0.66f, -0.85f}, {0, 0.5f, -0.88f}, 0.05f, 0.05f, 0.02f, 0.02f, tag(dark, 0, 2), 5);
+        // Its tail: out over the rump, hanging clear of it, a tuft at the end.
+        const std::array<QVector3D, 6> tail{{{0, 1.27f, -0.7f}, {0, 1.33f, -0.83f}, {0, 1.24f, -0.93f}, {0, 1.03f, -0.96f}, {0, 0.82f, -0.94f}, {0, 0.66f, -0.93f}}};
+        const std::array<float, 6> thickM{0.065f, 0.052f, 0.043f, 0.035f, 0.029f, 0.026f};
+        for (std::size_t part = 0; part + 1 < tail.size(); ++part) {
+            tube(tail.at(part), tail.at(part + 1), thickM.at(part), thickM.at(part), thickM.at(part + 1), thickM.at(part + 1), tag(kCoat, 0, 2), 10);
+            ball(tail.at(part + 1), QVector3D(1, 1, 1) * thickM.at(part + 1), tag(kCoat, 0, 2));
+        }
+        ball({0, 0.58f, -0.93f}, {0.06f, 0.13f, 0.06f}, tag(dark, 0, 2));
+        tube({0, 0.54f, -0.93f}, {0, 0.38f, -0.94f}, 0.052f, 0.052f, 0.008f, 0.008f, tag(dark, 0, 2), 8);
         m_animalFirstVertex.at(1) = static_cast<quint32>(mesh.size());
         // Sheep: a body of tufts of wool, black face and legs.
         const std::array<quint32, 3> wool{rgb(0xee, 0xe6, 0xd4), rgb(0xe2, 0xd9, 0xc6), rgb(0xf6, 0xf0, 0xe2)};
@@ -1174,7 +1181,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
             tube({x * 0.07f, 0.95f, 0.6f}, {x * 0.18f, 0.9f, 0.56f}, 0.035f, 0.015f, 0.04f, 0.012f, tag(kCoat, 2, 1), 5);
             tube({x * 0.065f, 0.92f, 0.68f}, {x * 0.08f, 0.92f, 0.7f}, 0.02f, 0.02f, 0.02f, 0.02f, tag(dark, 2, 1), 5);
         }
-        tube({0, 0.74f, -0.44f}, {0, 0.84f, -0.52f}, 0.03f, 0.03f, 0.015f, 0.015f, tag(kCoat, 2, 2), 5);
+        tube({0, 0.74f, -0.44f}, {0, 0.84f, -0.52f}, 0.03f, 0.03f, 0.015f, 0.015f, tag(kCoat, 2, 2), 8);
         m_animalFirstVertex.at(3) = static_cast<quint32>(mesh.size());
         // Elk: long legs, a dark shaggy neck, a pale rump, antlers swept back and up.
         const quint32 neck = rgb(0x4e, 0x36, 0x26), shank = rgb(0x5a, 0x40, 0x2e), rump = rgb(0xe0, 0xc8, 0x9c), antler = rgb(0xc8, 0xb4, 0x90);

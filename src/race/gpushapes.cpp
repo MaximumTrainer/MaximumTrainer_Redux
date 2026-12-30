@@ -2871,7 +2871,7 @@ void villageProp(Builder &shapes, int kind)
         }
         break;
     }
-    case 25: {   // a chip stand: a hut on wheels, its flap up, two waiting
+    case 25: {   // a chip stand: a hut on wheels, its flap up; who waits at it are props of their own
         const QColor cream(0xf6, 0xee, 0xd8);
         const QColor red(0xc4, 0x30, 0x2c);
         const QColor yellow(0xf4, 0xc4, 0x34);
@@ -2899,8 +2899,6 @@ void villageProp(Builder &shapes, int kind)
             shapes.tube(foot, foot + QVector3D(std::cos(turn) * 0.1f, 0.42f + 0.05f * static_cast<float>(chip % 3), std::sin(turn) * 0.1f), 0.055f, 0.05f, yellow, 4);
         }
         marketGoer(shapes, {0.4f, 0.45f, 0.35f}, 0.0f, QColor(0xf0, 0xf0, 0xec), QColor(0x3a, 0x3c, 0x44), QColor(0x6a, 0x44, 0x28), QColor(0xe8, 0xb8, 0x94));
-        marketGoer(shapes, {-0.5f, 0, -1.2f}, static_cast<float>(M_PI) - 0.2f, QColor(0x3c, 0x6c, 0xa4), QColor(0x44, 0x4c, 0x60), QColor(0xc8, 0x9c, 0x54), QColor(0xec, 0xc0, 0x9c));
-        marketGoer(shapes, {0.55f, 0, -1.45f}, 0.5f, QColor(0xd8, 0xa8, 0x30), QColor(0x5c, 0x44, 0x34), QColor(0x2c, 0x22, 0x1e), QColor(0x9a, 0x68, 0x48));
         break;
     }
     case 26:
