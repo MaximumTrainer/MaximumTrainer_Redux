@@ -1028,6 +1028,9 @@ void TstOnlineMode::testActivityUpload()
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     MT_SKIP_IF_SERVICE_DOWN(status);
+    // Over its request limit, the server can also cut an upload short without a status.
+    if (status == 0 && reply->error() == QNetworkReply::InternalServerError)
+        QSKIP("intervals.icu cut the upload short: live check skipped");
     const QByteArray body = reply->readAll();
     reply->deleteLater();
 
