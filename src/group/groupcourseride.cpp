@@ -194,6 +194,8 @@ void GroupCourseRide::showChat(const ChatMessage &message)
 {
     const bool mine = m_session && message.riderId == m_session->riderId();
     m_view->addGroupMessage(mine ? tr("You") : message.name, message.text);
+    if (!mine)
+        m_view->say(m_onRoad.value(message.riderId, -1), message.text);
 }
 
 void GroupCourseRide::showNote(const QString &note)

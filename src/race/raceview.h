@@ -1,6 +1,7 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include "speechbubble.h"
 #include "coursesound.h"
 #include "racecamera.h"
 
@@ -204,6 +205,10 @@ public:
         qint64 shownMs = 0;
         qint64 untilMs = 0;
     };
+    /// Rider \a rider says \a text: in a cloud over their head while they are in sight ahead.
+    void say(int rider, const QString &text);
+    /// Where that cloud is now; empty when it is not shown.
+    QRectF speechRect(int rider) const;
     /// Seconds to a group's start, on the start banner; 0: GO!, none: START.
     void setStartCountdown(std::optional<int> seconds) { m_startCountdownSec = seconds; }
     std::optional<int> startCountdown() const { return m_startCountdownSec; }
@@ -777,6 +782,25 @@ private:
     std::optional<int> m_startCountdownSec;
     QVector<GroupMessage> m_groupMessages;
     std::optional<qint64> m_previewMessageMs;
+    struct Speech {
+        int rider = 0;
+        SpeechBubble::Words words;
+        qint64 untilMs = 0;
+        QPointF headPx;            // where buildGpuScene last drew the helmet
+        double pxPerM = 0.0;
+        bool inSight = false;      // of the last scene built
+        QPointF easedHeadPx;       // the head bobs, the cloud does not
+        double lift = 0.0;         // px, over another's cloud
+        qint64 easedAtMs = 0;
+        int side = 0;              // of the rider: -1 left, 1 right
+        std::optional<qint64> shownAtMs;
+        std::optional<qint64> leavingAtMs;
+        QRectF box;
+    };
+    mutable QVector<Speech> m_speeches;   // the latest first
+    QFont speechFont() const;
+    void placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const;
+    void paintSpeeches(QPainter &painter, const QRectF &mapArea) const;
     qint64 messageClockMs() const;
     mutable QRectF m_groupCodeRect;
     void paintGroupCard(QPainter &painter, const QRectF &mapArea) const;

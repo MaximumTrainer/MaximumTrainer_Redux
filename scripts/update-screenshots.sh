@@ -97,7 +97,7 @@ fi
 # A workout with five friends on the Central Park loop, rendered frame by frame.
 if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
   MT_GRAPHICS=high MT_RACE_HOUR=10 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
-    MT_PREVIEW_GROUP=5 MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=31 MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="1.6|Julie|Last one, hold on!" MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=31 MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
     "${RUN[@]}" --race-video "$SHOTS/group" central-park 7000
   cp "$SHOTS/group/frame-00030.png" "$DEST/screenshot_group_workout.png"
