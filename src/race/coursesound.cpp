@@ -61,8 +61,6 @@ Mixer::Mixer(int sampleRate, std::uint32_t seed) : m_rate(static_cast<float>(sam
     m_rainLeft.tune(2600.0f, 0.7f, m_rate);
     m_rainRight.tune(2850.0f, 0.7f, m_rate);
     m_rainLow.tune(900.0f, 0.5f, m_rate);
-    m_shake.tune(120.0f, 0.7f, m_rate);
-    m_rattle.tune(900.0f, 0.5f, m_rate);
     m_dropsLeft.tune(2600.0f, 0.5f, m_rate);
     m_dropsRight.tune(2900.0f, 0.5f, m_rate);
     m_lapping.tune(420.0f, 0.6f, m_rate);
@@ -200,17 +198,6 @@ void Mixer::events()
                 ping(4750.0f * (0.93f + 0.14f * random()), 0.0014f, level * 0.7f, 0.1f);
             }
         }
-        // Stones: each jolts the bike as a wheel drops into a gap. The jolts swell the rumble rather than
-        // knock one by one, which would sound like popcorn.
-        if (m_scene.cobbles > 0.02 && speed > 0.8) {
-            constexpr double kStoneM = 0.17;
-            m_cobble += static_cast<float>(speed / kStoneM) * step;
-            if (m_cobble >= m_nextCobble) {
-                m_cobble = 0.0f;
-                m_nextCobble = 0.6f + 0.8f * random();
-                m_joltTo = 0.35f + 0.65f * random();
-            }
-        }
     } else if (m_scene.cadenceRpm > 0.0) {
         // Each stroke one splash, as the blades go in, the water rushing after them.
         const auto perSec = static_cast<float>(m_scene.cadenceRpm / 60.0);
@@ -253,6 +240,22 @@ void Mixer::events()
     }
 }
 
+float Mixer::Loop::sample(double ahead) const
+{
+    if (!clip || clip->samples.empty())
+        return 0.0f;
+    const std::vector<float> &samples = clip->samples;
+    const double place = at + ahead * static_cast<double>(samples.size());
+    const auto index = static_cast<std::size_t>(place);
+    return std::lerp(samples[index % samples.size()], samples[(index + 1) % samples.size()], static_cast<float>(place - std::floor(place)));
+}
+
+void Mixer::Loop::advance(double seconds)
+{
+    if (clip && !clip->samples.empty())
+        at = std::fmod(at + seconds * static_cast<double>(clip->rate), static_cast<double>(clip->samples.size()));
+}
+
 void Mixer::render(float *stereo, std::size_t frames)
 {
     const double speed = m_scene.onWater || !m_scene.bike ? 0.0 : m_scene.speedMps;
@@ -266,7 +269,7 @@ void Mixer::render(float *stereo, std::size_t frames)
     to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
     to.fans = 0.3f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
-    to.stones = speed > 0.8 && m_scene.bike ? static_cast<float>(m_scene.cobbles) * (0.3f + 0.7f * pace) : 0.0f;
+    to.stones = speed > 0.8 && m_scene.bike ? 0.5f * static_cast<float>(m_scene.cobbles) * (0.3f + 0.7f * pace) : 0.0f;
     to.lapping = m_scene.onWater && m_scene.bike ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
     to.all = m_scene.riding ? 1.0f : 0.0f;
     m_tyre.tune(170.0f + 34.0f * static_cast<float>(std::min(speed, 22.0)), 0.7f, m_rate);
@@ -275,7 +278,8 @@ void Mixer::render(float *stereo, std::size_t frames)
     m_windRight.tune(windHz * 1.12f, 0.6f, m_rate);
 
     const float glide = 1.0f - std::exp(-1.0f / (0.18f * m_rate));
-    const float joltGlide = 1.0f - std::exp(-1.0f / (0.012f * m_rate));
+    // Recorded at an easy pace: the faster you go, the quicker the stones come.
+    const double stonesStep = (0.8 + 0.45 * static_cast<double>(pace)) / static_cast<double>(m_rate);
     const float slowGlide = 1.0f - std::exp(-1.0f / (0.7f * m_rate));
     // How loud each kind of animal is in each ear.
     constexpr std::array<float, kAnimals> kLoudness{1.1f, 1.0f, 1.0f, 0.75f, 0.85f, 0.65f, 0.6f};
@@ -326,9 +330,10 @@ void Mixer::render(float *stereo, std::size_t frames)
         m_link -= std::floor(m_link);
         const float bite = m_link < 0.35f ? 1.0f - m_link / 0.35f : 0.0f;
         middle += m_now.chain * bite * m_chain.bandPass(grit);
-        // A stone takes a moment to come up through the tyre.
-        m_jolt += (m_joltTo - m_jolt) * joltGlide;
-        middle += m_now.stones * m_jolt * (0.28f * m_shake.bandPass(grit) + 0.055f * m_rattle.bandPass(grit));
+        if (m_now.stones > 0.0f) {
+            middle += m_now.stones * m_cobbles.sample(0.0);
+            m_cobbles.advance(stonesStep);
+        }
         middle += m_now.wet * m_wetHiss.bandPass(grit);
         const float lapped = m_lapping.bandPass(air) * m_now.lapping * (0.35f + 0.65f * m_gust) * 0.25f;
         middle += lapped;
@@ -342,18 +347,11 @@ void Mixer::render(float *stereo, std::size_t frames)
         constexpr float kDrops = 5.0f;
         left += m_now.rain * (m_rainLeft.bandPass(airLeft) + kDrops * m_dropsLeft.bandPass(dropLeft)) + patter;
         right += m_now.rain * (m_rainRight.bandPass(airRight) + kDrops * m_dropsRight.bandPass(dropRight)) + patter;
-        if (m_applause && !m_applause->samples.empty() && m_now.fans > 0.0f) {
+        if (m_now.fans > 0.0f) {
             // The same crowd from two places in the recording, so it is all around.
-            const std::vector<float> &claps = m_applause->samples;
-            const std::size_t at = m_applauseAt.first;
-            left += m_now.fans * std::lerp(claps[at], claps[(at + 1) % claps.size()], m_applauseAt.second);
-            const std::size_t other = (at + claps.size() / 2) % claps.size();
-            right += m_now.fans * std::lerp(claps[other], claps[(other + 1) % claps.size()], m_applauseAt.second);
-            m_applauseAt.second += m_applause->rate / m_rate;
-            while (m_applauseAt.second >= 1.0f) {
-                m_applauseAt.second -= 1.0f;
-                m_applauseAt.first = (m_applauseAt.first + 1) % claps.size();
-            }
+            left += m_now.fans * m_applause.sample(0.0);
+            right += m_now.fans * m_applause.sample(0.5);
+            m_applause.advance(1.0 / static_cast<double>(m_rate));
         }
 
         for (Ping &each : m_pings) {

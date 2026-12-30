@@ -88,6 +88,7 @@ public:
         open(QIODevice::ReadOnly);
         m_clips = animalClips();
         m_applause = std::make_shared<const CourseSound::Clip>(recorded(QStringLiteral("applause")));
+        m_cobbles = std::make_shared<const CourseSound::Clip>(recorded(QStringLiteral("cobbles")));
         m_devices = std::make_unique<QMediaDevices>();
         connect(m_devices.get(), &QMediaDevices::audioOutputsChanged, this, [this]() {   // headphones in or out
             if (QMediaDevices::defaultAudioOutput() != m_device)
@@ -158,7 +159,7 @@ private:
         }
         m_mixer = std::make_unique<CourseSound::Mixer>(m_format.sampleRate());
         m_mixer->setClips(m_clips);
-        m_mixer->setApplause(m_applause);
+        m_mixer->setLoops(m_applause, m_cobbles);
         {
             const QMutexLocker lock(&m_guard);
             m_sceneIsNew = true;
@@ -175,7 +176,7 @@ private:
     CourseSound::Scene m_scene;
     bool m_sceneIsNew = false;
     std::shared_ptr<const CourseSound::Clips> m_clips;
-    std::shared_ptr<const CourseSound::Clip> m_applause;
+    std::shared_ptr<const CourseSound::Clip> m_applause, m_cobbles;
     std::unique_ptr<CourseSound::Mixer> m_mixer;
     std::vector<float> m_samples;
     std::vector<qint16> m_whole;
