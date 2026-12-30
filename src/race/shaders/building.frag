@@ -288,7 +288,7 @@ void main()
         // Each wall's front door, under one of its windows, which it takes
         // the place of on the ground floor: a doorway to 2.15 m with a glazed
         // fanlight over it, a painted frame, two panels and a stone step.
-        // The door matches the shutters, or is plain wood.
+        // The door matches the shutters, has its own paint, or is plain wood.
         float doorCell = floor(fract(wallM * 0.1137 + vLook.w * 0.0731) * max(windows, 1.0));
         // Where a shop has the ground floor, its windows and door give way to it.
         bool shopBelow = mod(vLook.z + 0.25, 4.0) > 1.75;
@@ -303,7 +303,7 @@ void main()
                                shopBelow ? band(upM, -1.0, 3.6, upPx) : 0.0);
         colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
         if (doorColumn > 0.0) {
-            vec3 wood = shutters ? vShutter.rgb * 0.78 : vec3(0.36, 0.25, 0.17);
+            vec3 wood = shutters ? vShutter.rgb * 0.78 : vShutter.a > 0.2 ? vShutter.rgb : vec3(0.36, 0.25, 0.17);
             float leaf = band(fromMiddle, -1.0, 0.56, alongPx) * band(doorUp, 0.12, 2.15, upPx);
             float fanlight = band(fromMiddle, -1.0, 0.56, alongPx) * band(doorUp, 2.25, 2.6, upPx);
             float panel = band(abs(fromMiddle - 0.27), -1.0, 0.17, alongPx)
@@ -346,7 +346,7 @@ void main()
         colour *= mix(0.76, 1.0, smoothstep(0.7, 2.6, vWall.y));
     // Shadows cast on it; a wall turned from the sun is in its own shade already.
     float lit = sunLit(vSunMap);
-    if (windows > -1.5 && vWall.z > 0.0)
+    if ((windows > -1.5 || windows < -3.5) && vWall.z > -0.5)
         lit = mix(1.0, lit, smoothstep(-0.05, 0.15, vLook.y));
     colour = sunShaded(colour, lit);
     fragColour = vec4(aerial(colour, vDistance), 1.0);

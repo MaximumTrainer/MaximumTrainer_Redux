@@ -24,12 +24,13 @@ void main()
     // 11 a length of vine row, 12 and 13 stones in the grass (grey, limestone),
     // 14 a fallen log by its stump, 15 a snow pole, 16 to 23 a
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
-    // bikes, a length of stone wall). Its fraction, if any, the way it faces.
+    // bikes, a length of stone wall), 24 to 29 Flanders (a length of hedge, a chip
+    // stand, a beer table, a heap of beet, a post box, another beer table), 30 to 32 shoppers. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
@@ -42,11 +43,21 @@ void main()
     // Never thinner than a pixel and a bit, so far posts do not flicker away.
     float thinnest = kind > 0.5 ? 0.15 : 0.1;
     float widen = kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 1.0 : max(1.0, 1.2 * max(distance, 1.0) * frame.props.y / thinnest);
-    vec2 across = turn * position.xz * widen;
+    // People (GpuShapes' marketGoer): shifting their weight, their hands at work.
+    vec3 at = position;
+    if (colour.a < 0.95) {
+        // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
+        bool arm = colour.a < 0.7;
+        float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * 0.045 * position.y;
+        if (arm)
+            at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
+    }
+    vec2 across = turn * at.xz * widen;
     vec2 flatNormal = turn * normal.xz;
     float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
-    vec3 world = foot + vec3(across.x, position.y + position.x * rise * frame.params.y, across.y);
+    vec3 world = foot + vec3(across.x, at.y + position.x * rise * frame.params.y, across.y);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = sunMapPoint(world, 0.3);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
