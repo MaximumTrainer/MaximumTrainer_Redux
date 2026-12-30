@@ -145,7 +145,7 @@ function draw() {
     tile('Free server limit used today (UTC)', `${number(allowance.at(-1))}%`),
     tile('Free server limit used, busiest day', `${number(Math.max(...allowance))}%`));
 
-  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import|achievements_|rider_look)/.test(event));
+  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import|achievements_|rider_look|rider_rating)/.test(event));
   const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated');
   $('charts').replaceChildren(
     columns('People per day', 'Installs that opened the app that day', days, [
