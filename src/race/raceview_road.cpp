@@ -6269,7 +6269,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             strip(at(bankNearM, toNearM, step), at(bankNearM, toNearM, step + 1), at(bankFarM, toFarM, step),
                   at(bankFarM, toFarM, step + 1), false);
     };
-    // What the plough left along the road: a lumpy bank of snow, steeper on
+    // What the plough left along the road: a low edge of snow, steeper on
     // the road's side, running out where the verge is too narrow for it.
     const bool ploughed = land && land->underSnow();
     auto snowBank = [&](const Station &near, const Station &far, int side, double reachNearM, double reachFarM) {
@@ -6282,7 +6282,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const double lapM = course.lapDistanceM();
             const double alongM = course.isLoop() ? std::fmod(station.distance + lapM, lapM) : station.distance;
             const QPointF lumps(alongM, side * 400.0 + 9.0 * static_cast<double>(at));
-            const double highM = (0.16 + 0.62 * patchField(lumps, 3.4, 147) + 0.25 * patchField(lumps, 19.0, 148))
+            // About level with the road, piled up only here and there.
+            const double piled = std::clamp((patchField(QPointF(alongM, side * 400.0), 70.0, 148) - 0.72) / 0.15, 0.0, 1.0);
+            const double highM = (0.05 + 0.07 * patchField(lumps, 3.4, 147) + piled * (0.15 + 0.4 * patchField(lumps, 3.4, 147)))
                 * std::clamp((reachM - kRoadHalfWidthM - 1.0) / 1.5, 0.0, 1.0);
             const auto [outM, share] = kProfile.at(at);
             const double lateralM = side * (kRoadHalfWidthM + outM);
