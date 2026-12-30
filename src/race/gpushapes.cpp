@@ -2043,6 +2043,90 @@ void villageProp(Builder &shapes, int kind)
         }
         break;
     }
+    case 41: {   // three metres of lavender in flower
+        const QColor leaf(0x7c, 0x8c, 0x70);
+        const std::array<QColor, 3> flowers{QColor(0x7a, 0x58, 0xb8), QColor(0x8c, 0x6a, 0xcc), QColor(0x6c, 0x4c, 0xa6)};
+        for (int bush = 0; bush < 5; ++bush) {
+            const float x = -1.2f + 0.6f * static_cast<float>(bush);
+            shapes.dome({x, -0.06f, 0}, {0.36f, 0.34f, 0.4f}, leaf, 2, 6);
+            shapes.dome({x + 0.03f, 0.14f, 0}, {0.35f, 0.42f, 0.42f}, flowers.at(static_cast<std::size_t>(bush) % flowers.size()), 2, 7);
+        }
+        break;
+    }
+    case 42:
+    case 43: {   // a camper van, its awning out towards the road, two at the table
+        const QColor white(0xf2, 0xf0, 0xea);
+        const QColor band = kind == 42 ? QColor(0x3c, 0x84, 0xa8) : QColor(0xd8, 0x7c, 0x34);
+        const QColor glass(0x3c, 0x4a, 0x58);
+        shapes.box({-0.4f, 0.4f, 0.4f}, {4.6f, 2.15f, 2.0f}, white);
+        shapes.box({-0.4f, 1.05f, 0.4f}, {4.62f, 0.26f, 2.02f}, band);
+        shapes.box({1.5f, 2.2f, 0.4f}, {1.5f, 0.62f, 1.9f}, white.darker(104));      // over the cab
+        shapes.box({2.4f, 0.4f, 0.4f}, {1.2f, 0.85f, 1.9f}, white);                  // the bonnet
+        shapes.box({2.4f, 1.05f, 0.4f}, {1.22f, 0.2f, 1.92f}, band);
+        shapes.quad({2.95f, 1.25f, -0.45f}, {2.95f, 1.25f, 1.25f}, {1.95f, 2.2f, 1.2f}, {1.95f, 2.2f, -0.4f}, glass);
+        shapes.quad({2.95f, 1.25f, 1.25f}, {2.95f, 1.25f, -0.45f}, {1.95f, 2.2f, -0.4f}, {1.95f, 2.2f, 1.2f}, glass);
+        for (const float x : {-1.8f, 2.2f})
+            for (const float z : {-0.5f, 1.3f})
+                shapes.tube({x, 0.36f, z - 0.1f}, {x, 0.36f, z + 0.1f}, 0.37f, 0.37f, QColor(0x28, 0x28, 0x2a), 12);
+        shapes.box({-2.0f, 1.5f, -0.61f}, {0.9f, 0.6f, 0.04f}, glass);
+        shapes.box({1.1f, 1.5f, -0.61f}, {0.7f, 0.55f, 0.04f}, glass);
+        shapes.box({-0.5f, 0.55f, -0.61f}, {0.72f, 1.75f, 0.04f}, white.darker(112));
+        constexpr int kStripes = 8;
+        for (int at = 0; at < kStripes; ++at) {
+            const float from = -2.6f + 0.42f * static_cast<float>(at);
+            const QColor &cloth = at % 2 == 0 ? band : white;
+            shapes.leaf({from, 2.45f, -0.6f}, {from + 0.42f, 2.45f, -0.6f}, {from + 0.42f, 2.05f, -2.5f}, {from, 2.05f, -2.5f}, cloth);
+        }
+        for (const float x : {-2.55f, 0.7f})
+            shapes.tube({x, 0, -2.45f}, {x, 2.07f, -2.45f}, 0.025f, 0.025f, QColor(0xc4, 0xc8, 0xcc), 5);
+        shapes.box({-1.0f, 0.66f, -1.5f}, {0.95f, 0.05f, 0.6f}, white);
+        for (const float x : {-1.38f, -0.62f})
+            shapes.box({x, 0, -1.5f}, {0.05f, 0.66f, 0.5f}, QColor(0x8c, 0x90, 0x94));
+        for (const float x : {-1.15f, -0.8f})
+            shapes.tube({x, 0.71f, -1.5f}, {x, 0.84f, -1.5f}, 0.035f, 0.045f, QColor(0xf0, 0xb8, 0x38), 6);
+        marketGoer(shapes, {-2.0f, 0, -1.7f}, -0.2f, kind == 42 ? QColor(0xf2, 0xc4, 0x30) : QColor(0x4a, 0x90, 0x70), QColor(0x4c, 0x5a, 0x78),
+                   QColor(0xb8, 0xb4, 0xac), QColor(0xe8, 0xb8, 0x94));
+        marketGoer(shapes, {0.15f, 0, -1.65f}, 0.25f, kind == 42 ? QColor(0xd8, 0x4c, 0x44) : QColor(0xe8, 0xe4, 0xdc), QColor(0x6a, 0x54, 0x40),
+                   QColor(0x5c, 0x3c, 0x26), QColor(0xec, 0xc0, 0x9c));
+        break;
+    }
+    case 44: {   // pétanque: two players over their boules
+        const QColor steel(0xa8, 0xac, 0xb2);
+        shapes.tube({0, -0.1f, 0}, {0, 0.02f, 0}, 1.75f, 1.7f, QColor(0xd8, 0xc4, 0x98), 14);
+        const std::array<QVector3D, 5> boules{{{0.2f, 0.07f, -0.5f}, {0.45f, 0.07f, -0.2f}, {-0.1f, 0.07f, -0.1f}, {0.6f, 0.07f, 0.35f}, {0.1f, 0.07f, 0.4f}}};
+        for (const QVector3D &boule : boules)
+            shapes.ball(boule, {0.065f, 0.065f, 0.065f}, steel, 4, 8);
+        shapes.ball({0.28f, 0.05f, 0.08f}, {0.035f, 0.035f, 0.035f}, QColor(0xe8, 0x9c, 0x2c), 3, 6);
+        marketGoer(shapes, {-1.15f, 0, 0.1f}, -static_cast<float>(M_PI) / 2.0f, QColor(0xf4, 0xf0, 0xe4), QColor(0x4c, 0x5a, 0x78), QColor(0xb8, 0xb4, 0xac),
+                   QColor(0xe8, 0xb8, 0x94));
+        marketGoer(shapes, {1.2f, 0, 0.3f}, static_cast<float>(M_PI) / 2.0f, QColor(0x5a, 0x8c, 0xb8), QColor(0x8a, 0x78, 0x5c), QColor(0x5c, 0x3c, 0x26),
+                   QColor(0xb8, 0x80, 0x58));
+        break;
+    }
+    case 45: {   // a cairn of pale stones
+        const std::array<std::pair<QVector3D, QVector3D>, 7> stones{{{{-0.3f, 0.12f, 0.1f}, {0.42f, 0.2f, 0.36f}}, {{0.35f, 0.12f, -0.05f}, {0.4f, 0.18f, 0.36f}},
+                                                                     {{0.0f, 0.36f, 0.0f}, {0.46f, 0.16f, 0.38f}}, {{0.05f, 0.58f, 0.02f}, {0.36f, 0.14f, 0.3f}},
+                                                                     {{-0.03f, 0.78f, 0.0f}, {0.28f, 0.13f, 0.24f}}, {{0.03f, 0.96f, 0.01f}, {0.2f, 0.11f, 0.18f}},
+                                                                     {{0.0f, 1.12f, 0.0f}, {0.12f, 0.1f, 0.11f}}}};
+        quint32 seed = 451;
+        for (const auto &[centre, radii] : stones)
+            boulder(shapes, centre, radii, QColor(0xd4, 0xcc, 0xba), seed++);
+        break;
+    }
+    case 46: {   // four beehives in a row
+        const std::array<QColor, 4> paints{QColor(0xf0, 0xe4, 0xc4), QColor(0x8c, 0xb4, 0xc8), QColor(0xf0, 0xc8, 0x58), QColor(0xa8, 0xc4, 0x90)};
+        for (std::size_t hive = 0; hive < paints.size(); ++hive) {
+            const float x = -1.35f + 0.9f * static_cast<float>(hive);
+            const QColor &paint = paints.at(hive);
+            for (const float leg : {-0.2f, 0.2f})
+                shapes.box({x + leg, -0.2f, 0}, {0.06f, 0.42f, 0.42f}, QColor(0x7a, 0x60, 0x44));
+            shapes.box({x, 0.22f, 0}, {0.54f, 0.34f, 0.54f}, paint);
+            shapes.box({x, 0.57f, 0}, {0.54f, 0.3f, 0.54f}, paint.lighter(106));
+            shapes.box({x, 0.87f, 0}, {0.62f, 0.07f, 0.62f}, QColor(0xb8, 0xbc, 0xc0));
+            shapes.box({x, 0.25f, -0.275f}, {0.3f, 0.04f, 0.02f}, QColor(0x3a, 0x2c, 0x20));
+        }
+        break;
+    }
     case 39:
     case 40: {   // an oleander in flower, pink or white
         const QColor leaf(0x4c, 0x7a, 0x44);
