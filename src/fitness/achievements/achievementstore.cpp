@@ -39,4 +39,13 @@ bool unlock(const QString &key, const QDateTime &when)
     return true;
 }
 
+bool addEarlier(const QString &key, const QDateTime &when)
+{
+    const QDateTime known = unlocked().value(key);
+    if (known.isValid() && known.toSecsSinceEpoch() <= when.toSecsSinceEpoch())
+        return false;
+    QSettings().setValue(group() + QLatin1Char('/') + key, when.toString(Qt::ISODate));
+    return true;
+}
+
 } // namespace AchievementStore

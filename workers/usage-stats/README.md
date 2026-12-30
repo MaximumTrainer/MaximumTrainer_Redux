@@ -24,10 +24,12 @@ identifier because each install sends `app_open` and the page events at most onc
 Add it to `src/app/usage_stats.h`, to `EVENTS` in `worker.js` (a test checks they agree) and to `NAMES`
 in `dashboard.html`. Every new feature gets one.
 
-## Group relay load
+## Free limit used
 
-The group relay reports its rooms, riders and messages through a service binding (`RelayUsage`),
-stored as system `relay`. Not reachable from outside.
+The group relay reports its rooms, riders and messages, and rider data its requests, through a service
+binding (`RelayUsage`), stored as system `relay`. Not reachable from outside. This worker adds its own
+requests. The dashboard shows their share of the account's 100,000 Durable Object requests a day.
+**A new worker with a Durable Object reports here too.**
 
 ## Local copy
 

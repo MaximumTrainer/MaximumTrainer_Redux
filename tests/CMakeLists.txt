@@ -133,6 +133,12 @@ mt_add_test(achievements_tests
         achievements/tst_achievements.cpp
     INCLUDES "${SRC}/fitness/achievements" "${SRC}/model" "${SRC}/app")
 
+mt_add_test(achievement_sync_tests
+    SOURCES ${LOGGER} "${SRC}/fitness/achievements/achievementstore.cpp" "${SRC}/fitness/achievements/achievementsync.cpp"
+        achievement_sync/tst_achievement_sync.cpp
+    QT Network
+    INCLUDES "${SRC}/fitness/achievements" "${SRC}/app")
+
 mt_add_test(workout_logic_tests
     SOURCES "${SRC}/workout/sensorsecondaccumulator.cpp" "${SRC}/workout/maptesttracker.cpp"
         "${SRC}/workout/targetalert.cpp" "${SRC}/ui/components/clock.cpp"

@@ -12,6 +12,8 @@ QMap<QString, QDateTime> unlocked();
 bool isUnlocked(const QString &key);
 /// Records \a key as earned at \a when; false if it was already earned.
 bool unlock(const QString &key, const QDateTime &when = QDateTime::currentDateTime());
+/// Adds \a key, or moves it to \a when if that is earlier; true if anything changed.
+bool addEarlier(const QString &key, const QDateTime &when);
 
 } // namespace AchievementStore
 
