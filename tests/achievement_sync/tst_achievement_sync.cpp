@@ -12,7 +12,6 @@
 #include "account_scope.h"
 #include "achievementstore.h"
 #include "achievementsync.h"
-#include "setting_keys.h"
 
 namespace {
 
@@ -46,8 +45,6 @@ public:
                 m_received.remove(socket);
                 lastHead = request.left(split);
                 requests.append(lastHead.left(lastHead.indexOf(" HTTP")));
-                if (status == 200 && requests.last().startsWith("DELETE"))
-                    earned = {};
                 if (requests.last().startsWith("POST")) {
                     lastSent = QJsonDocument::fromJson(request.mid(split + 4)).object().value(QStringLiteral("earned")).toObject();
                     for (auto it = lastSent.constBegin(); it != lastSent.constEnd(); ++it)
@@ -143,29 +140,7 @@ private slots:
         worker.status = 200;
         sync.schedule();
         QTRY_COMPARE_WITH_TIMEOUT(worker.requests.size(), 2, kWaitMs);
-    }
-
-    void turnedOffTheOnlineCopyIsDeleted()
-    {
-        Worker worker;
-        worker.earned = {{QStringLiteral("rides_10"), utc(kMarch)}};
-        worker.status = 502;
-        AchievementStore::unlock(QStringLiteral("rides_10"), kMarch);
-        AchievementSync sync(&m_network, worker.url(), QStringLiteral("secret"));
-        sync.setEnabled(false);
-        QTRY_COMPARE_WITH_TIMEOUT(worker.requests.size(), 1, kWaitMs);
-        QCOMPARE(worker.requests.last(), QByteArray("DELETE /v1/rider"));
-        QTest::qWait(200);
-        QVERIFY(AppSettings::read(SettingKeys::Online::ForgetPending));   // tried again at the next start
-
-        worker.status = 200;
-        sync.schedule();
-        QTRY_VERIFY_WITH_TIMEOUT(!AppSettings::read(SettingKeys::Online::ForgetPending), kWaitMs);
-        QVERIFY(worker.earned.isEmpty());
-        sync.schedule();
-        QTest::qWait(3500);
-        QCOMPARE(worker.requests.size(), 2);
-        QCOMPARE(AchievementStore::unlocked().size(), 1);   // still on this computer
+        QVERIFY(worker.lastSent.contains(QStringLiteral("rides_10")));
     }
 
     void theNextAccountGetsNoneOfThese()
@@ -198,9 +173,6 @@ private slots:
         there.schedule();
         QTRY_COMPARE_WITH_TIMEOUT(received.size(), 1, kWaitMs);
         QCOMPARE(AchievementStore::unlocked().value(QStringLiteral("rides_10")), kMarch);
-
-        there.setEnabled(false);
-        QTRY_VERIFY_WITH_TIMEOUT(!AppSettings::read(SettingKeys::Online::ForgetPending), kWaitMs);
     }
 };
 

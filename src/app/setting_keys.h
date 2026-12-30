@@ -188,13 +188,6 @@ inline const SettingKey<QString> LastLoggedKey      {"SettingsGeneral/lastLogged
 inline const SettingKey<QString> IntervalsIcuProfileSyncedAt {"intervalsIcu/profileSyncedAt", QString()};
 } // namespace Login
 
-/// What follows the rider to their other computers (workers/rider-data/).
-namespace Online {
-inline constexpr SettingKey<bool> KeepAchievements {"intervalsIcu/keepAchievementsOnline", true};
-/// Turned off, but the online copy could not be deleted yet.
-inline constexpr SettingKey<bool> ForgetPending    {"intervalsIcu/forgetOnlinePending",    false};
-} // namespace Online
-
 namespace Training {
 /// Highest FTP estimate the rider dismissed after a workout; only a higher
 /// estimate is suggested again.

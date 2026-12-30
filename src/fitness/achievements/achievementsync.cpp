@@ -3,7 +3,6 @@
 #include "account_scope.h"
 #include "achievementstore.h"
 #include "logger.h"
-#include "setting_keys.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -36,36 +35,10 @@ QUrl AchievementSync::workerUrl()
 #endif
 }
 
-bool AchievementSync::enabled()
-{
-    return AppSettings::read(SettingKeys::Online::KeepAchievements);
-}
-
-void AchievementSync::setEnabled(bool on)
-{
-    AppSettings::write(SettingKeys::Online::KeepAchievements, on);
-    AppSettings::write(SettingKeys::Online::ForgetPending, !on);
-    if (m_reply)
-        m_reply->abort();
-    m_syncedOnce = false;
-    schedule();
-}
-
 void AchievementSync::schedule()
 {
     if (m_network && !m_worker.isEmpty() && !m_token.isEmpty() && !m_soon.isActive())
         m_soon.start();
-}
-
-QNetworkReply *AchievementSync::send(const QByteArray &method, const QString &path, const QByteArray &body)
-{
-    QUrl url = m_worker;
-    url.setPath(path);
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-    request.setTransferTimeout(kTimeoutMs);
-    return m_network->sendCustomRequest(request, method, body);
 }
 
 void AchievementSync::sync()
@@ -76,11 +49,6 @@ void AchievementSync::sync()
         m_soon.start();
         return;
     }
-    if (!enabled()) {
-        if (AppSettings::read(SettingKeys::Online::ForgetPending))
-            forget();
-        return;
-    }
     const QMap<QString, QDateTime> earned = AchievementStore::unlocked();
     if (m_syncedOnce && earned == m_known)
         return;
@@ -89,8 +57,13 @@ void AchievementSync::sync()
     for (auto it = earned.cbegin(); it != earned.cend(); ++it)
         if (it.value().isValid())
             list.insert(it.key(), it.value().toUTC().toString(Qt::ISODate));
-    m_reply = send("POST", QStringLiteral("/v1/achievements"),
-                   QJsonDocument(QJsonObject{{QStringLiteral("earned"), list}}).toJson(QJsonDocument::Compact));
+    QUrl url = m_worker;
+    url.setPath(QStringLiteral("/v1/achievements"));
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    request.setTransferTimeout(kTimeoutMs);
+    m_reply = m_network->post(request, QJsonDocument(QJsonObject{{QStringLiteral("earned"), list}}).toJson(QJsonDocument::Compact));
     connect(m_reply, &QNetworkReply::finished, this, [this, reply = m_reply.data(), earned]() {
         reply->deleteLater();
         m_reply = nullptr;
@@ -126,19 +99,4 @@ void AchievementSync::add(const QByteArray &answer, const QMap<QString, QDateTim
         LOG_INFO("Achievements", QStringLiteral("%1 brought from another computer").arg(added));
         emit received();
     }
-}
-
-void AchievementSync::forget()
-{
-    m_reply = send("DELETE", QStringLiteral("/v1/rider"));
-    connect(m_reply, &QNetworkReply::finished, this, [this, reply = m_reply.data()]() {
-        reply->deleteLater();
-        m_reply = nullptr;
-        if (reply->error() != QNetworkReply::NoError) {
-            LOG_DEBUG("Achievements", QStringLiteral("online copy not deleted yet: ") + reply->errorString());
-            return;
-        }
-        if (AccountScope::current().settingsPrefix == m_scope && !enabled())
-            AppSettings::write(SettingKeys::Online::ForgetPending, false);
-    });
 }

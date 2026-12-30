@@ -176,7 +176,6 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     for (QCheckBox *box : {ui->checkBox_forceOnTop, ui->checkBox_rowingMode,
                            ui->checkBox_intervalsAutoUpload, m_checkFileLogging})
         connect(box, &QCheckBox::clicked, this, &SettingsPage::apply);
-    connect(ui->checkBox_achievementsOnline, &QCheckBox::clicked, this, &SettingsPage::keepAchievementsOnlineChanged);
     for (QComboBox *box : {ui->comboBox_distance, ui->comboBox_theme, m_comboLogLevel})
         connect(box, &QComboBox::activated, this, &SettingsPage::apply);
     for (QAbstractSpinBox *box : std::initializer_list<QAbstractSpinBox *>{
@@ -215,7 +214,6 @@ void SettingsPage::initUI() {
 
     // Intervals.icu credentials
     ui->checkBox_intervalsAutoUpload->setChecked(account->intervals_icu_auto_upload);
-    ui->checkBox_achievementsOnline->setChecked(AppSettings::read(SettingKeys::Online::KeepAchievements));
     updateIntervalsAvailability();
 
     // Athlete profile (FTP / LTHR / weight) — edited here, persisted locally.
@@ -695,7 +693,6 @@ void SettingsPage::updateIntervalsAvailability()
     m_signInStatus->setText(signedIn ? tr("Signed in with Intervals.icu.") : tr("Working offline."));
     m_logoutButton->setText(signedIn ? tr("Log Out") : tr("Sign In"));
     ui->checkBox_intervalsAutoUpload->setEnabled(reason.isEmpty());
-    ui->checkBox_achievementsOnline->setEnabled(signedIn);
     ui->label_intervalsSignIn->setText(reason);
     ui->label_intervalsSignIn->setVisible(!reason.isEmpty());
 }

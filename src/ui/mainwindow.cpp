@@ -341,7 +341,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(achievementSync, &AchievementSync::received, achievementManager, &ManagerAchievement::achievementsChanged);
     connect(achievementSync, &AchievementSync::received, this,
             []() { UsageStats::note(UsageStats::Each::AchievementsReceived); });
-    connect(dconfig, &SettingsPage::keepAchievementsOnlineChanged, achievementSync, &AchievementSync::setEnabled);
     connect(dconfig, &SettingsPage::logoutRequested, this, &MainWindow::on_actionLogout_triggered);
     connect(dconfig, &SettingsPage::switchAccountRequested, this, &MainWindow::on_actionSwitch_Account_triggered);
     connect(dconfig, &SettingsPage::keyboardShortcutsRequested, this, &MainWindow::on_actionKeyboard_Shortcuts_triggered);

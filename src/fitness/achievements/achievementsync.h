@@ -27,10 +27,6 @@ public:
     /// MT_RIDER_DATA_URL, else the live worker for a released app; empty: nowhere.
     static QUrl workerUrl();
 
-    static bool enabled();
-    /// Turning it off also deletes the online copy.
-    void setEnabled(bool on);
-
     /// Soon, and only when there is something the worker does not know.
     void schedule();
 
@@ -40,9 +36,7 @@ signals:
 
 private:
     void sync();
-    void forget();
     void add(const QByteArray &answer, const QMap<QString, QDateTime> &sent);
-    QNetworkReply *send(const QByteArray &method, const QString &path, const QByteArray &body = {});
 
     QPointer<QNetworkAccessManager> m_network;
     QUrl m_worker;

@@ -19,7 +19,7 @@ Every request but `/health` needs `Authorization: Bearer <Intervals.icu token>`.
 | Request | Does |
 |---|---|
 | `POST /v1/achievements` `{"earned": {"rides_10": "2026-03-01T08:00:00Z"}}` | Adds these; answers with all of the rider's. Earned twice: the first time counts. Nothing is removed. |
-| `DELETE /v1/rider` | Deletes everything about the rider. |
+| `DELETE /v1/rider` | Deletes everything about the rider. The app has no button for it. |
 | `GET /health` | `{"ok": true}` |
 
 Answers: `401` the token is not valid, `502` Intervals.icu could not be asked (the app tries again later).
@@ -38,4 +38,5 @@ Without `--var` it asks the real Intervals.icu; run the app against it with
 ## Free plan
 
 100,000 requests a day, shared with the other workers of the account. The app sends one when it opens
-and one after achievements are earned.
+and one after achievements are earned: as much of the Durable Objects limit as about a minute and a
+half of a group ride. Past the limit it tries again later; nothing is lost.

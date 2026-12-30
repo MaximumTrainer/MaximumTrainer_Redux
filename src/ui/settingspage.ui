@@ -364,7 +364,7 @@
           <property name="bottomMargin">
            <number>10</number>
           </property>
-          <item row="2" column="0" colspan="2">
+          <item row="1" column="0" colspan="2">
            <widget class="QLabel" name="label_intervalsSignIn">
             <property name="font">
              <font>
@@ -384,16 +384,6 @@
            <widget class="QCheckBox" name="checkBox_intervalsAutoUpload">
             <property name="text">
              <string>Auto-upload completed activities to Intervals.icu</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="0" colspan="2">
-           <widget class="QCheckBox" name="checkBox_achievementsOnline">
-            <property name="toolTip">
-             <string>Your achievements follow you to every computer you sign in on. Turning this off deletes the online copy; the ones on this computer stay.</string>
-            </property>
-            <property name="text">
-             <string>Keep my achievements online</string>
             </property>
            </widget>
           </item>
