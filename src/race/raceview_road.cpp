@@ -4476,11 +4476,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (land->coverAt(vineMap) != Cover::Vineyard || land->nearBuilding(vineMap, 4.0)
                     || !clearOfRoad(onFirstLap(distance, vineMap), kRoadHalfWidthM + 3.5))
                     continue;
+                // Plants of every sort along a row, either way round; far from the road a plainer sort.
+                const qint64 key = slot * 64 + row * 2 + (side > 0 ? 1 : 0);
+                const double sort = scatter(key, 176);
+                const int plants = row > 3 ? 77 : sort < 0.45 ? 11 : sort < 0.7 ? 75 : 76;
+                const bool turned = scatter(key, 177) < 0.5;
                 const double startM = land->heightAt(mapPoint(distance - kVineSegmentM / 2.0, side * outM));
                 const double endM = land->heightAt(mapPoint(distance + kVineSegmentM / 2.0, side * outM));
                 m_gpuProps.append({static_cast<float>(vineMap.x()), static_cast<float>(vineMap.y()),
-                                   static_cast<float>(std::min((startM + endM) / 2.0, land->heightAt(vineMap))), facing(11, yaw),
-                                   static_cast<float>((endM - startM) / kVineSegmentM)});
+                                   static_cast<float>(std::min((startM + endM) / 2.0, land->heightAt(vineMap))), facing(plants, turned ? yaw + M_PI : yaw),
+                                   static_cast<float>((turned ? startM - endM : endM - startM) / kVineSegmentM)});
             }
         }
     }
@@ -4501,7 +4506,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         return false;
     };
     for (const GpuProp &prop : std::as_const(m_gpuProps))
-        if (static_cast<int>(prop.kind) == 11)
+        if (const int kind = static_cast<int>(prop.kind); kind == 11 || kind > 74)
             planted.insert(plantedSquare({prop.eastM, prop.northM}));
     if (country == HouseStyle::Provence) {
         auto field = [&](const QPointF &at) {
