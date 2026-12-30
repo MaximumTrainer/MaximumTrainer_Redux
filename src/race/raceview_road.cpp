@@ -3423,11 +3423,12 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                         const double roll = scatter(houseKey * 131 + static_cast<qint64>(floor) * 17 + column, 71);
                         if (roll > 0.4) {
                             // No balcony: flowers on the sill of some, the washing out under others.
+                            constexpr double kWashingHangsM = 0.9;
                             const bool shown = roadside && heightM < houseBelowM && middleU * wallM > open.x() + 0.9 && middleU * wallM < open.y() - 0.9
                                 && !(column == doorColumn && floor * kFloorM + 0.5 < doorTopM);
                             if (shown && roll < 0.56)
                                 flowerBox(middleU - 0.6 / wallM, middleU + 0.6 / wallM, floor * kFloorM + 0.62, 0.02);
-                            else if (shown && roll < 0.68)
+                            else if (shown && roll < 0.68 && !(column == doorColumn && floor * kFloorM + 0.72 - kWashingHangsM < doorTopM + 0.6))
                                 washing(middleU, floor * kFloorM + 0.72, static_cast<qint64>(roll * 1e6));
                             continue;
                         }
@@ -4597,6 +4598,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 };
                 const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
+                const QPointF cartSpot = mapPoint(distance, lateral + side * 0.8);   // its customer on the grass, not in the kerb
                 constexpr qint64 kChipStandEvery = 9;
                 if (flanders && slot % kChipStandEvery == 4) {
                     constexpr double kStandBackM = 1.3;
@@ -4637,16 +4639,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
                 const double roll = scatter(key, 133);
                 const int kind = flanders ? (slot % 3 == 0 ? (roll < 0.55 ? 26 : 17) : roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
-                    : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.58 ? 35 : roll < 0.64 ? 22 : -1)
+                    : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.6 ? 22 : roll < 0.72 && slot % 5 == 2 && side > 0 ? 35 : -1)
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
                 constexpr double kBenchAndTubM = 2.2;
                 const double reachM = kind == 16 ? kBenchAndTubM : 1.1;
-                if (kind < 0 || !fits(spot, 0.7, 1.0) || !apart(spot, reachM))
+                if (kind < 0 || !(kind == 35 ? fits(cartSpot, 1.7, 1.4) : fits(spot, 0.7, 1.0)) || !apart(spot, reachM))
                     continue;
                 if (kind == 26)
                     put(spot, scatter(key, 149) < 0.5 ? 26 : 29, yaw + (scatter(key, 148) - 0.5) * 2.0);
                 else
-                    put(spot, kind, yaw);
+                    put(kind == 35 ? cartSpot : spot, kind, yaw);
                 placed.append({spot, reachM});
                 if (kind == 16)   // a tub at one end of the bench
                     put(mapPoint(distance + 1.75, lateral), riviera ? 34 : 17, yaw);
@@ -4660,7 +4662,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF from = building.footprint.at(wall);
                 const QPointF edge = building.footprint.at((wall + 1) % building.footprint.size()) - from;
                 const double wallM = std::hypot(edge.x(), edge.y());
-                if (wallM < 5.0 || building.wallHidden(wall) || scatter(key, 134) > 0.3
+                if (wallM < (riviera ? 6.5 : 5.0) || building.wallHidden(wall) || scatter(key, 134) > 0.3
                     || std::any_of(building.shopfronts.cbegin(), building.shopfronts.cend(), [&](const auto &shop) { return shop.wall == wall; }))
                     continue;
                 const QPointF along = edge / wallM;
@@ -4710,10 +4712,23 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     // Oleanders and agaves along the Riviera's open road, in runs.
     if (riviera) {
         constexpr double kBushSlotM = 7.0;
-        QVector<QPointF> fences;
+        // Squares of the map with a length of fence or a bush in them.
+        constexpr double kSquareM = 2.5;
+        QSet<std::pair<int, int>> taken;
+        auto squareOf = [](const QPointF &at) {
+            return std::pair(static_cast<int>(std::floor(at.x() / kSquareM)), static_cast<int>(std::floor(at.y() / kSquareM)));
+        };
+        auto beside = [&](const QPointF &at) {
+            const auto [column, row] = squareOf(at);
+            for (int across = -1; across <= 1; ++across)
+                for (int down = -1; down <= 1; ++down)
+                    if (taken.contains({column + across, row + down}))
+                        return true;
+            return false;
+        };
         for (const GpuProp &prop : std::as_const(m_gpuProps))
             if (static_cast<int>(prop.kind) == 2)
-                fences.append({prop.eastM, prop.northM});
+                taken.insert(squareOf({prop.eastM, prop.northM}));
         const auto lastBush = static_cast<qint64>(std::min(toDistance, lapLength) / kBushSlotM);
         for (qint64 slot = 0; slot <= lastBush; ++slot)
             for (const int side : {-1, 1}) {
@@ -4727,9 +4742,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const Cover under = land->coverAt(at);
                 if (under == Cover::Water || under == Cover::Rock || pavementWidthBeside(distance, side) > 0.0
                     || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None
-                    || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, 2.0) || crowded(at, 1.0) || nearSignPosts(at)
-                    || std::any_of(fences.cbegin(), fences.cend(), [&](const QPointF &fence) { return QLineF(fence, at).length() < 3.0; }))
+                    || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, 2.0) || crowded(at, 1.0) || nearSignPosts(at) || beside(at))
                     continue;
+                taken.insert(squareOf(at));
                 const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
                 const int kind = scatter(key, 165) < 0.22 ? 36 : scatter(key, 167) < 0.7 ? 39 : 40;
                 m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
@@ -4769,7 +4784,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         highM = std::max(highM, groundM);
                     }
                     const Cover under = land->coverAt(at);
-                    const bool open = under == Cover::Farmland || under == Cover::Meadow || under == Cover::Scrub || under == Cover::Vineyard;
+                    const bool open = under == Cover::Farmland || under == Cover::Meadow || under == Cover::Scrub;
                     if (!open || highM - lowM > kTerraceM || !clearOfRoad(at, kRoadHalfWidthM + 9.0) || land->nearBuilding(at, 8.5)
                         || crowded(at, kHalfLongM))
                         break;

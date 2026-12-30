@@ -667,8 +667,12 @@ private slots:
         // runs straight: within a tuft's own sink (0.2 m) of it, and a little.
         for (qsizetype index = 0; index < grass.size(); index += 3)
             check(QStringLiteral("tuft"), {grass.at(index).eastM, grass.at(index).northM}, grass.at(index).elevationM, 0.3, 0.25, kHiddenIsFine);
+        // A glasshouse stands level on a terrace, its walls reaching 2.6 m down the slope.
+        constexpr int kGlasshouse = 38;
+        constexpr double kTerraceM = 2.3;
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2, 0.25, kHiddenIsFine);
+            check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2,
+                  static_cast<int>(prop.kind) == kGlasshouse ? kTerraceM : 0.25, kHiddenIsFine);
         // A fan's feet within a shoe's sole of the ground under them.
         // A fan's feet on the ground under them. The road's frames are
         // gathered from many spots, the highest kept, so only a fan sunk
@@ -720,11 +724,20 @@ private slots:
         // What a village sets out keeps off the road.
         constexpr int kFirstVillageKind = 16;
         constexpr double kHalfRoadM = 4.0;
+        QMultiHash<std::pair<int, int>, QPointF> road;   // by squares as wide as the half road
+        auto squareOf = [](const QPointF &at) {
+            return std::pair(static_cast<int>(std::floor(at.x() / kHalfRoadM)), static_cast<int>(std::floor(at.y() / kHalfRoadM)));
+        };
+        for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
+            road.insert(squareOf(view.drawnRoadAt(alongM)), view.drawnRoadAt(alongM));
         for (const RaceView::GpuProp &prop : view.gpuProps())
             if (static_cast<int>(prop.kind) >= kFirstVillageKind)
-                for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
-                    if (QLineF(view.drawnRoadAt(alongM), {prop.eastM, prop.northM}).length() < kHalfRoadM)
-                        wrong(QStringLiteral("village prop on the road"), {prop.eastM, prop.northM}, QString());
+                for (int square = 0; square < 9; ++square) {
+                    const auto [column, row] = squareOf({prop.eastM, prop.northM});
+                    for (const QPointF &at : road.values({column + square % 3 - 1, row + square / 3 - 1}))
+                        if (QLineF(at, {prop.eastM, prop.northM}).length() < kHalfRoadM)
+                            wrong(QStringLiteral("village prop on the road"), {prop.eastM, prop.northM}, QString());
+                }
         // Nor any tuft on a face the ground's shading draws as rock: its
         // slope taken as the shading takes it, across a bench cell.
         constexpr double kCellM = RaceScenery::Surroundings::kBenchStepM;

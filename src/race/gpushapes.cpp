@@ -1960,7 +1960,7 @@ void villageProp(Builder &shapes, int kind)
                    fruit ? QColor(0x5c, 0x3c, 0x26) : QColor(0xb8, 0xb4, 0xac), QColor(0xe2, 0xb0, 0x8c));
         break;
     }
-    case 33: {   // two scooters leaning by the kerb
+    case 33: {   // two scooters parked nose to the road
         const QColor dark(0x24, 0x24, 0x26);
         const QColor chrome(0xc4, 0xc8, 0xcc);
         for (const float x : {-0.55f, 0.55f}) {
@@ -2031,13 +2031,13 @@ void villageProp(Builder &shapes, int kind)
         shapes.tube({0.1f, 0, 0}, {-0.05f, 1.3f, 0.02f}, 0.05f, 0.035f, stem, 5);
         const QColor leaf(0x4a, 0x80, 0x36);
         const std::array<QColor, 3> petals{QColor(0xc8, 0x2c, 0x84), QColor(0xe0, 0x4c, 0x9c), QColor(0xb0, 0x28, 0x90)};
-        const std::array<QVector3D, 7> clumps{{{0, 1.1f, 0}, {-0.35f, 1.7f, 0}, {0.35f, 1.9f, 0}, {-0.1f, 2.4f, 0}, {0.55f, 2.6f, 0}, {-0.6f, 2.55f, 0}, {0.1f, 3.05f, 0}}};
+        const std::array<QVector3D, 7> clumps{{{0, 1.1f, 0}, {-0.2f, 1.7f, 0}, {0.18f, 1.95f, 0}, {-0.08f, 2.35f, 0}, {0.28f, 2.65f, 0}, {-0.3f, 2.7f, 0}, {0.1f, 3.05f, 0}}};
         for (std::size_t clump = 0; clump < clumps.size(); ++clump) {
-            shapes.ball(clumps.at(clump), {0.46f, 0.42f, 0.13f}, leaf, 4, 8);
+            shapes.ball(clumps.at(clump), {0.34f, 0.42f, 0.13f}, leaf, 4, 8);
             for (int flower = 0; flower < 7; ++flower) {
                 const float turn = 2.39996f * static_cast<float>(flower) + static_cast<float>(clump);
                 const float out = 0.13f * std::sqrt(static_cast<float>(flower) + 0.5f);
-                shapes.ball(clumps.at(clump) + QVector3D(std::cos(turn) * out * 1.15f, std::sin(turn) * out, -0.1f), {0.13f, 0.12f, 0.06f},
+                shapes.ball(clumps.at(clump) + QVector3D(std::cos(turn) * out * 0.85f, std::sin(turn) * out, -0.1f), {0.13f, 0.12f, 0.06f},
                             petals.at((clump + static_cast<std::size_t>(flower)) % petals.size()), 3, 6);
             }
         }
@@ -2050,14 +2050,20 @@ void villageProp(Builder &shapes, int kind)
         const std::array<std::pair<QVector3D, float>, 4> clumps{{{{0, 0.75f, 0}, 0.85f}, {{-0.65f, 0.6f, 0.15f}, 0.62f}, {{0.6f, 0.65f, -0.1f}, 0.66f}, {{0.1f, 1.35f, 0.05f}, 0.6f}}};
         for (const auto &[centre, radius] : clumps) {
             shapes.ball(centre, {radius, radius * 0.95f, radius * 0.9f}, leaf, 5, 9);
-            // Loose heads of small flowers, not one ball each.
-            for (int flower = 0; flower < 17; ++flower) {
-                const float turn = 2.39996f * static_cast<float>(flower);
-                const float up = -0.25f + 0.072f * static_cast<float>(flower);
+            // Heads of small flowers, five to a head.
+            for (int head = 0; head < 11; ++head) {
+                const float turn = 2.39996f * static_cast<float>(head) + radius * 9.0f;
+                const float up = -0.2f + 0.105f * static_cast<float>(head);
                 const float round = std::sqrt(1.0f - up * up);
-                const float size = 0.075f + 0.014f * static_cast<float>((flower * 7) % 4);
-                shapes.ball(centre + QVector3D(std::cos(turn) * round * radius, up * radius * 0.95f, std::sin(turn) * round * radius * 0.9f),
-                            {size * 1.35f, size, size * 1.35f}, flower % 3 == 0 ? petal.darker(112) : flower % 3 == 1 ? petal : petal.lighter(106), 3, 6);
+                const QVector3D out(std::cos(turn) * round, up, std::sin(turn) * round);
+                const QVector3D middle = centre + out * radius * 0.94f;
+                const QVector3D aside = QVector3D::crossProduct(out, QVector3D(0.1f, 1.0f, 0.2f)).normalized();
+                const QVector3D over = QVector3D::crossProduct(aside, out);
+                for (int flower = 0; flower < 5; ++flower) {
+                    const float round5 = 1.2566f * static_cast<float>(flower) + turn;
+                    shapes.ball(middle + (aside * std::cos(round5) + over * std::sin(round5)) * 0.085f, {0.062f, 0.055f, 0.062f},
+                                flower % 3 == 0 ? petal.darker(110) : flower % 3 == 1 ? petal : petal.lighter(106), 2, 5);
+                }
             }
         }
         shapes.dropHidden();
