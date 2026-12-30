@@ -36,6 +36,8 @@ BtleScannerDialog::BtleScannerDialog(QWidget *parent)
     auto *cancelBtn  = new QPushButton(tr("Cancel"), this);
     auto *connectBtn = new QPushButton(tr("Select Device"), this);
     connectBtn->setDefault(true);
+    cancelBtn->setAutoDefault(false);   // Enter: not Cancel, the first button
+    cancelBtn->setFocusPolicy(Qt::NoFocus);
     buttons->addStretch();
     buttons->addWidget(cancelBtn);
     buttons->addWidget(connectBtn);

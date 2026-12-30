@@ -174,7 +174,9 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     //// ------------- Clock thread -------------------------
     thread = new QThread(this);
     Clock *clock1 = new Clock("clock1");
+#if QT_CONFIG(thread)   // the web version has one thread only: there the clock ticks on it
     clock1->moveToThread(thread);
+#endif
 
     ///This --> Clock
     connect(this, &WorkoutDialog::startClock, clock1, &Clock::startClock);
@@ -197,7 +199,9 @@ WorkoutDialog::WorkoutDialog(Workout workout, QList<Radio> lstRadio, QWidget *pa
     connect(clock1, &Clock::finished, clock1, &Clock::deleteLater);
     connect(thread, &QThread::finished, thread, &QThread::deleteLater);
 
+#if QT_CONFIG(thread)
     thread->start();
+#endif
     ///----------------------------------------------------
     timeElapsed_sec = 0;
     lastIntervalEndTime_msec = 0;
