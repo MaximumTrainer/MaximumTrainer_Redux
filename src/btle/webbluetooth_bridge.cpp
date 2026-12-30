@@ -120,10 +120,10 @@ EM_JS(void, js_scanAndConnect, (), {
                     characteristic.addEventListener('characteristicvaluechanged', function(event) {
                         const value = event.target.value;
                         const bytes = new Uint8Array(value.buffer);
-                        const ptr = Module._malloc(bytes.length);
-                        Module.HEAPU8.set(bytes, ptr);
+                        const ptr = _malloc(bytes.length);
+                        HEAPU8.set(bytes, ptr);
                         Module._bleNotifyC(charUuid, ptr, bytes.length);
-                        Module._free(ptr);
+                        _free(ptr);
                     });
                 }
             }
@@ -217,10 +217,10 @@ EM_JS(void, js_scanAndConnect, (), {
             const errMsg = (err && err.message) ? String(err.message) : String(err);
             const encoder = new TextEncoder();
             const encoded = encoder.encode(errMsg + '\0');
-            const errPtr = Module._malloc(encoded.length);
-            Module.HEAPU8.set(encoded, errPtr);
+            const errPtr = _malloc(encoded.length);
+            HEAPU8.set(encoded, errPtr);
             Module._bleConnectionErrorC(errPtr);
-            Module._free(errPtr);
+            _free(errPtr);
         }
     })();
 });
@@ -280,7 +280,7 @@ EM_JS(void, js_sendFtmsCommand, (const uint8_t *dataPtr, int dataLen), {
             const server = window._mtBleDevice.gatt;
             const service = await server.getPrimaryService(0x1826);
             const char = await service.getCharacteristic(0x2AD9);
-            const bytes = Module.HEAPU8.slice(dataPtr, dataPtr + dataLen);
+            const bytes = HEAPU8.slice(dataPtr, dataPtr + dataLen);
             await char.writeValueWithResponse(bytes);
         } catch (e) {
             console.warn('[MT] FTMS write failed:', e);

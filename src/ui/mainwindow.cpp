@@ -244,7 +244,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         m_tabToPage.append(page);
     };
     addTab(m_tabs.workout, 0, workoutTabIcon(account->rowing_mode), tr("Workout"));
+#ifdef GC_WASM_BUILD
+    m_tabs.courses = -1;   // the road is not drawn in a browser
+#else
     addTab(m_tabs.courses, 5, CoursesPage::tabIcon(), tr("Courses"));
+#endif
     addTab(m_tabs.intervals, 1, SidebarIcons::calendar(), tr("Calendar"));
     addTab(m_tabs.history, 2, SidebarIcons::stats(), tr("Stats"));
     addTab(m_tabs.achievements, 4, QIcon(":/image/icon/trophy"), tr("Achievements"));
@@ -1558,6 +1562,10 @@ void MainWindow::refreshCourseWorkouts() {
 // (the Courses page opens with the workout chosen).
 void MainWindow::askRideOn(const Workout &workout) {
     if (isInsideWorkout || m_launchingWorkout) return;
+    if (m_tabs.courses < 0) {
+        executeWorkout(workout);
+        return;
+    }
     auto *question = new QDialog(this);
     question->setObjectName(QStringLiteral("rideOnDialog"));
     question->setWindowTitle(workout.getName());
