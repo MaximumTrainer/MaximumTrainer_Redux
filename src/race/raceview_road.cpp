@@ -4992,6 +4992,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         constexpr double kChipStandEveryM = 2500.0;
         constexpr double kBeersEveryM = 700.0;
         double nextChipStandM = 0.0;
+        auto today = [this](qint64 who, int salt) { return scatter(who + m_marketDay * 1000003, salt); };
         double nextBeersM = 0.0;
         // Up a pass a market is a morning's event; along the Riviera an ice cream cart is a treat.
         constexpr double kMarketEveryM = 2500.0;
@@ -5024,6 +5025,15 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
                     if (fits(at, 1.9, 1.8) && apart(at, 2.2)) {
                         put(at, 25, yaw);
+                        constexpr double kWaitingBackM = 0.1;
+                        const int waiting = static_cast<int>(today(slot, 141) * 4.0);   // from nobody to three, side by side
+                        const int first = static_cast<int>(today(slot, 142) * 3.0);
+                        for (int customer = 0; customer < waiting; ++customer) {
+                            const qint64 who = slot * 4 + customer;
+                            const double besideM = (customer - (waiting - 1) / 2.0) * 0.85 + (today(who, 143) - 0.5) * 0.25;
+                            put(mapPoint(distance + besideM, lateral + side * (kWaitingBackM - 0.25 * today(who, 144))), 30 + (first + customer) % 3,
+                                yaw + M_PI + (today(who, 145) - 0.5) * 0.6);
+                        }
                         placed.append({at, 2.2});
                         nextChipStandM = distance + kChipStandEveryM;
                         continue;
@@ -5037,7 +5047,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     constexpr double kStallEveryM = 3.5;
                     constexpr double kClearOfShopM = 11.0;
                     constexpr double kShopperBackM = 0.62;
-                    const double busy = scatter(slot, 135);   // some markets are quiet, some full
+                    const double busy = today(slot, 135);   // some markets are quiet, some full
                     if (!apart(mapPoint(distance, lateral + side * kStallBackM), kStallEveryM + 1.5))
                         continue;
                     for (const int stall : {-1, 0, 1}) {
@@ -5050,10 +5060,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         placed.append({at, 1.5});
                         for (const int shopper : {-1, 0, 1}) {
                             const qint64 who = (slot * 4 + stall) * 4 + shopper;
-                            if (scatter(who, 137) > 0.1 + 0.9 * busy)
+                            if (today(who, 137) > 0.1 + 0.9 * busy)
                                 continue;
-                            put(mapPoint(stallAlong + shopper * 0.85 + (scatter(who, 138) - 0.5) * 0.3, lateral + side * kShopperBackM),
-                                30 + (static_cast<int>(scatter(slot * 4 + stall, 139) * 3.0) + shopper + 1) % 3, yaw + M_PI + (scatter(who, 140) - 0.5) * 0.9);
+                            put(mapPoint(stallAlong + shopper * 0.85 + (today(who, 138) - 0.5) * 0.3, lateral + side * kShopperBackM),
+                                30 + (static_cast<int>(today(slot * 4 + stall, 139) * 3.0) + shopper + 1) % 3, yaw + M_PI + (today(who, 140) - 0.5) * 0.9);
                         }
                     }
                     continue;
