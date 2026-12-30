@@ -273,6 +273,10 @@ you check a feature without hardware or a GUI session:
   Only CI builds count (`APP_RELEASE_BUILD`); `MT_USAGE_URL`
   points any build at a worker. **Every new feature gets its event**, in the same PR (see the
   worker's README). Tests: `tests/usage_stats/`.
+- **Achievements online** (`src/fitness/achievements/achievementsync.*`, `workers/rider-data/`): a
+  signed-in rider's achievements on every computer. The worker asks Intervals.icu whose token it got;
+  one Durable Object per athlete. Merging only ever adds. Only CI builds use it; `MT_RIDER_DATA_URL`
+  points any build at a worker. Tests: `tests/achievement_sync/`.
 - **Startup**: `--startup-check` (quits after the login dialog; CI's
   `scripts/startup-smoke.sh` checks its log), `--stall-check`.
 

@@ -169,7 +169,7 @@ private slots:
             const QString name = match.next().captured(1);
             QVERIFY2(known.contains(QLatin1Char('\'') + name + QLatin1Char('\'')), qPrintable(name));
         }
-        QCOMPARE(events, 31);
+        QCOMPARE(events, 32);
     }
 };
 

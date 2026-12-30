@@ -1,0 +1,22 @@
+name               = "mt-rider-data"
+main               = "worker.js"
+compatibility_date = "2026-11-17"
+
+[[durable_objects.bindings]]
+name       = "RIDERS"
+class_name = "RiderData"
+
+# SQLite-backed Durable Objects are the only kind available on the Workers Free plan.
+[[migrations]]
+tag                = "v1"
+new_sqlite_classes = ["RiderData"]
+
+# Counts requests, as a total, for the usage dashboard (workers/usage-stats).
+[[services]]
+binding    = "USAGE"
+service    = "mt-usage-stats"
+entrypoint = "RelayUsage"
+
+# No logs: requests carry the rider's Intervals.icu token.
+[observability]
+enabled = false

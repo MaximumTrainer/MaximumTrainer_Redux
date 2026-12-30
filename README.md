@@ -245,6 +245,13 @@ Released builds send anonymous daily totals of the features used to a Cloudflare
 add an event are in [its README](workers/usage-stats/README.md)). Your own builds send nothing unless
 `MT_USAGE_URL` points them at a worker.
 
+### Rider data
+
+The achievements of riders signed in with Intervals.icu are kept by a Cloudflare Worker
+(`workers/rider-data/`, deployed by `deploy-rider-data.yml`; what is stored and how to run it are in
+[its README](workers/rider-data/README.md)). Your own builds use none unless `MT_RIDER_DATA_URL`
+points them at one.
+
 ## Log Files
 
 MaximumTrainer writes a diagnostic log (network errors, BLE events, OAuth login steps), enabled by

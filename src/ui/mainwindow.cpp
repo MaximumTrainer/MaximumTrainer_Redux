@@ -44,6 +44,7 @@
 #include "intervalsicudao.h"
 #include "xmlutil.h"
 #include "managerachievement.h"
+#include "achievementsync.h"
 #include "simulator_hub.h"
 #include "networkmonitor.h"
 #include "dialogkeyboardshortcuts.h"
@@ -334,6 +335,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     // Settings tab
     dconfig = new SettingsPage(ui->stackedWidget_menu);
     ui->stackedWidget_menu->addWidget(dconfig);   // page 6
+    auto *achievementSync = new AchievementSync(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(),
+                                                AchievementSync::workerUrl(), account->intervals_icu_access_token, this);
+    connect(achievementManager, &ManagerAchievement::achievementsChanged, achievementSync, &AchievementSync::schedule);
+    connect(achievementSync, &AchievementSync::received, achievementManager, &ManagerAchievement::achievementsChanged);
+    connect(achievementSync, &AchievementSync::received, this,
+            []() { UsageStats::note(UsageStats::Each::AchievementsReceived); });
     connect(dconfig, &SettingsPage::logoutRequested, this, &MainWindow::on_actionLogout_triggered);
     connect(dconfig, &SettingsPage::switchAccountRequested, this, &MainWindow::on_actionSwitch_Account_triggered);
     connect(dconfig, &SettingsPage::keyboardShortcutsRequested, this, &MainWindow::on_actionKeyboard_Shortcuts_triggered);
