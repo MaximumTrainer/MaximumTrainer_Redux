@@ -17,6 +17,7 @@
 #include <QMatrix4x4>
 #include <QVector3D>
 #include <QPointF>
+#include <QRandomGenerator>
 #include <QStringList>
 #include <QVector>
 #include <QPixmap>
@@ -595,6 +596,7 @@ private:
     mutable std::atomic<int> m_loadedPercent{0};
     double m_shownLoadedPercent = 0.0;   // glides after m_loadedPercent
     int m_firstLoadingLine = 0;
+    const qint64 m_marketDay = QRandomGenerator::global()->bounded(1, 1000000);   // how busy the stalls are, another each ride
     void paintLoadingCard(QPainter &painter, const QRectF &area) const;
     // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
     mutable QElapsedTimer m_sceneClock;
