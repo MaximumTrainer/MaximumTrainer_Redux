@@ -90,6 +90,11 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     result.m_roadsideHeights = readHeights(roadside.value(QStringLiteral("heights")), *roadsideGrid, 0.5);
     if (result.m_roadsideHeights.isEmpty())
         return std::nullopt;
+    // Rows of vines belong to wine country: a small vineyard elsewhere is a field like the others.
+    const QString country = scenery.value(QStringLiteral("style")).toString();
+    if (country != QLatin1String("provence") && country != QLatin1String("riviera"))
+        for (QVector<quint8> *classes : {&result.m_cover, &result.m_roadsideCover})
+            std::replace(classes->begin(), classes->end(), static_cast<quint8>(Cover::Vineyard), static_cast<quint8>(Cover::Farmland));
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
