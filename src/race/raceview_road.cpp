@@ -4431,14 +4431,37 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 const double startM = land->heightAt(mapPoint(distance - kVanHalfM, lateral));
                 const double endM = land->heightAt(mapPoint(distance + kVanHalfM, lateral));
-                const double nearM = land->heightAt(mapPoint(distance, lateral - side * 2.5));
-                const double farM = land->heightAt(mapPoint(distance, lateral + side * 1.4));
+                // As drawn: the verge runs level from the road, the ground beyond is the land's.
+                auto drawnOut = [&](double outM) {
+                    return outM < kRealVergeWidthM - kRoadHalfWidthM ? drawnBeside(distance, side, outM)
+                                                                     : land->heightAt(mapPoint(distance, side * (kRoadHalfWidthM + outM)));
+                };
+                const double middleM = drawnOut(kVanOutM);
+                const double nearM = drawnOut(kVanOutM - 2.5);
+                const double farM = drawnOut(kVanOutM + 1.4);
                 constexpr double kLevelAcrossM = 0.4;
                 if (std::abs(nearM - farM) > kLevelAcrossM)
                     continue;
-                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(kind < 44 ? std::max(nearM, land->heightAt(at)) : land->heightAt(at)),
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(middleM),
                                    facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI)),
                                    static_cast<float>(side * (endM - startM) / (2.0 * kVanHalfM))});
+                for (const double alongM : {-3.0, 0.0, 3.0})
+                    planted.insert(plantedSquare(mapPoint(distance + alongM, lateral)));
+                if (kind > 43)
+                    continue;
+                // Its people out in front, or off for a walk.
+                constexpr double kPeopleOutM = kVanOutM - 1.7;
+                for (const int who : {-1, 1}) {
+                    const qint64 person = key * 4 + who;
+                    if (scatter(person, 176) > 0.65)
+                        continue;
+                    const double alongM = distance + who * (0.9 + 0.5 * scatter(person, 177));
+                    const QPointF spot = mapPoint(alongM, side * (kRoadHalfWidthM + kPeopleOutM));
+                    m_gpuProps.append({static_cast<float>(spot.x()), static_cast<float>(spot.y()),
+                                       static_cast<float>(drawnBeside(alongM, side, kPeopleOutM)),
+                                       facing(30 + (static_cast<int>(scatter(key, 178) * 3.0) + who + 1) % 3,
+                                              alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (scatter(person, 179) - 0.5) * 1.4)});
+                }
             }
     }
     // Boulders on bare rock and scree beside the road, fallen from the
@@ -4454,7 +4477,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double lateral = side * (kRoadHalfWidthM + 5.0 + 40.0 * std::pow(scatter(key, 82), 1.5));
             const QPointF stoneMap = mapPoint(distance, lateral);
             const Cover under = land->coverAt(stoneMap);
-            if ((under != Cover::Rock && under != Cover::Limestone) || scatter(key, 83) > 0.55)
+            if ((under != Cover::Rock && under != Cover::Limestone) || scatter(key, 83) > 0.55 || inTheRows(stoneMap))
                 continue;
             if (!clearOfRoad(onFirstLap(distance, stoneMap), kRoadHalfWidthM + 3.0) || land->nearBuilding(stoneMap, 4.0))
                 continue;
@@ -4500,7 +4523,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             case Cover::Rock: case Cover::Limestone: chance = 0.7; break;
             default: break;
             }
-            if (scatter(key, 103) >= chance || !clearOfRoad(onFirstLap(distance, stoneMap), kRoadHalfWidthM + 0.6)
+            if (scatter(key, 103) >= chance || inTheRows(stoneMap) || !clearOfRoad(onFirstLap(distance, stoneMap), kRoadHalfWidthM + 0.6)
                 || land->nearBuilding(stoneMap, 2.0))
                 continue;
             const float kind = limestoneCountry || under == Cover::Limestone ? 13.0f : 12.0f;
@@ -4782,7 +4805,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double alongM = across < 2 ? wallM / 2.0 : wallM / across * (1 + static_cast<int>(scatter(key, 135) * (across - 1)));
                 const double kLogsOutM = riviera || provence ? 0.12 : 0.42;
                 const QPointF at = from + along * alongM + out * kLogsOutM;
-                if (clearOfRoad(at, kRoadHalfWidthM + 2.6) && !land->nearBuilding(at + out * 0.6, 0.3) && levelUnder(at, along, 1.0))
+                if (clearOfRoad(at, kRoadHalfWidthM + 2.6) && !land->nearBuilding(at + out * 0.6, 0.3) && levelUnder(at, along, 1.0)
+                    && apart(at, 0.8))
                     put(at, riviera || provence ? 37 : 19, std::atan2(-along.y(), along.x()) + M_PI);   // its cut ends, or its flowers, out
             }
         }

@@ -2046,15 +2046,14 @@ void villageProp(Builder &shapes, int kind)
     case 41: {   // three metres of lavender in flower
         const QColor leaf(0x7c, 0x8c, 0x70);
         const std::array<QColor, 3> flowers{QColor(0x7a, 0x58, 0xb8), QColor(0x8c, 0x6a, 0xcc), QColor(0x6c, 0x4c, 0xa6)};
-        for (int bush = 0; bush < 5; ++bush) {
-            const float x = -1.2f + 0.6f * static_cast<float>(bush);
-            shapes.dome({x, -0.06f, 0}, {0.36f, 0.34f, 0.4f}, leaf, 2, 6);
-            shapes.dome({x + 0.03f, 0.14f, 0}, {0.35f, 0.42f, 0.42f}, flowers.at(static_cast<std::size_t>(bush) % flowers.size()), 2, 7);
-        }
+        shapes.box({0, -0.1f, 0}, {3.0f, 0.22f, 0.62f}, leaf);
+        for (int bush = 0; bush < 5; ++bush)
+            shapes.dome({-1.2f + 0.6f * static_cast<float>(bush), 0.08f, 0}, {0.36f, 0.46f, 0.42f},
+                        flowers.at(static_cast<std::size_t>(bush) % flowers.size()), 2, 6);
         break;
     }
     case 42:
-    case 43: {   // a camper van, its awning out towards the road, two at the table
+    case 43: {   // a camper van; the blue one's awning is out towards the road over a table
         const QColor white(0xf2, 0xf0, 0xea);
         const QColor band = kind == 42 ? QColor(0x3c, 0x84, 0xa8) : QColor(0xd8, 0x7c, 0x34);
         const QColor glass(0x3c, 0x4a, 0x58);
@@ -2071,6 +2070,13 @@ void villageProp(Builder &shapes, int kind)
         shapes.box({-2.0f, 1.5f, -0.61f}, {0.9f, 0.6f, 0.04f}, glass);
         shapes.box({1.1f, 1.5f, -0.61f}, {0.7f, 0.55f, 0.04f}, glass);
         shapes.box({-0.5f, 0.55f, -0.61f}, {0.72f, 1.75f, 0.04f}, white.darker(112));
+        shapes.box({-2.71f, 1.45f, 0.4f}, {0.03f, 0.65f, 1.3f}, glass);                 // the back
+        for (const float z : {-0.45f, 1.25f})
+            shapes.box({-2.71f, 0.72f, z}, {0.04f, 0.3f, 0.16f}, QColor(0xc4, 0x34, 0x2c));
+        shapes.box({-2.71f, 0.62f, 0.4f}, {0.04f, 0.14f, 0.5f}, QColor(0xf4, 0xe4, 0x90));
+        shapes.box({-1.0f, 2.42f, -0.68f}, {3.4f, 0.12f, 0.14f}, white.darker(112));   // the awning's case
+        if (kind == 43)
+            break;
         constexpr int kStripes = 8;
         for (int at = 0; at < kStripes; ++at) {
             const float from = -2.6f + 0.42f * static_cast<float>(at);
@@ -2084,10 +2090,6 @@ void villageProp(Builder &shapes, int kind)
             shapes.box({x, 0, -1.5f}, {0.05f, 0.66f, 0.5f}, QColor(0x8c, 0x90, 0x94));
         for (const float x : {-1.15f, -0.8f})
             shapes.tube({x, 0.71f, -1.5f}, {x, 0.84f, -1.5f}, 0.035f, 0.045f, QColor(0xf0, 0xb8, 0x38), 6);
-        marketGoer(shapes, {-2.0f, 0, -1.7f}, -0.2f, kind == 42 ? QColor(0xf2, 0xc4, 0x30) : QColor(0x4a, 0x90, 0x70), QColor(0x4c, 0x5a, 0x78),
-                   QColor(0xb8, 0xb4, 0xac), QColor(0xe8, 0xb8, 0x94));
-        marketGoer(shapes, {0.15f, 0, -1.65f}, 0.25f, kind == 42 ? QColor(0xd8, 0x4c, 0x44) : QColor(0xe8, 0xe4, 0xdc), QColor(0x6a, 0x54, 0x40),
-                   QColor(0x5c, 0x3c, 0x26), QColor(0xec, 0xc0, 0x9c));
         break;
     }
     case 44: {   // pétanque: two players over their boules
