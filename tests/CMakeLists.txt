@@ -164,6 +164,10 @@ mt_add_test(history_tests
     LIBS mt_fit
     INCLUDES "${TST}/history" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/fitness" "${SRC}/ui" "${SRC}/app")
 
+mt_add_test(rider_rating_tests
+    SOURCES "${SRC}/fitness/riderrating.cpp" rider_rating/tst_rider_rating.cpp
+    INCLUDES "${SRC}/fitness" "${SRC}/race" "${SRC}/model" "${SRC}/app")
+
 mt_add_test(strava_tests
     SOURCES ${LOGGER} "${SRC}/persistence/db/strava_service.cpp" strava/tst_strava_service.cpp
     QT Network
