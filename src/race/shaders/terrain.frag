@@ -109,8 +109,11 @@ void main()
     cliff *= kindHere > 4.0 && kindHere < 247.5 ? 0.0 : 1.0;
     // Snow over the high peaks, on what is gentle enough to hold it.
     float realM = vUp / frame.params.y + frame.params.x;
-    float snowLine = 2850.0 + 160.0 * (valueNoise(vMap / 300.0 + 7.0) - 0.5) + 60.0 * ragged;
-    float snow = paintedStep(snowLine, realM) * smoothstep(0.42, 0.55, normal.y);
+    float snow = 0.0;
+    if (realM > 2700.0) {
+        float snowLine = 2850.0 + 160.0 * (valueNoise(vMap / 300.0 + 7.0) - 0.5) + 60.0 * ragged;
+        snow = paintedStep(snowLine, realM) * smoothstep(0.42, 0.55, normal.y);
+    }
     bool winter = frame.birds.w > 0.5;
     vec3 crowns = colour;
     if (winter)
@@ -188,7 +191,7 @@ void main()
         bounce.y = abs(bounce.y);
         float facing = clamp(dot(-view, surface), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-        vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 0.5, 1.25, 0.4, 1e6);
+        vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 2.5, 0.4, 2500.0);
         float foam = winter ? 0.75 : smoothstep(0.82, 0.95, min(colour.r, min(colour.g, colour.b)));
         // Painted water keeps its own blue under the mirror image, which takes its tint.
         float reflectance = clamp(0.1 + 0.9 * fresnel, 0.0, 0.6) * (1.0 - 0.45 * smoothstep(150.0, 1200.0, vDistance))
