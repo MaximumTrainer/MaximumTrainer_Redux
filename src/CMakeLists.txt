@@ -29,7 +29,7 @@ target_sources(mt_core PRIVATE
     app/util.cpp app/keepawake.cpp app/updatenotifier.cpp app/globalvars.cpp app/simplecrypt.cpp app/networkmonitor.cpp
     app/qtmediaplayer.h
     # fitness
-    fitness/mmpcalculator.cpp fitness/powerbests.cpp fitness/personalbesttracker.cpp fitness/pmccalculator.cpp fitness/ftpestimator.cpp fitness/weeklysummary.cpp fitness/ridesummary.cpp fitness/powerzones.cpp
+    fitness/mmpcalculator.cpp fitness/powerbests.cpp fitness/personalbesttracker.cpp fitness/pmccalculator.cpp fitness/ftpestimator.cpp fitness/riderrating.cpp fitness/weeklysummary.cpp fitness/ridesummary.cpp fitness/powerzones.cpp
     fitness/achievements/achievement.cpp fitness/achievements/managerachievement.cpp
     fitness/achievements/achievementchecker.cpp fitness/achievements/achievementcatalog.cpp
     fitness/achievements/achievementstore.cpp fitness/achievements/achievementsync.cpp fitness/achievements/achievementlivetracker.cpp
@@ -73,7 +73,7 @@ target_sources(mt_core PRIVATE
     ui/components/delegaterowhover.cpp
     ui/components/shapefactory.cpp ui/components/infowidget.cpp
     ui/components/bottombar.cpp ui/components/topmenuworkout.cpp ui/components/balancewidget.cpp
-    ui/components/postworkoutpanel.cpp ui/components/stravarelink.cpp ui/components/achievementtoast.cpp ui/components/metriccard.cpp ui/components/trendchart.cpp ui/components/sensorstatusstrip.cpp
+    ui/components/postworkoutpanel.cpp ui/components/stravarelink.cpp ui/components/achievementtoast.cpp ui/components/metriccard.cpp ui/components/riderratingcard.cpp ui/components/trendchart.cpp ui/components/sensorstatusstrip.cpp
     ui/components/idlecursor.cpp ui/components/sidebaricons.cpp ui/components/clickablelabel.cpp ui/components/fancytab.cpp ui/components/fancytabbar.cpp
     ui/components/stylehelper.cpp ui/components/faderlabel.cpp
     ui/components/tableviewhover.cpp ui/components/clock.cpp

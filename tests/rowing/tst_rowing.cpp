@@ -9,6 +9,7 @@
 #include "device_counter.h"
 #include "simulator_hub.h"
 #include "fitactivitycreator.h"
+#include "fitactivityreader.h"
 #include "fit_decode.hpp"
 #include "fit_mesg_broadcaster.hpp"
 
@@ -21,6 +22,7 @@ private slots:
     void deviceCounter_pausedMetersDoNotCount();
     void deviceCounter_monitorReset_keepsWorkoutTotal();
     void fit_rowingWithDeviceDistance_carriesMetersAndStrokes();
+    void fit_simulatedSensors_areMarked();
     void simulatorHub_rowing_reportsDistanceAndStrokes();
     void simulatorHub_cycling_reportsNoRowerTotals();
 };
@@ -92,6 +94,28 @@ void TstRowing::deviceCounter_monitorReset_keepsWorkoutTotal()
     strokes.update(0, true);            // monitor reset mid-workout
     strokes.update(20, true);
     QCOMPARE(strokes.total(), 70);
+}
+
+void TstRowing::fit_simulatedSensors_areMarked()
+{
+    for (const bool simulated : {true, false}) {
+        FitActivityCreator fit;
+        fit.setSimulated(simulated);
+        fit.initialize_FIT_File(QStringLiteral("test"), QStringLiteral("simulated-fit"), QDateTime::currentDateTimeUtc());
+        for (int second = 1; second <= 30; ++second)
+            fit.writeRecord(second, 140, 90, 30.0, 200, -1, -1, -1);
+        const QString snapshot = fit.getFilename() + QStringLiteral(".snapshot");
+        QVERIFY(fit.writeSnapshot(snapshot, 30, 30.0, 90, 200, 140, 30.0, 95, 220, 150, 20, 200, 0.8, 5, 1));
+        fit.writeEndFile(30, 30.0, 90, 200, 140, 30.0, 95, 220, 150, 20, 200, 0.8, 5, 1);
+        fit.close_FIT_File();
+        for (const QString &path : {fit.getFilename(), snapshot}) {
+            const WorkoutHistorySummary summary = FitActivityReader::readFile(path);
+            QFile::remove(path);
+            QVERIFY(summary.valid);
+            QCOMPARE(summary.avgPowerW, 200);
+            QCOMPARE(summary.simulated, simulated);
+        }
+    }
 }
 
 void TstRowing::fit_rowingWithDeviceDistance_carriesMetersAndStrokes()

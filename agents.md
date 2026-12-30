@@ -715,6 +715,15 @@ Plan for public events:
 - **Bots:** can still fill the field; each client simulates them from the
   same seed so everyone sees the same bots.
 
+### 7.4 Rider Rating
+
+`RiderRating` (`src/fitness/riderrating.*`) turns recent power bests, FTP and
+weight into one number, on the scale 200 points = 1 W/kg of a 75 kg rider. The
+Achievements page shows it (`RiderRatingCard`); nothing else uses it yet. Rides
+on simulated sensors carry a device named "Simulated sensors" in their FIT file
+and do not count; files from before that mark cannot be told apart. Weight is
+as typed, so settle that before ranking riders by it.
+
 ## Shared agent skills
 
 Shared skills live in [MaximumTrainer/agent-skills](https://github.com/MaximumTrainer/agent-skills). Before writing a new

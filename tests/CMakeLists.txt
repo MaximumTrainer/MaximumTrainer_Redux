@@ -102,8 +102,8 @@ mt_add_test(usage_stats_tests
     DEFINES MT_USAGE_WORKER="${CMAKE_SOURCE_DIR}/workers/usage-stats/worker.js" MT_USAGE_HEADER="${SRC}/app/usage_stats.h")
 
 mt_add_test(rowing_tests
-    SOURCES "${SRC}/persistence/file/fitactivitycreator.cpp" "${SRC}/btle/simulator_hub.cpp"
-        rowing/tst_rowing.cpp
+    SOURCES "${SRC}/persistence/file/fitactivitycreator.cpp" "${SRC}/persistence/file/fitactivityreader.cpp"
+        "${SRC}/btle/simulator_hub.cpp" rowing/tst_rowing.cpp
     LIBS mt_fit
     INCLUDES "${TST}/rowing/stubs" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/app" "${SRC}/btle")
 
@@ -163,6 +163,11 @@ mt_add_test(history_tests
     QT Gui
     LIBS mt_fit
     INCLUDES "${TST}/history" "${SRC}/model" "${SRC}/persistence/file" "${SRC}/fitness" "${SRC}/ui" "${SRC}/app")
+
+mt_add_test(rider_rating_tests
+    SOURCES "${SRC}/fitness/riderrating.cpp" "${SRC}/ui/components/riderratingcard.cpp" rider_rating/tst_rider_rating.cpp
+    QT Gui Widgets
+    INCLUDES "${SRC}/ui/components" "${SRC}/fitness" "${SRC}/race" "${SRC}/model" "${SRC}/app")
 
 mt_add_test(strava_tests
     SOURCES ${LOGGER} "${SRC}/persistence/db/strava_service.cpp" strava/tst_strava_service.cpp

@@ -9,7 +9,7 @@ class QLabel;
 class QProgressBar;
 class QVBoxLayout;
 
-/// Main-window page listing every achievement by category: earned ones with
+/// Main-window page with the Rider Rating, the personal records and every achievement by category: earned ones with
 /// their date, locked ones greyed out with how to earn them and the progress.
 class AchievementsWidget : public QWidget
 {
@@ -23,6 +23,8 @@ public:
 private:
     void render();
     QWidget *buildCard(const QString &key, QWidget *parent);
+    /// "Rider Rating"; null in rowing mode and while weight or FTP is unknown.
+    QWidget *buildRatingSection(QWidget *parent);
     /// "Personal records": best 5 s to 20 min power, all time and 90 days.
     QWidget *buildRecordsSection(QWidget *parent);
 

@@ -8,6 +8,7 @@
 #include "achievementlivetracker.h"
 #include "personalbesttracker.h"
 #include "powerbests.h"
+#include "riderrating.h"
 #include "workout.h"
 #include "workouthistorysummary.h"
 
@@ -69,6 +70,8 @@ public:
         PowerBests::Effort recent;
     };
     const QVector<PersonalRecord> &personalRecords() const { return m_personalRecords; }
+    /// From the same rides, with the account's FTP and weight as they are now.
+    RiderRating::Rating riderRating() const;
 
 signals:
     void achievementCompleted(Achievement achievement);
@@ -88,6 +91,7 @@ private:
     PersonalBestTracker m_bestTracker;
     int m_bestLoadGeneration = 0;
     QVector<PersonalRecord> m_personalRecords;
+    QList<PowerBests::Ride> m_powerRides;
     int m_recordsGeneration = 0;
 };
 

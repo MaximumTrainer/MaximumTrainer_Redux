@@ -16,6 +16,7 @@
 #include "achievementcatalog.h"
 #include "achievementstore.h"
 #include "managerachievement.h"
+#include "riderratingcard.h"
 #include "personalbesttracker.h"
 
 using namespace AchievementCatalog;
@@ -114,6 +115,29 @@ AchievementsWidget::AchievementsWidget(QWidget *parent) : QWidget(parent)
         connect(m_manager, &ManagerAchievement::personalRecordsChanged, this, &AchievementsWidget::render);
     }
     render();
+}
+
+QWidget *AchievementsWidget::buildRatingSection(QWidget *parent)
+{
+    const auto *account = qApp->property("Account").value<Account*>();
+    if (!m_manager || !account || account->rowing_mode)
+        return nullptr;
+    const RiderRating::Rating rating = m_manager->riderRating();
+    if (rating.points <= 0)
+        return nullptr;
+
+    auto *section = new QWidget(parent);
+    auto *sectionLayout = new QVBoxLayout(section);
+    sectionLayout->setContentsMargins(0, 0, 0, 0);
+    sectionLayout->setSpacing(8);
+    auto *heading = new QLabel(tr("Rider Rating"), section);
+    QFont headingFont = heading->font();
+    headingFont.setBold(true);
+    headingFont.setPointSizeF(headingFont.pointSizeF() + 1);
+    heading->setFont(headingFont);
+    sectionLayout->addWidget(heading);
+    sectionLayout->addWidget(new RiderRatingCard(rating, section));
+    return section;
 }
 
 QWidget *AchievementsWidget::buildRecordsSection(QWidget *parent)
@@ -279,6 +303,8 @@ void AchievementsWidget::render()
     m_overall->setRange(0, all().size());
     m_overall->setValue(earnedCount);
 
+    if (QWidget *rating = buildRatingSection(m_content))
+        m_sections->addWidget(rating);
     m_sections->addWidget(buildRecordsSection(m_content));
 
     for (Category category : {Category::Milestones, Category::Endurance, Category::Consistency,

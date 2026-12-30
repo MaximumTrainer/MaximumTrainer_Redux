@@ -24,6 +24,7 @@ inline constexpr const char *PageCourses      = "page_courses";
 inline constexpr const char *PageCalendar     = "page_calendar";
 inline constexpr const char *PageStats        = "page_stats";
 inline constexpr const char *PageAchievements = "page_achievements";
+inline constexpr const char *RiderRating      = "rider_rating";   // looked at one their rides confirm
 inline constexpr const char *PageDevices      = "page_devices";
 inline constexpr const char *PageSettings     = "page_settings";
 inline constexpr const char *WorkoutEditor    = "workout_editor";
