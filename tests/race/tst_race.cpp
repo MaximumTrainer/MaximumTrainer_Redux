@@ -64,13 +64,13 @@ private slots:
     {
         constexpr int kRate = 48000;
         struct Heard { double loudness; double peak; double left; double right; };
-        auto clapping = std::make_shared<CourseSound::Clip>();
-        clapping->rate = 22050.0f;
+        auto stones = std::make_shared<CourseSound::Clip>();
+        stones->rate = 22050.0f;
         for (int index = 0; index < 22050; ++index)
-            clapping->samples.push_back(static_cast<float>((index * 7919) % 101 - 50) / 250.0f);
-        auto hear = [&clapping](const CourseSound::Scene &scene, int volume) {
+            stones->samples.push_back(static_cast<float>((index * 7919) % 101 - 50) / 250.0f);
+        auto hear = [&stones](const CourseSound::Scene &scene, int volume) {
             CourseSound::Mixer mixer(kRate);
-            mixer.setLoops(clapping, clapping);
+            mixer.setCobbles(stones);
             mixer.setVolume(volume);
             mixer.setScene(scene);
             std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 24);
@@ -101,27 +101,24 @@ private slots:
         CourseSound::Scene slow = road;
         slow.speedMps = 2.5;
         QVERIFY(hear(slow, 100).loudness < plain.loudness * 0.7);
-        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain, &CourseSound::Scene::crowd}) {
+        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain}) {
             CourseSound::Scene busier = road;
             busier.*more = 1.0;
             const Heard busy = hear(busier, 100);
             QVERIFY(busy.loudness > plain.loudness * 1.03);
             QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
         }
-        // Without the bike and the wind an empty road is silent; the fans can still be heard.
+        // Without the bike and the wind an empty road is silent.
         CourseSound::Scene hushed = road;
         hushed.bike = hushed.wind = false;
         QVERIFY(hear(hushed, 100).loudness < plain.loudness * 0.01);
-        hushed.crowd = 1.0;
-        QVERIFY(hear(hushed, 100).loudness > plain.loudness * 0.05);
         // Rain on a road is a hiss: no drop stands out of it.
         CourseSound::Scene raining = hushed;
-        raining.crowd = 0.0;
         raining.rain = 1.0;
         const Heard hiss = hear(raining, 100);
         QVERIFY(hiss.loudness > 0.0);
         QVERIFY(hiss.peak < hiss.loudness * 9.0);
-        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
+        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 0.0};
         // On the water each stroke stands out of the hull's wash.
         CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         CourseSound::Scene rowing = gliding;

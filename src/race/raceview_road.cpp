@@ -2861,11 +2861,6 @@ CourseSound::Scene RaceView::soundScene() const
     scene.rain = weather.rain;
     scene.wet = weather.wet;
     scene.night = nightAt(dayLightAt(hourOfDay()).sunElevationDeg);
-    // The people within earshot, the nearest the loudest.
-    for (int step = -3; step <= 5; ++step) {
-        constexpr double kStepM = 15.0;
-        scene.crowd = std::max(scene.crowd, course.crowdAt(distance + step * kStepM) * (1.0 - std::abs(step) * 0.17));
-    }
     scene.nature = 0.6;
     if (const RaceScenery::Surroundings *land = course.surroundings()) {
         using RaceScenery::Cover;

@@ -154,7 +154,7 @@ private :
 
     void playSoundTestEffect();
     void setUpSoundsPage();
-    std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 4> courseSoundKinds() const;
+    std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 3> courseSoundKinds() const;
     void selectLastStation();
     void moveSelectedRadio(int step);
 

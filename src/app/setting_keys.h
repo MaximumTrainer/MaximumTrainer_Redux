@@ -238,7 +238,6 @@ inline constexpr SettingKey<int> SoundVolume {"courses/sound_volume", 50};
 inline constexpr SettingKey<bool> SoundBike    {"courses/sound_bike",    true};
 inline constexpr SettingKey<bool> SoundWeather {"courses/sound_weather", true};
 inline constexpr SettingKey<bool> SoundNature  {"courses/sound_nature",  true};
-inline constexpr SettingKey<bool> SoundFans    {"courses/sound_fans",    true};
 /// Your rider's body on a course: man or woman.
 inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.

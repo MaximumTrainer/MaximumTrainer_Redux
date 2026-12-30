@@ -1,4 +1,4 @@
-# Recordings of animals, fans and cobbles
+# Recordings of animals and cobbles
 
 Cut from recordings on freesound.org, all in the public domain (CC0 1.0). Mono, 16-bit, 22.05 kHz.
 
@@ -15,5 +15,4 @@ Cut from recordings on freesound.org, all in the public domain (CC0 1.0). Mono, 
 | dog2 | https://freesound.org/s/163459/ | LittleBigSounds |
 | sheepbell1, sheepbell2 | https://freesound.org/s/350743/ | aerror |
 | cowbell1, cowbell2 | the same, slowed to ring deeper | aerror |
-| ../applause | https://freesound.org/s/138111/ | snakebarney |
 | ../cobbles | https://freesound.org/s/528158/ | gecop |

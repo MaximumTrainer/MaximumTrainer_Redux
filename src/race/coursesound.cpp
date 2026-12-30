@@ -184,7 +184,7 @@ void Mixer::events()
     const double speed = m_scene.speedMps;
     const float pace = share(speed, 0.5, 12.0);
     if (!m_scene.bike) {
-        // Not wanted: only the weather, the birds and the fans.
+        // Not wanted: only the weather and the birds.
     } else if (!m_scene.onWater) {
         // The freewheel's pawls, faster with the wheel; silent while you pedal.
         constexpr double kWheelM = 2.1;
@@ -240,14 +240,13 @@ void Mixer::events()
     }
 }
 
-float Mixer::Loop::sample(double ahead) const
+float Mixer::Loop::sample() const
 {
     if (!clip || clip->samples.empty())
         return 0.0f;
     const std::vector<float> &samples = clip->samples;
-    const double place = at + ahead * static_cast<double>(samples.size());
-    const auto index = static_cast<std::size_t>(place);
-    return std::lerp(samples[index % samples.size()], samples[(index + 1) % samples.size()], static_cast<float>(place - std::floor(place)));
+    const auto index = static_cast<std::size_t>(at);
+    return std::lerp(samples[index % samples.size()], samples[(index + 1) % samples.size()], static_cast<float>(at - std::floor(at)));
 }
 
 void Mixer::Loop::advance(double seconds)
@@ -268,7 +267,6 @@ void Mixer::render(float *stereo, std::size_t frames)
     to.chain = pedalling ? 0.025f + 0.025f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
     to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
-    to.fans = 0.3f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
     to.stones = speed > 0.8 && m_scene.bike ? 0.5f * static_cast<float>(m_scene.cobbles) * (0.3f + 0.7f * pace) : 0.0f;
     to.lapping = m_scene.onWater && m_scene.bike ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
     to.all = m_scene.riding ? 1.0f : 0.0f;
@@ -298,12 +296,11 @@ void Mixer::render(float *stereo, std::size_t frames)
         m_now.wet += (to.wet - m_now.wet) * slowGlide;
         m_now.stones += (to.stones - m_now.stones) * glide;
         m_now.rain += (to.rain - m_now.rain) * slowGlide;
-        m_now.fans += (to.fans - m_now.fans) * slowGlide;
         m_now.lapping += (to.lapping - m_now.lapping) * slowGlide;
         m_now.all += (to.all - m_now.all) * glide;
         m_volumeNow += (m_volume - m_volumeNow) * glide;
         // Gliding never quite arrives: nothing left is nothing, not ever smaller numbers, which are slow to work with.
-        for (const auto &[level, target] : {std::pair{&m_now.chain, to.chain}, {&m_now.wet, to.wet}, {&m_now.rain, to.rain}, {&m_now.stones, to.stones}, {&m_now.fans, to.fans},
+        for (const auto &[level, target] : {std::pair{&m_now.chain, to.chain}, {&m_now.wet, to.wet}, {&m_now.rain, to.rain}, {&m_now.stones, to.stones},
                                             {&m_now.tyres, to.tyres}, {&m_now.lapping, to.lapping}, {&m_now.wind, to.wind}, {&m_now.all, to.all}, {&m_volumeNow, m_volume}})
             if (target <= 0.0f && *level < 1e-7f)
                 *level = 0.0f;
@@ -331,7 +328,7 @@ void Mixer::render(float *stereo, std::size_t frames)
         const float bite = m_link < 0.35f ? 1.0f - m_link / 0.35f : 0.0f;
         middle += m_now.chain * bite * m_chain.bandPass(grit);
         if (m_now.stones > 0.0f) {
-            middle += m_now.stones * m_cobbles.sample(0.0);
+            middle += m_now.stones * m_cobbles.sample();
             m_cobbles.advance(stonesStep);
         }
         middle += m_now.wet * m_wetHiss.bandPass(grit);
@@ -347,13 +344,6 @@ void Mixer::render(float *stereo, std::size_t frames)
         constexpr float kDrops = 5.0f;
         left += m_now.rain * (m_rainLeft.bandPass(airLeft) + kDrops * m_dropsLeft.bandPass(dropLeft)) + patter;
         right += m_now.rain * (m_rainRight.bandPass(airRight) + kDrops * m_dropsRight.bandPass(dropRight)) + patter;
-        if (m_now.fans > 0.0f) {
-            // The same crowd from two places in the recording, so it is all around.
-            left += m_now.fans * m_applause.sample(0.0);
-            right += m_now.fans * m_applause.sample(0.5);
-            m_applause.advance(1.0 / static_cast<double>(m_rate));
-        }
-
         for (Ping &each : m_pings) {
             if (each.samples <= 0)
                 continue;

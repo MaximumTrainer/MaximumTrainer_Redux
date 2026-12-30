@@ -344,12 +344,11 @@ void DialogConfig::reloadFromAccount()
         box->setChecked(AppSettings::read(*key));
 }
 
-std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 4> DialogConfig::courseSoundKinds() const
+std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 3> DialogConfig::courseSoundKinds() const
 {
     return {{{ui->checkBox_soundBike, &SettingKeys::Courses::SoundBike},
              {ui->checkBox_soundWeather, &SettingKeys::Courses::SoundWeather},
-             {ui->checkBox_soundNature, &SettingKeys::Courses::SoundNature},
-             {ui->checkBox_soundFans, &SettingKeys::Courses::SoundFans}}};
+             {ui->checkBox_soundNature, &SettingKeys::Courses::SoundNature}}};
 }
 
 // The course sounds are kept as you change them, so you hear it at once on a ride.

@@ -11,8 +11,7 @@
 ///
 /// The sounds of the road, made as you ride rather than played from
 /// recordings: tyres, wind, chain and freewheel, rain and birds; on water the
-/// oars. Only the animals' calls, the fans' applause and the cobbles are
-/// recordings. No audio device here: it fills a buffer.
+/// oars. Only the animals' calls and the cobbles are recordings. No audio device here: it fills a buffer.
 ///
 namespace CourseSound {
 
@@ -43,7 +42,6 @@ struct Scene {
     double cobbles = 0.0;      // each of these 0..1
     double rain = 0.0;
     double wet = 0.0;
-    double crowd = 0.0;
     double nature = 0.0;       // birds by day, crickets by night
     double night = 0.0;
     double stroke = 0.0;       // on water: how far round the stroke the oars are drawn, 0..1 from the catch
@@ -60,12 +58,8 @@ public:
     void setScene(const Scene &scene);
     /// The animals' calls to pick from; without any they are silent.
     void setClips(std::shared_ptr<const Clips> clips) { m_clips = std::move(clips); }
-    /// The fans clapping and a bike on cobbles, each going round without a seam; without them they are silent.
-    void setLoops(std::shared_ptr<const Clip> applause, std::shared_ptr<const Clip> cobbles)
-    {
-        m_applause = {std::move(applause)};
-        m_cobbles = {std::move(cobbles)};
-    }
+    /// A bike on cobbles, going round without a seam; without it they are silent.
+    void setCobbles(std::shared_ptr<const Clip> cobbles) { m_cobbles = {std::move(cobbles)}; }
     /// 0..100, as the slider: half way sounds about half as loud.
     void setVolume(int percent);
     /// Writes \a frames of interleaved stereo, -1..1.
@@ -105,11 +99,11 @@ private:
     struct Loop {
         std::shared_ptr<const Clip> clip{};
         double at = 0.0;   // the sample it is at
-        float sample(double ahead) const;   // ahead: a share of the whole
+        float sample() const;
         void advance(double seconds);
     };
     struct Levels {
-        float tyres = 0.0f, wind = 0.0f, chain = 0.0f, wet = 0.0f, rain = 0.0f, stones = 0.0f, fans = 0.0f, lapping = 0.0f, all = 0.0f;
+        float tyres = 0.0f, wind = 0.0f, chain = 0.0f, wet = 0.0f, rain = 0.0f, stones = 0.0f, lapping = 0.0f, all = 0.0f;
     };
 
     float random();                             // 0..1
@@ -136,7 +130,7 @@ private:
     std::array<Burst, 72> m_bursts{};
     std::array<Note, 24> m_notes{};
     std::shared_ptr<const Clips> m_clips;
-    Loop m_applause, m_cobbles;
+    Loop m_cobbles;
     std::array<Voice, kAnimals> m_voices{};
     std::size_t m_nextPing = 0, m_nextBurst = 0, m_nextNote = 0;
     Filter m_tyre, m_tyreHiss, m_windLeft, m_windRight, m_chain, m_wetHiss, m_rainLeft, m_rainRight, m_rainLow,
