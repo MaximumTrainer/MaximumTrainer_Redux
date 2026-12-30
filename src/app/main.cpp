@@ -577,8 +577,14 @@ int main(int argc, char *argv[]) {
                 GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)), frame * kFrameSec);
             for (const QString &line : previewChat) {
                 const double atSec = line.section(QLatin1Char('|'), 0, 0).toDouble();
-                if (static_cast<int>(std::lround(atSec / kFrameSec)) == frame)
-                    view.addGroupMessage(line.section(QLatin1Char('|'), 1, 1), line.section(QLatin1Char('|'), 2));
+                if (static_cast<int>(std::lround(atSec / kFrameSec)) != frame)
+                    continue;
+                const QString name = line.section(QLatin1Char('|'), 1, 1);
+                const QString text = line.section(QLatin1Char('|'), 2);
+                view.addGroupMessage(name, text);
+                for (int rider = 1; rider < race.riders().size(); ++rider)
+                    if (race.riders().at(rider).name == name)
+                        view.say(rider, text);
             }
             if (cadenceGiven) {
                 view.setLiveMetrics(cadenceRpm, qEnvironmentVariableIntValue("MT_RACE_VIDEO_HR"));

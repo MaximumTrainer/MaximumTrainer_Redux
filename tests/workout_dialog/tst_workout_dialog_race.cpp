@@ -350,6 +350,66 @@ private slots:
     }
 
     // A message comes in lit up from the right, then settles down.
+    void groupOnCourse_wordsOverWhoeverIsAhead()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.resize(1280, 720);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        group->setRoster({inRoom(QStringLiteral("r1"), QStringLiteral("Me")), inRoom(QStringLiteral("r2"), QStringLiteral("Julie"))},
+                         QStringLiteral("r1"));
+        QCOMPARE(race.riders().size(), 2);
+        race.setKeepTogether(false);
+        qint64 nowMs = 1000;
+        const auto show = [&](double aheadM, qint64 laterMs) {
+            race.setRemoteRider(1, 200.0, race.you().distanceM + 500.0);   // so far that the next report moves them at once
+            race.setRemoteRider(1, 200.0, race.you().distanceM + aheadM);
+            nowMs += laterMs;
+            view.setMessageClockForPreview(nowMs);
+            view.buildGpuScene(view.size());
+            view.grab();
+            return view.speechRect(1);
+        };
+        show(8.0, 0);
+        group->showChat({QStringLiteral("r2"), QStringLiteral("Julie"), QStringLiteral("Look at that view!")});
+        const QRectF ahead = show(8.0, 500);
+        QVERIFY(!ahead.isEmpty());
+        QVERIFY(QRectF(view.rect()).contains(ahead));
+        QVERIFY2(ahead.width() < 280.0 && ahead.height() < 80.0, "it leaves the road in view");
+
+        // Behind you: only on the right.
+        QVERIFY(show(-8.0, 100).isEmpty());
+        QCOMPARE(view.groupMessages().size(), 1);
+        // Back in front while the words are still fresh.
+        show(8.0, 500);
+        QVERIFY(!show(8.0, 100).isEmpty());
+        // Read by now.
+        QVERIFY(show(8.0, 8000).isEmpty());
+
+        // Your own words are never over anyone.
+        group->showChat({QStringLiteral("r1"), QStringLiteral("Me"), QStringLiteral("Hold on!")});
+        QVERIFY(show(8.0, 100).isEmpty());
+        QCOMPARE(view.groupMessages().size(), 2);
+    }
+
+    void groupOnCourse_longWordsAreCutShort()
+    {
+        const QFont font;
+        const auto brief = SpeechBubble::wrap(QStringLiteral("Hold on!"), font, 190.0);
+        QCOMPARE(brief.lines, QStringList{QStringLiteral("Hold on!")});
+        const auto cut = SpeechBubble::wrap(QStringLiteral("word ").repeated(24), font, 190.0);
+        QCOMPARE(cut.lines.size(), SpeechBubble::kMostLines);
+        QVERIFY(cut.lines.last().endsWith(QChar(0x2026)));
+        const auto unbroken = SpeechBubble::wrap(QString(120, QLatin1Char('w')), font, 190.0);
+        QCOMPARE(unbroken.lines.size(), SpeechBubble::kMostLines);
+        QVERIFY(unbroken.lines.last().endsWith(QChar(0x2026)));
+        QVERIFY(unbroken.size.width() < 260.0);
+        for (const QString &line : unbroken.lines)
+            QVERIFY(QFontMetricsF(font).horizontalAdvance(line) <= 191.0);
+    }
+
     void groupOnCourse_aNewMessageStandsOut()
     {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));

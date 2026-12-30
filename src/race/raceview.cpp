@@ -678,6 +678,7 @@ void RaceView::paintScene(QPaintDevice *device)
     const QRectF map = rect();
 
     paintRoad(painter, map);   // its course card ends with the progress panel
+    paintSpeeches(painter, map);   // under the cards
     easeDashSaving();
     paintNowPanelCached(painter, map);
     paintGearBadge(painter);
@@ -2014,6 +2015,124 @@ void RaceView::addGroupMessage(const QString &name, const QString &text)
     m_groupMessages.append({name, text, nowMs, nowMs + kShownMs});
     if (m_groupMessages.size() > kMostMessages)
         m_groupMessages.removeFirst();
+}
+
+QFont RaceView::speechFont() const
+{
+    QFont words = font();
+    words.setBold(true);
+    words.setPointSizeF(font().pointSizeF() * 1.05);
+    return words;
+}
+
+void RaceView::say(int rider, const QString &text)
+{
+    if (rider <= 0 || rider >= m_race->riders().size() || text.trimmed().isEmpty())
+        return;   // your own words are on the right
+    constexpr double kMostWidthPx = 190.0;
+    Speech speech;
+    speech.rider = rider;
+    speech.words = SpeechBubble::wrap(text, speechFont(), kMostWidthPx);
+    speech.untilMs = messageClockMs() + SpeechBubble::shownMs(text);
+    m_speeches.removeIf([rider](const Speech &before) { return before.rider == rider; });
+    m_speeches.prepend(speech);
+}
+
+QRectF RaceView::speechRect(int rider) const
+{
+    for (const Speech &speech : std::as_const(m_speeches))
+        if (speech.rider == rider && speech.shownAtMs && !speech.leavingAtMs)
+            return speech.box;
+    return {};
+}
+
+// Someone beside you would come and go with every half metre: they leave a little later than they come.
+void RaceView::placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const
+{
+    constexpr double kFurthestM = 60.0;
+    constexpr double kComesAtM = -0.3;
+    constexpr double kGoesAtM = -1.2;
+    for (Speech &speech : m_speeches) {
+        if (speech.rider != rider)
+            continue;
+        const bool isUp = speech.shownAtMs && !speech.leavingAtMs;
+        speech.inSight = clear && aheadM < kFurthestM && aheadM > (isUp ? kGoesAtM : kComesAtM);
+        speech.headPx = headPx;
+        speech.pxPerM = pxPerM;
+    }
+}
+
+void RaceView::paintSpeeches(QPainter &painter, const QRectF &mapArea) const
+{
+    if (m_speeches.isEmpty())
+        return;
+    const qint64 nowMs = messageClockMs();
+    const QRectF free(QPointF(progressPanelRect(mapArea).right() + 14.0, nowCardRect(mapArea).bottom() + 10.0),
+                      QPointF(standingsRect(mapArea).left() - 14.0, mapArea.bottom()));
+    constexpr int kMostAtOnce = 2;   // the road stays in view
+    // Over the name, on one side of the rider.
+    const auto boxOf = [&free](const Speech &speech, int side) {
+        constexpr double kOverNamePx = 40.0;
+        QRectF box(QPointF(0, 0), speech.words.size);
+        box.moveCenter({speech.easedHeadPx.x() + side * box.width() * 0.45, 0.0});
+        box.moveBottom(speech.easedHeadPx.y() - kOverNamePx);
+        box.moveLeft(std::clamp(box.left(), free.left(), std::max(free.left(), free.right() - box.width())));
+        box.moveTop(std::max(box.top(), free.top()));
+        return box;
+    };
+    const auto meet = [](const QRectF &one, const QRectF &other) { return one.adjusted(-6, -6, 6, 6).intersects(other); };
+    QVector<QRectF> taken;
+    for (Speech &speech : m_speeches) {
+        bool stays = speech.inSight && nowMs < speech.untilMs && taken.size() < kMostAtOnce && free.width() > speech.words.size.width();
+        if (speech.inSight) {
+            constexpr double kEaseMs = 90.0;
+            const bool first = !speech.shownAtMs;
+            const double share = first ? 1.0 : 1.0 - std::exp(-static_cast<double>(nowMs - speech.easedAtMs) / kEaseMs);
+            speech.easedHeadPx += (speech.headPx - speech.easedHeadPx) * share;
+            speech.easedAtMs = nowMs;
+            if (first) {
+                // Off the middle of the road, unless someone's words are there already.
+                speech.side = speech.headPx.x() < mapArea.center().x() ? -1 : 1;
+                const auto busy = [&](int side) {
+                    return std::any_of(m_speeches.cbegin(), m_speeches.cend(), [&](const Speech &other) {
+                        return other.rider != speech.rider && other.shownAtMs && !other.leavingAtMs && meet(other.box, boxOf(speech, side));
+                    });
+                };
+                if (busy(speech.side) && !busy(-speech.side))
+                    speech.side = -speech.side;
+            }
+            const QRectF box = boxOf(speech, speech.side);
+            double lift = 0.0;
+            for (const QRectF &other : std::as_const(taken))
+                if (meet(other, box.translated(0.0, -lift)))
+                    lift = box.bottom() - other.top() + 10.0;
+            stays = stays && box.top() - lift >= free.top();
+            if (stays)
+                speech.lift += (lift - speech.lift) * share;
+            speech.box = box.translated(0.0, -speech.lift);
+        }
+        if (stays && (!speech.shownAtMs || speech.leavingAtMs)) {
+            speech.shownAtMs = nowMs;
+            speech.leavingAtMs.reset();
+        } else if (!stays && speech.shownAtMs && !speech.leavingAtMs) {
+            speech.leavingAtMs = nowMs;
+        }
+        if (static_cast<double>(nowMs - speech.leavingAtMs.value_or(nowMs)) >= SpeechBubble::kLeaveMs) {
+            speech.shownAtMs.reset();   // back in sight in time, it pops up again
+            speech.leavingAtMs.reset();
+        }
+        if (stays)
+            taken.append(speech.box);
+    }
+    // The latest on top: no tail crosses its words.
+    std::for_each(m_speeches.crbegin(), m_speeches.crend(), [&](const Speech &speech) {
+        if (!speech.shownAtMs)
+            return;
+        const QPointF mouth = speech.easedHeadPx + QPointF(speech.side * 0.16 * speech.pxPerM, 0.12 * speech.pxPerM);
+        SpeechBubble::paint(painter, speech.box, mouth, speech.words, speechFont(), static_cast<double>(nowMs - *speech.shownAtMs),
+                            speech.leavingAtMs ? static_cast<double>(nowMs - *speech.leavingAtMs) : -1.0);
+    });
+    m_speeches.removeIf([nowMs](const Speech &speech) { return nowMs > speech.untilMs + static_cast<qint64>(SpeechBubble::kLeaveMs) + 100; });
 }
 
 // The room, everyone's power against their target, then what was just said:
