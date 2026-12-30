@@ -23,6 +23,8 @@ inline constexpr SettingKey<int>    Lthr                     {"account/LTHR",   
 inline constexpr SettingKey<double> WeightKg                 {"account/weight_kg",                   ConfigDefaults::WeightKg};
 /// Weight and FTP were asked at a first launch without an account.
 inline constexpr SettingKey<bool>   ProfileAsked             {"account/profile_asked",               false};
+/// Pair, try or look around was asked at the first launch.
+inline constexpr SettingKey<bool>   FirstRideAsked           {"account/first_ride_asked",            false};
 /// 0: not known.
 inline constexpr SettingKey<double> HeightCm                 {"account/height_cm",                   0.0};
 /// "M" or "F" as on Intervals.icu; empty: not said there, Courses::Avatar decides.

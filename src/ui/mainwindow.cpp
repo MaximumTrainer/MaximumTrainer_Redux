@@ -24,6 +24,7 @@
 #include "updatenotifier.h"
 #include "usage_stats.h"
 #include "achievementswidget.h"
+#include "firstridedialog.h"
 #include "racephysics.h"
 #include "ridersettings.h"
 #include <QDir>
@@ -993,7 +994,7 @@ void MainWindow::executeWorkout(Workout workout) {
     auto launchGuard = qScopeGuard([this]() { m_launchingWorkout = false; });
 
     // Devices > Simulated Sensors: generated data, no hardware.
-    if (account->use_simulated_sensors) {
+    if (account->use_simulated_sensors || m_simulateNextRide) {
         startSimulatedWorkout(workout);
         return;
     }
@@ -1091,7 +1092,7 @@ void MainWindow::startSimulatedWorkout(const Workout &workout)
     w->startZwiftClick();
     QApplication::restoreOverrideCursor();
     w->show();
-    w->showSimulatedDataNotice();
+    w->showSimulatedDataNotice(m_simulateNextRide);
     m_launchingWorkout = false;
 }
 
@@ -1552,6 +1553,32 @@ void MainWindow::rideCourse(const RaceCourse &course, const RaceBot::FieldSettin
     }
     m_pendingRaceCourse.reset();   // a cancelled launch never attached it
     m_pendingWorkoutOnCourse = false;
+}
+
+void MainWindow::offerFirstRide()
+{
+#ifndef GC_WASM_BUILD
+    const bool sensorsPaired = !BtleSensorStore::loadAll().isEmpty() || account->use_zwift_click || account->use_simulated_sensors;
+    const bool ridesSaved = !QDir(Util::getSystemPathHistory()).entryList({QStringLiteral("*.fit")}, QDir::Files).isEmpty();
+    if (isInsideWorkout || account->rowing_mode || !FirstRideDialog::wanted(sensorsPaired, ridesSaved))
+        return;
+    auto *question = new FirstRideDialog(this);
+    question->setAttribute(Qt::WA_DeleteOnClose);
+    connect(question, &FirstRideDialog::pairRequested, this, [this]() { ftb->setCurrentIndex(m_tabs.devices); });
+    // The question's window closes first: the ride opens its own.
+    connect(question, &FirstRideDialog::tryRequested, this, [this]() {
+        ftb->setCurrentIndex(m_tabs.courses);
+        const QVector<RaceCourse> &courses = m_coursesPage->courses();
+        const auto snow = std::find_if(courses.cbegin(), courses.cend(),
+                                       [](const RaceCourse &course) { return course.id() == QLatin1String("lake-minnewanka"); });
+        if (snow == courses.cend())
+            return;
+        m_simulateNextRide = true;
+        rideCourse(*snow, m_coursesPage->fieldSettings());
+        m_simulateNextRide = false;
+    }, Qt::QueuedConnection);
+    question->open();
+#endif
 }
 
 void MainWindow::refreshCourseWorkouts() {

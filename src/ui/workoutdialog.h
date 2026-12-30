@@ -91,7 +91,7 @@ public:
 
     /// Devices > Simulated Sensors is on: say so in the middle of the graph
     /// until shortly after the workout starts.
-    void showSimulatedDataNotice();
+    void showSimulatedDataNotice(bool thisRideOnly = false);
 
     /// A gear up (+1) or down (-1): Zwift Click, the toolbar, the keys or the simulated trainer.
     void shiftGear(int delta);

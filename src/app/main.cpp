@@ -538,7 +538,7 @@ int main(int argc, char *argv[]) {
         }
         const double wattsPerKg = qEnvironmentVariableIsSet("MT_RACE_VIDEO_WKG")
             ? qEnvironmentVariable("MT_RACE_VIDEO_WKG").toDouble() : 3.2;
-        const double power = wattsPerKg * kRiderKg;
+        double power = wattsPerKg * kRiderKg;
         while (race.you().distanceM < course->totalDistanceM() - beforeLineM) {
             race.setYourPower(power);
             race.step(0.25);
@@ -623,7 +623,11 @@ int main(int argc, char *argv[]) {
         };
         const int maxFrames = qEnvironmentVariableIsSet("MT_RACE_VIDEO_FRAMES")
             ? qEnvironmentVariable("MT_RACE_VIDEO_FRAMES").toInt() : -1;
+        // MT_RACE_VIDEO_SPRINT: "seconds|W/kg", the power from then on.
+        const QString sprint = qEnvironmentVariable("MT_RACE_VIDEO_SPRINT");
         while (!race.youFinished()) {
+            if (!sprint.isEmpty() && frame * kFrameSec >= sprint.section(QLatin1Char('|'), 0, 0).toDouble())
+                power = sprint.section(QLatin1Char('|'), 1, 1).toDouble() * kRiderKg;
             race.setYourPower(power);
             race.step(kFrameSec);
             view.addRideTime(kFrameSec);
@@ -814,6 +818,7 @@ int main(int argc, char *argv[]) {
         QObject::connect(loginDlg, &QDialog::accepted, loginDlg, [&launchMainWindow, loginDlg]() {
             MainWindow *mainWindow = launchMainWindow();
             mainWindow->startDevices();
+            QTimer::singleShot(0, mainWindow, &MainWindow::offerFirstRide);
             if (auto *account = qApp->property("Account").value<Account *>())
                 StravaRelink::showOnceAtStartup(mainWindow, *account);
             UsageStats::start(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), UsageStats::countUrl());
