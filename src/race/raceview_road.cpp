@@ -5410,6 +5410,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         };
         double nextSkatersM = 0.0;
         double nextHutM = 0.0;
+        // Three fires a lap, one in each third of it.
+        constexpr int kFires = 3;
+        int fires = 0;
         double nextFireM = 500.0;
         double nextCabinM = 400.0;
         const auto lastSlotHere = static_cast<qint64>(std::min(toDistance, lapLength) / kSlotM);
@@ -5447,12 +5450,13 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 for (const double outM : {9.0, 11.0, 14.0}) {
                     const double lateral = side * (kRoadHalfWidthM + outM);
                     const QPointF fire = mapPoint(distance, lateral);
-                    if (distance < nextFireM || !allCover(fire, 3.0, false) || !clearOfRoad(fire, kRoadHalfWidthM + 6.0) || !levelAround(fire, 2.0, 0.6)
+                    if (fires == kFires || distance < nextFireM || !allCover(fire, 3.0, false) || !clearOfRoad(fire, kRoadHalfWidthM + 6.0) || !levelAround(fire, 2.0, 0.6)
                         || land->nearBuilding(fire, 12.0) || crowded(fire, 3.0) || !inSight(distance, lateral))
                         continue;
                     put(fire, 78, yaw);
                     standing(fire, 3.0);
-                    nextFireM = distance + 1100.0 + 700.0 * scatter(slot, 153);
+                    ++fires;
+                    nextFireM = lapLength * (fires + 0.5 * scatter(slot, 153)) / kFires;
                 }
                 constexpr double kCabinReachM = 5.0;
                 for (const double outM : {15.0, 19.0, 24.0}) {
