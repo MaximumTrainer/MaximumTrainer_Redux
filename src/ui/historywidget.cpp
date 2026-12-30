@@ -15,6 +15,7 @@
 #include "account.h"
 #include "concept2_client.h"
 #include "concept2_uploader.h"
+#include "usage_stats.h"
 
 #include <QTableView>
 #include <QLabel>
@@ -333,6 +334,8 @@ void HistoryWidget::uploadSelectedToConcept2()
             [this, client, uploader](Concept2Uploader::Outcome outcome, qint64, const QString &message) {
                 uploader->deleteLater();
                 client->deleteLater();
+                if (outcome == Concept2Uploader::Outcome::Uploaded)
+                    UsageStats::note(UsageStats::Each::UploadConcept2);
                 if (outcome == Concept2Uploader::Outcome::Uploaded
                     || outcome == Concept2Uploader::Outcome::AlreadyUploaded)
                     AsyncDialogs::information(this, tr("Concept2 Logbook"), message);

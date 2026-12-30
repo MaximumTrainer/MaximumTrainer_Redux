@@ -61,7 +61,7 @@ const NAMES = {
   workout_editor: 'Workout editor', workout_import: 'Workout import',
   workout_graph: 'Workout with graph', workout_course: 'Workout on a course', course_ride: 'Course, no workout',
   ride_ended_early: 'Ended early, saved', ride_simulated: 'Simulated ride',
-  ride_rowing: 'Rowing', ride_group: 'Group ride', ride_test: 'FTP / CP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
+  ride_rowing: 'Rowing', ride_group: 'Group ride', ride_test: 'FTP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
   ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio', ride_camera: 'Course camera changed', ride_course_sound: 'Course sounds on',
   upload_strava: 'Strava upload', upload_intervals: 'Intervals.icu upload', upload_concept2: 'Concept2 upload',
   group_host: 'Group room opened', group_join: 'Group room joined', group_failed: 'Group room not reached', group_lost: 'Group connection lost',
@@ -144,7 +144,7 @@ function draw() {
     tile('Free server limit used today (UTC)', `${number(allowance.at(-1))}%`),
     tile('Free server limit used, busiest day', `${number(Math.max(...allowance))}%`));
 
-  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import)/.test(event));
+  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import|achievements_)/.test(event));
   const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated');
   $('charts').replaceChildren(
     columns('People per day', 'Installs that opened the app that day', days, [
