@@ -31,6 +31,7 @@
 #include "../../src/btle/sensor_connector.h"
 #include "../../src/btle/zwift/zwift_click_hub.h"
 #include "../../src/btle/zwift/zwift_click_manager.h"
+#include "../../src/btle/zwift/zwift_click_protocol.h"
 #include "../../src/model/intervalsummaryutil.h"
 #include "btle_device_simulator.h"
 #include "pm5_data.h"
@@ -220,6 +221,7 @@ private slots:
     void ftms_rideStartResumesTheTrainerAgain();
     void ftms_targetSetBeforeTheTrainerIsDiscoveredIsKept();
     void zwiftClick_stopCutsHubsOffBeforeClosingThem();
+    void zwiftClick_quickShiftsAllCountEchoesDoNot();
     void ftms_ergAfterSimulationResetsTheTrainerFirst();
     void ftms_simulationAfterErgResetsTheTrainerFirst();
     void ftms_sameRoadAfterErgIsSentAgain();
@@ -2041,6 +2043,24 @@ void TstBtleHub::zwiftClick_stopCutsHubsOffBeforeClosingThem()
 
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(manager.findChildren<ZwiftClickHub*>().isEmpty());
+}
+
+void TstBtleHub::zwiftClick_quickShiftsAllCountEchoesDoNot()
+{
+    ZwiftClickManager manager;
+    manager.connectDevice(QBluetoothDeviceInfo(QBluetoothAddress(QStringLiteral("11:22:33:44:55:01")), QStringLiteral("Zwift Click"), 0));
+    manager.connectDevice(QBluetoothDeviceInfo(QBluetoothAddress(QStringLiteral("11:22:33:44:55:02")), QStringLiteral("Zwift Click"), 0));
+    const QList<ZwiftClickHub*> hubs = manager.findChildren<ZwiftClickHub*>();
+    QCOMPARE(hubs.size(), 2);
+    QSignalSpy ups(&manager, &ZwiftClickManager::shiftUp);
+    for (int press = 1; press <= 3; ++press) {
+        emit hubs.at(0)->buttonPressed(ZwiftClick::ButtonYBit);
+        QCOMPARE(ups.count(), press);   // at once
+        emit hubs.at(0)->buttonPressed(ZwiftClick::ButtonYBit);   // a bounce
+        emit hubs.at(1)->buttonPressed(ZwiftClick::ButtonYBit);   // the pair's echo
+        QCOMPARE(ups.count(), press);
+        QTest::qWait(120);
+    }
 }
 
 // Qt's BlueZ backend marks a service discovered only after its last

@@ -11,6 +11,7 @@
 #include "racecamera.h"
 #include "racecourse.h"
 #include "racephysics.h"
+#include "gearshifts.h"
 #include "racepose.h"
 #include "racescenery.h"
 #include "racesimulation.h"
@@ -479,6 +480,8 @@ private slots:
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
     void pose_aShiftPushesTheLeverOnce();
+    void shifts_theHandAnswersAtOnce();
+    void shifts_quickOnesFollowOn();
     void pose_cobblesShakeTheBikeMoreThanTheHead();
     void pose_theBodyMovesWithTheEffort();
     void pose_tucksOnlyCoastingDownFast();
@@ -2459,10 +2462,58 @@ void TstRace::pose_aShiftPushesTheLeverOnce()
 {
     using namespace RacePose;
     QCOMPARE(shiftPushAt(-1.0), 0.0);
-    QCOMPARE(shiftPushAt(0.0), 0.0);
+    QVERIFY(shiftPushAt(0.0) > 0.3);           // the first frame already shows it
+    QVERIFY(shiftPushAt(0.016) > 0.5);
     QCOMPARE(shiftPushAt(0.12), 1.0);
     QVERIFY(shiftPushAt(0.3) > 0.0 && shiftPushAt(0.3) < 1.0);
     QCOMPARE(shiftPushAt(kShiftSec), 0.0);
+}
+
+void TstRace::shifts_theHandAnswersAtOnce()
+{
+    GearShifts shifts;
+    QVERIFY(!shifts.calloutAt(GearShifts::Right, 5000));
+    QVERIFY(!shifts.sinceMs(1, 5000));
+    shifts.shift(1, 5000);   // harder: the right hand
+    QVERIFY(shifts.pushesAt(5000)[GearShifts::Right] > 0.3);
+    QCOMPARE(shifts.pushesAt(5000)[GearShifts::Left], 0.0);
+    QVERIFY(shifts.calloutAt(GearShifts::Right, 5000));
+    QVERIFY(!shifts.calloutAt(GearShifts::Left, 5000));
+
+    // The other way: the other hand, and the first number leaves at once.
+    shifts.shift(-1, 5100);
+    QCOMPARE(shifts.lastHand(), GearShifts::Left);
+    QVERIFY(shifts.pushesAt(5100)[GearShifts::Left] > 0.3);
+    QVERIFY(shifts.pushesAt(5101)[GearShifts::Right] > 0.9);   // still letting go, not snapped back
+    QVERIFY(shifts.calloutAt(GearShifts::Left, 5100)->leavingMs < 0.0);
+    QCOMPARE(shifts.calloutAt(GearShifts::Right, 5150)->leavingMs, 50.0);
+    QVERIFY(!shifts.calloutAt(GearShifts::Right, 5300));
+
+    const qint64 goneMs = 5100 + GearShifts::kCalloutMs + GearShifts::kCalloutLeaveMs;
+    QVERIFY(shifts.calloutAt(GearShifts::Left, goneMs - 1));
+    QVERIFY(!shifts.calloutAt(GearShifts::Left, goneMs));
+}
+
+void TstRace::shifts_quickOnesFollowOn()
+{
+    GearShifts shifts;
+    shifts.shift(1, 1000);
+    double before = shifts.pushesAt(1149)[GearShifts::Right];
+    double least = 1.0;
+    for (qint64 atMs = 1150; atMs < 1500; ++atMs) {
+        if (atMs == 1150 || atMs == 1300)
+            shifts.shift(1, atMs);
+        const double push = shifts.pushesAt(atMs)[GearShifts::Right];
+        QVERIFY2(std::abs(push - before) < 0.05, qPrintable(QString::number(atMs)));   // no jump
+        before = push;
+        if (atMs < 1240)
+            least = std::min(least, push);
+        QVERIFY(shifts.calloutAt(GearShifts::Right, atMs)->leavingMs < 0.0);
+    }
+    QVERIFY(least < 0.6);   // each press is seen
+    // One cloud all along, up from the last shift.
+    QCOMPARE(shifts.calloutAt(GearShifts::Right, 1400)->ageMs, 400.0);
+    QCOMPARE(shifts.calloutAt(GearShifts::Right, 1400)->sinceShiftMs, 100.0);
 }
 
 // On cobbles the bike rattles, the body soaks it up: the head bobs slowly.

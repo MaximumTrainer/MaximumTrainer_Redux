@@ -681,9 +681,9 @@ void RaceView::paintScene(QPaintDevice *device)
 
     paintRoad(painter, map);   // its course card ends with the progress panel
     paintSpeeches(painter, map);   // under the cards
+    paintShiftCallouts(painter, map);
     easeDashSaving();
     paintNowPanelCached(painter, map);
-    paintGearBadge(painter);
     if (m_workoutMode && m_workout) {
         paintWorkoutCard(painter, map);
         paintIntervalSummary(painter, map);
@@ -1289,7 +1289,7 @@ void RaceView::paintNowPanelCached(QPainter &painter, const QRectF &mapArea) con
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const bool flashing = m_wattsLockHeldDirection != 0 || now - m_wattsLockNudgeAtMs < kWattsLockFlashMs
-        || now - m_shiftAtMs < kGearFlashMs;
+        || gearButtonLit(1) || gearButtonLit(-1);
     if (flashing || m_race->youFinished()) {
         paintNowPanel(painter, mapArea);
         return;
@@ -1514,60 +1514,55 @@ void RaceView::paintTimeWarp(QPainter &painter, const QRectF &mapArea) const
     painter.restore();
 }
 
-void RaceView::paintGearBadge(QPainter &painter) const
+// Beside your hand on the lever, away from your body: the gear it just shifted to.
+void RaceView::paintShiftCallouts(QPainter &painter, const QRectF &mapArea) const
 {
-    constexpr qint64 kShownMs = 2000;
-    constexpr qint64 kFadeMs = 400;
-    const qint64 sinceMs = QDateTime::currentMSecsSinceEpoch() - m_shiftAtMs;
-    if (!m_gearVisible || m_shiftAtMs == 0 || sinceMs >= kShownMs || !m_yourGroundPx)
+    if (!m_gearVisible)
         return;
-    const double opacity = std::clamp(static_cast<double>(kShownMs - sinceMs) / kFadeMs, 0.0, 1.0);
-    QFont badgeFont = font();
-    badgeFont.setBold(true);
-    // The gear and which way it went: green up, orange down.
-    const QString label = QString::number(m_gear);
-    const QString arrow = m_shiftDirection > 0 ? QStringLiteral("\u25b2") : QStringLiteral("\u25bc");
-    const double arrowWidth = QFontMetricsF(badgeFont).horizontalAdvance(arrow) + 4.0;
-    const double textWidth = QFontMetricsF(badgeFont).horizontalAdvance(label) + arrowWidth;
-    constexpr double kCogR = 7.0;
-    // Beside your chainring: right of your wheels and a little up.
-    const QRectF badge(m_yourGroundPx->x() + 26.0, m_yourGroundPx->y() - 46.0, 2 * kCogR + textWidth + 16.0, 22.0);
-    painter.save();
-    painter.setOpacity(opacity);
-    painter.setRenderHint(QPainter::Antialiasing);
-    // A cartoon pop: springs in a size too big over 0.3 s, then settles.
-    constexpr double kPopMs = 300.0;
-    const double popT = std::clamp(static_cast<double>(sinceMs) / kPopMs, 0.0, 1.0);
-    const double pop = 1.0 + 0.45 * std::sin(popT * M_PI) * (1.0 - 0.5 * popT);
-    painter.translate(badge.center());
-    painter.scale(pop, pop);
-    painter.translate(-badge.center());
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0x1d, 0x1d, 0x1d, 200));
-    painter.drawRoundedRect(badge, 11, 11);
-    // A cog: a ring with eight teeth.
-    const QPointF hub(badge.left() + 6.0 + kCogR, badge.center().y());
-    QPainterPath cog;
-    cog.addEllipse(hub, kCogR - 1.5, kCogR - 1.5);
-    for (int tooth = 0; tooth < 8; ++tooth) {
-        QTransform turn;
-        turn.translate(hub.x(), hub.y());
-        turn.rotate(tooth * 45.0);
-        QPainterPath one;
-        one.addRect(QRectF(-1.4, -kCogR - 0.5, 2.8, 3.0));
-        cog = cog.united(turn.map(one));
+    const qint64 nowMs = messageClockMs();
+    const QRectF free(QPointF(progressPanelRect(mapArea).right() + 14.0, nowCardRect(mapArea).bottom() + 10.0),
+                      QPointF(standingsRect(mapArea).left() - 14.0, mapArea.bottom() - 10.0));
+    const double scale = std::clamp(mapArea.height() / 900.0, 0.8, 2.2);
+    const QSizeF size = SpeechBubble::kGearBox * scale;
+    for (const GearShifts::Hand hand : {GearShifts::Left, GearShifts::Right}) {
+        const auto when = m_shifts.calloutAt(hand, nowMs);
+        if (!when)
+            continue;
+        const double ownSide = hand == GearShifts::Right ? 1.0 : -1.0;
+        // The bars out of view: where they are from behind.
+        const YourBars bars = m_yourBars.value_or(YourBars{{mapArea.center() + QPointF(-0.03, 0.2) * mapArea.height(),
+                                                            mapArea.center() + QPointF(0.03, 0.2) * mapArea.height()},
+                                                           mapArea.center() + QPointF(0.0, 0.2) * mapArea.height(), 0.15 * mapArea.height()});
+        const QPointF lever = bars.levers.at(hand);
+        // Out past that hand (on the left of the picture for the right one, looking back);
+        // from the side, where one hides the other, ahead of the bars.
+        const double fromOtherPx = lever.x() - bars.levers.at(hand == GearShifts::Right ? GearShifts::Left : GearShifts::Right).x();
+        const double fromBodyPx = lever.x() - bars.body.x();
+        const double outPx = std::abs(fromOtherPx) > 0.12 * bars.pxPerM ? fromOtherPx : fromBodyPx;
+        double side = outPx == 0.0 ? ownSide : outPx > 0.0 ? 1.0 : -1.0;
+        const auto placed = [&](double way) {
+            constexpr double kElbowsM = 0.36;
+            constexpr double kGapPx = 20.0;
+            const double clearX = way > 0.0 ? std::max(lever.x(), bars.body.x() + kElbowsM * bars.pxPerM)
+                                            : std::min(lever.x(), bars.body.x() - kElbowsM * bars.pxPerM);
+            QRectF box(QPointF(0, 0), size);
+            box.moveCenter({clearX + way * (size.width() / 2.0 + kGapPx * scale), lever.y() - 0.1 * bars.pxPerM});
+            box.moveTop(std::clamp(box.top(), free.top(), std::max(free.top(), free.bottom() - box.height())));
+            for (const Speech &speech : std::as_const(m_speeches))
+                if (speech.shownAtMs && speech.box.intersects(box))
+                    box.moveTop(std::min(speech.box.bottom() + 6.0, free.bottom() - box.height()));
+            return box;
+        };
+        // Near a card: a little closer to the hand, or past the other one when that is not enough.
+        const auto intoFree = [&free](const QRectF &box) { return std::max(0.0, free.left() - box.left()) - std::max(0.0, box.right() - free.right()); };
+        const double mostCloser = 0.5 * size.width();
+        if (std::abs(intoFree(placed(side))) > mostCloser && std::abs(intoFree(placed(-side))) <= mostCloser)
+            side = -side;
+        const QRectF box = placed(side);
+        const bool latest = hand == m_shifts.lastHand();
+        SpeechBubble::paintGear(painter, box.center() + QPointF(intoFree(box), 0.0), lever, latest ? QString::number(m_gear) : QString(),
+                                hand == GearShifts::Right ? 1 : -1, font(), scale, *when);
     }
-    QPainterPath hole;
-    hole.addEllipse(hub, 2.2, 2.2);
-    painter.setBrush(kProgress);
-    painter.drawPath(cog.subtracted(hole));
-    painter.setFont(badgeFont);
-    painter.setPen(Qt::white);
-    const QRectF textBox(hub.x() + kCogR + 4.0, badge.top(), textWidth + 4.0, badge.height());
-    painter.drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter, label);
-    painter.setPen(m_shiftDirection > 0 ? kDraft : kYou);
-    painter.drawText(textBox, Qt::AlignRight | Qt::AlignVCenter, arrow);
-    painter.restore();
 }
 
 void RaceView::setGear(int gear, int gearCount, bool visible)
@@ -1575,7 +1570,8 @@ void RaceView::setGear(int gear, int gearCount, bool visible)
     m_gear = gear;
     m_gearCount = gearCount;
     m_gearVisible = visible;
-    update();
+    if (!overlayOnGpu())   // else the next frame shows it
+        update();
 }
 
 void RaceView::setTopStrip(QWidget *strip)
@@ -1634,9 +1630,8 @@ void RaceView::flashWattsLock(int direction)
 
 void RaceView::flashShift(int direction)
 {
-    m_shiftDirection = direction;
-    m_shiftAtMs = QDateTime::currentMSecsSinceEpoch();
-    update();
+    m_shifts.shift(direction, messageClockMs());
+    nextFrame();   // the cards, then the road: hand and number in the same frame, without waiting for the ride's clock
 }
 
 void RaceView::setZones(int ftpWatts, const QVector<int> &zoneBoundsPct)
@@ -1761,7 +1756,8 @@ void RaceView::setWattsLock(bool offered, bool on, int watts)
         m_wattsLockRepeat.stop();
         m_wattsLockHeldDirection = 0;
     }
-    update();
+    if (!overlayOnGpu())
+        update();
 }
 
 void RaceView::paintWattsLock(QPainter &painter, const QRectF &powerBox, double labelWidth, double buttonsTop) const
@@ -2986,6 +2982,12 @@ void RaceView::paintTopBar(QPainter &painter, const QRectF &mapArea) const
     painter.restore();
 }
 
+bool RaceView::gearButtonLit(int direction) const
+{
+    const auto since = m_shifts.sinceMs(direction, messageClockMs());
+    return since && *since < kGearFlashMs && m_shifts.lastHand() == GearShifts::handFor(direction);
+}
+
 void RaceView::paintGearButtons(QPainter &painter, const QPointF &centre) const
 {
     // ▼ Gear 7/24 ▲ under the cadence, level with the zone bar under the power.
@@ -3003,9 +3005,8 @@ void RaceView::paintGearButtons(QPainter &painter, const QPointF &centre) const
     m_gearDownRect = QRectF(left, centre.y() - kButton / 2, kButton, kButton);
     const QRectF label(m_gearDownRect.right(), m_gearDownRect.top(), labelWidth, kButton);
     m_gearUpRect = QRectF(label.right(), m_gearDownRect.top(), kButton, kButton);
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
     auto drawButton = [&](const QRectF &button, int direction) {
-        const bool lit = m_shiftDirection == direction && now - m_shiftAtMs < kGearFlashMs;
+        const bool lit = gearButtonLit(direction);
         painter.setPen(Qt::NoPen);
         painter.setBrush(lit ? kProgress : kControlFill);
         painter.drawRoundedRect(button, 6, 6);

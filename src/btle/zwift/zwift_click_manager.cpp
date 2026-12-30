@@ -25,7 +25,7 @@ QString deviceKey(const QBluetoothDeviceInfo &info)
 ZwiftClickManager::ZwiftClickManager(QObject *parent) : QObject(parent)
 {
     for (qint64 &t : m_lastButtonMs)
-        t = -BUTTON_DEBOUNCE_MS;
+        t = -BUTTON_ECHO_MS;
     m_clock.start();   // debounce clock runs even when fed devices externally
 }
 
@@ -184,26 +184,26 @@ void ZwiftClickManager::connectDevice(const QBluetoothDeviceInfo &info)
     };
     connect(hub, &ZwiftClickHub::disconnected, this, forgetHub);
     connect(hub, &ZwiftClickHub::connectionError, this, forgetHub);
-    connect(hub, &ZwiftClickHub::buttonPressed, this,
-            &ZwiftClickManager::onButtonPressed);
+    connect(hub, &ZwiftClickHub::buttonPressed, this, [this, hub](int bit) { onButtonPressed(hub, bit); });
 
     hub->connectToDevice(info);
 }
 
-bool ZwiftClickManager::acceptButton(int bit)
+bool ZwiftClickManager::acceptButton(const ZwiftClickHub *hub, int bit)
 {
     if (bit < 0 || bit >= 32)
         return false;
     const qint64 now = m_clock.isValid() ? m_clock.elapsed() : 0;
-    if (now - m_lastButtonMs[bit] < BUTTON_DEBOUNCE_MS)
-        return false;   // echo from the paired device / repeated edge
+    if (now - m_lastButtonMs[bit] < (hub == m_lastButtonHub[bit] ? BUTTON_BOUNCE_MS : BUTTON_ECHO_MS))
+        return false;
     m_lastButtonMs[bit] = now;
+    m_lastButtonHub[bit] = hub;
     return true;
 }
 
-void ZwiftClickManager::onButtonPressed(int bit)
+void ZwiftClickManager::onButtonPressed(const ZwiftClickHub *hub, int bit)
 {
-    if (!acceptButton(bit))
+    if (!acceptButton(hub, bit))
         return;
 
     // RIGHT-controller-only mapping (the left Click v2 needs the proprietary
