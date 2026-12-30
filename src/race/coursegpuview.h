@@ -263,6 +263,8 @@ private:
         quint32 first = 0, count = 0;
     };
     QVector<PropCell> m_propCells;   // by kind, then by square of the map: runs of the prop buffer
+    QVector<qsizetype> m_nearPropCells;   // those any pass of this frame may show
+    void findNearProps(const QPointF &eyeMap);
     /// Draws the props that \a pass sees within \a rangeM of the eye (each kind its share of it).
     void drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const;
     std::array<TreeKindDraw, 75> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven (GpuShapes::prop)

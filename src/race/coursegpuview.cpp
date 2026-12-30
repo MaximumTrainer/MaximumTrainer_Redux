@@ -285,24 +285,37 @@ QVector<QPair<quint32, quint32>> CourseGpuView::grassInSight(const RaceView::Gpu
     return seen;
 }
 
+void CourseGpuView::findNearProps(const QPointF &eyeMap)
+{
+    m_nearPropCells.clear();
+    for (qsizetype index = 0; index < m_propCells.size(); ++index) {
+        const PropCell &cell = m_propCells.at(index);
+        const float reachM = kPropRangeM * propReach(cell.kind) + cell.patch.sidewaysM;
+        const auto east = static_cast<float>(eyeMap.x());
+        const auto north = static_cast<float>(eyeMap.y());
+        if (east > cell.patch.minEastM - reachM && east < cell.patch.maxEastM + reachM && north > cell.patch.minNorthM - reachM
+            && north < cell.patch.maxNorthM + reachM)
+            m_nearPropCells.append(index);
+    }
+}
+
 void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const
 {
     const ViewSides sides(pass.viewProjection);
-    qsizetype cell = 0;
-    while (cell < m_propCells.size()) {
-        const PropCell &first = m_propCells.at(cell);
+    for (qsizetype at = 0; at < m_nearPropCells.size();) {
+        const PropCell &first = m_propCells.at(m_nearPropCells.at(at));
         const double reachM = rangeM * propReach(first.kind);
         if (!inSight(first.patch, frame, sides, pass, reachM)) {
-            ++cell;
+            ++at;
             continue;
         }
         // Neighbouring cells in the buffer that also show: one draw.
         quint32 count = first.count;
-        qsizetype next = cell + 1;
-        while (next < m_propCells.size() && m_propCells.at(next).kind == first.kind
-               && inSight(m_propCells.at(next).patch, frame, sides, pass, reachM)) {
-            count += m_propCells.at(next).count;
-            ++next;
+        for (++at; at < m_nearPropCells.size(); ++at) {
+            const PropCell &next = m_propCells.at(m_nearPropCells.at(at));
+            if (next.kind != first.kind || next.first != first.first + count || !inSight(next.patch, frame, sides, pass, reachM))
+                break;
+            count += next.count;
         }
         const TreeKindDraw &draw = m_propKinds.at(static_cast<std::size_t>(first.kind));
         const QRhiCommandBuffer::VertexInput props[] = {
@@ -310,7 +323,6 @@ void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFr
             {m_propInstances.get(), first.first * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
         commands->setVertexInput(0, 2, props);
         commands->draw(draw.vertexCount, count);
-        cell = next;
     }
 }
 
@@ -2679,6 +2691,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         ? m_view->gpuGrassRuns(you - kGrassBehindM, you + kGrassAheadM)
         : QVector<QPair<quint32, quint32>>();
     const Pass viewPass{projection * frame.view};
+    findNearProps(frame.eyeMap);
     auto drawGrass = [&](const Pass &pass) {
         for (const auto &[first, count] : grassInSight(frame, pass, grassRuns)) {
             const QRhiCommandBuffer::VertexInput grassInput[] = {
