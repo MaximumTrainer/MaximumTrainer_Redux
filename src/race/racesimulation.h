@@ -88,6 +88,9 @@ public:
     /// A report from \a index's client: their power now and where they are.
     /// A position \a ageSec old is moved on by their speed first.
     void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0);
+    /// \a index finished in \a seconds, by their own clock (the simulation's guess
+    /// stands until then). They ride on past the line, where they say they are.
+    void setRemoteFinish(int index, double seconds) { m_riders[index].finishTimeSec = seconds; }
     /// Not heard from, or gone: off the road until they are back.
     void setRemoteAway(int index, bool away) { m_riders[index].away = away; }
     /// The other people ride as one group with you whatever anyone's watts:
@@ -129,6 +132,8 @@ public:
 
     /// Rider indexes in race order: finishers by time, then by distance.
     QVector<int> standings() const;
+    /// How many are in the ride: whoever left before finishing is not.
+    int fieldSize() const;
     /// Your position in the race, 1-based.
     int yourPosition() const;
     /// Time gap from you to \a riderIndex in seconds: negative = ahead of you.
@@ -218,10 +223,10 @@ private:
     QVector<float> m_yourTrack;
     // Out of the race: finished, until everyone rides on past the line.
     bool outOfRace(const Rider &rider) const { return rider.away || (rider.finishTimeSec && !m_rollingOn); }
-    // A bot that has finished a loop rides on round it (out of the race) while you are still racing.
+    // Whoever has finished rides on (out of the race) while you are still racing: round the loop, or back down the road.
     bool rollsPastLine(const Rider &rider) const
     {
-        return m_rollingOn || (!rider.isYou && (m_course.isLoop() || (m_roadOn && !rider.isRemote)));
+        return m_rollingOn || (!rider.isYou && (m_course.isLoop() || m_roadOn));
     }
     std::optional<RaceGhost> m_bestRide;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it

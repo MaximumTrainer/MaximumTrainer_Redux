@@ -238,14 +238,15 @@ you check a feature without hardware or a GUI session:
   `tests/concept2/`. Real-hardware validation is still open (#387).
 - **Group rides** (`src/group/`): a workout on a course with friends, opened or joined from the
   Courses page. `GroupSession` (QWebSocket client), `GroupCourseRide` (friends on the road, group
-  card, messages; a child of the `RaceView`), `RaceSimulation::setKeepTogether`. No bots: each
+  card, messages; a child of the `RaceView`), `RaceSimulation::setKeepTogether`. Without a workout (empty `xml` on the wire, `SharedWorkout::isFreeRide`) it is a free ride:
+  own pace, drafting, a finish; finishers keep sending `Done` with their time and place and are drawn riding on. No bots: each
   client would simulate them differently. Relay = Cloudflare Worker + one Durable Object per room in
   `workers/group-relay/` (`deploy-group-relay.yml`, probed by `proxy-healthcheck.yml`); its load
   against the free limit is on the usage dashboard. `MT_GROUP_RELAY_URL` points the app at another
   relay. Helpers: `--group-sim [riders] [secs] [--relay URL] [--join CODE]`, `MT_COURSE_CHECK_ROOM=n`
   with `--ride-course` (opens a room, starts with n riders in it), `MT_COURSE_CHECK_JOIN=code` (a second
   copy in that room; `MT_COURSE_CHECK_PLACES=1` logs where each copy has everyone,
-  `MT_COURSE_CHECK_FREE=1` a free interval, `MT_SIM_WATTS=250` steady watts), `MT_PREVIEW_GROUP=n` with
+  `MT_COURSE_CHECK_FREE=1` a free interval, `MT_COURSE_CHECK_NO_WORKOUT=1` a free ride, `MT_COURSE_CHECK_LAPS=n`, `MT_SIM_WATTS=250` steady watts), `MT_PREVIEW_GROUP=n` with
   `--race-video`. Tests: `tests/group/` (live test needs `GROUP_RELAY_URL`). Durable Object gotcha:
   with the hibernation API, `webSocketClose` must call `ws.close()` or the client's close hangs.
 - **Strava upload**: per-user OAuth via the **system browser** (loopback

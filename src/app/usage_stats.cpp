@@ -127,7 +127,7 @@ QStringList rideEvents(const Ride &ride)
     else
         events.append(QLatin1String(ride.workoutOnCourse ? Each::WorkoutCourse : Each::WorkoutGraph));
     const std::initializer_list<std::pair<bool, const char *>> used{
-        {ride.rowing, Each::Rowing},       {ride.group, Each::Group}, {ride.groupLost, Each::GroupLost},           {ride.test, Each::Test},
+        {ride.rowing, Each::Rowing},       {ride.group, Each::Group}, {ride.groupFree, Each::GroupFree}, {ride.groupLost, Each::GroupLost},           {ride.test, Each::Test},
         {ride.gears, Each::Gears},         {ride.zwiftClick, Each::ZwiftClick}, {ride.videoWeb, Each::VideoWeb},
         {ride.videoFile, Each::VideoFile}, {ride.radio, Each::Radio}, {ride.camera, Each::Camera},
         {ride.courseSound, Each::CourseSound}};

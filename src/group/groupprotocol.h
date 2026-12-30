@@ -25,7 +25,7 @@ enum class RiderStatus { Riding, Paused, Done };
 
 struct RiderTelemetry {
     QString riderId;                     // filled by the relay on receipt
-    double elapsedWorkoutSeconds = 0.0;
+    double elapsedWorkoutSeconds = 0.0;  // once Done at the finish of a free ride: the time they finished in
     std::optional<int> powerWatts;
     std::optional<int> targetPowerWatts;
     std::optional<int> heartRateBpm;
@@ -57,6 +57,9 @@ struct SharedWorkout {
     QByteArray xml;
     QString courseId = {};     // empty: shared by an app from before courses were
     bool keepTogether = true;
+
+    /// No workout: everyone rides the course at their own pace, to its finish.
+    bool isFreeRide() const { return xml.isEmpty() && !courseId.isEmpty(); }
 };
 
 struct Welcome {

@@ -78,7 +78,7 @@ void JoinGroupDialog::join() {
     setBusy(true, tr("Connecting…"));
 
     connect(m_session, &GroupSession::joined, this, [this] {
-        setBusy(true, tr("Joined. Waiting for the host's workout…"));
+        setBusy(true, tr("Joined. Waiting for the host's ride…"));
     });
     connect(m_session, &GroupSession::relayError, this, [this](const QString &errorCode) {
         // A wrong code or a full room is no fault of the server's.
@@ -88,7 +88,7 @@ void JoinGroupDialog::join() {
     });
     connect(m_session, &GroupSession::workoutReceived, this, [this](const SharedWorkout &sharedWorkout) {
         const std::optional<Workout> workout = GroupWorkoutCodec::decode(sharedWorkout);
-        if (!workout) {
+        if (!workout && !sharedWorkout.isFreeRide()) {
             showError(tr("The host's workout could not be read."));
             return;
         }
@@ -102,7 +102,7 @@ void JoinGroupDialog::join() {
         session->setParent(nullptr);
         session->disconnect(this);
         m_session = nullptr;
-        emit workoutReady(session, *workout, *course, sharedWorkout.keepTogether);
+        emit workoutReady(session, workout, *course, sharedWorkout.keepTogether);
         accept();
     });
 

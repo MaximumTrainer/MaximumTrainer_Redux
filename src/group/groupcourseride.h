@@ -46,6 +46,7 @@ protected:
 
 private:
     void closeChat();
+    bool hasFinished(const GroupProtocol::RiderTelemetry &telemetry) const;
     void placeRiders();
     QString statusLine() const;
 

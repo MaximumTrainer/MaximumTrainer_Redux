@@ -27,12 +27,12 @@ export const EVENTS = [
   // every ride
   'workout_graph', 'workout_course', 'course_ride', 'ride_ended_early', 'ride_simulated',
   // what a ride used
-  'ride_rowing', 'ride_group', 'ride_test', 'ride_gears', 'ride_zwift_click', 'ride_video_web', 'ride_video_file', 'ride_radio',
+  'ride_rowing', 'ride_group', 'ride_group_free', 'ride_test', 'ride_gears', 'ride_zwift_click', 'ride_video_web', 'ride_video_file', 'ride_radio',
   'ride_camera', 'ride_course_sound',
   // every upload
   'upload_strava', 'upload_intervals', 'upload_concept2',
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
-  'group_host', 'group_join', 'group_failed', 'group_lost',
+  'group_host', 'group_host_free', 'group_join', 'group_failed', 'group_lost',
   // brought from another computer
   'achievements_received', 'settings_received',
 ];

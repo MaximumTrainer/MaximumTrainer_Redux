@@ -1462,21 +1462,19 @@ QString MainWindow::groupDisplayName() const {
 void MainWindow::hostGroupWorkout(const RaceCourse &course) {
     if (isInsideWorkout || m_launchingWorkout) return;
     const int workoutIndex = m_coursesPage->selectedWorkout();
-    if (workoutIndex < 0 || workoutIndex >= m_courseWorkouts.size()) {
-        AsyncDialogs::information(this, tr("Ride with friends"),
-            tr("Pick a workout at the top of the page first: everyone in the room rides the same one, at their own targets."));
-        return;
-    }
-    const Workout workout = m_courseWorkouts.at(workoutIndex);
-    auto *dialog = new HostGroupDialog(workout.getName(), course.name(), groupDisplayName(), this);
+    std::optional<Workout> workout;   // none picked: a free ride
+    if (workoutIndex >= 0 && workoutIndex < m_courseWorkouts.size())
+        workout = m_courseWorkouts.at(workoutIndex);
+    auto *dialog = new HostGroupDialog(workout ? workout->getName() : QString(), course.name(), groupDisplayName(), this);
     connect(dialog, &HostGroupDialog::roomRequested, this, [this, workout, course](const QString &displayName, bool keepTogether) {
         openGroupRoom(workout, course, displayName, keepTogether);
     }, Qt::QueuedConnection);
     dialog->open();
 }
 
-void MainWindow::openGroupRoom(const Workout &workout, const RaceCourse &course, const QString &displayName, bool keepTogether) {
-    std::optional<GroupProtocol::SharedWorkout> shared = GroupWorkoutCodec::encode(workout);
+void MainWindow::openGroupRoom(const std::optional<Workout> &workout, const RaceCourse &course, const QString &displayName, bool keepTogether) {
+    std::optional<GroupProtocol::SharedWorkout> shared = workout ? GroupWorkoutCodec::encode(*workout)
+                                                                 : GroupProtocol::SharedWorkout{course.name(), {}};
     if (!shared) {
         AsyncDialogs::warning(this, tr("Ride with friends"), tr("This workout could not be prepared for sharing."));
         return;
@@ -1490,6 +1488,8 @@ void MainWindow::openGroupRoom(const Workout &workout, const RaceCourse &course,
         session->disconnect(this);
         session->shareWorkout(*shared);
         UsageStats::note(UsageStats::Each::GroupHost);
+        if (shared->isFreeRide())
+            UsageStats::note(UsageStats::Each::GroupHostFree);
         qInfo() << "Group room" << session->roomCode() << "opened on" << course.id();
         ui->widget_bottomMenu->setGeneralMessage(tr("Room %1 opened").arg(session->roomCode()), 5000);
         startGroupWorkout(workout, course, session, shared->keepTogether);
@@ -1500,7 +1500,7 @@ void MainWindow::openGroupRoom(const Workout &workout, const RaceCourse &course,
         UsageStats::note(UsageStats::Each::GroupFailed);
         AsyncDialogs::warning(this, tr("Ride with friends"),
             errorCode == QLatin1String("relay_unreachable")
-                ? tr("Could not reach the group server. You can still ride this workout on your own; try the group again later.")
+                ? tr("Could not reach the group server. You can still ride on your own; try the group again later.")
                 : tr("The group server refused to open a room (%1).").arg(errorCode));
     });
     session->setLook(RiderSettings::yourShape().toWire());
@@ -1511,7 +1511,7 @@ void MainWindow::showJoinGroupDialog() {
     if (isInsideWorkout || m_launchingWorkout) return;
     auto *dialog = new JoinGroupDialog(GroupConfig::relayBaseUrl(), groupDisplayName(), this);
     connect(dialog, &JoinGroupDialog::workoutReady, this,
-            [this](GroupSession *session, const Workout &workout, const RaceCourse &course, bool keepTogether) {
+            [this](GroupSession *session, const std::optional<Workout> &workout, const RaceCourse &course, bool keepTogether) {
         if (isInsideWorkout || m_launchingWorkout) {
             session->leave();
             session->deleteLater();
@@ -1523,12 +1523,12 @@ void MainWindow::showJoinGroupDialog() {
     dialog->open();
 }
 
+Workout MainWindow::openRideOn(const RaceCourse &course) {
+    return Workout("null", Workout::OPEN_RIDE, {Interval()}, course.name(), "MaximumTrainer", course.place(), "-", Workout::T_OTHERS);
+}
+
 void MainWindow::rideCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots) {
     if (isInsideWorkout || m_launchingWorkout) return;
-    QList<Interval> lstInterval;
-    lstInterval.append(Interval());
-    Workout ride("null", Workout::OPEN_RIDE, lstInterval, course.name(), "MaximumTrainer",
-                 course.place(), "-", Workout::T_OTHERS);
     m_pendingRaceCourse = course;
     m_pendingRaceBots = bots;
     const int workoutIndex = m_coursesPage->selectedWorkout();
@@ -1536,7 +1536,7 @@ void MainWindow::rideCourse(const RaceCourse &course, const RaceBot::FieldSettin
         m_pendingWorkoutOnCourse = true;
         executeWorkout(m_courseWorkouts.at(workoutIndex));
     } else {
-        executeWorkout(ride);
+        executeWorkout(openRideOn(course));
     }
     m_pendingRaceCourse.reset();   // a cancelled launch never attached it
     m_pendingWorkoutOnCourse = false;
@@ -1595,7 +1595,7 @@ void MainWindow::askRideOn(const Workout &workout) {
     question->open();
 }
 
-void MainWindow::startGroupWorkout(const Workout &workout, const RaceCourse &course, GroupSession *session, bool keepTogether) {
+void MainWindow::startGroupWorkout(const std::optional<Workout> &workout, const RaceCourse &course, GroupSession *session, bool keepTogether) {
     session->setParent(this);
     m_pendingGroupSession = session;
     m_pendingKeepTogether = keepTogether;
@@ -1603,8 +1603,8 @@ void MainWindow::startGroupWorkout(const Workout &workout, const RaceCourse &cou
     m_pendingRaceBots = {};
     m_pendingRaceBots.count = 0;
     m_pendingRaceCourse = course;
-    m_pendingWorkoutOnCourse = true;
-    executeWorkout(workout);
+    m_pendingWorkoutOnCourse = workout.has_value();
+    executeWorkout(workout ? *workout : openRideOn(course));
     m_pendingRaceCourse.reset();   // a cancelled launch never attached it
     m_pendingWorkoutOnCourse = false;
 #ifndef GC_WASM_BUILD

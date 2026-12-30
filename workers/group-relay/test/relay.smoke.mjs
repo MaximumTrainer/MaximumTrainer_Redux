@@ -59,6 +59,10 @@ const shared = await rider.next((m) => m.type === "workout");
 assert.equal(shared.name, "Over-Unders");
 assert.equal(shared.course, "longchamp");
 assert.equal(shared.together, false);
+// A free ride: a course, no workout.
+host.send({ type: "workout", name: "Longchamp", xml: "", course: "longchamp", together: false });
+const free = await rider.next((m) => m.type === "workout");
+assert.deepEqual([free.xml, free.course, free.together], ["", "longchamp", false]);
 // An older app names no course; a made-up one is dropped.
 host.send({ type: "workout", name: "Over-Unders", xml: "<workout/>", course: "../etc" });
 const plain = await rider.next((m) => m.type === "workout");

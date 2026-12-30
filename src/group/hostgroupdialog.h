@@ -13,6 +13,7 @@ class HostGroupDialog : public QDialog
     Q_OBJECT
 
 public:
+    /// An empty \a workoutName: a free ride on the course.
     HostGroupDialog(const QString &workoutName, const QString &courseName, const QString &defaultName, QWidget *parent = nullptr);
 
 signals:

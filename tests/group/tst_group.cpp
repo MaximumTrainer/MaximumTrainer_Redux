@@ -37,6 +37,8 @@ private slots:
     void coordinatorOmitsMissingSensorsAndStopsWhenDone();
     void coordinatorIgnoresStartAfterRideBegan();
     void courseAndKeepTogetherAreShared();
+    void aFreeRideIsACourseWithoutAWorkout();
+    void coordinatorKeepsSendingPastTheFinish();
     void aPausedRiderIsNotLost();
     void liveTwoRidersShareStartAndTelemetry();
     void liveHostReadyAfterDelaySurvivesJoins();
@@ -459,6 +461,35 @@ void TstGroup::courseAndKeepTogetherAreShared()
     const IncomingMessage old = decode(R"({"type":"workout","name":"Tempo","xml":"<Workout/>","course":null})");
     QVERIFY(old.workout.courseId.isEmpty());
     QVERIFY(old.workout.keepTogether);
+}
+
+void TstGroup::aFreeRideIsACourseWithoutAWorkout()
+{
+    const IncomingMessage shared = decode(encodeWorkout({QStringLiteral("Longchamp"), {}, QStringLiteral("longchamp"), false}));
+    QVERIFY(shared.workout.isFreeRide());
+    QVERIFY(!shared.workout.keepTogether);
+    QVERIFY(!(SharedWorkout{QStringLiteral("Tempo"), "<Workout/>", QStringLiteral("longchamp"), false}.isFreeRide()));
+    QVERIFY(!SharedWorkout{}.isFreeRide());
+}
+
+// Over the line of a free ride you ride on: your friends still see where, and the time stays the one you finished in.
+void TstGroup::coordinatorKeepsSendingPastTheFinish()
+{
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:9")));
+    GroupRideCoordinator::RideSnapshot ride;
+    ride.started = ride.over = true;
+    ride.elapsedSeconds = 1300.0;
+    ride.finishedInSec = 1234.5;
+    ride.distanceM = 14300.0;
+    GroupRideCoordinator coordinator(&session, [&ride]() { return ride; });
+    QSignalSpy sent(&coordinator, &GroupRideCoordinator::telemetrySent);
+    coordinator.begin();
+    emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 1);
+    QTRY_VERIFY_WITH_TIMEOUT(sent.count() >= 2, 3000);
+    const auto telemetry = sent.last().first().value<RiderTelemetry>();
+    QCOMPARE(telemetry.status, RiderStatus::Done);
+    QCOMPARE(telemetry.elapsedWorkoutSeconds, 1234.5);
+    QCOMPARE(telemetry.distanceM, std::optional<double>(14300.0));
 }
 
 void TstGroup::aPausedRiderIsNotLost()

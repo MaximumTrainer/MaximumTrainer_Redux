@@ -507,7 +507,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     auto *friends = new QPushButton(this);
     friends->setObjectName(QStringLiteral("coursesFriends"));
     friends->setText(tr("Ride with friends"));
-    friends->setToolTip(tr("Ride the workout on this course with friends over the internet, each at your own targets. "
+    friends->setToolTip(tr("Ride this course with friends over the internet: the workout, each at your own targets, or a free ride. "
                             "Just you and your friends, no bots."));
     friends->setFocusPolicy(Qt::NoFocus);   // as the Start button beside it
     friends->setMinimumHeight(m_start->minimumHeight());

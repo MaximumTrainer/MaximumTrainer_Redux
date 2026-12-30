@@ -30,6 +30,7 @@ public:
         int targetPowerWatts = 0;   // <= 0: no power target
         int ftpWatts = 0;
         std::optional<double> distanceM;   // along the course
+        std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 
     static constexpr int kStartDelayMs = 10000;
@@ -83,6 +84,7 @@ private:
     qint64 m_startLocalMs = 0;
     int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
     qint64 m_lastSentMs = 0;
+    double m_lastSentDistanceM = 0.0;
     GroupProtocol::RiderStatus m_lastSentStatus = GroupProtocol::RiderStatus::Riding;
     Sample m_power;
     Sample m_heartRate;
