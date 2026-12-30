@@ -10,7 +10,9 @@
 
 #include "account.h"
 #include "btle_sensor_store.h"
+#include "btle_scanner_dialog.h"
 #include "sensorswidget.h"
+#include <QGroupBox>
 
 class TstSensorsWidget : public QObject
 {
@@ -27,6 +29,8 @@ private slots:
     void rowingMode_savedTrainerOnly_leavesSlotsScannable();
     void rowingMode_heartRate_annotatedOnlyWhenRowerBridgesHr();
     void toggleRowingModeLive_updatesCaptions();
+    void trainerComesFirstOnItsOwn();
+    void aFailedScanSaysWhatToDo();
 
 private:
     static void saveDevice(BtleSensorRole role, const QString &name, const QString &address);
@@ -171,6 +175,35 @@ void TstSensorsWidget::toggleRowingModeLive_updatesCaptions()
     widget.refreshRowingMode();
     QCOMPARE(deviceLabel(widget, BtleSensorRole::Power)->text(), QStringLiteral("(none saved)"));
     QVERIFY(button(widget, "scanButton", BtleSensorRole::Power)->isEnabled());
+}
+
+void TstSensorsWidget::trainerComesFirstOnItsOwn()
+{
+    {
+        SensorsWidget widget;
+        const auto *machine = widget.findChild<QGroupBox *>(QStringLiteral("machineGroup"));
+        QVERIFY(machine);
+        QVERIFY(machine->isAncestorOf(button(widget, "scanButton", BtleSensorRole::Trainer)));
+        QVERIFY(!machine->isAncestorOf(button(widget, "scanButton", BtleSensorRole::HeartRate)));
+        QCOMPARE(button(widget, "scanButton", BtleSensorRole::Trainer)->text(), QStringLiteral("Pair my trainer"));
+        QVERIFY(widget.findChild<QLabel *>(QStringLiteral("machineHint"))->text().contains(QStringLiteral("all you need")));
+    }
+    saveDevice(BtleSensorRole::Trainer, QStringLiteral("KICKR"), QStringLiteral("AA:BB:CC:DD:EE:03"));
+    SensorsWidget widget;
+    QCOMPARE(button(widget, "scanButton", BtleSensorRole::Trainer)->text(), QStringLiteral("Change…"));
+}
+
+void TstSensorsWidget::aFailedScanSaysWhatToDo()
+{
+    using Agent = QBluetoothDeviceDiscoveryAgent;
+    using System = BtleScannerDialog::System;
+    QVERIFY(BtleScannerDialog::errorHelp(Agent::PoweredOffError, System::Windows).contains(QStringLiteral("Bluetooth &amp; devices")));
+    QVERIFY(BtleScannerDialog::errorHelp(Agent::PoweredOffError, System::Mac).contains(QStringLiteral("System Settings > Bluetooth")));
+    QVERIFY(BtleScannerDialog::errorHelp(Agent::InvalidBluetoothAdapterError, System::Linux).contains(QStringLiteral("USB Bluetooth adapter")));
+    QVERIFY(BtleScannerDialog::errorHelp(Agent::MissingPermissionsError, System::Mac).contains(QStringLiteral("Privacy &amp; Security")));
+    QVERIFY(!BtleScannerDialog::errorHelp(Agent::UnknownError, System::Windows).isEmpty());
+    QVERIFY(BtleScannerDialog::nothingFoundHelp(BtleSensorRole::Trainer).contains(QStringLiteral("pedal")));
+    QVERIFY(BtleScannerDialog::nothingFoundHelp(BtleSensorRole::HeartRate).contains(QStringLiteral("strap")));
 }
 
 QTEST_MAIN(TstSensorsWidget)

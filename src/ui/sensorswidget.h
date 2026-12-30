@@ -74,6 +74,9 @@ private:
     bool ftmsMachinePaired() const;
 
     QVector<SlotRow> m_rows;
+    QGroupBox *m_machineGroup = nullptr;   // the trainer or rower
+    QLabel    *m_machineHint = nullptr;
+    QLabel    *m_optionalHint = nullptr;
     QGroupBox *m_trainerGroup = nullptr;
     QWidget   *m_cyclingOnlyBox = nullptr;
     QCheckBox *m_controlResistanceCheck = nullptr;

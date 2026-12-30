@@ -73,16 +73,42 @@ void SensorsWidget::buildUi()
     mainLayout->addStretch();
     return;
 #else
-    QGroupBox *group = new QGroupBox(tr("Saved Sensors"), this);
-    QGridLayout *grid = new QGridLayout(group);
-    grid->setColumnStretch(1, 1);
-    grid->setHorizontalSpacing(12);
-    grid->setVerticalSpacing(8);
+    // The trainer (or rower) is all most riders need: on its own, first.
+    m_machineGroup = new QGroupBox(this);
+    m_machineGroup->setObjectName(QStringLiteral("machineGroup"));
+    auto *machineLayout = new QVBoxLayout(m_machineGroup);
+    auto *optionalGroup = new QGroupBox(tr("Optional"), this);
+    auto *optionalLayout = new QVBoxLayout(optionalGroup);
+    const auto addGrid = [](QVBoxLayout *layout) {
+        auto *grid = new QGridLayout();
+        grid->setColumnStretch(1, 1);
+        // The names share a width, so both groups line up.
+        grid->setColumnMinimumWidth(0, 120);
+        grid->setHorizontalSpacing(12);
+        grid->setVerticalSpacing(8);
+        layout->addLayout(grid);
+        return grid;
+    };
+    const auto addHint = [this](QVBoxLayout *layout) {
+        auto *hint = new QLabel(this);
+        hint->setWordWrap(true);
+        hint->setStyleSheet(QStringLiteral("color: #777; font-size: 11px;"));
+        layout->addWidget(hint);
+        return hint;
+    };
+    QGridLayout *machineGrid = addGrid(machineLayout);
+    m_machineHint = addHint(machineLayout);
+    m_machineHint->setObjectName(QStringLiteral("machineHint"));
+    QGridLayout *optionalGrid = addGrid(optionalLayout);
+    m_optionalHint = addHint(optionalLayout);
 
     int row = 0;
     for (BtleSensorRole role : BtleSensorStore::allRoles()) {
         SlotRow slot;
         slot.role = role;
+        const bool machine = role == BtleSensorRole::Trainer || role == BtleSensorRole::Rower;
+        QGroupBox *group = machine ? m_machineGroup : optionalGroup;
+        QGridLayout *grid = machine ? machineGrid : optionalGrid;
 
         QLabel *roleLabel = new QLabel(BtleSensorStore::roleDisplayName(role), group);
         if (role == BtleSensorRole::SecondaryPower)
@@ -95,9 +121,9 @@ void SensorsWidget::buildUi()
         slot.deviceLabel->setObjectName(QStringLiteral("deviceLabel_%1").arg(int(role)));
         slot.deviceLabel->setStyleSheet(QStringLiteral("color: #777;"));
 
-        slot.scanButton  = new QPushButton(tr("Scan…"), group);
+        slot.scanButton  = new QPushButton(tr("Pair…"), group);
         slot.scanButton->setObjectName(QStringLiteral("scanButton_%1").arg(int(role)));
-        slot.scanButton->setFixedWidth(90);
+        slot.scanButton->setFixedWidth(machine ? 130 : 90);
         slot.clearButton = new QPushButton(tr("Clear"), group);
         slot.clearButton->setObjectName(QStringLiteral("clearButton_%1").arg(int(role)));
         slot.clearButton->setFixedWidth(70);
@@ -118,13 +144,8 @@ void SensorsWidget::buildUi()
     }
 
 
-    mainLayout->addWidget(group);
-
-    QLabel *hint = new QLabel(
-        tr("Saved sensors connect when the app starts and stay connected between rides."), this);
-    hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color: #777; font-size: 11px;"));
-    mainLayout->addWidget(hint);
+    mainLayout->addWidget(m_machineGroup);
+    mainLayout->addWidget(optionalGroup);
 
     // Trainer control toggle. Lives here, next to the Trainer slot, rather than
     // in a separate Preferences page. Drives account->control_trainer_resistance,
@@ -338,6 +359,14 @@ void SensorsWidget::refreshRow(int rowIndex)
 #endif
 
     slot.scanButton->setEnabled(true);
+    if (slot.role == BtleSensorRole::Trainer || slot.role == BtleSensorRole::Rower) {
+        const bool paired = slot.current.isValid();
+        slot.scanButton->setText(paired ? tr("Change…") : slot.role == BtleSensorRole::Rower ? tr("Pair my rower") : tr("Pair my trainer"));
+        slot.scanButton->setStyleSheet(paired ? QString()
+                                              : QStringLiteral("QPushButton { background-color: #e87722; color: white; border-radius: 4px;"
+                                                               " padding: 7px 8px; font-weight: bold; }"
+                                                               "QPushButton:hover { background-color: #cf5e0c; }"));
+    }
     if (slot.current.isValid()) {
         slot.deviceLabel->setText(slot.current.name);
         slot.deviceLabel->setStyleSheet(QString());
@@ -345,6 +374,8 @@ void SensorsWidget::refreshRow(int rowIndex)
     } else {
         slot.deviceLabel->setText(slot.role == BtleSensorRole::SecondaryPower
                                   ? tr("(none saved) - records a second .fit file to compare power meters")
+                                  : slot.role == BtleSensorRole::Trainer || slot.role == BtleSensorRole::Rower
+                                  ? tr("Not paired yet")
                                   : tr("(none saved)"));
         slot.deviceLabel->setStyleSheet(QStringLiteral("color: #777;"));
         slot.clearButton->setEnabled(false);
@@ -393,7 +424,14 @@ void SensorsWidget::refreshRowingMode()
     // The control group applies to any FTMS machine; retitle it per mode and
     // hide the cycling-only accessories (virtual shifting, Zwift Click).
     if (m_trainerGroup)
-        m_trainerGroup->setTitle(rowing ? tr("Rower") : tr("Smart Trainer"));
+        m_trainerGroup->setTitle(rowing ? tr("Rower settings") : tr("Trainer settings"));
+    if (m_machineGroup) {
+        m_machineGroup->setTitle(rowing ? tr("Your rower") : tr("Your trainer"));
+        m_machineHint->setText(rowing ? tr("This is all you need: it gives your power and stroke rate too. Once paired, it connects by itself when the app starts.")
+                                      : tr("This is all you need: it gives your power and cadence too. Once paired, it connects by itself when the app starts."));
+        m_optionalHint->setText(rowing ? tr("A heart rate strap adds your heart rate to the ride.")
+                                       : tr("A heart rate strap adds your heart rate to the ride. No smart trainer? Pair a power meter here."));
+    }
     if (m_cyclingOnlyBox)
         m_cyclingOnlyBox->setVisible(!rowing);
 

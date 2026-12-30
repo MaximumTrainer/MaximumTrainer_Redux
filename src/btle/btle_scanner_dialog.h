@@ -37,6 +37,13 @@ public:
     QBluetoothDeviceInfo selectedDevice() const { return m_selectedDevice; }
     bool hasSelection() const { return m_selectedDevice.isValid(); }
 
+    enum class System { Windows, Mac, Linux };
+    static System thisSystem();
+    /// What to do about a scan that failed, on \a system.
+    static QString errorHelp(QBluetoothDeviceDiscoveryAgent::Error error, System system);
+    /// What to try when a scan found none of \a role's devices.
+    static QString nothingFoundHelp(BtleSensorRole role);
+
 private slots:
     void startScan();
     void stopScan();
@@ -52,10 +59,13 @@ private:
     void rebuildVisibleList();
     bool passesFilter(const QBluetoothDeviceInfo &device) const;
     void updateStatusComplete();
+    /// \a help in the list's place; empty: the list.
+    void showHelp(const QString &help);
 
     Ui::BtleScannerDialog *ui;
     QBluetoothDeviceDiscoveryAgent *m_discoveryAgent = nullptr;
     QStandardItemModel *m_model = nullptr;
+    class QLabel *m_help = nullptr;
     QList<QBluetoothDeviceInfo> m_allDiscovered;  // everything seen this scan
     QList<QBluetoothDeviceInfo> m_devices;        // rows currently shown (filtered)
     QBluetoothDeviceInfo m_selectedDevice;
