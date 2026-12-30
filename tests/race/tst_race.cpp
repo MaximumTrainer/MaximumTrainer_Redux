@@ -206,11 +206,21 @@ private slots:
         for (std::size_t press = 0; press < RaceCamera::kChoices.size(); ++press) {
             seen.insert(RaceCamera::key(view));
             QCOMPARE(RaceCamera::fromKey(RaceCamera::key(view)), view);
-            view = RaceCamera::next(view);
+            view = RaceCamera::next(view, false);
         }
         QCOMPARE(view, RaceCamera::View::Behind);
         QCOMPARE(seen.size(), static_cast<qsizetype>(RaceCamera::kChoices.size()));
-        QCOMPARE(RaceCamera::fromKey(QStringLiteral("nonsense")), RaceCamera::View::Behind);
+        // No longer offered, and never known.
+        for (const char *gone : {"side", "wheel", "nonsense"})
+            QCOMPARE(RaceCamera::fromKey(QLatin1String(gone)), RaceCamera::View::Behind);
+        // A rower looks at the stern: every view but their own.
+        int presses = 0;
+        do {
+            view = RaceCamera::next(view, true);
+            QVERIFY(view != RaceCamera::View::FirstPerson);
+            ++presses;
+        } while (view != RaceCamera::View::Behind);
+        QCOMPARE(presses, static_cast<int>(RaceCamera::kChoices.size()) - 1);
     }
 
     // Weaving over the road's middle leaves the camera where it is; staying over there moves it once.
@@ -468,6 +478,7 @@ private slots:
     void surroundings_groundStaysUnderTheRoadBehindTheStart();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
+    void pose_aShiftPushesTheLeverOnce();
     void pose_cobblesShakeTheBikeMoreThanTheHead();
     void pose_theBodyMovesWithTheEffort();
     void pose_tucksOnlyCoastingDownFast();
@@ -2442,6 +2453,16 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     QVERIFY(youStanding(false, 60, 0.5, true, false, 0.0, 1.2));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.0, 0.5));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, -0.07, 1.2));   // a fast descent: seated
+}
+
+void TstRace::pose_aShiftPushesTheLeverOnce()
+{
+    using namespace RacePose;
+    QCOMPARE(shiftPushAt(-1.0), 0.0);
+    QCOMPARE(shiftPushAt(0.0), 0.0);
+    QCOMPARE(shiftPushAt(0.12), 1.0);
+    QVERIFY(shiftPushAt(0.3) > 0.0 && shiftPushAt(0.3) < 1.0);
+    QCOMPARE(shiftPushAt(kShiftSec), 0.0);
 }
 
 // On cobbles the bike rattles, the body soaks it up: the head bobs slowly.

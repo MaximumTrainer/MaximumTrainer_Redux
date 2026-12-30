@@ -114,6 +114,18 @@ inline bool canDrink(double speedMps, double grade, double shareOfFtp)
     return speedMps > 4.0 && speedMps < 12.0 && std::abs(grade) < 0.03 && shareOfFtp < 0.9;
 }
 
+/// Changing gear: how far the fingers have the lever pushed in, 0..1, \a sec
+/// after the shift. A quick push, a slower release.
+constexpr double kShiftSec = 0.42;
+inline double shiftPushAt(double sec)
+{
+    if (sec < 0.0 || sec >= kShiftSec)
+        return 0.0;
+    constexpr double kInSec = 0.09, kHeldToSec = 0.17;
+    const double share = sec < kInSec ? sec / kInSec : std::min(1.0, (kShiftSec - sec) / (kShiftSec - kHeldToSec));
+    return share * share * (3.0 - 2.0 * share);
+}
+
 struct Drink {
     double toCage = 0.0;    // the hand from the bar to the bottle's cage, 0..1
     double toMouth = 0.0;   // on from the cage to the mouth, 0..1
