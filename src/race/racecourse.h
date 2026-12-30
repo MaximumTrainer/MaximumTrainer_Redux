@@ -93,6 +93,11 @@ public:
     /// more, starting within \a lookAheadM of the rider. Empty when none.
     std::optional<Climb> nextClimb(double raceDistanceM, double minGrade = 0.06,
                                    double minLengthM = 200.0, double lookAheadM = 3000.0) const;
+    /// How packed the roadside is with fans, 0..1: a crowd at the finish and at
+    /// the top of each climb, a few at its foot and at the start, some scattered
+    /// up a steep climb. On a loop, a crowd at the lap line every lap; a park
+    /// loop with no climb has a couple of small groups out on it.
+    double crowdAt(double raceDistanceM) const;
     /// Every climb of the race, in order (each lap's on a loop).
     const QVector<NamedClimb> &climbs() const { return m_climbs; }
 

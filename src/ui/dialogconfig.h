@@ -149,6 +149,7 @@ private :
     void initUi();
 
     void playSoundTestEffect();
+    void addCourseSoundVolume();
     void selectLastStation();
     void moveSelectedRadio(int step);
 

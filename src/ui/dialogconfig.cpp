@@ -2,6 +2,8 @@
 #include "setting_keys.h"
 #include "ui_dialogconfig.h"
 
+#include <array>
+#include <utility>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGroupBox>
@@ -77,6 +79,7 @@ DialogConfig::DialogConfig(QList<Radio> lstRadio, QWidget *parent,  WorkoutDialo
 
 
     connect(ui->horizontalSlider_volume, &QSlider::valueChanged, this, &DialogConfig::sliderValueMoved);
+    addCourseSoundVolume();
     connect(ui->horizontalSlider_volume, &QSlider::sliderPressed, this, &DialogConfig::sliderSoundPressed);
     connect(ui->horizontalSlider_volume, &QSlider::sliderReleased, this, &DialogConfig::sliderSoundReleased);
 
@@ -317,6 +320,15 @@ QList<QWidget *> DialogConfig::takePagesForSettings()
     return pages;
 }
 
+namespace {
+constexpr std::array<std::pair<const SettingKey<bool> *, const char *>, 4> kCourseSoundKinds{{
+    {&SettingKeys::Courses::SoundBike, "checkBox_soundBike"},
+    {&SettingKeys::Courses::SoundWeather, "checkBox_soundWeather"},
+    {&SettingKeys::Courses::SoundNature, "checkBox_soundNature"},
+    {&SettingKeys::Courses::SoundFans, "checkBox_soundFans"},
+}};
+} // namespace
+
 void DialogConfig::reloadFromAccount()
 {
     isHoldingSliderSound = true;   // no test sound while loading
@@ -326,8 +338,57 @@ void DialogConfig::reloadFromAccount()
     selectLastStation();
     const QSignalBlocker quiet(ui->slider_volumeRadio);
     ui->slider_volumeRadio->setValue(AppSettings::read(SettingKeys::Media::RadioVolume));
+    if (auto *courseSounds = ui->widget_soundOptions->findChild<QSlider *>(QStringLiteral("slider_courseSounds")))
+        courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    for (const auto &[key, name] : kCourseSoundKinds)
+        if (auto *wanted = ui->widget_soundOptions->findChild<QCheckBox *>(QLatin1String(name)))
+            wanted->setChecked(AppSettings::read(*key));
 }
 
+
+void DialogConfig::addCourseSoundVolume()
+{
+    QWidget *box = ui->groupBox_volume;
+    auto *label = new QLabel(tr("Course sounds:"), box);
+    auto *slider = new QSlider(Qt::Horizontal, box);
+    slider->setObjectName(QStringLiteral("slider_courseSounds"));
+    slider->setAccessibleName(tr("Course sounds volume"));
+    slider->setRange(0, 100);
+    slider->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    auto *shown = new QLabel(box);
+    shown->setMinimumWidth(shown->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
+    auto show = [shown](int percent) { shown->setText(percent > 0 ? QStringLiteral("%1%").arg(percent) : tr("Off")); };
+    show(slider->value());
+    connect(slider, &QSlider::valueChanged, this, [show](int percent) {
+        show(percent);
+        AppSettings::write(SettingKeys::Courses::SoundVolume, percent);
+    });
+    shown->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    QGridLayout *rows = ui->gridLayout_2;
+    const int row = rows->rowCount();
+    rows->addWidget(label, row, 0);
+    rows->addWidget(slider, row, 1);
+    rows->addWidget(shown, row, 2);
+    rows->setColumnStretch(1, 1);
+
+    // Which of them you want to hear, over the volumes.
+    auto *kinds = new QGroupBox(tr("Course sounds"), this);
+    kinds->setObjectName(QStringLiteral("groupBox_courseSounds"));
+    kinds->setLayout(new QVBoxLayout);
+    const std::array<QString, kCourseSoundKinds.size()> labels{tr("Bike, boat and road"), tr("Wind and rain"), tr("Birds and crickets"), tr("Fans")};
+    for (std::size_t index = 0; index < labels.size(); ++index) {
+        const auto &[key, name] = kCourseSoundKinds.at(index);
+        auto *wanted = new QCheckBox(labels.at(index), kinds);
+        wanted->setObjectName(QLatin1String(name));
+        wanted->setMinimumHeight(20);
+        wanted->setChecked(AppSettings::read(*key));
+        connect(wanted, &QCheckBox::toggled, this, [key = key](bool on) { AppSettings::write(*key, on); });
+        kinds->layout()->addWidget(wanted);
+    }
+    auto *page = qobject_cast<QVBoxLayout *>(ui->widget_soundOptions->layout());
+    page->insertWidget(page->indexOf(ui->groupBox_volume), kinds);
+    page->addStretch();
+}
 
 void DialogConfig::sliderSoundPressed() {
     isHoldingSliderSound = true;

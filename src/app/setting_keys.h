@@ -232,6 +232,13 @@ inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("ran
 inline const SettingKey<QString> Graphics {"courses/graphics", QString()};
 /// Where a course is watched from: behind, side, front, wheel, helicopter or tv.
 inline const SettingKey<QString> Camera {"courses/camera", QStringLiteral("behind")};
+/// How loud the road is, 0 (off) to 100.
+inline constexpr SettingKey<int> SoundVolume {"courses/sound_volume", 50};
+// Which of a course's sounds you want to hear.
+inline constexpr SettingKey<bool> SoundBike    {"courses/sound_bike",    true};
+inline constexpr SettingKey<bool> SoundWeather {"courses/sound_weather", true};
+inline constexpr SettingKey<bool> SoundNature  {"courses/sound_nature",  true};
+inline constexpr SettingKey<bool> SoundFans    {"courses/sound_fans",    true};
 /// Your rider's body on a course: man or woman.
 inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.

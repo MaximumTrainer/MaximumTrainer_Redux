@@ -7,6 +7,7 @@
 
 #include "graphicsquality.h"
 #include "racebot.h"
+#include "coursesound.h"
 #include "racecamera.h"
 #include "racecourse.h"
 #include "racephysics.h"
@@ -58,6 +59,105 @@ class TstRace : public QObject
     Q_OBJECT
 
 private slots:
+    // The road's sounds: each place its own, never clipping, and silence when paused or off.
+    void courseSound_followsTheRide()
+    {
+        constexpr int kRate = 48000;
+        struct Heard { double loudness; double peak; double left; double right; };
+        auto hear = [](const CourseSound::Scene &scene, int volume) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(volume);
+            mixer.setScene(scene);
+            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 24);
+            constexpr std::size_t kBlock = 480;
+            for (std::size_t frame = 0; frame < samples.size() / 2; frame += kBlock)
+                mixer.render(&samples.at(2 * frame), kBlock);
+            Heard heard{0.0, 0.0, 0.0, 0.0};
+            for (std::size_t index = samples.size() / 2; index < samples.size(); ++index) {
+                const double sample = static_cast<double>(samples.at(index));
+                heard.loudness += sample * sample;
+                (index % 2 == 0 ? heard.left : heard.right) += sample * sample;
+                heard.peak = std::max(heard.peak, std::isfinite(sample) ? std::abs(sample) : 1e9);
+            }
+            heard.loudness = std::sqrt(heard.loudness / static_cast<double>(samples.size() / 2));
+            return heard;
+        };
+        CourseSound::Scene road;
+        road.riding = true;
+        road.speedMps = 8.0;
+        road.cadenceRpm = 85.0;
+        const Heard plain = hear(road, 100);
+        QVERIFY(plain.loudness > 0.01);
+        QVERIFY(hear(road, 30).loudness < plain.loudness * 0.3);
+        QCOMPARE(hear(road, 0).peak, 0.0);
+        CourseSound::Scene paused = road;
+        paused.riding = false;
+        QCOMPARE(hear(paused, 100).peak, 0.0);
+        CourseSound::Scene slow = road;
+        slow.speedMps = 2.5;
+        QVERIFY(hear(slow, 100).loudness < plain.loudness * 0.7);
+        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain, &CourseSound::Scene::crowd}) {
+            CourseSound::Scene busier = road;
+            busier.*more = 1.0;
+            const Heard busy = hear(busier, 100);
+            QVERIFY(busy.loudness > plain.loudness * 1.03);
+            QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
+        }
+        // Without the bike and the wind an empty road is silent; the fans can still be heard.
+        CourseSound::Scene hushed = road;
+        hushed.bike = hushed.wind = false;
+        QVERIFY(hear(hushed, 100).loudness < plain.loudness * 0.01);
+        hushed.crowd = 1.0;
+        QVERIFY(hear(hushed, 100).loudness > plain.loudness * 0.05);
+        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
+        // On the water each stroke stands out of the hull's wash.
+        CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        CourseSound::Scene rowing = gliding;
+        rowing.cadenceRpm = 26.0;
+        QVERIFY(hear(rowing, 100).peak > hear(gliding, 100).peak * 1.5);
+        QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
+    }
+
+    // The splash comes as the blades drawn on screen go in, wherever in the stroke the sound began.
+    void courseSound_splashesAsTheBladesGoIn()
+    {
+        constexpr int kRate = 48000;
+        constexpr double kStrokesPerSec = 24.0 / 60.0;
+        constexpr std::size_t kFrameSamples = kRate / 60;
+        for (const double startAt : {0.0, 0.3, 0.55, 0.9}) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(100);
+            CourseSound::Scene rowing;
+            rowing.riding = rowing.onWater = true;
+            rowing.speedMps = 4.0;
+            rowing.cadenceRpm = 24.0;
+            std::vector<float> samples(kFrameSamples * 2);
+            double justAfterCatch = 0.0;
+            double restOfStroke = 0.0;
+            for (int frame = 0; frame < 60 * 30; ++frame) {
+                const double sec = frame / 60.0;
+                rowing.stroke = std::fmod(startAt + sec * kStrokesPerSec, 1.0);
+                mixer.setScene(rowing);
+                mixer.render(samples.data(), kFrameSamples);
+                if (sec < 6.0)
+                    continue;
+                const double peak = std::abs(static_cast<double>(*std::max_element(samples.cbegin(), samples.cend(), [](float a, float b) { return std::abs(a) < std::abs(b); })));
+                double &heard = rowing.stroke < 0.08 || rowing.stroke > 0.98 ? justAfterCatch : restOfStroke;
+                heard = std::max(heard, rowing.stroke > 0.2 || rowing.stroke < 0.08 || rowing.stroke > 0.98 ? peak : 0.0);
+            }
+            QVERIFY2(justAfterCatch > restOfStroke * 1.8, qPrintable(QStringLiteral("%1 %2 %3").arg(startAt).arg(justAfterCatch).arg(restOfStroke)));
+        }
+    }
+
+    void crowd_isWhereTheRaceIs()
+    {
+        const auto alpe = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/alpe-dhuez.json"));
+        QVERIFY(alpe);
+        QVERIFY(alpe->crowdAt(alpe->totalDistanceM() - 30.0) > 0.8);
+        QVERIFY(alpe->crowdAt(10.0) >= 0.5);
+        QVERIFY(alpe->crowdAt(6000.0) < 0.2);
+    }
+
     void camera_goesRoundEveryViewAndIsRemembered()
     {
         RaceCamera::View view = RaceCamera::View::Behind;

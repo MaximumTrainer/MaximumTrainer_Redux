@@ -55,6 +55,7 @@ class RaceCourse;
 class CourseRecords;
 class RaceSimulation;
 class RaceView;
+class CourseSoundPlayer;
 class GroupRideCoordinator;
 
 namespace Ui {
@@ -362,6 +363,8 @@ private:
     void setCourseTopBar(bool overTheRoad);
     void pushCourseTopBar();
     void changeCamera();
+    /// The road's sounds: \a riding, or fading out.
+    void hearCourse(bool riding);
     /// The course card's skip button: on to the next interval (as clicking it on the graph).
     bool canSkipInterval() const;
     void adjustTargets(Interval interval);
@@ -622,6 +625,7 @@ private:
     static constexpr double kRaceSlowPaintMs = 28.0;   // over this, 20 frames a second
     static constexpr double kRaceFastPaintMs = 22.0;   // back to 30 under this
     QElapsedTimer m_raceClock;
+    CourseSoundPlayer *m_courseSound = nullptr;   // made at the first metre with sounds on
     int m_racePowerW = 0;
     int m_raceCadence = 0;
     int m_raceHeartRate = 0;

@@ -743,6 +743,19 @@ private slots:
         QCOMPARE(view->camera(), RaceCamera::View::Front);
         QCOMPARE(AppSettings::read(QSettings(), SettingKeys::Courses::Camera), QStringLiteral("front"));
         QSettings().remove(SettingKeys::Courses::Camera.pathString());
+        // How loud the road is, in the ride's own settings, kept at once.
+        auto *loudness = dialog->findChild<QSlider *>(QStringLiteral("slider_courseSounds"));
+        QVERIFY(loudness);
+        QCOMPARE(loudness->value(), SettingKeys::Courses::SoundVolume.defaultValue);
+        loudness->setValue(20);
+        QCOMPARE(AppSettings::read(QSettings(), SettingKeys::Courses::SoundVolume), 20);
+        QSettings().remove(SettingKeys::Courses::SoundVolume.pathString());
+        // And which of its sounds to hear.
+        auto *fans = dialog->findChild<QCheckBox *>(QStringLiteral("checkBox_soundFans"));
+        QVERIFY(fans && fans->isChecked());
+        fans->setChecked(false);
+        QVERIFY(!AppSettings::read(QSettings(), SettingKeys::Courses::SoundFans));
+        QSettings().remove(SettingKeys::Courses::SoundFans.pathString());
         QTest::mouseClick(view, Qt::LeftButton, {}, startButton.center().toPoint());
         QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
 

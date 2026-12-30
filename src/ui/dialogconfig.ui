@@ -773,7 +773,7 @@ QLabel#label_imageCalories {
            <item>
             <widget class="QGroupBox" name="groupBox">
              <property name="title">
-              <string>Specific Sounds</string>
+              <string>Workout sounds</string>
              </property>
              <property name="alignment">
               <set>Qt::AlignCenter</set>
@@ -890,6 +890,10 @@ QLabel#label_imageCalories {
             </widget></item></layout></widget></item>
 
            <item>
+            <widget class="QGroupBox" name="groupBox_volume">
+             <property name="title">
+              <string>Volume</string>
+             </property>
             <layout class="QGridLayout" name="gridLayout_2">
              <item row="0" column="0">
               <widget class="QLabel" name="label_8">
@@ -900,24 +904,24 @@ QLabel#label_imageCalories {
                 </size>
                </property>
                <property name="text">
-                <string>Volume : </string>
+                <string>Beeps and alerts:</string>
                </property>
               </widget>
              </item>
-             <item row="1" column="1">
+             <item row="0" column="2">
               <widget class="QLabel" name="label_valueVolume">
                <property name="text">
                 <string>valueVolume</string>
                </property>
                <property name="alignment">
-                <set>Qt::AlignCenter</set>
+                <set>Qt::AlignRight|Qt::AlignVCenter</set>
                </property>
               </widget>
              </item>
              <item row="0" column="1">
               <widget class="QSlider" name="horizontalSlider_volume">
 <property name="accessibleName">
- <string>Sound volume</string>
+ <string>Beeps and alerts volume</string>
 </property>
                <property name="minimumSize">
                 <size>
@@ -936,22 +940,8 @@ QLabel#label_imageCalories {
                </property>
               </widget>
              </item>
-             
-
-<item row="2" column="1">
-              <spacer name="verticalSpacer_11">
-               <property name="orientation">
-                <enum>Qt::Vertical</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>20</width>
-                 <height>40</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
             </layout>
+            </widget>
            </item>
           </layout>
 </widget>

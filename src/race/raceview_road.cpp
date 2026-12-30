@@ -2791,6 +2791,59 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
     return room;
 }
 
+namespace {
+// The rate a rower holds at that power.
+double strokeRateAt(const RaceSimulation::Rider &rider)
+{
+    const bool pulling = rider.powerW > 0.0 && rider.speedMps > 0.3 && !rider.finishTimeSec;
+    return pulling ? std::clamp(17.0 + 3.0 * rider.powerW / std::max(40.0, rider.riderKg), 18.0, 36.0) : 0.0;
+}
+} // namespace
+
+CourseSound::Scene RaceView::soundScene() const
+{
+    const RaceCourse &course = m_race->course();
+    const RaceSimulation::Rider &you = m_race->riders().constFirst();
+    const double distance = std::max(0.0, you.distanceM);
+    CourseSound::Scene scene;
+    scene.riding = true;
+    scene.onWater = course.onWater();
+    scene.speedMps = you.speedMps;
+    // Without a cadence sensor the legs turn with the power, as they are drawn.
+    constexpr double kUsualRpm = 85.0;
+    const bool sensor = m_cadenceRpm > 0 || m_cadenceReadMs > 0;
+    scene.cadenceRpm = sensor ? m_cadenceRpm : you.powerW > 0.0 ? kUsualRpm : 0.0;
+    if (scene.onWater) {   // in time with the oars as they are drawn
+        scene.cadenceRpm = m_cadenceRpm > 0 ? m_cadenceRpm : strokeRateAt(you);
+        const double strokes = m_cadenceRpm > 0 ? -m_yourPedalPhase / (2.0 * M_PI) : m_pedalPhases.value(0);
+        scene.stroke = strokes - std::floor(strokes);
+    }
+    scene.cobbles = !scene.onWater && course.surfaceAt(distance) == RaceCourse::Surface::Cobbles ? 1.0 : 0.0;
+    const RaceWeather::State weather = weatherAt(course, m_weatherChoice, distance);
+    scene.rain = weather.rain;
+    scene.wet = weather.wet;
+    scene.night = nightAt(dayLightAt(hourOfDay()).sunElevationDeg);
+    // The people within earshot, the nearest the loudest.
+    for (int step = -3; step <= 5; ++step) {
+        constexpr double kStepM = 15.0;
+        scene.crowd = std::max(scene.crowd, course.crowdAt(distance + step * kStepM) * (1.0 - std::abs(step) * 0.17));
+    }
+    scene.nature = 0.6;
+    if (const RaceScenery::Surroundings *land = course.surroundings()) {
+        using RaceScenery::Cover;
+        const QPointF here = project(distance);
+        double green = 0.0;
+        constexpr std::array<QPointF, 4> kAround{QPointF(35, 0), QPointF(-35, 0), QPointF(0, 35), QPointF(0, -35)};
+        for (const QPointF &offset : kAround) {
+            const Cover cover = land->coverAt(here + offset);
+            const bool bare = cover == Cover::Rock || cover == Cover::Limestone || cover == Cover::Snow;
+            green += bare ? 0.05 : cover == Cover::Town ? 0.4 : 1.0;
+        }
+        scene.nature = green / static_cast<double>(kAround.size());
+    }
+    return scene;
+}
+
 template<typename Visit>
 void RaceView::forVergeSamples(double fromM, double toM, int side, Visit visit) const
 {
@@ -5807,43 +5860,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
     }
 
-    // Fans at the roadside: a crowd at the finish and at the top of each climb,
-    // a few at its foot and at the start, some scattered up a steep climb.
-    // On a loop, a crowd at the lap line every lap; a park loop with no climb
-    // has a couple of small groups out on it, not people dotted all along.
+    // Fans at the roadside, as many as RaceCourse::crowdAt() says.
     // Each spot along the road always has the same fan (or none).
     {
         auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
-        const bool parkLoop = course.isLoop() && course.climbs().isEmpty() && !course.onWater();
-        const double lapM = course.isLoop() ? course.lapDistanceM() : 0.0;
-        constexpr double kParkGroupShares[] = {0.32, 0.68};
-        constexpr double kParkGroupHalfM = 12.0;
-        auto crowdAt = [&](double distance) {
-            double density = 0.0;
-            if (lapM > 0.0 && distance > 0.0) {
-                const double intoLap = std::fmod(distance, lapM);
-                if (intoLap > lapM - 60.0 || intoLap < 20.0)
-                    density = 0.45;
-                if (parkLoop)
-                    for (const double share : kParkGroupShares)
-                        if (std::abs(intoLap - share * lapM) < kParkGroupHalfM)
-                            density = std::max(density, 0.4);
-            }
-            if (distance > finishLine - 400.0 && distance < finishLine + 30.0)
-                density = std::max(density, 0.35 + 0.6 * ramp(distance, finishLine - 400.0, finishLine - 50.0));
-            if (distance > -20.0 && distance < 40.0)
-                density = std::max(density, 0.5);
-            for (const RaceCourse::NamedClimb &climb : course.climbs()) {
-                const double top = climb.endM();
-                if (distance > top - 500.0 && distance < top + 30.0)
-                    density = std::max(density, 0.15 + 0.65 * ramp(distance, top - 500.0, top - 40.0));
-                if (std::abs(distance - climb.startM) < 30.0)
-                    density = std::max(density, 0.35);
-                if (distance > climb.startM && distance < top && course.gradeAt(distance) >= 0.07)
-                    density = std::max(density, 0.08);
-            }
-            return density;
-        };
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
@@ -5862,7 +5882,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double fanSec = sceneSec();
         for (auto slot = static_cast<qint64>(std::ceil(from / kFanSpacingM)); slot * kFanSpacingM <= to; ++slot) {
             const double distance = static_cast<double>(slot) * kFanSpacingM;
-            const double density = crowdAt(distance);
+            const double density = course.crowdAt(distance);
             if (density <= 0.0)
                 continue;
             for (const int side : {-1, 1}) {
@@ -6302,16 +6322,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.woman = rider.isYou ? m_avatarWoman : rider.woman;
             // Your rower's stroke rate; without one (and for the bots) the
             // rate a rower holds at that power.
-            const bool pulling = rider.powerW > 0.0 && rider.speedMps > 0.3 && !rider.finishTimeSec;
-            const double strokeRateSpm = rider.isYou && m_cadenceRpm > 0 ? m_cadenceRpm
-                : pulling ? std::clamp(17.0 + 3.0 * rider.powerW / std::max(40.0, rider.riderKg), 18.0, 36.0)
-                          : 0.0;
+            const double strokeRateSpm = rider.isYou && m_cadenceRpm > 0 ? m_cadenceRpm : strokeRateAt(rider);
             double &phase = m_pedalPhases[index];
             if (rider.isYou && m_cadenceRpm > 0)
                 phase = -m_yourPedalPhase / (2.0 * M_PI);
             else if (strokeRateSpm > 0.0)
                 phase = std::fmod(phase + strokeRateSpm / 60.0 * pedalStepSec, 1.0);
-            look.effort = pulling ? 0.55 : 0.0;
+            look.effort = strokeRateSpm > 0.0 ? 0.55 : 0.0;
             look.pedalPhase = (phase + (rider.isYou ? 0.0 : scatter(index, 62))) * 2.0 * M_PI;
             const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
             if (index == 0) {

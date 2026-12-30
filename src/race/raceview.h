@@ -1,6 +1,7 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include "coursesound.h"
 #include "racecamera.h"
 
 #include <QDateTime>
@@ -97,6 +98,8 @@ public:
     /// A prompt over the map (how to start or resume); empty hides it.
     void setMessage(const QString &message);
     QString message() const { return m_message; }
+    /// What there is to hear where you are, while you ride.
+    CourseSound::Scene soundScene() const;
     /// Cadence and heart rate for the card (power comes from the race). 0 = none.
     void setLiveMetrics(int cadenceRpm, int heartRateBpm);
     /// A reading came in from the cadence sensor (even an unchanged one).
