@@ -80,6 +80,8 @@ public:
     void setFtpWattsPerKg(double wattsPerKg);
     /// Fair, grey, rain or random, as on the Courses page; switched live.
     void setWeatherChoice(const QString &choice) { m_weatherChoice = choice; }
+    /// Ride at this hour (0-24) instead of the time it is.
+    void setHour(double hour) { m_hour = hour; }
     /// Your first name, painted on the road up the climbs ("ALLEZ MAX").
     void setRiderName(const QString &name) { m_riderName = name.trimmed().toUpper(); }
 
@@ -733,6 +735,7 @@ private:
     mutable QString m_weatherLoggedFor;            // the course whose weather the log has
     mutable double m_weatherGrey = 0.0;           // the last frame's cloud cover, 0..1, for what is lit on the CPU
     bool m_avatarWoman = false;                  // your rider's body, as picked in Settings > Courses
+    std::optional<double> m_hour;
     QString m_weatherChoice;                     // as picked on the Courses page: random, fair, grey or rain
     mutable QPixmap m_overviewRidden;            // the base with the line ridden so far on it
     mutable QPointF m_overviewRiddenEnd;         // where that line stops on the overview

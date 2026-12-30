@@ -30,6 +30,7 @@ constexpr double kWatts = 216.0;
 constexpr int kLoadingLimitMs = 30000;
 constexpr int kWarmUpMs = 800;
 constexpr int kRainWarmUpMs = 400;
+constexpr double kHour = 13.0;   // the sun's shadows cost: a check done at night must not miss them
 constexpr double kRainShare = 2.0 / 3.0;
 
 QString levelName(GraphicsQuality::Level level)
@@ -77,6 +78,7 @@ Result run(QScreen *screen, double secondsEach, const std::function<void(Graphic
         }
         RaceView view(&race);
         view.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        view.setHour(kHour);
         view.setZones(250, PowerZones::boundsPct({}));
         view.setFtpWattsPerKg(250 / kRiderKg);
         if (screen)

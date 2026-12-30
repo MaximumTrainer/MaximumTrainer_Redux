@@ -424,13 +424,15 @@ DayLight dayLightAt(double hour)
             55.0 * std::sin(M_PI * (hour - kSunriseHour) / (kSunsetHour - kSunriseHour))};
 }
 
-// The hour now, or MT_RACE_HOUR (0-24) to see another time of day.
-double hourOfDay()
+// The hour now, or \a chosen, or MT_RACE_HOUR (0-24) to see another time of day.
+double hourOfDay(std::optional<double> chosen)
 {
     bool given = false;
     const double forced = qEnvironmentVariable("MT_RACE_HOUR").toDouble(&given);
     if (given)
         return forced;
+    if (chosen)
+        return *chosen;
     const QTime now = QTime::currentTime();
     return now.hour() + now.minute() / 60.0;
 }
@@ -2914,7 +2916,7 @@ CourseSound::Scene RaceView::soundScene() const
     const RaceWeather::State weather = weatherAt(course, m_weatherChoice, distance);
     scene.rain = weather.rain;
     scene.wet = weather.wet;
-    scene.night = nightAt(dayLightAt(hourOfDay()).sunElevationDeg);
+    scene.night = nightAt(dayLightAt(hourOfDay(m_hour)).sunElevationDeg);
     scene.nature = 0.6;
     if (const RaceScenery::Surroundings *land = course.surroundings()) {
         using RaceScenery::Cover;
@@ -5699,7 +5701,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     const double firstDistance = -kStartGridM - kLeadInM;
     const CameraPose pose = moveCamera();
     const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx), pose.fovDeg);
-    const DayLight daylight = dayLightAt(hourOfDay());
+    const DayLight daylight = dayLightAt(hourOfDay(m_hour));
 
     GpuFrame frame;
     frame.view = lens.view();
@@ -5743,7 +5745,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     }
     const double grey = weather.grey;
     const double rain = weather.rain;
-    const double hour = hourOfDay();
+    const double hour = hourOfDay(m_hour);
     const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
     if (grey > 0.0) {
         auto greyed = [&](const QColor &colour, double lighter) {
@@ -6374,7 +6376,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const QVector3D facing = QVector3D(toTarget.x(), 0.0f, toTarget.z()).normalized();
     const QVector3D eye = pose.eye;
     const Lens lens(eye, pose.target, area, pose.fovDeg);
-    const DayLight daylight = dayLightAt(hourOfDay());
+    const DayLight daylight = dayLightAt(hourOfDay(m_hour));
     g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg) * (1.0 - 0.8 * m_weatherGrey)));
     // By day the card's shadow map casts every shadow; after sunset or under
     // cloud (the sun's shadows faint) riders stand in a pool of shade instead.
