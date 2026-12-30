@@ -774,6 +774,10 @@ private slots:
     {
         Account *account = qApp->property("Account").value<Account *>();
         QVERIFY(account);
+        // Windows keeps no settings for an app without an organisation.
+        const QString organisation = QCoreApplication::organizationName();
+        const auto restore = qScopeGuard([&organisation]() { QCoreApplication::setOrganizationName(organisation); });
+        QCoreApplication::setOrganizationName(QStringLiteral("MaximumTrainerTests"));
         const QString sexBefore = AppSettings::read(SettingKeys::Account::Sex);
         const double heightBefore = account->height_cm;
         Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"sex":"F","height":1.69})"));
