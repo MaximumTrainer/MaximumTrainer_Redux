@@ -101,7 +101,7 @@ QLabel#label_imageCalories {
                 <string notr="true"/>
                </property>
                <property name="text">
-                <string>Start workout when:</string>
+                <string>Start the ride when:</string>
                </property>
               </widget>
              </item>
@@ -112,75 +112,6 @@ QLabel#label_imageCalories {
                  <horstretch>0</horstretch>
                  <verstretch>0</verstretch>
                 </sizepolicy>
-               </property>
-               <item>
-                <property name="text">
-                 <string>Cadence</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>Power</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>Button press</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="label_isOver">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>16777215</width>
-                 <height>16777215</height>
-                </size>
-               </property>
-               <property name="text">
-                <string>is over:</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QSpinBox" name="spinBox_value">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>80</width>
-                 <height>0</height>
-                </size>
-               </property>
-               <property name="minimum">
-                <number>1</number>
-               </property>
-               <property name="maximum">
-                <number>300</number>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="label_value">
-               <property name="text">
-                <string>rpm</string>
                </property>
               </widget>
              </item>

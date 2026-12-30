@@ -1849,7 +1849,7 @@ void WorkoutDialog::CadenceDataReceived(int userID, int value) {
             ui->wid_3_workoutPlot_CadenceZoom->updateCurve(timeElapsed_sec, value);
 
     }
-    applyStartTrigger(0, value, account->value_cadence_start);
+    startWhenPedalling(m_pedallingSince.at(0), value >= (account->rowing_mode ? 12 : 30));
 
 
     // Show raw data to the display
@@ -2024,7 +2024,7 @@ void WorkoutDialog::PowerDataReceived(int userID, int value) {
 
 
     }
-    applyStartTrigger(1, value, account->value_power_start);
+    startWhenPedalling(m_pedallingSince.at(1), value >= 30);
 
 
     // Show raw data to the display
@@ -2033,15 +2033,16 @@ void WorkoutDialog::PowerDataReceived(int userID, int value) {
 }
 
 
-// Auto start/pause on the chosen metric: pause below the threshold, resume
-// (or start) once it is over it; exactly at the threshold keeps the state.
-void WorkoutDialog::applyStartTrigger(int trigger, double value, double threshold)
+void WorkoutDialog::startWhenPedalling(QElapsedTimer &since, bool pedalling)
 {
-    if (account->start_trigger != trigger || isWorkoutOver)
+    constexpr qint64 kSteadyMs = 2000;
+    if (account->start_trigger != Account::StartByPedalling || isWorkoutStarted || isWorkoutOver || isAskingUserQuestion)
         return;
-    if (!isWorkoutPaused && value < threshold)
-        start_or_pause_workout();
-    else if (isWorkoutPaused && !isAskingUserQuestion && value > threshold)
+    if (!pedalling)
+        since.invalidate();
+    else if (!since.isValid())
+        since.start();
+    else if (since.elapsed() >= kSteadyMs)
         start_or_pause_workout();
 }
 
@@ -2873,51 +2874,22 @@ void WorkoutDialog::setMessagePlot() {
 
     bool showMessage = false; //only show if workout is paused or not started
 
-    /// 0=Cadence 1=Power 3=Button
-    int trigger = account->start_trigger;
     QString toShow;
 
 
     const bool course = isCourseRide();
     if (!isWorkoutStarted) {
         showMessage = true;
-        const QString startPedal = course ? tr("To start the course, pedal over ")
-                                          : tr("To start workout, pedal over ");
-
-        if (trigger == 0) {
-            toShow = startPedal;
-            toShow += QString::number(account->value_cadence_start) + " ";
-            toShow += tr("rpm");
-        }
-        else if (trigger == 1) {
-            toShow = startPedal;
-            toShow += QString::number(account->value_power_start) + " ";
-            toShow += tr("watts");
-        }
-        else {
+        if (account->start_trigger == Account::StartByPedalling)
+            toShow = tr("Start pedalling to begin");
+        else
             toShow = course ? tr("To start the course, press Space or the start button")
                             : tr("To start workout, press Space or the start button");
-        }
     }
     else if (isWorkoutPaused) {
         showMessage = true;
-        const QString resumePedal = course ? tr("To resume the course, pedal over ")
-                                           : tr("To resume workout, pedal over ");
-
-        if (trigger == 0) {
-            toShow = resumePedal;
-            toShow += QString::number(account->value_cadence_start) + " ";
-            toShow += tr("rpm");
-        }
-        else if (trigger == 1) {
-            toShow = resumePedal;
-            toShow += QString::number(account->value_power_start) + " ";
-            toShow += tr("watts");
-        }
-        else {
-            toShow = course ? tr("To resume the course, press Space or the resume button")
-                            : tr("To resume workout, press Space or the resume button");
-        }
+        toShow = course ? tr("To resume the course, press Space or the resume button")
+                        : tr("To resume workout, press Space or the resume button");
     }
     if (showMessage) {
         ui->widget_workoutPlot->setMessage(toShow);

@@ -40,7 +40,7 @@ test('a workout on a Bluetooth trainer', async ({ browser }) => {
   await expect.poll(dashboard, { timeout: 30_000 }).toContain('workout windows: 1');
   await expect.poll(dashboard, { timeout: 20_000 }).toMatch(/^88$/m);   // its cadence
 
-  await page.keyboard.press('Space');                  // start
+  // Pedalling, it starts by itself.
   await expect.poll(async () => (await trainer()).target, { timeout: 30_000 }).toBeGreaterThan(50);
   await page.waitForTimeout(8_000);
   await page.screenshot({ path: 'test-results/wasm-screenshots/trainer-ride.png' });

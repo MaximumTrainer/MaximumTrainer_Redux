@@ -15,7 +15,6 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -306,7 +305,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_search->setAccessibleName(tr("Search courses"));
     m_search->setPlaceholderText(tr("Search courses"));
     m_search->setClearButtonEnabled(true);
-    layout->addWidget(m_search);
+    m_search->setFixedWidth(200);
+    workoutRow->addWidget(m_search);
 
     m_courseList = new QTreeWidget(this);
     m_courseList->setObjectName(QStringLiteral("coursesList"));
@@ -380,9 +380,9 @@ CoursesPage::CoursesPage(QWidget *parent)
     showBests();
     m_courseList->setSortingEnabled(true);
     m_courseList->sortByColumn(ClimbColumn, Qt::AscendingOrder);
-    layout->addWidget(m_courseList, 1);
+    layout->addWidget(m_courseList, 3);
     m_preview = new CoursePreview(this);
-    layout->addWidget(m_preview);
+    layout->addWidget(m_preview, 1);
     connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this]() { showPreview(); });
     m_courseList->setCurrentItem(m_courseList->topLevelItem(0));
 
@@ -426,7 +426,6 @@ CoursesPage::CoursesPage(QWidget *parent)
     rangeRow->addWidget(m_field);
     rangeRow->addWidget(m_fieldRange);
     rangeRow->addWidget(m_customRange);
-    rangeRow->addStretch(1);
     m_rival = new QCheckBox(tr("Add a rival"), this);
     m_rival->setObjectName(QStringLiteral("coursesRival"));
     m_rival->setToolTip(tr("A bot with your FTP and your weight who rides to stay with you: "
@@ -443,23 +442,19 @@ CoursesPage::CoursesPage(QWidget *parent)
     followPolicy.setRetainSizeWhenHidden(true);
     m_botsFollowWorkout->setSizePolicy(followPolicy);
     m_botsFollowWorkout->setVisible(selectedWorkout() >= 0);
-    auto *countRow = new QHBoxLayout();
-    countRow->addWidget(m_botCount);
-    countRow->addSpacing(16);
-    countRow->addWidget(m_rival);
-    countRow->addSpacing(16);
-    countRow->addWidget(m_botsFollowWorkout);
-    countRow->addStretch(1);
-    auto *botsBox = new QGroupBox(tr("Bots (solo rides)"), this);
-    botsBox->setObjectName(QStringLiteral("coursesBotsBox"));
-    auto *botsForm = new QFormLayout(botsBox);
-    botsForm->addRow(tr("How many"), countRow);
-    botsForm->addRow(tr("Strength"), rangeRow);
+    // One line, so the list above keeps the room.
+    auto *botsRow = new QHBoxLayout();
+    botsRow->addWidget(m_botCount);
+    botsRow->addLayout(rangeRow);
+    botsRow->addSpacing(16);
+    botsRow->addWidget(m_rival);
+    botsRow->addSpacing(16);
+    botsRow->addWidget(m_botsFollowWorkout);
+    botsRow->addStretch(1);
+    auto *settingsForm = new QFormLayout();
+    settingsForm->addRow(tr("Bots (solo rides)"), botsRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
-    auto *botsBoxRow = new QHBoxLayout();
-    botsBoxRow->addWidget(botsBox);
-    botsBoxRow->addStretch(1);
     // Kept as soon as it is picked, for every ride after, restarts included.
     auto *weatherGroup = new QButtonGroup(this);
     auto *weatherRow = new QHBoxLayout();
@@ -493,13 +488,10 @@ CoursesPage::CoursesPage(QWidget *parent)
     if (!weatherGroup->checkedButton())
         weatherGroup->buttons().constFirst()->setChecked(true);
     weatherRow->addStretch(1);
-    layout->addLayout(botsBoxRow);
-    auto *weatherForm = new QFormLayout();
-    weatherForm->addRow(tr("Weather"), weatherRow);
-    // The bottom row: the weather, and the button that starts the picked course.
+    settingsForm->addRow(tr("Weather"), weatherRow);
+    // The bottom row: the bots, the weather, and the button that starts the picked course.
     auto *bottomRow = new QHBoxLayout();
-    bottomRow->addLayout(weatherForm);
-    bottomRow->addStretch(1);
+    bottomRow->addLayout(settingsForm, 1);
     m_start = makeStartButton(tr("Start course"), this);
     m_start->setObjectName(QStringLiteral("coursesStart"));
     m_start->setToolTip(tr("Start the selected course (or double-click it)"));

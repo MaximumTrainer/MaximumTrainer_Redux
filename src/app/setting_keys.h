@@ -21,6 +21,8 @@ namespace Account {
 inline constexpr SettingKey<int>    Ftp                      {"account/FTP",                         ConfigDefaults::FTP};
 inline constexpr SettingKey<int>    Lthr                     {"account/LTHR",                        ConfigDefaults::LTHR};
 inline constexpr SettingKey<double> WeightKg                 {"account/weight_kg",                   ConfigDefaults::WeightKg};
+/// Weight and FTP were asked at a first launch without an account.
+inline constexpr SettingKey<bool>   ProfileAsked             {"account/profile_asked",               false};
 /// 0: not known.
 inline constexpr SettingKey<double> HeightCm                 {"account/height_cm",                   0.0};
 /// "M" or "F" as on Intervals.icu; empty: not said there, Courses::Avatar decides.
@@ -67,7 +69,8 @@ inline constexpr SettingKey<int>  DisplayCadence                 {"displayPrefs/
 inline constexpr SettingKey<int>  DisplayVideo                   {"displayPrefs/display_video",                       0};
 /// Retired power offset; removed at load.
 inline constexpr SettingKey<int>  OffsetPower                    {"displayPrefs/offset_power",                        0};
-inline constexpr SettingKey<int>  StartTrigger                   {"displayPrefs/start_trigger",                       3};
+inline constexpr SettingKey<int>  StartTrigger                   {"displayPrefs/start_trigger",                       4};
+/// Retired (pedalling starts the ride); removed at load.
 inline constexpr SettingKey<int>  ValueCadenceStart              {"displayPrefs/value_cadence_start",                 40};
 inline constexpr SettingKey<int>  ValuePowerStart                {"displayPrefs/value_power_start",                   120};
 /// Retired (no speed start trigger); removed at load.
@@ -118,7 +121,7 @@ inline constexpr SettingKey<bool> SoundAlertCadenceAboveTarget   {"displayPrefs/
 } // namespace DisplayPrefs
 
 namespace MainWindow {
-inline constexpr SettingKey<QSize> Size      {"MainWindow/size",      QSize(1150, 700)};
+inline constexpr SettingKey<QSize> Size      {"MainWindow/size",      QSize(1200, 780)};
 inline constexpr SettingKey<QPoint> Pos      {"MainWindow/pos",       QPoint(200, 200)};
 inline constexpr SettingKey<bool> Maximized  {"MainWindow/maximized", false};
 inline constexpr SettingKey<int> Page       {"MainWindow/page",      0};   // the left bar's tab

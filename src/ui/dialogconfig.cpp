@@ -4,6 +4,8 @@
 
 #include <array>
 #include <utility>
+#include <algorithm>
+#include <tuple>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGroupBox>
@@ -45,6 +47,11 @@ DialogConfig::DialogConfig(QList<Radio> lstRadio, QWidget *parent,  WorkoutDialo
 
 
     ui->setupUi(this);
+    for (const auto &[text, tip, trigger] : {std::tuple{tr("I pedal"), tr("Starts after two seconds of pedalling. Coasting never pauses it."), 4},
+                                             std::tuple{tr("Button press"), tr("Space or the start button"), 3}}) {
+        ui->comboBox_startTrigger->addItem(text, trigger);
+        ui->comboBox_startTrigger->setItemData(ui->comboBox_startTrigger->count() - 1, tip, Qt::ToolTipRole);
+    }
 
 
     currentRadioName = "";
@@ -421,32 +428,7 @@ void DialogConfig::initUi() {
     ui->checkBox_showElapsedTime->setChecked(account->show_elapsed);
     ui->checkBox_showCurrentTarget->setChecked(account->show_current_target);
 
-    int startTrigger = account->start_trigger;
-    /// 0 - Cadence
-    if (startTrigger == 0) {
-        ui->comboBox_startTrigger->setCurrentIndex(0);
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        ui->label_value->setText(tr("rpm"));
-        ui->spinBox_value->setValue(account->value_cadence_start);
-    }
-    /// 1- Power
-    else if (startTrigger == 1) {
-        ui->comboBox_startTrigger->setCurrentIndex(1);
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        ui->label_value->setText(tr("watts"));
-        ui->spinBox_value->setValue(account->value_power_start);
-    }
-    /// 3 - Button
-    else {
-        ui->comboBox_startTrigger->setCurrentIndex(2);
-        ui->label_isOver->setVisible(false);
-        ui->label_value->setVisible(false);
-        ui->spinBox_value->setVisible(false);
-    }
+    ui->comboBox_startTrigger->setCurrentIndex(std::max(0, ui->comboBox_startTrigger->findData(account->start_trigger)));
 
 
     ///Hr widget
@@ -664,30 +646,9 @@ void DialogConfig::on_checkBox_enableCalories_clicked(bool checked) {
 }
 
 
-/// Start workout with combo index 0- Cadence 1- Power 2- Button (saved as 3)
-void DialogConfig::on_comboBox_startTrigger_activated(int index) {
-
-    if (index == 0) {
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        ui->label_value->setText(tr("rpm"));
-        ui->spinBox_value->setValue(account->value_cadence_start);
-    }
-    else if (index == 1) {
-        ui->label_isOver->setVisible(true);
-        ui->label_value->setVisible(true);
-        ui->spinBox_value->setVisible(true);
-        ui->label_value->setText(tr("watts"));
-        ui->spinBox_value->setValue(account->value_power_start);
-    }
-    else {
-        ui->label_isOver->setVisible(false);
-        ui->label_value->setVisible(false);
-        ui->spinBox_value->setVisible(false);
-    }
+void DialogConfig::on_comboBox_startTrigger_activated(int)
+{
     saveSettings();
-
 }
 
 
@@ -739,23 +700,7 @@ void DialogConfig::saveSettings() {
 
 
 
-    int startTrigger = ui->comboBox_startTrigger->currentIndex();
-
-
-    /// 0 - Cadence
-    if (startTrigger == 0) {
-        account->start_trigger = 0;
-        account->value_cadence_start = ui->spinBox_value->value();
-    }
-    /// 1- Power
-    else if (startTrigger == 1) {
-        account->start_trigger = 1;
-        account->value_power_start = ui->spinBox_value->value();
-    }
-    /// 2 - Button
-    else {
-        account->start_trigger = 3;
-    }
+    account->start_trigger = ui->comboBox_startTrigger->currentData().toInt();
 
 
     /// Timers

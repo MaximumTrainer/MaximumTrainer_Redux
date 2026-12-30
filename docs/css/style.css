@@ -512,6 +512,12 @@ code, pre {
   color: var(--clr-text-muted);
 }
 
+.download-first {
+  font-size: 0.85rem;
+  color: var(--clr-text-muted);
+  margin-top: 0.75rem;
+}
+
 .download-deps {
   list-style: none;
   font-size: 0.85rem;

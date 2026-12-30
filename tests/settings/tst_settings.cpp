@@ -22,7 +22,7 @@ private slots:
     void testRideDefaults_newInstallKeepsThemOnNextLaunch();
     void testRideDefaults_existingInstallKeepsOldOnes();
     void testRetiredSpeedCard_turnsOnTheWorkoutStatsCard();
-    void testRetiredSpeedTrigger_becomesPower();
+    void testRetiredStartTriggers_becomePedalling();
     void testRetiredNumbers_areRemoved();
     void testDisplayPrefs_saveUsesOnDiskKeyNames();
     void testDisplayPrefs_roundTripsEveryField();
@@ -65,9 +65,7 @@ void TstSettings::testDisplayPrefs_freshStoreGivesDefaults()
         QCOMPARE(account.display_power_balance, 1);
         QCOMPARE(account.display_cadence, 1);
         QCOMPARE(account.display_video, 0);
-        QCOMPARE(account.start_trigger, 3);
-        QCOMPARE(account.value_cadence_start, 40);
-        QCOMPARE(account.value_power_start, 120);
+        QCOMPARE(account.start_trigger, 4);
         QCOMPARE(account.last_index_selected_config_workout, 0);
         QCOMPARE(account.control_trainer_resistance, true);
         QCOMPARE(account.virtual_shifting, true);
@@ -107,7 +105,7 @@ void TstSettings::testRideDefaults_newInstallKeepsThemOnNextLaunch()
 
     const Account secondLaunch;
     QCOMPARE(secondLaunch.virtual_shifting, true);
-    QCOMPARE(secondLaunch.start_trigger, 3);
+    QCOMPARE(secondLaunch.start_trigger, 4);
 }
 
 void TstSettings::testRideDefaults_existingInstallKeepsOldOnes()
@@ -116,7 +114,7 @@ void TstSettings::testRideDefaults_existingInstallKeepsOldOnes()
 
     const Account account;
     QCOMPARE(account.virtual_shifting, false);
-    QCOMPARE(account.start_trigger, 0);
+    QCOMPARE(account.start_trigger, 4);
 }
 
 void TstSettings::testRetiredSpeedCard_turnsOnTheWorkoutStatsCard()
@@ -141,7 +139,9 @@ void TstSettings::testRetiredNumbers_areRemoved()
     const QStringList retired = {QStringLiteral("account/sensor_dropout_timeout_s"),
                                  QStringLiteral("account/battery_warning_threshold"),
                                  QStringLiteral("account/interval_summary_duration_s"),
-                                 QStringLiteral("displayPrefs/use_pm_for_cadence")};
+                                 QStringLiteral("displayPrefs/use_pm_for_cadence"),
+                                 QStringLiteral("displayPrefs/value_cadence_start"),
+                                 QStringLiteral("displayPrefs/value_power_start")};
     QSettings settings;
     for (const QString &key : retired)
         settings.setValue(key, 7);
@@ -150,11 +150,14 @@ void TstSettings::testRetiredNumbers_areRemoved()
         QVERIFY2(!settings.contains(key), qPrintable(key));
 }
 
-void TstSettings::testRetiredSpeedTrigger_becomesPower()
+void TstSettings::testRetiredStartTriggers_becomePedalling()
 {
-    AppSettings::write(SettingKeys::DisplayPrefs::StartTrigger, 2);
-    const Account account;
-    QCOMPARE(account.start_trigger, 1);
+    // Cadence, power and speed over a value; the button stays the button.
+    for (const auto &[saved, now] : {std::pair{0, 4}, std::pair{1, 4}, std::pair{2, 4}, std::pair{3, 3}, std::pair{4, 4}}) {
+        AppSettings::write(SettingKeys::DisplayPrefs::StartTrigger, saved);
+        const Account account;
+        QCOMPARE(account.start_trigger, now);
+    }
 }
 
 void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
@@ -176,8 +179,6 @@ void TstSettings::testDisplayPrefs_saveUsesOnDiskKeyNames()
         "display_cadence",
         "display_video",
         "start_trigger",
-        "value_cadence_start",
-        "value_power_start",
         "last_index_selected_config_workout",
         "control_trainer_resistance",
         "virtual_shifting",
@@ -227,9 +228,7 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         writer.display_power_balance = 8;
         writer.display_cadence = 8;
         writer.display_video = 7;
-        writer.start_trigger = 7;
-        writer.value_cadence_start = 47;
-        writer.value_power_start = 127;
+        writer.start_trigger = 3;
         writer.last_index_selected_config_workout = 7;
         writer.control_trainer_resistance = false;
         writer.virtual_shifting = true;
@@ -274,9 +273,7 @@ void TstSettings::testDisplayPrefs_roundTripsEveryField()
         QCOMPARE(reader.display_power_balance, 8);
         QCOMPARE(reader.display_cadence, 8);
         QCOMPARE(reader.display_video, 7);
-        QCOMPARE(reader.start_trigger, 7);
-        QCOMPARE(reader.value_cadence_start, 47);
-        QCOMPARE(reader.value_power_start, 127);
+        QCOMPARE(reader.start_trigger, 3);
         QCOMPARE(reader.last_index_selected_config_workout, 7);
         QCOMPARE(reader.control_trainer_resistance, false);
         QCOMPARE(reader.virtual_shifting, true);
@@ -319,7 +316,7 @@ static void checkKey(const SettingKey<T> &key, const char *expectedPath, const T
 void TstSettings::testUiStateKeys_onDiskNamesAndDefaults()
 {
     using namespace SettingKeys;
-    checkKey(MainWindow::Size,      "MainWindow/size",      QSize(1150, 700));
+    checkKey(MainWindow::Size,      "MainWindow/size",      QSize(1200, 780));
     checkKey(MainWindow::Pos,       "MainWindow/pos",       QPoint(200, 200));
     checkKey(MainWindow::Maximized, "MainWindow/maximized", false);
     checkKey(WorkoutDialog::Size,       "WorkoutDialog/size",       QSize(1350, 800));

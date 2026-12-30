@@ -1721,10 +1721,8 @@ private slots:
         QTest::addColumn<int>("trigger");
         QTest::addColumn<QString>("start");
         QTest::addColumn<QString>("resume");
-        QTest::newRow("cadence") << 0 << QStringLiteral("To start the course, pedal over 35 rpm")
-                                 << QStringLiteral("To resume the course, pedal over 35 rpm");
-        QTest::newRow("power") << 1 << QStringLiteral("To start the course, pedal over 20 watts")
-                               << QStringLiteral("To resume the course, pedal over 20 watts");
+        QTest::newRow("pedalling") << 4 << QStringLiteral("Start pedalling to begin")
+                                   << QStringLiteral("To resume the course, press Space or the resume button");
         QTest::newRow("button") << 3 << QStringLiteral("To start the course, press Space or the start button")
                                 << QStringLiteral("To resume the course, press Space or the resume button");
     }
@@ -1735,8 +1733,6 @@ private slots:
         QFETCH(QString, start);
         QFETCH(QString, resume);
         m_account->start_trigger = trigger;
-        m_account->value_cadence_start = 35;
-        m_account->value_power_start = 20;
         m_account->distance_in_km = true;
         m_account->display_video = 0;
         m_account->isOffline = true;
@@ -1757,6 +1753,53 @@ private slots:
         QVERIFY(view->message().isEmpty());
 
         m_account->start_trigger = 3;
+        delete dialog;
+    }
+
+    // "I pedal": steady pedalling starts the ride; a stray reading does not,
+    // and coasting never pauses it.
+    void startsWhenYouPedal_data()
+    {
+        QTest::addColumn<bool>("byPower");
+        QTest::newRow("cadence") << false;
+        QTest::newRow("power") << true;   // a trainer that sends no cadence
+    }
+
+    void startsWhenYouPedal()
+    {
+        QFETCH(bool, byPower);
+        m_account->start_trigger = Account::StartByPedalling;
+        m_account->display_video = 0;
+        m_account->isOffline = true;
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/mont-royal.json"));
+        QVERIFY(course.has_value());
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view);
+        auto reading = [&](int value) {
+            if (byPower)
+                dialog->PowerDataReceived(1, value);
+            else
+                dialog->CadenceDataReceived(1, value);
+        };
+        const QString prompt = view->message();
+        QVERIFY(!prompt.isEmpty());
+        reading(80);
+        QTest::qWait(1200);
+        reading(0);
+        QTest::qWait(1200);
+        reading(80);
+        QCOMPARE(view->message(), prompt);
+        QTest::qWait(2100);
+        reading(80);
+        QVERIFY(view->message().isEmpty());   // riding
+        reading(0);
+        QTest::qWait(2100);
+        reading(0);
+        QVERIFY(view->message().isEmpty());   // coasting
+
+        m_account->start_trigger = Account::StartByButton;
         delete dialog;
     }
 

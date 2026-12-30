@@ -58,7 +58,7 @@ target_sources(mt_core PRIVATE
     race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/recordsync.cpp race/climbsplits.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/speechbubble.cpp race/raceweather.cpp race/gpushapes.cpp race/coursesound.cpp race/coursesoundplayer.cpp race/graphicsquality.cpp race/graphicssettings.cpp race/ridersettings.cpp race/coursespage.cpp
     # ui
     ui/mainwindow.cpp ui/mainwindow_harness.cpp ui/workoutdialog.cpp ui/main_workoutpage.cpp
-    ui/dialogconfig.cpp ui/dialoglogin.cpp ui/z_stylesheet.cpp
+    ui/dialogconfig.cpp ui/aboutyoupage.cpp ui/dialoglogin.cpp ui/z_stylesheet.cpp
     ui/splashscreen.cpp ui/settingspage.cpp
     ui/tab_intervals_icu.cpp ui/workouthistorymodel.cpp ui/historywidget.cpp
     ui/historyfilterproxymodel.cpp ui/activitydetaildialog.cpp ui/dialogkeyboardshortcuts.cpp

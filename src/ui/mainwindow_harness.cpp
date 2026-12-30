@@ -309,6 +309,7 @@ void MainWindow::runSensorCheck(const QString &outDir)
     account->show_oxygen_widget        = true;
     account->show_power_balance_widget = true;
     account->display_video             = 0;
+    account->start_trigger             = Account::StartByButton;
 
     resize(1280, 900);
     move(60, 40);
@@ -714,6 +715,7 @@ void MainWindow::runDeviceSessionCheck(const QString &outDir)
     QDir().mkpath(outDir);
     account->use_simulated_sensors = false;
     account->isOffline = true;
+    account->start_trigger = Account::StartByButton;   // started from here
     account->display_video = 0;
     resize(1280, 800);
     startDevices();
@@ -857,6 +859,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
     QDir().mkpath(outDir);
     account->use_simulated_sensors = true;
     account->isOffline = true;
+    account->start_trigger = Account::StartByButton;   // started from here
     auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
     if (!course) {
         qWarning() << "CourseCheck: no course" << courseId;
