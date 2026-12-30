@@ -424,13 +424,15 @@ DayLight dayLightAt(double hour)
             55.0 * std::sin(M_PI * (hour - kSunriseHour) / (kSunsetHour - kSunriseHour))};
 }
 
-// The hour now, or MT_RACE_HOUR (0-24) to see another time of day.
-double hourOfDay()
+// The hour now, or \a chosen, or MT_RACE_HOUR (0-24) to see another time of day.
+double hourOfDay(std::optional<double> chosen)
 {
     bool given = false;
     const double forced = qEnvironmentVariable("MT_RACE_HOUR").toDouble(&given);
     if (given)
         return forced;
+    if (chosen)
+        return *chosen;
     const QTime now = QTime::currentTime();
     return now.hour() + now.minute() / 60.0;
 }
@@ -787,6 +789,40 @@ QVector3D toonLight(const QVector3D &normal, double golden)
     return shade + (sun - shade) * static_cast<float>(sunny);
 }
 
+// As std::lround() for what is never negative; these run for every corner of every rider.
+int rounded(double value)
+{
+    return static_cast<int>(value + 0.5);   // NOLINT(bugprone-incorrect-roundings)
+}
+
+int litChannel(int value, float by)
+{
+    return std::clamp(rounded(value * static_cast<double>(by)), 0, 255);
+}
+
+QVector3D unit(const QVector3D &vector)
+{
+    const float squared = vector.lengthSquared();
+    return squared > 0.0f ? vector / std::sqrt(squared) : QVector3D();
+}
+
+// The cosine and sine of each corner of a round of \a sides, the first again at the end.
+constexpr int kMostSides = 24;
+using RoundCorners = std::array<QPointF, static_cast<std::size_t>(kMostSides) + 1>;
+const RoundCorners &roundCorners(int sides)
+{
+    static const auto tables = [] {
+        std::array<RoundCorners, static_cast<std::size_t>(kMostSides) + 1> made;
+        for (int count = 1; count <= kMostSides; ++count)
+            for (int step = 0; step <= count; ++step) {
+                const double angle = 2.0 * M_PI * step / count;
+                made.at(static_cast<std::size_t>(count)).at(static_cast<std::size_t>(step)) = {std::cos(angle), std::sin(angle)};
+            }
+        return made;
+    }();
+    return tables.at(static_cast<std::size_t>(sides));
+}
+
 quint32 packRgba(int red, int green, int blue, int alpha)
 {
     return static_cast<quint32>(red) | (static_cast<quint32>(green) << 8) | (static_cast<quint32>(blue) << 16)
@@ -846,7 +882,7 @@ public:
             const float width = m_inkM * face.share;
             auto out = [&](const QVector3D &corner) {
                 const QVector3D away = corner - inside;
-                return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : face.normal) * width;
+                return corner + (away.lengthSquared() > 1e-10f ? unit(away) : face.normal) * width;
             };
             const QVector3D outA = out(a), outB = out(b), outC = out(c);
             for (const QVector3D *corner : {&outA, &outB, &outC})
@@ -862,15 +898,14 @@ public:
         QVector3D normal = QVector3D::crossProduct(b - a, c - a);
         if (normal.lengthSquared() < 1e-12f)
             return;
-        normal.normalize();
+        normal = unit(normal);
         if (QVector3D::dotProduct(normal, (a + b + c) / 3.0f - inside) < 0.0f)
             normal = -normal;
         const int red = colour.red(), green = colour.green(), blue = colour.blue();
-        const QVector3D light = toonLight(normal, g_goldenHour.load());
-        auto lit = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
+        const QVector3D light = toonLight(normal, g_goldenHour.load(std::memory_order_relaxed));
         // As alphaF() of a QColor made from 8-bit channels.
         const float litAlpha = static_cast<float>(colour.alpha() * 0x101) / 65535.0f;
-        add(a, b, c, lit(red, light.x()), lit(green, light.y()), lit(blue, light.z()), litAlpha);
+        add(a, b, c, litChannel(red, light.x()), litChannel(green, light.y()), litChannel(blue, light.z()), litAlpha);
         const int darkRed = red * 56 / 255, darkGreen = green * 56 / 255, darkBlue = blue * 64 / 255;
         if (m_inkFaces) {
             if (m_inkM > 0.0f)
@@ -884,7 +919,7 @@ public:
             // Each corner pushed out from the shape's middle, so neighbouring faces' rims meet.
             auto out = [&](const QVector3D &corner) {
                 const QVector3D away = corner - inside;
-                return corner + (away.lengthSquared() > 1e-10f ? away.normalized() : normal) * m_inkM;
+                return corner + (away.lengthSquared() > 1e-10f ? unit(away) : normal) * m_inkM;
             };
             add(out(a), out(b), out(c), darkRed, darkGreen, darkBlue, 1.0f);
         }
@@ -907,9 +942,10 @@ public:
         const QVector3D first = QVector3D::crossProduct(along, helper).normalized();
         const QVector3D second = QVector3D::crossProduct(along, first);
         QVarLengthArray<QVector3D, 16> fromRim, toRim;
+        const RoundCorners &corners = roundCorners(sides);
         for (int step = 0; step <= sides; ++step) {
-            const double angle = 2.0 * M_PI * step / sides;
-            const QVector3D out = first * static_cast<float>(std::cos(angle)) + second * static_cast<float>(std::sin(angle));
+            const QPointF &corner = corners.at(static_cast<std::size_t>(step));
+            const QVector3D out = first * static_cast<float>(corner.x()) + second * static_cast<float>(corner.y());
             fromRim.append(from + out * static_cast<float>(fromRadius));
             toRim.append(to + out * static_cast<float>(toRadius));
         }
@@ -937,9 +973,10 @@ public:
         const QVector3D width = (across - along * QVector3D::dotProduct(across, along)).normalized();
         const QVector3D depth = QVector3D::crossProduct(along, width);
         QVarLengthArray<QVector3D, 16> fromRim, toRim;
+        const RoundCorners &corners = roundCorners(sides);
         for (int step = 0; step <= sides; ++step) {
-            const double angle = 2.0 * M_PI * step / sides;
-            const QVector3D out = width * static_cast<float>(std::cos(angle)) + depth * static_cast<float>(std::sin(angle) * depthShare);
+            const QPointF &corner = corners.at(static_cast<std::size_t>(step));
+            const QVector3D out = width * static_cast<float>(corner.x()) + depth * static_cast<float>(corner.y() * depthShare);
             fromRim.append(from + out * static_cast<float>(fromRadius));
             toRim.append(to + out * static_cast<float>(toRadius));
         }
@@ -976,14 +1013,15 @@ public:
         QVarLengthArray<QVector3D, 192> points, normals;
         QVarLengthArray<QVector3D, 192> lights;
         QVector3D width = across;
+        const RoundCorners &corners = roundCorners(sides);
         for (int index = 0; index < ringCount; ++index) {
-            const QVector3D along = (ring[std::min(index + 1, ringCount - 1)].centre - ring[std::max(index - 1, 0)].centre).normalized();
-            width = (width - along * QVector3D::dotProduct(width, along)).normalized();
+            const QVector3D along = unit(ring[std::min(index + 1, ringCount - 1)].centre - ring[std::max(index - 1, 0)].centre);
+            width = unit(width - along * QVector3D::dotProduct(width, along));
             const QVector3D depth = QVector3D::crossProduct(along, width);
             for (int step = 0; step <= sides; ++step) {
-                const double angle = 2.0 * M_PI * step / sides;
-                points.append(ring[index].centre + width * static_cast<float>(std::cos(angle) * ring[index].halfWidth)
-                              + depth * static_cast<float>(std::sin(angle) * ring[index].halfDepth));
+                const QPointF &corner = corners.at(static_cast<std::size_t>(step));
+                points.append(ring[index].centre + width * static_cast<float>(corner.x() * ring[index].halfWidth)
+                              + depth * static_cast<float>(corner.y() * ring[index].halfDepth));
             }
         }
         const double golden = g_goldenHour.load();
@@ -992,7 +1030,7 @@ public:
                 const QVector3D &point = points[index * stride + step];
                 const QVector3D round = points[index * stride + (step + 1) % sides] - points[index * stride + (step + sides - 1) % sides];
                 const QVector3D along = points[std::min(index + 1, ringCount - 1) * stride + step] - points[std::max(index - 1, 0) * stride + step];
-                QVector3D normal = QVector3D::crossProduct(round, along).normalized();
+                QVector3D normal = unit(QVector3D::crossProduct(round, along));
                 const QVector3D out = point - ring[index].centre;
                 if (QVector3D::dotProduct(normal, out) < 0.0f)
                     normal = -normal;
@@ -1100,26 +1138,44 @@ private:
     void smoothFace(const std::array<int, 3> &face, const QVector3D *points, const QVector3D *normals, const QVector3D *lights,
                     const QColor &colour)
     {
-        const QVector3D middle = (points[face[0]] + points[face[1]] + points[face[2]]) / 3.0f;
-        const QVector3D normal = (normals[face[0]] + normals[face[1]] + normals[face[2]]).normalized();
-        auto lit = [](int value, float by) { return std::clamp(static_cast<int>(std::lround(value * by)), 0, 255); };
-        for (const int corner : face)
-            addCorner(points[corner], lit(colour.red(), lights[corner].x()), lit(colour.green(), lights[corner].y()),
-                      lit(colour.blue(), lights[corner].z()), colour.alphaF());
-        const QVector3D toEye = m_eye - middle;
+        const int red = colour.red(), green = colour.green(), blue = colour.blue();
+        const float alphaF = colour.alphaF();
+        std::array<RaceView::GpuVertex, 3> corners;
+        auto place = [&](std::size_t at, const QVector3D &point, quint32 rgba) { corners.at(at) = {point.x(), point.y(), point.z(), rgba}; };
+        for (std::size_t at = 0; at < corners.size(); ++at) {
+            const QVector3D &light = lights[face.at(at)];
+            place(at, points[face.at(at)],
+                  packed(litChannel(red, light.x()), litChannel(green, light.y()), litChannel(blue, light.z()), alphaF));
+        }
+        append(corners);
+        if (m_inkM <= 0.0f)
+            return;
+        const QVector3D normal = normals[face[0]] + normals[face[1]] + normals[face[2]];
+        const QVector3D toEye = m_eye - (points[face[0]] + points[face[1]] + points[face[2]]) / 3.0f;
         const float turnedAway = QVector3D::dotProduct(normal, toEye);
-        if (m_inkM > 0.0f && turnedAway < 0.0f && turnedAway * turnedAway < 0.3f * toEye.lengthSquared())
-            for (const int corner : face)
-                addCorner(points[corner] + normals[corner] * m_inkM, colour.red() * 56 / 255, colour.green() * 56 / 255,
-                          colour.blue() * 64 / 255, 1.0f);
+        if (turnedAway < 0.0f && turnedAway * turnedAway < 0.3f * toEye.lengthSquared() * normal.lengthSquared()) {
+            const quint32 dark = packed(red * 56 / 255, green * 56 / 255, blue * 64 / 255, 1.0f);
+            for (std::size_t at = 0; at < corners.size(); ++at)
+                place(at, points[face.at(at)] + normals[face.at(at)] * m_inkM, dark);
+            append(corners);
+        }
     }
     void add(const QVector3D &a, const QVector3D &b, const QVector3D &c, int red, int green, int blue, float alphaF)
     {
-        for (const QVector3D *corner : {&a, &b, &c})
-            addCorner(*corner, red, green, blue, alphaF);
+        const quint32 rgba = packed(red, green, blue, alphaF);
+        const std::array<RaceView::GpuVertex, 3> corners{{{a.x(), a.y(), a.z(), rgba}, {b.x(), b.y(), b.z(), rgba}, {c.x(), c.y(), c.z(), rgba}}};
+        append(corners);
     }
-    void addCorner(const QVector3D &corner, int red, int green, int blue, float alphaF)
+    void append(const std::array<RaceView::GpuVertex, 3> &corners)
     {
+        const qsizetype at = m_out.size();
+        m_out.resizeForOverwrite(at + 3);
+        std::copy(corners.cbegin(), corners.cend(), m_out.data() + at);
+    }
+    quint32 packed(int red, int green, int blue, float alphaF) const
+    {
+        if (!m_glow && m_opacity >= 1.0 && alphaF >= 1.0f)
+            return packRgba(red, green, blue, 255);
         if (m_glow) {
             red = m_glow->red();
             green = m_glow->green();
@@ -1128,11 +1184,9 @@ private:
         }
         const double alpha = alphaF * m_opacity;
         // Premultiplied, as the pipeline blends; a glow covers little and adds its light.
-        auto channel = [&](int value) { return std::clamp(static_cast<int>(std::lround(value * alpha)), 0, 255); };
+        auto channel = [&](int value) { return std::clamp(rounded(value * alpha), 0, 255); };
         const double cover = m_glow ? 0.3 * alpha : alpha;
-        const quint32 rgba = packRgba(channel(red), channel(green), channel(blue),
-                                      std::clamp(static_cast<int>(std::lround(255.0 * cover)), 0, 255));
-        m_out.append({corner.x(), corner.y(), corner.z(), rgba});
+        return packRgba(channel(red), channel(green), channel(blue), std::clamp(rounded(255.0 * cover), 0, 255));
     }
     QVector<RaceView::GpuVertex> &m_out;
     double m_opacity;
@@ -2862,7 +2916,7 @@ CourseSound::Scene RaceView::soundScene() const
     const RaceWeather::State weather = weatherAt(course, m_weatherChoice, distance);
     scene.rain = weather.rain;
     scene.wet = weather.wet;
-    scene.night = nightAt(dayLightAt(hourOfDay()).sunElevationDeg);
+    scene.night = nightAt(dayLightAt(hourOfDay(m_hour)).sunElevationDeg);
     scene.nature = 0.6;
     if (const RaceScenery::Surroundings *land = course.surroundings()) {
         using RaceScenery::Cover;
@@ -5647,7 +5701,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     const double firstDistance = -kStartGridM - kLeadInM;
     const CameraPose pose = moveCamera();
     const Lens lens(pose.eye, pose.target, QRectF(QPointF(0, 0), areaPx), pose.fovDeg);
-    const DayLight daylight = dayLightAt(hourOfDay());
+    const DayLight daylight = dayLightAt(hourOfDay(m_hour));
 
     GpuFrame frame;
     frame.view = lens.view();
@@ -5691,7 +5745,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     }
     const double grey = weather.grey;
     const double rain = weather.rain;
-    const double hour = hourOfDay();
+    const double hour = hourOfDay(m_hour);
     const double mist = std::clamp((9.5 - hour) / 2.0, 0.0, 1.0) * std::clamp(hour - 3.0, 0.0, 1.0);
     if (grey > 0.0) {
         auto greyed = [&](const QColor &colour, double lighter) {
@@ -6322,7 +6376,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const QVector3D facing = QVector3D(toTarget.x(), 0.0f, toTarget.z()).normalized();
     const QVector3D eye = pose.eye;
     const Lens lens(eye, pose.target, area, pose.fovDeg);
-    const DayLight daylight = dayLightAt(hourOfDay());
+    const DayLight daylight = dayLightAt(hourOfDay(m_hour));
     g_goldenHour.store(static_cast<float>(goldenHourAt(daylight.sunElevationDeg) * (1.0 - 0.8 * m_weatherGrey)));
     // By day the card's shadow map casts every shadow; after sunset or under
     // cloud (the sun's shadows faint) riders stand in a pool of shade instead.
@@ -7238,6 +7292,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         build.pxPerM = pxPerM;
         build.tagged = tagged;
         build.name = rider.name;
+        if (m_riderBodyRooms.size() <= riderBuilds.size())
+            m_riderBodyRooms.append(QVector<GpuVertex>());
+        build.body = std::exchange(m_riderBodyRooms[riderBuilds.size()], {});
+        build.body.clear();
         riderBuilds.append(std::move(build));
         if (raining && pxPerM > 4.0)
             wetRiders.append({ground, forward, right, rider.speedMps, opacity, index});
@@ -7293,6 +7351,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (tagged && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name, false);
     }
+    for (qsizetype index = 0; index < riderBuilds.size(); ++index)
+        m_riderBodyRooms[index] = std::move(riderBuilds[index].body);
 
     m_gpuSeeThroughCasters = m_gpuRidersSeeThrough.size();
     if (!wetRiders.isEmpty()) {
