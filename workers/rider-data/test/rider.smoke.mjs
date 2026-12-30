@@ -45,11 +45,20 @@ if (process.argv.includes('--local')) {
   assert.deepEqual((await add('token-ben', {})).earned, {}, 'each rider their own');
   assert.deepEqual((await add('token-ben', { 'Bad Key': march, far: '2999-01-01T00:00:00Z', none: 'soon', old: '1970-01-01T00:00:00Z' })).earned, {});
   assert.equal((await add('token-nobody', {})).status, 401);
+  const set = async (token, settings) => (await call('POST', '/v1/settings', { token, body: { settings } })).settings;
+  assert.deepEqual(await set('token-anna', { 'courses/bots': { v: 5, at: march }, 'Filter/favourites': { v: ['A', 'B'], at: march }, 'bad key': { v: 1, at: march } }),
+    { 'courses/bots': { v: 5, at: march }, 'Filter/favourites': { v: ['A', 'B'], at: march } });
+  assert.equal((await set('token-anna-2', { 'courses/bots': { v: 9, at: april } }))['courses/bots'].v, 9, 'the last change wins');
+  assert.equal((await set('token-anna', { 'courses/bots': { v: 5, at: march } }))['courses/bots'].v, 9, 'an older one does not');
+  assert.deepEqual(await set('token-ben', {}), {}, 'each rider their own');
+  const ahead = await set('token-ben', { 'courses/rival': { v: true, at: '2999-01-01T00:00:00Z' } });
+  assert.ok(Date.parse(ahead['courses/rival'].at) <= Date.now() + 5000, 'a clock ahead does not win for ever');
   down = true;
   assert.equal((await add('token-anna', {})).status, 502, 'Intervals.icu down: not "signed out"');
   down = false;
   await call('DELETE', '/v1/rider', { token: 'token-anna' });
   assert.deepEqual((await add('token-anna', {})).earned, {}, 'forgotten');
+  assert.deepEqual(await set('token-anna', {}), {}, 'forgotten');
   intervals.close();
 }
 console.log('rider worker OK');

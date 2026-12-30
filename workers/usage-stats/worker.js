@@ -32,8 +32,8 @@ export const EVENTS = [
   'upload_strava', 'upload_intervals', 'upload_concept2',
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
   'group_host', 'group_join', 'group_failed', 'group_lost',
-  // achievements brought from another computer
-  'achievements_received',
+  // brought from another computer
+  'achievements_received', 'settings_received',
 ];
 // What the other workers add themselves (RelayUsage), never the app: what uses the free plan.
 export const RELAY_EVENTS = {

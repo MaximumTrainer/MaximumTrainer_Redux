@@ -277,6 +277,10 @@ you check a feature without hardware or a GUI session:
   signed-in rider's achievements on every computer. The worker asks Intervals.icu whose token it got;
   one Durable Object per athlete. Merging only ever adds. Only CI builds use it; `MT_RIDER_DATA_URL`
   points any build at a worker. Tests: `tests/achievement_sync/`.
+- **Settings online** (`src/app/settingssync.*`, same worker): the preferences listed there follow the
+  rider, last change wins; taken at sign-in only, before anything reads them. **A new setting of the
+  rider's goes in that list**, one of the computer's (hardware, volume, windows) does not. Tests:
+  `tests/settings_sync/`.
 - **Startup**: `--startup-check` (quits after the login dialog; CI's
   `scripts/startup-smoke.sh` checks its log), `--stall-check`.
 

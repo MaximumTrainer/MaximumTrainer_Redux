@@ -65,7 +65,7 @@ const NAMES = {
   ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio', ride_camera: 'Course camera changed', ride_course_sound: 'Course sounds on',
   upload_strava: 'Strava upload', upload_intervals: 'Intervals.icu upload', upload_concept2: 'Concept2 upload',
   group_host: 'Group room opened', group_join: 'Group room joined', group_failed: 'Group room not reached', group_lost: 'Group connection lost',
-  achievements_received: 'Achievements from another computer',
+  achievements_received: 'Achievements from another computer', settings_received: 'Settings from another computer',
 };
 // Cloudflare's free plan: 100,000 Durable Object requests a day for all workers together, 20 messages to a room counting as one.
 const FREE_REQUESTS_PER_DAY = 100000;
@@ -130,7 +130,7 @@ function draw() {
   const share = (requests) => 100 * requests / FREE_REQUESTS_PER_DAY;
   const limitUsed = [
     { name: 'Group rides', colour: '--s1', values: relayPerDay('relay_messages').map((messages, at) => share(messages / 20 + joined[at])) },
-    { name: 'Achievements online', colour: '--s2', values: relayPerDay('rider_data_requests').map(share) },
+    { name: 'Achievements and settings online', colour: '--s2', values: relayPerDay('rider_data_requests').map(share) },
     { name: 'These usage counts', colour: '--s3', values: relayPerDay('count_requests').map(share) }];
   const allowance = days.map((_, at) => limitUsed.reduce((sum, one) => sum + one.values[at], 0));
   const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));

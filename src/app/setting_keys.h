@@ -192,6 +192,14 @@ inline const SettingKey<QString> LastLoggedKey      {"SettingsGeneral/lastLogged
 inline const SettingKey<QString> IntervalsIcuProfileSyncedAt {"intervalsIcu/profileSyncedAt", QString()};
 } // namespace Login
 
+/// The rider's preferences on their other computers (settingssync.h), as JSON.
+namespace Online {
+/// What they were when last in step with the online ones.
+inline const SettingKey<QString> SettingsAgreed    {"intervalsIcu/settingsAgreed",    QString()};
+/// When those changed here since were, by path.
+inline const SettingKey<QString> SettingsChangedAt {"intervalsIcu/settingsChangedAt", QString()};
+} // namespace Online
+
 namespace Training {
 /// Highest FTP estimate the rider dismissed after a workout; only a higher
 /// estimate is suggested again.
