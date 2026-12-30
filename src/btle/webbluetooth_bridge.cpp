@@ -232,23 +232,30 @@ EM_JS(void, js_disconnect, (), {
     }
 });
 
+// Write to the FTMS Control Point (0x2AD9) once the writes before it are done:
+// a browser refuses a second one while one is under way.
+EM_JS(void, js_defineFtmsQueue, (), {
+    window.mt_queueFtmsWrite = function(bytes) {
+        window._mtFtmsWrites = (window._mtFtmsWrites || Promise.resolve()).then(async function() {
+            if (!window._mtBleDevice || !window._mtBleDevice.gatt.connected) return;
+            try {
+                const service = await window._mtBleDevice.gatt.getPrimaryService(0x1826);
+                const controlPoint = await service.getCharacteristic(0x2AD9);
+                await controlPoint.writeValueWithResponse(bytes);
+            } catch (e) {
+                console.warn('[MT] FTMS write failed:', e.name || e);
+            }
+        });
+    };
+});
+
 // Send FTMS opcode 0x00 (Request Control) to the FTMS Control Point (0x2AD9).
 // The FTMS spec requires this handshake before any training-load commands.
 // Some trainers (e.g. Tacx NEO) silently reject Set Target Power (0x05) and
 // Set Indoor Bike Simulation (0x11) without it.  Called automatically at the
 // end of js_scanAndConnect() after all notification subscriptions are in place.
 EM_JS(void, js_requestFtmsControl, (), {
-    (async function() {
-        if (!window._mtBleDevice || !window._mtBleDevice.gatt.connected) return;
-        try {
-            const server = window._mtBleDevice.gatt;
-            const service = await server.getPrimaryService(0x1826);
-            const ctrl = await service.getCharacteristic(0x2AD9);
-            await ctrl.writeValueWithResponse(new Uint8Array([0x00]));
-        } catch (e) {
-            console.warn('[MT] FTMS Request Control failed (service 0x1826 or characteristic 0x2AD9 unavailable):', e.name || e);
-        }
-    })();
+    window.mt_queueFtmsWrite(new Uint8Array([0x00]));
 });
 
 // Register window.mt_startBleScan() so Playwright tests can trigger a BLE scan
@@ -274,18 +281,7 @@ EM_JS(void, js_exposeTestScanApi, (), {
 
 // Send raw bytes to a FTMS control point characteristic (0x2AD9)
 EM_JS(void, js_sendFtmsCommand, (const uint8_t *dataPtr, int dataLen), {
-    (async function() {
-        if (!window._mtBleDevice || !window._mtBleDevice.gatt.connected) return;
-        try {
-            const server = window._mtBleDevice.gatt;
-            const service = await server.getPrimaryService(0x1826);
-            const char = await service.getCharacteristic(0x2AD9);
-            const bytes = HEAPU8.slice(dataPtr, dataPtr + dataLen);
-            await char.writeValueWithResponse(bytes);
-        } catch (e) {
-            console.warn('[MT] FTMS write failed:', e);
-        }
-    })();
+    window.mt_queueFtmsWrite(HEAPU8.slice(dataPtr, dataPtr + dataLen));   // copied now: the caller's bytes are on its stack
 });
 
 // ─── Public C++ API ───────────────────────────────────────────────────────────
@@ -392,7 +388,11 @@ void requestFtmsControl()
 // a debug-only guard would disable the hook in the very builds being tested.
 namespace {
 struct WasmTestScanApiRegistrar {
-    WasmTestScanApiRegistrar() { js_exposeTestScanApi(); }
+    WasmTestScanApiRegistrar()
+    {
+        js_defineFtmsQueue();
+        js_exposeTestScanApi();
+    }
 };
 static WasmTestScanApiRegistrar g_wasmTestScanApiRegistrar;
 } // anonymous namespace

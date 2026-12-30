@@ -3,12 +3,16 @@ import type { Page } from '@playwright/test';
 /** An FTMS smart trainer with a heart rate strap in it, being pedalled. Follows the ERG target or the slope. */
 export async function addFakeTrainer(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const T: any = (window as any).fakeTrainer = { target: null, grade: null, watts: 0, rpm: 0, bpm: 95, pedalling: true, commands: [], asked: 0, hadApi: !!(navigator as any).bluetooth };
+    const T: any = (window as any).fakeTrainer = { target: null, grade: null, watts: 0, rpm: 0, bpm: 95, pedalling: true, commands: [], writing: false, asked: 0, hadApi: !!(navigator as any).bluetooth };
     const listening: any = {}, chars: any = {};
     const characteristic = (uuid: number) => chars[uuid] ??= Object.assign(new EventTarget(), {
       value: null as any,
       startNotifications: async () => { listening[uuid] = true; },
       writeValueWithResponse: async (data: any) => {
+        if (T.writing) throw new DOMException('GATT operation already in progress.', 'NetworkError');
+        T.writing = true;
+        await new Promise((done) => setTimeout(done, 60));
+        T.writing = false;
         const bytes = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
         T.commands.push(Array.from({ length: bytes.byteLength }, (_, i) => bytes.getUint8(i)));
         if (bytes.getUint8(0) === 0x05) { T.target = bytes.getInt16(1, true); T.grade = null; }

@@ -35,7 +35,7 @@ test('a workout on a Bluetooth trainer', async ({ browser }) => {
   await page.waitForTimeout(500);
   await page.mouse.click(WIDTH - 82, HEIGHT - 43);     // Start workout
   await page.waitForTimeout(2_000);
-  await page.keyboard.press('Enter');                  // Select Device
+  await page.mouse.click(754, 475);                    // Select Device
   await expect.poll(async () => (await trainer()).asked, { timeout: 20_000 }).toBe(1);
   await expect.poll(dashboard, { timeout: 30_000 }).toContain('workout windows: 1');
   await expect.poll(dashboard, { timeout: 20_000 }).toMatch(/^88$/m);   // its cadence
@@ -44,7 +44,13 @@ test('a workout on a Bluetooth trainer', async ({ browser }) => {
   await expect.poll(async () => (await trainer()).target, { timeout: 30_000 }).toBeGreaterThan(50);
   await page.waitForTimeout(8_000);
   await page.screenshot({ path: 'test-results/wasm-screenshots/trainer-ride.png' });
-  const { target, watts } = await trainer();
+  const { target, watts, commands } = await trainer();
+  // Request Control, then target powers in reach of the warm-up: 0x05 and two bytes.
+  expect(commands[0]).toEqual([0]);
+  for (const [opcode, low, high] of commands.slice(1)) {
+    expect(opcode).toBe(5);
+    expect(low + 256 * high).toBeLessThan(200);
+  }
   expect(Math.abs(watts - target)).toBeLessThan(10);
   expect(errors).toEqual([]);
   await context.close();
