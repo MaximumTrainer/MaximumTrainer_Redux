@@ -31,6 +31,16 @@ DialogConfig::~DialogConfig() {
 }
 
 
+namespace {
+// The alert lists: Off, Too low, Too high, both.
+constexpr int kTooLow = 1;
+constexpr int kTooHigh = 2;
+int alertChoice(bool below, bool above)
+{
+    return (below ? kTooLow : 0) + (above ? kTooHigh : 0);
+}
+} // namespace
+
 DialogConfig::DialogConfig(QList<Radio> lstRadio, QWidget *parent,  WorkoutDialog *ptrParent) : QDialog(parent), ui(new Ui::DialogConfig) {
 
 
@@ -79,7 +89,7 @@ DialogConfig::DialogConfig(QList<Radio> lstRadio, QWidget *parent,  WorkoutDialo
 
 
     connect(ui->horizontalSlider_volume, &QSlider::valueChanged, this, &DialogConfig::sliderValueMoved);
-    addCourseSoundVolume();
+    setUpSoundsPage();
     connect(ui->horizontalSlider_volume, &QSlider::sliderPressed, this, &DialogConfig::sliderSoundPressed);
     connect(ui->horizontalSlider_volume, &QSlider::sliderReleased, this, &DialogConfig::sliderSoundReleased);
 
@@ -320,15 +330,6 @@ QList<QWidget *> DialogConfig::takePagesForSettings()
     return pages;
 }
 
-namespace {
-constexpr std::array<std::pair<const SettingKey<bool> *, const char *>, 4> kCourseSoundKinds{{
-    {&SettingKeys::Courses::SoundBike, "checkBox_soundBike"},
-    {&SettingKeys::Courses::SoundWeather, "checkBox_soundWeather"},
-    {&SettingKeys::Courses::SoundNature, "checkBox_soundNature"},
-    {&SettingKeys::Courses::SoundFans, "checkBox_soundFans"},
-}};
-} // namespace
-
 void DialogConfig::reloadFromAccount()
 {
     isHoldingSliderSound = true;   // no test sound while loading
@@ -338,56 +339,41 @@ void DialogConfig::reloadFromAccount()
     selectLastStation();
     const QSignalBlocker quiet(ui->slider_volumeRadio);
     ui->slider_volumeRadio->setValue(AppSettings::read(SettingKeys::Media::RadioVolume));
-    if (auto *courseSounds = ui->widget_soundOptions->findChild<QSlider *>(QStringLiteral("slider_courseSounds")))
-        courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
-    for (const auto &[key, name] : kCourseSoundKinds)
-        if (auto *wanted = ui->widget_soundOptions->findChild<QCheckBox *>(QLatin1String(name)))
-            wanted->setChecked(AppSettings::read(*key));
+    ui->slider_courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    for (const auto &[box, key] : courseSoundKinds())
+        box->setChecked(AppSettings::read(*key));
 }
 
-
-void DialogConfig::addCourseSoundVolume()
+std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 3> DialogConfig::courseSoundKinds() const
 {
-    QWidget *box = ui->groupBox_volume;
-    auto *label = new QLabel(tr("Course sounds:"), box);
-    auto *slider = new QSlider(Qt::Horizontal, box);
-    slider->setObjectName(QStringLiteral("slider_courseSounds"));
-    slider->setAccessibleName(tr("Course sounds volume"));
-    slider->setRange(0, 100);
-    slider->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
-    auto *shown = new QLabel(box);
-    shown->setMinimumWidth(shown->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
-    auto show = [shown](int percent) { shown->setText(percent > 0 ? QStringLiteral("%1%").arg(percent) : tr("Off")); };
-    show(slider->value());
-    connect(slider, &QSlider::valueChanged, this, [show](int percent) {
+    return {{{ui->checkBox_soundBike, &SettingKeys::Courses::SoundBike},
+             {ui->checkBox_soundWeather, &SettingKeys::Courses::SoundWeather},
+             {ui->checkBox_soundNature, &SettingKeys::Courses::SoundNature}}};
+}
+
+// The course sounds are kept as you change them, so you hear it at once on a ride.
+void DialogConfig::setUpSoundsPage()
+{
+    for (QLabel *shown : {ui->label_valueVolume, ui->label_courseSounds})
+        shown->setMinimumWidth(shown->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
+    auto show = [this](int percent) { ui->label_courseSounds->setText(percent > 0 ? QStringLiteral("%1%").arg(percent) : tr("Off")); };
+    ui->slider_courseSounds->setValue(AppSettings::read(SettingKeys::Courses::SoundVolume));
+    show(ui->slider_courseSounds->value());
+    connect(ui->slider_courseSounds, &QSlider::valueChanged, this, [show](int percent) {
         show(percent);
         AppSettings::write(SettingKeys::Courses::SoundVolume, percent);
     });
-    shown->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QGridLayout *rows = ui->gridLayout_2;
-    const int row = rows->rowCount();
-    rows->addWidget(label, row, 0);
-    rows->addWidget(slider, row, 1);
-    rows->addWidget(shown, row, 2);
-    rows->setColumnStretch(1, 1);
-
-    // Which of them you want to hear, over the volumes.
-    auto *kinds = new QGroupBox(tr("Course sounds"), this);
-    kinds->setObjectName(QStringLiteral("groupBox_courseSounds"));
-    kinds->setLayout(new QVBoxLayout);
-    const std::array<QString, kCourseSoundKinds.size()> labels{tr("Bike, boat and road"), tr("Wind and rain"), tr("Birds and crickets"), tr("Fans")};
-    for (std::size_t index = 0; index < labels.size(); ++index) {
-        const auto &[key, name] = kCourseSoundKinds.at(index);
-        auto *wanted = new QCheckBox(labels.at(index), kinds);
-        wanted->setObjectName(QLatin1String(name));
-        wanted->setMinimumHeight(20);
-        wanted->setChecked(AppSettings::read(*key));
-        connect(wanted, &QCheckBox::toggled, this, [key = key](bool on) { AppSettings::write(*key, on); });
-        kinds->layout()->addWidget(wanted);
+    for (const auto &[box, key] : courseSoundKinds()) {
+        box->setChecked(AppSettings::read(*key));
+        connect(box, &QCheckBox::toggled, this, [key = key](bool on) { AppSettings::write(*key, on); });
     }
-    auto *page = qobject_cast<QVBoxLayout *>(ui->widget_soundOptions->layout());
-    page->insertWidget(page->indexOf(ui->groupBox_volume), kinds);
-    page->addStretch();
+    // Nothing below to choose from with the sounds off.
+    auto enable = [this](bool on) {
+        ui->groupBox_workoutSounds->setEnabled(on);
+        ui->groupBox_courseSounds->setEnabled(on);
+    };
+    connect(ui->checkBox_sound, &QCheckBox::toggled, this, enable);
+    enable(ui->checkBox_sound->isChecked());
 }
 
 void DialogConfig::sliderSoundPressed() {
@@ -515,13 +501,10 @@ void DialogConfig::initUi() {
     ui->checkBox_sound->setChecked(account->enable_sound);
     ui->checkBox_intervalSound->setChecked(account->sound_interval);
     ui->checkBox_achievementSound->setChecked(account->sound_achievement);
-    ui->checkBox_pauseStartSound->setChecked(account->sound_pause_resume_workout);
-    ui->checkBox_endWorkoutSound->setChecked(account->sound_end_workout);
+    ui->checkBox_startStopSound->setChecked(account->sound_pause_resume_workout || account->sound_end_workout);
 
-    ui->checkBox_underTargetPower->setChecked(account->sound_alert_power_under_target);
-    ui->checkBox_aboveTargetPower->setChecked(account->sound_alert_power_above_target);
-    ui->checkBox_underTargetCadence->setChecked(account->sound_alert_cadence_under_target);
-    ui->checkBox_aboveTargetCadence->setChecked(account->sound_alert_cadence_above_target);
+    ui->comboBox_powerAlert->setCurrentIndex(alertChoice(account->sound_alert_power_under_target, account->sound_alert_power_above_target));
+    ui->comboBox_cadenceAlert->setCurrentIndex(alertChoice(account->sound_alert_cadence_under_target, account->sound_alert_cadence_above_target));
 
     ui->spinBox_value_intervalmessage_duration_sec->setValue(account->nb_sec_show_interval);
     ui->spinBox_value_intervalmessage_before->setValue(account->nb_sec_show_interval_before);
@@ -804,14 +787,15 @@ void DialogConfig::saveSettings() {
     account->sound_player_vol = ui->horizontalSlider_volume->value();
     account->enable_sound = ui->checkBox_sound->isChecked();
     account->sound_interval = ui->checkBox_intervalSound->isChecked();
-    account->sound_pause_resume_workout = ui->checkBox_pauseStartSound->isChecked();
     account->sound_achievement = ui->checkBox_achievementSound->isChecked();
-    account->sound_end_workout = ui->checkBox_endWorkoutSound->isChecked();
+    // One box for both: only a change of it changes them.
+    if (const bool startStop = ui->checkBox_startStopSound->isChecked(); startStop != (account->sound_pause_resume_workout || account->sound_end_workout))
+        account->sound_pause_resume_workout = account->sound_end_workout = startStop;
 
-    account->sound_alert_power_under_target = ui->checkBox_underTargetPower->isChecked();
-    account->sound_alert_power_above_target = ui->checkBox_aboveTargetPower->isChecked();
-    account->sound_alert_cadence_under_target = ui->checkBox_underTargetCadence->isChecked();
-    account->sound_alert_cadence_above_target = ui->checkBox_aboveTargetCadence->isChecked();
+    account->sound_alert_power_under_target = (ui->comboBox_powerAlert->currentIndex() & kTooLow) != 0;
+    account->sound_alert_power_above_target = (ui->comboBox_powerAlert->currentIndex() & kTooHigh) != 0;
+    account->sound_alert_cadence_under_target = (ui->comboBox_cadenceAlert->currentIndex() & kTooLow) != 0;
+    account->sound_alert_cadence_above_target = (ui->comboBox_cadenceAlert->currentIndex() & kTooHigh) != 0;
 
 
     AppSettings::write(SettingKeys::Media::WorkoutBrowserHomePage, ui->lineEdit_homePage->text());

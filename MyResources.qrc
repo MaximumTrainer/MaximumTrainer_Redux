@@ -68,6 +68,26 @@
         <file alias="powerTooHigh">resources/sound/PowerTooHigh.wav</file>
         <file alias="cadenceTooLow">resources/sound/CadenceTooLow.wav</file>
         <file alias="cadenceTooHigh">resources/sound/CadenceTooHigh.wav</file>
+        <file alias="cobbles">resources/sound/cobbles.wav</file>
+        <file alias="cow1">resources/sound/animals/cow1.wav</file>
+        <file alias="cow2">resources/sound/animals/cow2.wav</file>
+        <file alias="cow3">resources/sound/animals/cow3.wav</file>
+        <file alias="cow4">resources/sound/animals/cow4.wav</file>
+        <file alias="sheep1">resources/sound/animals/sheep1.wav</file>
+        <file alias="sheep2">resources/sound/animals/sheep2.wav</file>
+        <file alias="sheep3">resources/sound/animals/sheep3.wav</file>
+        <file alias="goat1">resources/sound/animals/goat1.wav</file>
+        <file alias="goat2">resources/sound/animals/goat2.wav</file>
+        <file alias="goat3">resources/sound/animals/goat3.wav</file>
+        <file alias="dog1">resources/sound/animals/dog1.wav</file>
+        <file alias="dog2">resources/sound/animals/dog2.wav</file>
+        <file alias="goose1">resources/sound/animals/goose1.wav</file>
+        <file alias="goose2">resources/sound/animals/goose2.wav</file>
+        <file alias="goose3">resources/sound/animals/goose3.wav</file>
+        <file alias="cowbell1">resources/sound/animals/cowbell1.wav</file>
+        <file alias="cowbell2">resources/sound/animals/cowbell2.wav</file>
+        <file alias="sheepbell1">resources/sound/animals/sheepbell1.wav</file>
+        <file alias="sheepbell2">resources/sound/animals/sheepbell2.wav</file>
     </qresource>
     <qresource prefix="/included_workout/kickstart">
         <file>resources/included_workout/FTP Kickstart/Kickstart 1-1 Sweet Spot 2x12.workout</file>

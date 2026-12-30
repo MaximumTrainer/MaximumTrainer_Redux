@@ -61,8 +61,8 @@ Mixer::Mixer(int sampleRate, std::uint32_t seed) : m_rate(static_cast<float>(sam
     m_rainLeft.tune(2600.0f, 0.7f, m_rate);
     m_rainRight.tune(2850.0f, 0.7f, m_rate);
     m_rainLow.tune(900.0f, 0.5f, m_rate);
-    m_murmurLeft.tune(620.0f, 0.8f, m_rate);
-    m_murmurRight.tune(740.0f, 0.8f, m_rate);
+    m_dropsLeft.tune(2600.0f, 0.5f, m_rate);
+    m_dropsRight.tune(2900.0f, 0.5f, m_rate);
     m_lapping.tune(420.0f, 0.6f, m_rate);
 }
 
@@ -145,6 +145,38 @@ void Mixer::birdsong()
     }
 }
 
+// Each kind of animal near enough calls now and then, never on top of itself.
+void Mixer::startCalls()
+{
+    constexpr double kFaintest = 0.02;
+    const float step = 1.0f / m_rate;
+    for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+        Voice &voice = m_voices.at(kind);
+        if (voice.clip || m_scene.animals.at(kind).level < kFaintest || !m_clips)
+            continue;
+        voice.waitSec -= step;
+        if (voice.waitSec > 0.0f)
+            continue;
+        const auto animal = static_cast<Animal>(kind);
+        const auto fits = [animal](const Clip &clip) { return clip.animal == animal && !clip.samples.empty(); };
+        const auto count = std::count_if(m_clips->cbegin(), m_clips->cend(), fits);
+        if (count == 0)
+            continue;
+        auto pick = static_cast<std::ptrdiff_t>(random() * static_cast<float>(count));
+        for (const Clip &clip : *m_clips)
+            if (fits(clip) && pick-- == 0)
+                voice.clip = &clip;
+        if (!voice.clip)
+            continue;
+        const bool bell = animal == Animal::CowBell || animal == Animal::SheepBell;
+        voice.at = 0.0;
+        // Another animal, another voice: a little higher or lower.
+        voice.step = static_cast<double>(voice.clip->rate / m_rate * (0.94f + 0.12f * random()));
+        voice.waitSec = bell ? 0.5f + 2.5f * random() : 3.0f + 7.0f * random();
+        voice.left = voice.right = 0.0f;
+    }
+}
+
 // What starts this sample: things that click, drop, splash or sing.
 void Mixer::events()
 {
@@ -152,7 +184,7 @@ void Mixer::events()
     const double speed = m_scene.speedMps;
     const float pace = share(speed, 0.5, 12.0);
     if (!m_scene.bike) {
-        // Not wanted: only the weather, the birds and the fans.
+        // Not wanted: only the weather and the birds.
     } else if (!m_scene.onWater) {
         // The freewheel's pawls, faster with the wheel; silent while you pedal.
         constexpr double kWheelM = 2.1;
@@ -164,20 +196,6 @@ void Mixer::events()
                 const float level = (0.06f + 0.04f * pace) * (0.75f + 0.25f * random());
                 ping(3150.0f * (0.93f + 0.14f * random()), 0.0022f, level, 0.0f);
                 ping(4750.0f * (0.93f + 0.14f * random()), 0.0014f, level * 0.7f, 0.1f);
-            }
-        }
-        // Stones: a knock as each wheel drops into a gap, the bike rattling after.
-        if (m_scene.cobbles > 0.02 && speed > 0.8) {
-            constexpr double kStoneM = 0.24;
-            m_cobble += static_cast<float>(speed / kStoneM) * step;
-            if (m_cobble >= m_nextCobble) {
-                m_cobble = 0.0f;
-                m_nextCobble = 0.55f + 0.9f * random();
-                const float hit = static_cast<float>(m_scene.cobbles) * (0.35f + 0.65f * pace) * (0.4f + 0.6f * random());
-                ping(72.0f + 26.0f * random(), 0.02f, 0.2f * hit, 0.0f);
-                ping(330.0f + 60.0f * random(), 0.018f, 0.2f * hit, noise() * 0.3f);
-                if (random() < 0.4f)
-                    burst(1500.0f + 900.0f * random(), 2.0f, 0.012f, 0.6f * hit, noise() * 0.3f);
             }
         }
     } else if (m_scene.cadenceRpm > 0.0) {
@@ -194,16 +212,6 @@ void Mixer::events()
                 burst(460.0f, 0.8f, 0.22f, 0.8f, side, 0.03f);
             }
         }
-    }
-    if (m_scene.rain > 0.02) {
-        const auto rain = static_cast<float>(m_scene.rain);
-        if (happens(45.0 * m_scene.rain))
-            ping(1300.0f + 3200.0f * random(), 0.003f + 0.004f * random(), 0.1f * rain * random(), noise());
-    }
-    if (m_scene.crowd > 0.03) {
-        const double crowd = m_scene.crowd;
-        if (happens(3.0 + 15.0 * crowd))
-            burst(1000.0f + 1100.0f * random(), 1.4f, 0.009f, 0.4f * (0.3f + 0.7f * random()), noise());
     }
     const double song = m_scene.nature * (1.0 - share(m_scene.rain, 0.1, 0.5));
     if (song > 0.05) {
@@ -232,6 +240,21 @@ void Mixer::events()
     }
 }
 
+float Mixer::Loop::sample() const
+{
+    if (!clip || clip->samples.empty())
+        return 0.0f;
+    const std::vector<float> &samples = clip->samples;
+    const auto index = static_cast<std::size_t>(at);
+    return std::lerp(samples[index % samples.size()], samples[(index + 1) % samples.size()], static_cast<float>(at - std::floor(at)));
+}
+
+void Mixer::Loop::advance(double seconds)
+{
+    if (clip && !clip->samples.empty())
+        at = std::fmod(at + seconds * static_cast<double>(clip->rate), static_cast<double>(clip->samples.size()));
+}
+
 void Mixer::render(float *stereo, std::size_t frames)
 {
     const double speed = m_scene.onWater || !m_scene.bike ? 0.0 : m_scene.speedMps;
@@ -239,12 +262,12 @@ void Mixer::render(float *stereo, std::size_t frames)
     const float pace = share(speed, 0.5, 13.0);
     // Where each steady sound is heading; they glide there, so nothing clicks on or off.
     Levels to;
-    to.tyres = 0.18f * std::pow(pace, 0.7f);
+    to.tyres = 0.1f * std::pow(pace, 0.7f);
     to.wind = m_scene.wind ? 0.45f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.06f : 0.0f;
-    to.chain = pedalling ? 0.05f + 0.05f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
+    to.chain = pedalling ? 0.025f + 0.025f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
     to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
-    to.murmur = 0.1f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
+    to.stones = speed > 0.8 && m_scene.bike ? 0.5f * static_cast<float>(m_scene.cobbles) * (0.3f + 0.7f * pace) : 0.0f;
     to.lapping = m_scene.onWater && m_scene.bike ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;
     to.all = m_scene.riding ? 1.0f : 0.0f;
     m_tyre.tune(170.0f + 34.0f * static_cast<float>(std::min(speed, 22.0)), 0.7f, m_rate);
@@ -253,20 +276,31 @@ void Mixer::render(float *stereo, std::size_t frames)
     m_windRight.tune(windHz * 1.12f, 0.6f, m_rate);
 
     const float glide = 1.0f - std::exp(-1.0f / (0.18f * m_rate));
+    // Recorded at an easy pace: the faster you go, the quicker the stones come.
+    const double stonesStep = (0.8 + 0.45 * static_cast<double>(pace)) / static_cast<double>(m_rate);
     const float slowGlide = 1.0f - std::exp(-1.0f / (0.7f * m_rate));
+    // How loud each kind of animal is in each ear.
+    constexpr std::array<float, kAnimals> kLoudness{1.1f, 1.0f, 1.0f, 0.75f, 0.85f, 0.65f, 0.6f};
+    std::array<std::pair<float, float>, kAnimals> heard;
+    for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+        const Near &near = m_scene.animals.at(kind);
+        const auto [left, right] = panned(static_cast<float>(near.pan));
+        const float loud = kLoudness.at(kind) * static_cast<float>(std::clamp(near.level, 0.0, 1.0));
+        heard.at(kind) = {left * loud, right * loud};
+    }
     const float linksPerSec = static_cast<float>(m_scene.cadenceRpm / 60.0 * 50.0);
     for (std::size_t frame = 0; frame < frames; ++frame) {
         m_now.tyres += (to.tyres - m_now.tyres) * glide;
         m_now.wind += (to.wind - m_now.wind) * slowGlide;
         m_now.chain += (to.chain - m_now.chain) * glide;
         m_now.wet += (to.wet - m_now.wet) * slowGlide;
+        m_now.stones += (to.stones - m_now.stones) * glide;
         m_now.rain += (to.rain - m_now.rain) * slowGlide;
-        m_now.murmur += (to.murmur - m_now.murmur) * slowGlide;
         m_now.lapping += (to.lapping - m_now.lapping) * slowGlide;
         m_now.all += (to.all - m_now.all) * glide;
         m_volumeNow += (m_volume - m_volumeNow) * glide;
         // Gliding never quite arrives: nothing left is nothing, not ever smaller numbers, which are slow to work with.
-        for (const auto &[level, target] : {std::pair{&m_now.chain, to.chain}, {&m_now.wet, to.wet}, {&m_now.rain, to.rain}, {&m_now.murmur, to.murmur},
+        for (const auto &[level, target] : {std::pair{&m_now.chain, to.chain}, {&m_now.wet, to.wet}, {&m_now.rain, to.rain}, {&m_now.stones, to.stones},
                                             {&m_now.tyres, to.tyres}, {&m_now.lapping, to.lapping}, {&m_now.wind, to.wind}, {&m_now.all, to.all}, {&m_volumeNow, m_volume}})
             if (target <= 0.0f && *level < 1e-7f)
                 *level = 0.0f;
@@ -275,8 +309,10 @@ void Mixer::render(float *stereo, std::size_t frames)
             stereo[2 * frame] = stereo[2 * frame + 1] = 0.0f;
             continue;
         }
-        if (m_scene.riding)
+        if (m_scene.riding) {
             events();
+            startCalls();
+        }
         if (happens(0.8))
             m_gustTo = 0.45f + 0.55f * random();
         m_gust += (m_gustTo - m_gust) * slowGlide;
@@ -291,18 +327,23 @@ void Mixer::render(float *stereo, std::size_t frames)
         m_link -= std::floor(m_link);
         const float bite = m_link < 0.35f ? 1.0f - m_link / 0.35f : 0.0f;
         middle += m_now.chain * bite * m_chain.bandPass(grit);
+        if (m_now.stones > 0.0f) {
+            middle += m_now.stones * m_cobbles.sample();
+            m_cobbles.advance(stonesStep);
+        }
         middle += m_now.wet * m_wetHiss.bandPass(grit);
         const float lapped = m_lapping.bandPass(air) * m_now.lapping * (0.35f + 0.65f * m_gust) * 0.25f;
         middle += lapped;
         float left = middle + m_now.wind * m_gust * m_windLeft.lowPass(airLeft) * 0.5f;
         float right = middle + m_now.wind * m_gust * m_windRight.lowPass(airRight) * 0.5f;
         const float patter = m_now.rain * 0.5f * m_rainLow.bandPass(air);
-        left += m_now.rain * m_rainLeft.bandPass(airLeft) + patter;
-        right += m_now.rain * m_rainRight.bandPass(airRight) + patter;
-        const float murmur = m_now.murmur * (0.75f + 0.25f * m_gust);
-        left += murmur * m_murmurLeft.bandPass(airLeft);
-        right += murmur * m_murmurRight.bandPass(airRight);
-
+        // Drops on the road tick, hundreds a second: no note to any of them, which would be water on water.
+        constexpr double kDropsPerSec = 260.0;
+        const float dropLeft = happens(kDropsPerSec) ? noise() : 0.0f;
+        const float dropRight = happens(kDropsPerSec) ? noise() : 0.0f;
+        constexpr float kDrops = 5.0f;
+        left += m_now.rain * (m_rainLeft.bandPass(airLeft) + kDrops * m_dropsLeft.bandPass(dropLeft)) + patter;
+        right += m_now.rain * (m_rainRight.bandPass(airRight) + kDrops * m_dropsRight.bandPass(dropRight)) + patter;
         for (Ping &each : m_pings) {
             if (each.samples <= 0)
                 continue;
@@ -342,6 +383,24 @@ void Mixer::render(float *stereo, std::size_t frames)
             ++each.at;
             left += out * each.left;
             right += out * each.right;
+        }
+        for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+            Voice &voice = m_voices.at(kind);
+            if (!voice.clip)
+                continue;
+            const auto [toLeft, toRight] = heard.at(kind);
+            voice.left += (toLeft - voice.left) * glide;
+            voice.right += (toRight - voice.right) * glide;
+            const auto index = static_cast<std::size_t>(voice.at);
+            if (index + 1 >= voice.clip->samples.size()) {
+                voice.clip = nullptr;
+                continue;
+            }
+            const auto between = static_cast<float>(voice.at - static_cast<double>(index));
+            const float out = std::lerp(voice.clip->samples[index], voice.clip->samples[index + 1], between);
+            voice.at += voice.step;
+            left += out * voice.left;
+            right += out * voice.right;
         }
         stereo[2 * frame] = std::tanh(left * master);
         stereo[2 * frame + 1] = std::tanh(right * master);

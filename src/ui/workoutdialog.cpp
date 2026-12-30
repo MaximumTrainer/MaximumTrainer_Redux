@@ -4167,10 +4167,10 @@ void WorkoutDialog::hearCourse(bool riding) {
         scene.wind = false;
         scene.rain = 0.0;
     }
-    if (!AppSettings::read(SettingKeys::Courses::SoundNature))
+    if (!AppSettings::read(SettingKeys::Courses::SoundNature)) {
         scene.nature = 0.0;
-    if (!AppSettings::read(SettingKeys::Courses::SoundFans))
-        scene.crowd = 0.0;
+        scene.animals = {};
+    }
     m_courseSound->setScene(scene);
 }
 

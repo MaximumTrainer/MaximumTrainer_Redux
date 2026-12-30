@@ -2861,11 +2861,6 @@ CourseSound::Scene RaceView::soundScene() const
     scene.rain = weather.rain;
     scene.wet = weather.wet;
     scene.night = nightAt(dayLightAt(hourOfDay()).sunElevationDeg);
-    // The people within earshot, the nearest the loudest.
-    for (int step = -3; step <= 5; ++step) {
-        constexpr double kStepM = 15.0;
-        scene.crowd = std::max(scene.crowd, course.crowdAt(distance + step * kStepM) * (1.0 - std::abs(step) * 0.17));
-    }
     scene.nature = 0.6;
     if (const RaceScenery::Surroundings *land = course.surroundings()) {
         using RaceScenery::Cover;
@@ -2879,7 +2874,46 @@ CourseSound::Scene RaceView::soundScene() const
         }
         scene.nature = green / static_cast<double>(kAround.size());
     }
+    hearAnimals(scene, distance);
     return scene;
+}
+
+// The nearest of each kind of animal set out along the road.
+void RaceView::hearAnimals(CourseSound::Scene &scene, double distance) const
+{
+    using CourseSound::Animal;
+    constexpr double kEarshotM = 90.0;
+    const QPointF here = project(distance);
+    const QPointF ahead = project(distance + 1.0) - project(distance - 1.0);
+    const double aheadM = std::max(0.01, std::hypot(ahead.x(), ahead.y()));
+    auto hear = [&](Animal animal, float eastM, float northM) {
+        const QPointF away = QPointF(static_cast<double>(eastM), static_cast<double>(northM)) - here;
+        const double awayM = std::hypot(away.x(), away.y());
+        if (awayM >= kEarshotM)
+            return;
+        const double level = std::pow(1.0 - awayM / kEarshotM, 1.5);
+        CourseSound::Near &nearest = scene.animals.at(static_cast<std::size_t>(animal));
+        if (level <= nearest.level)
+            return;
+        constexpr double kWidest = 0.85;   // some of it always reaches the other ear
+        const double right = (away.x() * ahead.y() - away.y() * ahead.x()) / aheadM;
+        nearest = {level, kWidest * right / std::max(4.0, awayM)};
+    };
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    const bool alpine = land && houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine;
+    for (const GpuAnimal &animal : std::as_const(m_gpuAnimals)) {
+        const int species = static_cast<int>(animal.kind);   // cow, sheep, goat, as set out
+        hear(species == 0 ? Animal::Cow : species == 1 ? Animal::Sheep : Animal::Goat, animal.eastM, animal.northM);
+        if (species > 0 || alpine)
+            hear(species == 0 ? Animal::CowBell : Animal::SheepBell, animal.eastM, animal.northM);
+    }
+    constexpr int kDogWalker = 59;
+    constexpr int kGeese = 67;
+    for (const GpuProp &prop : std::as_const(m_gpuProps)) {
+        const int kind = static_cast<int>(prop.kind);
+        if (kind == kDogWalker || kind == kGeese)
+            hear(kind == kGeese ? Animal::Goose : Animal::Dog, prop.eastM, prop.northM);
+    }
 }
 
 template<typename Visit>

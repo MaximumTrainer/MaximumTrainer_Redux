@@ -1,6 +1,9 @@
 #ifndef DIALOGCONFIG_H
 #define DIALOGCONFIG_H
 
+#include <array>
+#include <utility>
+
 #include <QDialog>
 #include <QComboBox>
 #include <QCheckBox>
@@ -9,6 +12,7 @@
 
 #include "workoutdialog.h"
 #include "account.h"
+#include "setting_keys.h"
 #include "soundplayer.h"
 #include "radiotablemodel.h"
 
@@ -149,7 +153,8 @@ private :
     void initUi();
 
     void playSoundTestEffect();
-    void addCourseSoundVolume();
+    void setUpSoundsPage();
+    std::array<std::pair<QCheckBox *, const SettingKey<bool> *>, 3> courseSoundKinds() const;
     void selectLastStation();
     void moveSelectedRadio(int step);
 

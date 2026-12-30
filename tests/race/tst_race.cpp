@@ -64,8 +64,13 @@ private slots:
     {
         constexpr int kRate = 48000;
         struct Heard { double loudness; double peak; double left; double right; };
-        auto hear = [](const CourseSound::Scene &scene, int volume) {
+        auto stones = std::make_shared<CourseSound::Clip>();
+        stones->rate = 22050.0f;
+        for (int index = 0; index < 22050; ++index)
+            stones->samples.push_back(static_cast<float>((index * 7919) % 101 - 50) / 250.0f);
+        auto hear = [&stones](const CourseSound::Scene &scene, int volume) {
             CourseSound::Mixer mixer(kRate);
+            mixer.setCobbles(stones);
             mixer.setVolume(volume);
             mixer.setScene(scene);
             std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 24);
@@ -96,26 +101,62 @@ private slots:
         CourseSound::Scene slow = road;
         slow.speedMps = 2.5;
         QVERIFY(hear(slow, 100).loudness < plain.loudness * 0.7);
-        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain, &CourseSound::Scene::crowd}) {
+        for (double CourseSound::Scene::*more : {&CourseSound::Scene::cobbles, &CourseSound::Scene::rain}) {
             CourseSound::Scene busier = road;
             busier.*more = 1.0;
             const Heard busy = hear(busier, 100);
             QVERIFY(busy.loudness > plain.loudness * 1.03);
             QVERIFY(busy.left < busy.right * 1.6 && busy.right < busy.left * 1.6);   // on both sides alike
         }
-        // Without the bike and the wind an empty road is silent; the fans can still be heard.
+        // Without the bike and the wind an empty road is silent.
         CourseSound::Scene hushed = road;
         hushed.bike = hushed.wind = false;
         QVERIFY(hear(hushed, 100).loudness < plain.loudness * 0.01);
-        hushed.crowd = 1.0;
-        QVERIFY(hear(hushed, 100).loudness > plain.loudness * 0.05);
-        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0};
+        CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 0.0};
         // On the water each stroke stands out of the hull's wash.
         CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         CourseSound::Scene rowing = gliding;
         rowing.cadenceRpm = 26.0;
         QVERIFY(hear(rowing, 100).peak > hear(gliding, 100).peak * 1.5);
         QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
+    }
+
+    // An animal is louder the nearer it stands, and heard from its side; the others stay silent.
+    void courseSound_hearsAnimalsFromWhereTheyStand()
+    {
+        using CourseSound::Animal;
+        constexpr int kRate = 48000;
+        auto clips = std::make_shared<CourseSound::Clips>();
+        CourseSound::Clip moo{Animal::Cow, 22050.0f, std::vector<float>(22050)};
+        for (std::size_t index = 0; index < moo.samples.size(); ++index)
+            moo.samples.at(index) = 0.3f * std::sin(0.06f * static_cast<float>(index));
+        clips->push_back(moo);
+        auto hear = [&clips](Animal animal, double level, double pan) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(100);
+            mixer.setClips(clips);
+            CourseSound::Scene quiet;
+            quiet.riding = true;
+            quiet.bike = quiet.wind = false;
+            quiet.animals.at(static_cast<std::size_t>(animal)) = {level, pan};
+            mixer.setScene(quiet);
+            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 20);
+            mixer.render(samples.data(), samples.size() / 2);
+            std::pair<double, double> ears{0.0, 0.0};
+            for (std::size_t index = 0; index < samples.size(); ++index) {
+                const double sample = static_cast<double>(samples.at(index));
+                (index % 2 == 0 ? ears.first : ears.second) += sample * sample;
+            }
+            return ears;
+        };
+        const auto [nearLeft, nearRight] = hear(Animal::Cow, 0.8, -0.8);
+        QVERIFY(nearLeft > 1.0);
+        QVERIFY(nearLeft > nearRight * 4.0);
+        const auto [farLeft, farRight] = hear(Animal::Cow, 0.2, 0.8);
+        QVERIFY(farRight > farLeft * 4.0);
+        QVERIFY(farRight > 0.0 && farRight < nearLeft * 0.2);
+        QCOMPARE(hear(Animal::Cow, 0.0, 0.0), std::pair(0.0, 0.0));
+        QCOMPARE(hear(Animal::Goose, 0.8, 0.0), std::pair(0.0, 0.0));   // no recording of one here
     }
 
     // The splash comes as the blades drawn on screen go in, wherever in the stroke the sound began.
