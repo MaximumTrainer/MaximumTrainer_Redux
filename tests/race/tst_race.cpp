@@ -459,6 +459,7 @@ private slots:
     void course_hairpinsRoundedForTheRoadsWidth();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
+    void surroundings_vinesGrowInWineCountryOnly();
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
@@ -2207,6 +2208,27 @@ void TstRace::surroundings_waterLiesLevelOnEveryCourse()
         }
     }
     QVERIFY2(tipped == 0, qPrintable(QStringLiteral("%1 of %2 wet spots, the worst %3 % at %4, %5 m").arg(tipped).arg(wet).arg(100.0 * worst, 0, 'f', 1).arg(worstAt.x()).arg(worstAt.y())));
+}
+
+// The map has a vineyard of one hectare beside the Flanders course; its rows
+// looked like odd hedges among the fields. The Ventoux keeps its own.
+void TstRace::surroundings_vinesGrowInWineCountryOnly()
+{
+    auto hasVines = [](const RaceCourse &course) {
+        const RaceScenery::Surroundings *land = course.surroundings();
+        const RaceCourse::Point &origin = course.points().constFirst();
+        for (const RaceCourse::Point &point : course.points()) {
+            const QPointF at((point.longitude - origin.longitude) * 111320.0 * std::cos(qDegreesToRadians(origin.latitude)),
+                             (point.latitude - origin.latitude) * 110540.0);
+            for (double eastM = -60.0; eastM <= 60.0; eastM += 20.0)
+                for (double northM = -60.0; northM <= 60.0; northM += 20.0)
+                    if (land->coverAt(at + QPointF(eastM, northM)) == RaceScenery::Cover::Vineyard)
+                        return true;
+        }
+        return false;
+    };
+    QVERIFY(!hasVines(loadCourse(QStringLiteral("flanders"))));
+    QVERIFY(hasVines(loadCourse(QStringLiteral("mont-ventoux"))));
 }
 
 void TstRace::surroundings_ventouxSummitIsBareLimestone()
