@@ -2136,13 +2136,28 @@ void villageProp(Builder &shapes, int kind)
         }
         break;
     }
-    case 41: {   // three metres of lavender in flower
-        const QColor leaf(0x7c, 0x8c, 0x70);
-        const std::array<QColor, 3> flowers{QColor(0x7a, 0x58, 0xb8), QColor(0x8c, 0x6a, 0xcc), QColor(0x6c, 0x4c, 0xa6)};
-        shapes.box({0, -0.1f, 0}, {3.0f, 0.22f, 0.62f}, leaf);
-        for (int bush = 0; bush < 5; ++bush)
-            shapes.dome({-1.2f + 0.6f * static_cast<float>(bush), 0.08f, 0}, {0.36f, 0.46f, 0.42f},
-                        flowers.at(static_cast<std::size_t>(bush) % flowers.size()), 2, 6);
+    case 41: {   // three metres of lavender in flower: a low grey-green row, flower spikes fanning out of it
+        const QColor leaf(0x7f, 0x90, 0x6c);
+        const std::array<QColor, 4> flowers{QColor(0x7a, 0x58, 0xb8), QColor(0x92, 0x72, 0xd0), QColor(0x6a, 0x4a, 0xa4), QColor(0xa6, 0x8a, 0xdc)};
+        shapes.tube({-1.5f, 0.02f, 0}, {1.5f, 0.02f, 0}, 0.27f, 0.27f, leaf, 6);
+        Dice dice(41);
+        constexpr int kBushes = 5;
+        constexpr int kSpikes = 12;
+        for (int bush = 0; bush < kBushes; ++bush) {
+            const QVector3D root(-1.2f + 0.6f * static_cast<float>(bush), 0.12f, dice.between(-0.04f, 0.04f));
+            const float size = dice.between(0.88f, 1.1f);
+            for (int spike = 0; spike < kSpikes; ++spike) {
+                const float round = 2.0f * static_cast<float>(M_PI) * (static_cast<float>(spike) + dice.between(-0.3f, 0.3f)) / kSpikes;
+                const float lean = spike % 3 == 0 ? dice.between(0.05f, 0.25f) : dice.between(0.5f, 0.95f);
+                const QVector3D out(std::cos(round), 0, std::sin(round));
+                const QVector3D along = (out * lean + QVector3D(0, 1, 0)).normalized();
+                const QVector3D aside = QVector3D(-out.z(), 0, out.x()) * 0.05f;
+                const QVector3D foot = root + out * 0.08f + along * (0.12f * size);
+                const QVector3D tip = root + out * 0.08f + along * (dice.between(0.52f, 0.66f) * size);
+                const QVector3D widest = foot + (tip - foot) * 0.55f;
+                shapes.leaf(foot, widest - aside, tip, widest + aside, flowers.at(static_cast<std::size_t>(bush + spike) % flowers.size()));
+            }
+        }
         break;
     }
     case 42:
@@ -2853,30 +2868,42 @@ QVector<Vertex> prop(int kind)
         shapes.tube({0.6f, 0.68f, 0}, {0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
         shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
     } else if (kind == 11) {
-        // A 4 m length of a vine row along x: a stake at one end, the wire,
-        // and three plants on thin bent trunks, each a loose mound of leaves
-        // of its own size with a few shoots reaching past the wire.
-        const QColor stake(0x7a, 0x62, 0x46);
-        const QColor leaves(0x5f, 0x82, 0x30);
-        const QColor sunlit(0x7e, 0xa0, 0x3c);
-        const QColor trunk(0x5a, 0x48, 0x34);
-        shapes.box({-2.0f, 0, 0}, {0.06f, 1.4f, 0.06f}, stake);
-        shapes.box({0, 1.05f, 0}, {4.0f, 0.02f, 0.02f}, QColor(0x8c, 0x8c, 0x88));
-        struct Vine { float x, leanM, wideM, tallM, deepM; };
-        constexpr std::array<Vine, 3> kVines{{{-1.28f, 0.1f, 0.74f, 0.4f, 0.34f}, {0.08f, -0.08f, 0.66f, 0.47f, 0.38f}, {1.34f, 0.06f, 0.72f, 0.36f, 0.31f}}};
-        quint32 seed = 61;
-        for (const Vine &vine : kVines) {
-            const float top = 0.82f + 0.75f * vine.tallM;
-            shapes.tube({vine.x - vine.leanM, 0, 0}, {vine.x, 0.6f, 0}, 0.055f, 0.04f, trunk, 4);
-            boulder(shapes, {vine.x, 0.86f, 0}, {vine.wideM, vine.tallM, vine.deepM}, leaves, seed);
-            for (const float shoot : {-0.36f, 0.02f, 0.4f}) {
-                const float x = vine.x + shoot;
-                const float tip = top + 0.2f + 0.12f * std::sin(static_cast<float>(seed) + 7.0f * shoot);
-                const float aside = 0.12f * std::cos(static_cast<float>(seed) * 1.7f + 9.0f * shoot);
-                shapes.leaf({x - 0.09f, top - 0.18f, 0}, {x + 0.09f, top - 0.18f, 0}, {x + 0.1f + shoot * 0.25f, tip - 0.06f, aside},
-                            {x - 0.03f + shoot * 0.25f, tip, aside}, sunlit);
-            }
-            seed += 6;
+        // A 4 m length of a vine row along x: a post, two wires, three gnarled
+        // trunks, a wall of leaves trained along the wires with shoots over
+        // the top, and the grapes hanging below it.
+        const QColor post(0x9a, 0x80, 0x60);
+        const QColor wire(0x9c, 0x9c, 0x98);
+        const QColor trunk(0x5a, 0x46, 0x34);
+        const QColor shade(0x3c, 0x5c, 0x26);
+        const std::array<QColor, 4> leaves{QColor(0x5f, 0x8a, 0x2e), QColor(0x74, 0x9e, 0x38), QColor(0x4e, 0x78, 0x2a), QColor(0x8c, 0xac, 0x44)};
+        const std::array<QColor, 2> grapes{QColor(0x4c, 0x2a, 0x62), QColor(0x64, 0x38, 0x7c)};
+        shapes.box({-2.0f, 0, 0}, {0.09f, 1.75f, 0.09f}, post);
+        for (const float heightM : {0.72f, 1.5f})
+            shapes.box({0, heightM, 0}, {4.0f, 0.02f, 0.02f}, wire);
+        Dice dice(61);
+        for (const float x : {-1.3f, 0.05f, 1.35f}) {
+            shapes.tube({x - 0.1f, 0, 0}, {x + 0.05f, 0.4f, 0.03f}, 0.06f, 0.045f, trunk, 5);
+            shapes.tube({x + 0.05f, 0.4f, 0.03f}, {x, 0.85f, 0}, 0.045f, 0.035f, trunk, 5);
+        }
+        shapes.box({0, 0.86f, 0}, {4.0f, 0.42f, 0.16f}, shade);   // the shadow between the leaves
+        constexpr int kLeaves = 54;
+        for (int leaf = 0; leaf < kLeaves; ++leaf) {
+            const float side = leaf % 2 == 0 ? 1.0f : -1.0f;
+            const float x = -1.95f + 3.9f * (static_cast<float>(leaf) + dice.next()) / kLeaves;
+            const bool shoot = leaf % 9 < 2;
+            const float heightM = shoot ? dice.between(1.4f, 1.62f) : dice.between(0.78f, 1.38f);
+            const QVector3D at(x, heightM, side * (shoot ? 0.03f : dice.between(0.1f, 0.24f)));
+            // Hanging from its stalk, the tip out and down; on a shoot, up.
+            const QVector3D along = QVector3D(dice.between(-0.6f, 0.6f), shoot ? 0.9f : dice.between(-1.0f, -0.35f), side * dice.between(0.15f, 0.6f)).normalized();
+            const QVector3D aside = QVector3D::crossProduct(along, QVector3D(0, 0.35f, side)).normalized() * dice.between(0.12f, 0.16f);
+            const float lengthM = dice.between(0.26f, 0.34f);
+            shapes.leaf(at - along * (lengthM * 0.4f), at + aside, at + along * (lengthM * 0.6f), at - aside,
+                        leaves.at(static_cast<std::size_t>(dice.next() * 3.99f)));
+        }
+        for (int bunch = 0; bunch < 8; ++bunch) {
+            const float side = bunch % 2 == 0 ? 1.0f : -1.0f;
+            const QVector3D top(-1.75f + 0.5f * static_cast<float>(bunch), dice.between(0.74f, 0.84f), side * 0.12f);
+            shapes.tube(top - QVector3D(0, 0.26f, 0), top, 0.025f, 0.085f, grapes.at(static_cast<std::size_t>(bunch / 2 % 2)), 6);
         }
     } else if (kind == 12 || kind == 13) {
         // A few stones in the grass, half sunk: grey (12) or pale limestone (13).
