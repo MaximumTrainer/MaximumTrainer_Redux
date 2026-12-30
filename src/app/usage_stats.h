@@ -60,6 +60,7 @@ inline constexpr const char *GroupFailed    = "group_failed";   // the relay did
 inline constexpr const char *GroupLost      = "group_lost";     // no connection by the end of the ride
 inline constexpr const char *AchievementsReceived = "achievements_received";   // from another computer
 inline constexpr const char *SettingsReceived     = "settings_received";
+inline constexpr const char *RecordsReceived      = "records_received";
 } // namespace Each
 
 /// A finished or saved ride, for rideEvents().

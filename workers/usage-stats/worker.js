@@ -34,7 +34,7 @@ export const EVENTS = [
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
   'group_host', 'group_host_free', 'group_join', 'group_failed', 'group_lost',
   // brought from another computer
-  'achievements_received', 'settings_received',
+  'achievements_received', 'settings_received', 'records_received',
 ];
 // What the other workers add themselves (RelayUsage), never the app: what uses the free plan.
 export const RELAY_EVENTS = {

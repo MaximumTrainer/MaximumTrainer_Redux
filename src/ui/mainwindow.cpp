@@ -348,6 +348,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     m_settingsSync = new SettingsSync(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(),
                                       AchievementSync::workerUrl(), account->intervals_icu_access_token, this);
     m_settingsSync->watch();
+    m_recordSync = new RecordSync(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(),
+                                  AchievementSync::workerUrl(), account->intervals_icu_access_token, this);
+    connect(m_recordSync, &RecordSync::received, this, [this]() {
+        m_coursesPage->refreshBests();
+        UsageStats::note(UsageStats::Each::RecordsReceived);
+    });
+    m_recordSync->schedule();
     connect(dconfig, &SettingsPage::logoutRequested, this, &MainWindow::on_actionLogout_triggered);
     connect(dconfig, &SettingsPage::switchAccountRequested, this, &MainWindow::on_actionSwitch_Account_triggered);
     connect(dconfig, &SettingsPage::keyboardShortcutsRequested, this, &MainWindow::on_actionKeyboard_Shortcuts_triggered);
@@ -505,6 +512,7 @@ void MainWindow::workoutOver() {
     this->setDisabled(false);
     isInsideWorkout = false;
     qInfo() << "Workout closed";
+    m_recordSync->schedule();
 
     for (int i=0; i<ftb->getNumberOfTabs(); i++)
         ftb->setTabEnabled(i, true);

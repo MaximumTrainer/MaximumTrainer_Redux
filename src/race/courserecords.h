@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
@@ -46,6 +47,18 @@ public:
     /// Same for a time up the climb \a key.
     bool offerClimb(const QString &key, const Climb &climb);
 
+    /// A time that came from another computer: kept if it is better than ours.
+    bool mergeRide(const Ride &ride);
+    bool mergeClimb(const QString &key, const Climb &climb);
+    const QHash<int, Ride> &rides() const { return m_bests; }   // by laps
+    const QHash<QString, Climb> &climbs() const { return m_climbs; }
+
+    /// Is \a a the one to keep: faster, or later on a road that changed. The same rule as workers/rider-data.
+    static bool isBetter(const Ride &a, const Ride &b);
+    static bool isBetter(const Climb &a, const Climb &b);
+
+    /// The courses you have records on.
+    static QStringList courses();
     static QString directory();
     static void setDirectoryForTesting(const QString &directory);
 

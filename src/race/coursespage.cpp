@@ -729,6 +729,12 @@ void CoursesPage::setLaps(QTreeWidgetItem *item, int laps)
         showPreview();
 }
 
+void CoursesPage::refreshBests()
+{
+    showBests();
+    showPreview();
+}
+
 void CoursesPage::showBests()
 {
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
