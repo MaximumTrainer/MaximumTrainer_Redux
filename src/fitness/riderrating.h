@@ -21,6 +21,12 @@
 namespace RiderRating {
 
 constexpr double kPointsPerWattKg = 200.0;
+/// How much each ability counts.
+constexpr double kFlatWeight = 0.35;
+constexpr double kClimbWeight = 0.35;
+constexpr double kPunchWeight = 0.20;
+constexpr double kSprintWeight = 0.10;
+
 constexpr int kFreshDays = 28;
 constexpr int kOldDays = 90;
 constexpr int kForgottenDays = 180;
@@ -28,6 +34,7 @@ constexpr int kForgottenDays = 180;
 struct Ability {
     int points = 0;
     double watts = 0.0;      ///< the power behind it, faded
+    double riddenWatts = 0.0; ///< as ridden on that date; 0: from FTP
     QDate date;              ///< of the ride it came from; none: from FTP
 };
 
@@ -47,7 +54,7 @@ double freshness(qint64 days);
 /// The W/kg a 75 kg rider needs to go as fast as \a riderKg does at \a watts on \a grade.
 double equivalentWattsPerKg(double watts, double riderKg, double grade);
 
-/// The rating on \a day from the rides up to then. Rowing does not count.
+/// The rating on \a day from the rides up to then. Rowing and simulated sensors do not count.
 Rating rate(const QList<PowerBests::Ride> &rides, double ftpWatts, double riderKg, const QDate &day);
 
 } // namespace RiderRating

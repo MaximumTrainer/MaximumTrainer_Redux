@@ -59,6 +59,10 @@ public:
     /// A ride on a real road (a course): records carry its position, and the
     /// session is a virtual ride whose distance is the road ridden.
     void setVirtualRoute(bool virtualRoute) { m_virtualRoute = virtualRoute; }
+    /// Ridden on simulated sensors: the file says so (see kSimulatedSensorsName).
+    void setSimulated(bool simulated) { m_simulated = simulated; }
+    /// The device name that marks such a ride.
+    static constexpr const wchar_t *kSimulatedSensorsName = L"Simulated sensors";
     /// Where the rider is on the road; the next record carries it, and its
     /// distance and speed in place of the speed sensor's.
     struct RoutePoint {
@@ -84,6 +88,7 @@ private :
                        double nbLaps);
     bool m_rowing = false; ///< Rowing (Beta): FIT sport for session/lap
     bool m_virtualRoute = false;
+    bool m_simulated = false;
     std::optional<RoutePoint> m_routePoint;
     double m_routeDistanceM = 0.0;            // the last distance written on the road
     double m_routeDistanceAtLapStartM = 0.0;

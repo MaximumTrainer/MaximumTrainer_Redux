@@ -1,8 +1,10 @@
+#include <QLabel>
 #include <QtTest>
 
 #include "mmpcalculator.h"
 #include "racephysics.h"
 #include "riderrating.h"
+#include "riderratingcard.h"
 
 namespace {
 
@@ -105,6 +107,34 @@ private slots:
         QVERIFY(RiderRating::rate({best, rideOf(1, 200.0, 150.0, 140.0)}, 300.0, 75.0, kToday).points >= before);
     }
 
+    void leavesOutSimulatedRides()
+    {
+        auto simulated = rideOf(2, 1200.0, 500.0, 450.0);
+        simulated.summary.simulated = true;
+        const auto rating = RiderRating::rate({simulated}, 250.0, 75.0, kToday);
+        QCOMPARE(rating.points, RiderRating::rate({}, 250.0, 75.0, kToday).points);
+        QVERIFY(!rating.confirmed);
+    }
+
+    void card_showsTheRatingAndWhatItIsMadeOf()
+    {
+        const auto rating = RiderRating::rate({rideOf(60, 592.0, 0.0, 289.0)}, 285.0, 73.0, kToday);
+        const RiderRatingCard card(rating);
+        const auto points = [&card](const char *part) {
+            return card.findChild<QWidget *>(QLatin1String(part))->findChild<QLabel *>(QStringLiteral("points"))->text().toInt();
+        };
+        const auto tip = [&card](const char *part) { return card.findChild<QWidget *>(QLatin1String(part))->toolTip(); };
+        QCOMPARE(points("total"), rating.points);
+        QCOMPARE(points("flat"), rating.flat.points);
+        QCOMPARE(points("climb"), rating.climb.points);
+        QCOMPARE(points("punch"), rating.punch.points);
+        QCOMPARE(points("sprint"), rating.sprint.points);
+        QVERIFY(tip("sprint").contains(QStringLiteral("592 W on")));   // as ridden, though it has faded
+        QVERIFY(tip("sprint").contains(QStringLiteral("now counts as %1 W").arg(qRound(rating.sprint.watts))));
+        QVERIFY(tip("sprint").contains(QStringLiteral("10% of your rating")));
+        QVERIFY(tip("punch").contains(QStringLiteral("from your FTP")));
+    }
+
     void leavesOutRowingAndLaterRides()
     {
         auto rowed = rideOf(2, 1200.0, 500.0, 450.0);
@@ -121,5 +151,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstRiderRating)
+QTEST_MAIN(TstRiderRating)
 #include "tst_rider_rating.moc"

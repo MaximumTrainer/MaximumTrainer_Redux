@@ -55,6 +55,7 @@ public:
     void closeAndDeleteFitFile();
     /// A course: the FIT file follows the road (see FitActivityCreator).
     void setVirtualRoute(bool virtualRoute) { fitCreator.setVirtualRoute(virtualRoute); }
+    void setSimulated(bool simulated) { fitCreator.setSimulated(simulated); }
     void setRoutePoint(const FitActivityCreator::RoutePoint &point) { fitCreator.setRoutePoint(point); }
 
     QString getFitFilename();

@@ -26,11 +26,6 @@ constexpr double kSprintShareFromFtp = 1.9;
 constexpr double kBackedUpShare = 0.9;
 constexpr double kUnprovenFtpShare = 0.9;
 
-constexpr double kFlatWeight = 0.35;
-constexpr double kClimbWeight = 0.35;
-constexpr double kPunchWeight = 0.20;
-constexpr double kSprintWeight = 0.10;
-
 double cdaOf(double riderKg)
 {
     return RacePhysics::cdaForWeight(kReferenceCda, riderKg);
@@ -48,7 +43,8 @@ double steadySpeed(double watts, double riderKg, double grade)
 }
 
 struct Best {
-    double watts = 0.0;
+    double watts = 0.0;   // faded
+    double riddenWatts = 0.0;
     QDate date;
 };
 
@@ -58,11 +54,11 @@ Best bestOver(const QList<PowerBests::Ride> &rides, int seconds, const QDate &da
     Best best;
     for (const PowerBests::Ride &ride : rides) {
         const QDate date = ride.summary.startTime.date();
-        if (ride.summary.rowing || !date.isValid() || date > day || index < 0 || index >= ride.bests.size())
+        if (ride.summary.rowing || ride.summary.simulated || !date.isValid() || date > day || index < 0 || index >= ride.bests.size())
             continue;
         const double watts = ride.bests.at(index) * freshness(date.daysTo(day));
         if (watts > best.watts)
-            best = {watts, date};
+            best = {watts, ride.bests.at(index), date};
     }
     return best;
 }
@@ -73,6 +69,7 @@ Ability abilityOf(const Best &best, double fromFtp, double share, double riderKg
     const bool measured = best.watts >= fromFtp;
     Ability ability;
     ability.watts = measured ? best.watts : fromFtp;
+    ability.riddenWatts = measured ? best.riddenWatts : 0.0;
     ability.date = measured ? best.date : QDate();
     ability.points = static_cast<int>(std::lround(kPointsPerWattKg * equivalentWattsPerKg(ability.watts / share, riderKg, grade)));
     return ability;
