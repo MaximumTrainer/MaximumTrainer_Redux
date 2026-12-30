@@ -2090,6 +2090,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const QVector3D sprintElbow = body(0.37 - 0.05 * pull, side * (0.3 + 0.08 * pull), 0.91 + 0.04 * pull);
         QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
+        // A shift seen from behind, where the body hides the hands: the elbow swings out with the push and the shoulder dips.
+        const auto push = static_cast<float>(side == look.shiftSide && !(side > 0 && drinkShare > 0.0f) ? look.shiftPush : 0.0);
+        elbow += (outward * 0.075f + bodyUp * 0.02f) * push;
+        shoulder -= bodyUp * (0.012f * push);
         if (look.handsOnly) {   // the arms come up from the corners of the picture, not end on out of the lens
             elbow = hand - forward * 0.2f - bodyUp * 0.2f + outward * 0.1f;
             shoulder = elbow - forward * 0.12f - bodyUp * 0.24f;
@@ -2121,7 +2125,6 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                       QVector3D::crossProduct(upperArm, forward).normalized());
             const QColor glove(0x26, 0x27, 0x2c);
             // A shift: the hand rolls in and two fingers reach out over the hood and sweep the lever inwards.
-            const auto push = static_cast<float>(side == look.shiftSide && !(side > 0 && drinkShare > 0.0f) ? look.shiftPush : 0.0);
             QVector3D gripAcross = (outward - reach * QVector3D::dotProduct(outward, reach)).normalized();
             gripAcross = (gripAcross + QVector3D::crossProduct(reach, gripAcross) * (0.35f * push * static_cast<float>(side))).normalized();
             QVector3D palmDown = QVector3D::crossProduct(reach, gripAcross).normalized();
