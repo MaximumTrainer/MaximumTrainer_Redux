@@ -29,6 +29,7 @@ inline constexpr const char *PageDevices      = "page_devices";
 inline constexpr const char *PageSettings     = "page_settings";
 inline constexpr const char *WorkoutEditor    = "workout_editor";
 inline constexpr const char *WorkoutImport    = "workout_import";
+inline constexpr const char *RiderLook        = "rider_look";       // changed their rider in Settings
 } // namespace Daily
 
 /// Sent each time.

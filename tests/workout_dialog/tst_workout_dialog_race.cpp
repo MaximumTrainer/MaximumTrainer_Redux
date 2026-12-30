@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QRadioButton>
 #include "graphicssettings.h"
+#include "racecolours.h"
 #include "ridersettings.h"
 #include <QLineEdit>
 #include <QSpinBox>
@@ -954,7 +955,17 @@ private slots:
             auto *woman = box.findChild<QToolButton *>(QStringLiteral("avatar_woman"));
             QVERIFY(man && woman);
             QVERIFY(man->isChecked() && !woman->isChecked());
-            QVERIFY(RiderSettings::portrait(false, 88, 1.0).toImage() != RiderSettings::portrait(true, 88, 1.0).toImage());
+            RiderShape manLook, womanLook;
+            womanLook.woman = true;
+            QVERIFY(RiderSettings::portrait(manLook, 88, 1.0).toImage() != RiderSettings::portrait(womanLook, 88, 1.0).toImage());
+            const QImage before = man->icon().pixmap(88, 88).toImage();
+            box.findChild<QToolButton *>(QStringLiteral("skin_5"))->click();
+            box.findChild<QToolButton *>(QStringLiteral("glasses_1"))->click();
+            const QImage bareheaded = man->icon().pixmap(88, 88).toImage();
+            QVERIFY(bareheaded != before);   // the pictures follow the picks
+            QVERIFY(!RiderSettings::yourShape().helmet);
+            box.findChild<QToolButton *>(QStringLiteral("helmet_1"))->click();
+            QVERIFY(man->icon().pixmap(88, 88).toImage() != bareheaded);
             woman->click();
             QVERIFY(!man->isChecked());
             QCOMPARE(QSettings().value(QStringLiteral("courses/avatar")).toString(), QStringLiteral("woman"));
@@ -962,8 +973,27 @@ private slots:
         {
             RiderSettings box;
             QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_woman"))->isChecked());
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("skin_5"))->isChecked());
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("hair_2"))->isChecked());   // a ponytail until picked otherwise
+            const RiderShape seen = RiderShape::fromWire(RiderSettings::yourShape().toWire());   // by a friend
+            QVERIFY(seen.woman && seen.ponytail());
+            QCOMPARE(seen.skin, 5);
+            QCOMPARE(seen.hairColour, RaceColours::kYourHair);
+            QVERIFY(seen.glasses == RiderShape::Glasses::Dark);
+            QVERIFY(seen.helmet);
         }
-        QSettings().remove(QStringLiteral("courses/avatar"));
+        {
+            // What Intervals.icu says goes first, and is changed there.
+            AppSettings::write(SettingKeys::Account::Sex, QStringLiteral("M"));
+            RiderSettings box;
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_man"))->isChecked());
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_woman"))->isHidden());
+            QVERIFY(box.findChild<QLabel *>(QStringLiteral("label_riderSource")));
+            QVERIFY(!RiderSettings::yourShape().woman);
+            AppSettings::remove(SettingKeys::Account::Sex);
+        }
+        for (const char *key : {"courses/avatar", "courses/skin", "courses/glasses", "courses/helmet"})
+            QSettings().remove(QLatin1String(key));
     }
 
     // Settings > Courses > Graphics: a pick is kept at once and shown again.

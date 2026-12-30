@@ -4,6 +4,7 @@
 #include <QColor>
 
 #include <algorithm>
+#include <array>
 
 /// Colours shared by the race view's top and chase cameras. Fixed rather than
 /// from the palette: the workout window's theme makes "mid" nearly the
@@ -16,6 +17,14 @@ inline const QColor kDraft(0x4c, 0xc0, 0x8f);
 inline const QColor kSprint(0xef, 0x4b, 0x3f);
 inline const QColor kRoad(0x63, 0x62, 0x5f);   // warm grey: the sun warms it, the shade cools it
 inline const QColor kCobbles(0x82, 0x84, 0x86);   // Flemish porphyry, dusty
+// A rider's skin and hair, light to dark; the picks are kept by number, so only add at the end.
+inline const std::array<QColor, 9> kSkins{QColor(0xf0, 0xc8, 0xa4), QColor(0xe2, 0xb0, 0x88), QColor(0xcf, 0x9a, 0x70), QColor(0xb7, 0x80, 0x58),
+                                          QColor(0x9a, 0x66, 0x42), QColor(0x7a, 0x4c, 0x30), QColor(0x5c, 0x38, 0x24),
+                                          QColor(0x44, 0x2a, 0x1e), QColor(0x2f, 0x20, 0x1a)};
+inline const std::array<QColor, 7> kHairs{QColor(0x1c, 0x1a, 0x1c), QColor(0x3c, 0x28, 0x1c), QColor(0x6e, 0x40, 0x22), QColor(0xa0, 0x4a, 0x24),
+                                          QColor(0xd8, 0xa8, 0x54), QColor(0x9c, 0x9c, 0xa0), QColor(0xe4, 0xe2, 0xdc)};
+inline constexpr int kYourSkin = 2, kYourHair = 2;   // until you pick
+inline const std::array<QColor, 4> kGlasses{QColor(), QColor(0x20, 0x22, 0x28), QColor(0xd8, 0x4a, 0x32), QColor(0x3a, 0x86, 0xd8)};   // RiderShape::Glasses
 inline const QColor kGhost(0x8f, 0xd8, 0xf5);   // your best ride, raced as a ghost
 
 /// Green (flat) to red (over 9 %).
