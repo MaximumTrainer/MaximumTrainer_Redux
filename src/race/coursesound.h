@@ -10,9 +10,9 @@
 
 ///
 /// The sounds of the road, made as you ride rather than played from
-/// recordings: tyres, wind, chain and freewheel, cobbles, rain, birds, and
-/// the fans; on water the oars. Only the
-/// animals' calls are recordings. No audio device here: it fills a buffer.
+/// recordings: tyres, wind, chain and freewheel, cobbles, rain and birds; on
+/// water the oars. Only the animals' calls and the fans' applause are
+/// recordings. No audio device here: it fills a buffer.
 ///
 namespace CourseSound {
 
@@ -60,6 +60,12 @@ public:
     void setScene(const Scene &scene);
     /// The animals' calls to pick from; without any they are silent.
     void setClips(std::shared_ptr<const Clips> clips) { m_clips = std::move(clips); }
+    /// The fans clapping, going round without a seam; without it they are silent.
+    void setApplause(std::shared_ptr<const Clip> applause)
+    {
+        m_applause = std::move(applause);
+        m_applauseAt = {};
+    }
     /// 0..100, as the slider: half way sounds about half as loud.
     void setVolume(int percent);
     /// Writes \a frames of interleaved stereo, -1..1.
@@ -78,7 +84,7 @@ private:
         float now = 0.0f, before = 0.0f, a1 = 0.0f, a2 = 0.0f, left = 0.0f, right = 0.0f;
         int samples = 0;
     };
-    /// A burst of noise dying away: a clap, a splash.
+    /// A burst of noise dying away: a splash.
     struct Burst {
         Filter filter;
         float level = 0.0f, decay = 0.0f, left = 0.0f, right = 0.0f;
@@ -96,7 +102,7 @@ private:
         float waitSec = 0.0f, left = 0.0f, right = 0.0f;
     };
     struct Levels {
-        float tyres = 0.0f, wind = 0.0f, chain = 0.0f, wet = 0.0f, rain = 0.0f, murmur = 0.0f, lapping = 0.0f, all = 0.0f;
+        float tyres = 0.0f, wind = 0.0f, chain = 0.0f, wet = 0.0f, rain = 0.0f, stones = 0.0f, fans = 0.0f, lapping = 0.0f, all = 0.0f;
     };
 
     float random();                             // 0..1
@@ -123,13 +129,15 @@ private:
     std::array<Burst, 72> m_bursts{};
     std::array<Note, 24> m_notes{};
     std::shared_ptr<const Clips> m_clips;
+    std::shared_ptr<const Clip> m_applause;
+    std::pair<std::size_t, float> m_applauseAt{};   // the sample, and how far to the next
     std::array<Voice, kAnimals> m_voices{};
     std::size_t m_nextPing = 0, m_nextBurst = 0, m_nextNote = 0;
-    Filter m_tyre, m_tyreHiss, m_windLeft, m_windRight, m_chain, m_wetHiss, m_rainLeft, m_rainRight, m_rainLow, m_murmurLeft,
-        m_murmurRight, m_lapping;
+    Filter m_tyre, m_tyreHiss, m_windLeft, m_windRight, m_chain, m_wetHiss, m_rainLeft, m_rainRight, m_rainLow, m_shake, m_rattle,
+        m_dropsLeft, m_dropsRight, m_lapping;
     Pink m_road, m_air, m_airLeft, m_airRight;
     float m_gust = 0.5f, m_gustTo = 0.5f;
-    float m_freewheel = 0.0f, m_link = 0.0f, m_stroke = 0.0f, m_strokeOff = 0.0f, m_cobble = 0.0f, m_nextCobble = 1.0f;
+    float m_freewheel = 0.0f, m_link = 0.0f, m_stroke = 0.0f, m_strokeOff = 0.0f, m_cobble = 0.0f, m_nextCobble = 1.0f, m_jolt = 0.0f, m_joltTo = 0.5f;
     float m_quietSec = 0.5f;   // until the next bird sings
 };
 

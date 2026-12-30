@@ -68,9 +68,11 @@
         <file alias="powerTooHigh">resources/sound/PowerTooHigh.wav</file>
         <file alias="cadenceTooLow">resources/sound/CadenceTooLow.wav</file>
         <file alias="cadenceTooHigh">resources/sound/CadenceTooHigh.wav</file>
+        <file alias="applause">resources/sound/applause.wav</file>
         <file alias="cow1">resources/sound/animals/cow1.wav</file>
         <file alias="cow2">resources/sound/animals/cow2.wav</file>
         <file alias="cow3">resources/sound/animals/cow3.wav</file>
+        <file alias="cow4">resources/sound/animals/cow4.wav</file>
         <file alias="sheep1">resources/sound/animals/sheep1.wav</file>
         <file alias="sheep2">resources/sound/animals/sheep2.wav</file>
         <file alias="sheep3">resources/sound/animals/sheep3.wav</file>

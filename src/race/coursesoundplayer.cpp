@@ -24,32 +24,38 @@
 
 namespace {
 
-// The animals' calls: 16-bit mono WAV files made for this (resources/sound/animals), their sound after a 44-byte header.
+// A sound of ours: a 16-bit mono WAV file made for this, its samples after a 44-byte header.
+CourseSound::Clip recorded(const QString &name)
+{
+    constexpr qsizetype kHeaderBytes = 44;
+    constexpr qsizetype kRateAt = 24;
+    constexpr float kFull = 32768.0f;
+    CourseSound::Clip clip;
+    QFile file(QStringLiteral(":/sound/") + name);
+    const QByteArray wav = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    if (wav.size() <= kHeaderBytes) {
+        qWarning() << "Course sounds: no" << file.fileName();
+        return clip;
+    }
+    clip.rate = static_cast<float>(qFromLittleEndian<quint32>(wav.constData() + kRateAt));
+    clip.samples.reserve(static_cast<std::size_t>((wav.size() - kHeaderBytes) / 2));
+    for (qsizetype at = kHeaderBytes; at + 1 < wav.size(); at += 2)
+        clip.samples.push_back(static_cast<float>(qFromLittleEndian<qint16>(wav.constData() + at)) / kFull);
+    return clip;
+}
+
 std::shared_ptr<const CourseSound::Clips> animalClips()
 {
     using CourseSound::Animal;
     static constexpr std::array<std::tuple<Animal, const char *, int>, CourseSound::kAnimals> kRecorded{{
-        {Animal::Cow, "cow", 3},   {Animal::Sheep, "sheep", 3},     {Animal::Goat, "goat", 3},          {Animal::Dog, "dog", 2},
+        {Animal::Cow, "cow", 4},   {Animal::Sheep, "sheep", 3},     {Animal::Goat, "goat", 3},          {Animal::Dog, "dog", 2},
         {Animal::Goose, "goose", 3}, {Animal::CowBell, "cowbell", 2}, {Animal::SheepBell, "sheepbell", 2},
     }};
-    constexpr qsizetype kHeaderBytes = 44;
-    constexpr qsizetype kRateAt = 24;
-    constexpr float kFull = 32768.0f;
     auto clips = std::make_shared<CourseSound::Clips>();
     for (const auto &[animal, name, count] : kRecorded)
         for (int number = 1; number <= count; ++number) {
-            QFile file(QStringLiteral(":/sound/%1%2").arg(QLatin1String(name)).arg(number));
-            const QByteArray wav = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-            if (wav.size() <= kHeaderBytes) {
-                qWarning() << "Course sounds: no" << file.fileName();
-                continue;
-            }
-            CourseSound::Clip clip;
+            CourseSound::Clip clip = recorded(QLatin1String(name) + QString::number(number));
             clip.animal = animal;
-            clip.rate = static_cast<float>(qFromLittleEndian<quint32>(wav.constData() + kRateAt));
-            clip.samples.reserve(static_cast<std::size_t>((wav.size() - kHeaderBytes) / 2));
-            for (qsizetype at = kHeaderBytes; at + 1 < wav.size(); at += 2)
-                clip.samples.push_back(static_cast<float>(qFromLittleEndian<qint16>(wav.constData() + at)) / kFull);
             clips->push_back(std::move(clip));
         }
     return clips;
@@ -81,6 +87,7 @@ public:
     {
         open(QIODevice::ReadOnly);
         m_clips = animalClips();
+        m_applause = std::make_shared<const CourseSound::Clip>(recorded(QStringLiteral("applause")));
         m_devices = std::make_unique<QMediaDevices>();
         connect(m_devices.get(), &QMediaDevices::audioOutputsChanged, this, [this]() {   // headphones in or out
             if (QMediaDevices::defaultAudioOutput() != m_device)
@@ -151,6 +158,7 @@ private:
         }
         m_mixer = std::make_unique<CourseSound::Mixer>(m_format.sampleRate());
         m_mixer->setClips(m_clips);
+        m_mixer->setApplause(m_applause);
         {
             const QMutexLocker lock(&m_guard);
             m_sceneIsNew = true;
@@ -167,6 +175,7 @@ private:
     CourseSound::Scene m_scene;
     bool m_sceneIsNew = false;
     std::shared_ptr<const CourseSound::Clips> m_clips;
+    std::shared_ptr<const CourseSound::Clip> m_applause;
     std::unique_ptr<CourseSound::Mixer> m_mixer;
     std::vector<float> m_samples;
     std::vector<qint16> m_whole;
