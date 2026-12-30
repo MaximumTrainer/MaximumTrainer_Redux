@@ -181,7 +181,7 @@ Validation checklist:
   when the UI changes. The README/guide reference them via `docs/assets/...`.
   Shortcut: run `scripts/update-screenshots.sh` — it captures the app in dark theme
   on a throwaway profile (defaults, no personal data) and overwrites the docs
-  screenshots in place. Pass the release AppImage as the argument if the local
+  screenshots in place. Nothing opens on screen. Pass the release AppImage (with `SCREENSHOT_PLATFORM=xcb`) as the argument if the local
   build draws the desktop font instead of Inter (happens with a patched distro Qt).
   The landing page's "Ride Real Roads" video (`docs/assets/videos/course_workout.mp4`) and "Ride Together" video (`group_workout.mp4`) come from
   `scripts/update-landing-video.sh` (`--race-video` frames, then ffmpeg from the PATH or `$FFMPEG`).
