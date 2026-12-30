@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Renders the landing page's two videos. "Ride Real Roads": a sprint to the
-# line at Longchamp, a workout in a group in the sun on Alpe d'Huez, then in the
-# rain in Central Park, 14 s at 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
+# line at Longchamp, a workout in a group in the sun on Alpe d'Huez, two
+# gear shifts in first person by snowy Lake Minnewanka, then the rain in Central
+# Park, 18 s at 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
 # on Milan-San Remo, two messages coming in, 9 s.
 # The frames come from --race-video (stepped frame by frame, the same on any
 # computer); ffmpeg encodes them to H.264 (every browser plays it).
@@ -40,12 +41,14 @@ clip() {
 }
 # From the 200 m banner on three wheels, past them, to just before the line.
 MT_RACE_VIDEO_SPRINT="0.3|9.3" FRAMES=985 clip sprint longchamp 220 fair 17 2.98 108 181 & sprint=$!
+MT_PREVIEW_CAMERA=first_person MT_PREVIEW_SHIFT="2.2|1;3.8|1" FRAMES=330 clip snow lake-minnewanka 14300 fair 13 3.0 88 149 & snow=$!
 export MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1
 # 5.9 km from the top, the church ahead: 2.98 W/kg sits on the front group's wheels.
 clip sun alpe-dhuez 5945 fair 16 2.98 88 158 & sun=$!
 # 1.2 km in, the front group still together.
 clip rain central-park 17981 rain 14 3.0 91 151 & rain=$!
 wait "$sprint"
+wait "$snow"
 wait "$sun"
 wait "$rain"
 # 4.1 km in, the village on the hill ahead.
@@ -55,9 +58,10 @@ MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!;6|Marc|Coffee s
 # The first second of each left out: the sensors' first readings come in during it.
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 685 -i "$WORK/sprint/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/sun/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/snow/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/rain/frame-%05d.png" \
-  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9" \
-  -c:v libx264 -preset slow -t 14 -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
+  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9[b];[b][3]xfade=transition=fade:duration=0.5:offset=13" \
+  -c:v libx264 -preset slow -t 18 -crf 28 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
 "$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00700.png" -q:v 3 "$DEST/course_workout.jpg"
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" -frames:v 540 \
   -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
