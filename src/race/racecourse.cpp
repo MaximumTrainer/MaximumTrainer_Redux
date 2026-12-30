@@ -255,6 +255,18 @@ void RaceCourse::layRoadSections()
         m_roadSections.append({from, to, wear, lightest + 0.1 * roll(index, 3)});
         from = to;
     }
+    // One change of road at a time: a joint close to cobbles goes under them.
+    constexpr double kNearCobblesM = 140.0;   // under kShortestM, so no section turns inside out
+    constexpr double kUnderM = 10.0;
+    for (const SurfaceStretch &stretch : std::as_const(m_surfaces))
+        for (qsizetype index = 1; index < m_roadSections.size(); ++index) {
+            double &jointM = m_roadSections[index].fromM;
+            if (jointM > stretch.fromM - kNearCobblesM && jointM < stretch.fromM + kUnderM)
+                jointM = stretch.fromM + kUnderM;
+            else if (jointM > stretch.toM - kUnderM && jointM < stretch.toM + kNearCobblesM)
+                jointM = stretch.toM - kUnderM;
+            m_roadSections[index - 1].toM = jointM;
+        }
     // Where the route crosses itself or takes a street twice both passes are
     // drawn over each other: the same plain road there.
     constexpr double kMeetM = 16.0;

@@ -1669,6 +1669,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
     if (!look.ghost && opacity >= 1.0)
         mesh.ink(eye, inkM);
+        mesh.inkSmallShapes(look.handsOnly);   // this near, the road shows between a part line and its shape
     const double sprintShare = look.sprintShare;
     const double climbShare = look.climbShare;
     const double seatedShare = std::max(0.0, 1.0 - sprintShare - climbShare);
@@ -2050,8 +2051,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QVector3D ahead = forward * static_cast<float>(std::cos(look.headTurn)) + bodyAcross * static_cast<float>(std::sin(look.headTurn));
     // Tipped back to drink.
     const double tipRad = 0.3 * look.drink.tipBack * seatedShare;
-    const QVector3D headUp = bodyUp * static_cast<float>(std::cos(tipRad)) - ahead * static_cast<float>(std::sin(tipRad));
-    const QVector3D facing = ahead * static_cast<float>(std::cos(tipRad)) + bodyUp * static_cast<float>(std::sin(tipRad));
+    // Square to where the head faces, also on a steep road: at an angle the hair would sink into the head.
+    const QVector3D facing = (ahead * static_cast<float>(std::cos(tipRad)) + bodyUp * static_cast<float>(std::sin(tipRad))).normalized();
+    const QVector3D tippedUp = bodyUp * static_cast<float>(std::cos(tipRad)) - ahead * static_cast<float>(std::sin(tipRad));
+    const QVector3D headUp = (tippedUp - facing * QVector3D::dotProduct(tippedUp, facing)).normalized();
     const auto drinkShare = static_cast<float>(look.drink.toCage * seatedShare * (1.0 - footDown));
     // The hand round the bottle, its nozzle at the lips.
     constexpr float kHandToNozzleM = 0.115f;

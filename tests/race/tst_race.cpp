@@ -2904,7 +2904,11 @@ void TstRace::roadWear_variesAlongEveryCourse()
     QMap<Wear, double> lengthM;
     for (qsizetype index = 0; index < sections.size(); ++index) {
         const RaceCourse::RoadSection &section = sections.at(index);
-        QVERIFY(section.toM - section.fromM >= 149.0 && section.toM - section.fromM <= 1151.0);
+        const double lengthHereM = section.toM - section.fromM;
+        QVERIFY(lengthHereM > (course.surfaces().isEmpty() ? 149.0 : 0.0) && lengthHereM <= (course.surfaces().isEmpty() ? 1151.0 : 1451.0));
+        for (const RaceCourse::SurfaceStretch &cobbles : course.surfaces())   // no joint just before or after cobbles
+            QVERIFY2(section.fromM < cobbles.fromM - 139.0 || section.fromM > cobbles.toM + 139.0
+                         || (section.fromM > cobbles.fromM && section.fromM < cobbles.toM), qPrintable(QString::number(section.fromM)));
         if (index > 0)
             QCOMPARE(section.fromM, sections.at(index - 1).toM);
         lengthM[section.wear] += section.toM - section.fromM;
