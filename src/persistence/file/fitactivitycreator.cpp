@@ -223,6 +223,14 @@ void FitActivityCreator::writeEndMesgs(fit::Encode &encoder, double timeNow,
                                       double calories, double normalizedPower, double intensityFactor, double trainingStressScore,
                                       double nbLaps ) {
 
+    if (m_simulated) {
+        fit::DeviceInfoMesg sensors;
+        sensors.SetTimestamp(secStartedWorkout + static_cast<qint64>(timeNow));
+        sensors.SetDeviceIndex(1);
+        sensors.SetManufacturer(FIT_MANUFACTURER_DEVELOPMENT);
+        sensors.SetProductName(kSimulatedSensorsName);
+        encoder.Write(sensors);
+    }
 
     // --------------- SessionMesg ------------------
     fit::SessionMesg sessionMesg;

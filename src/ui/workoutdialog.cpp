@@ -2132,6 +2132,7 @@ void WorkoutDialog::trainerConnected()
 void WorkoutDialog::showSimulatedDataNotice()
 {
     m_simulatedDataNotice = true;
+    m_dataWorkout->setSimulated(true);
     const QString simulated = tr("Using simulated data - turn it on or off in Devices > Simulated Sensors");
     ui->widget_workoutPlot->showNotice(m_activityNotice.isEmpty() ? simulated
                                                                   : m_activityNotice + QLatin1Char('\n') + simulated);

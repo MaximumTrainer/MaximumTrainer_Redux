@@ -37,9 +37,13 @@ QList<WorkoutHistorySummary> readHistory()
     return history;
 }
 
-QVector<ManagerAchievement::PersonalRecord> loadPersonalRecords()
+QList<PowerBests::Ride> loadPowerRides()
 {
-    const QList<PowerBests::Ride> rides = PowerBests::loadRides(readHistory());
+    return PowerBests::loadRides(readHistory());
+}
+
+QVector<ManagerAchievement::PersonalRecord> personalRecordsOf(const QList<PowerBests::Ride> &rides)
+{
     const QVector<PowerBests::Effort> allTime = PowerBests::bestEfforts(rides);
     const QVector<PowerBests::Effort> recent = PowerBests::bestEfforts(
         rides, QDateTime::currentDateTime().addDays(-PersonalBestTracker::kRecentDays));
@@ -207,13 +211,21 @@ void ManagerAchievement::startLiveRide()
 void ManagerAchievement::refreshPersonalRecords()
 {
     const int generation = ++m_recordsGeneration;
-    const auto apply = [this, generation](const QVector<PersonalRecord> &records) {
+    const auto apply = [this, generation](const QList<PowerBests::Ride> &rides) {
         if (generation != m_recordsGeneration)
             return;
-        m_personalRecords = records;
+        m_powerRides = rides;
+        m_personalRecords = personalRecordsOf(rides);
         emit personalRecordsChanged();
     };
-    runInBackground(this, loadPersonalRecords, apply);
+    runInBackground(this, loadPowerRides, apply);
+}
+
+RiderRating::Rating ManagerAchievement::riderRating() const
+{
+    const Account *account = qApp->property("Account").value<Account*>();
+    return account ? RiderRating::rate(m_powerRides, account->FTP, account->weight_kg, QDate::currentDate())
+                   : RiderRating::Rating{};
 }
 
 void ManagerAchievement::finishLiveRide()
