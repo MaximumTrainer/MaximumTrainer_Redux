@@ -28,13 +28,16 @@ void main()
     // stand, a beer table, a heap of beet, a post box, another beer table), 30 to 32 shoppers,
     // 33 to 40 the Riviera (scooters, a potted lemon tree, an ice cream cart, an
     // agave, bougainvillea, a glasshouse, oleanders (two)), 41 to 46 the
-    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 54 a park (benches (two),
-    // picnics (two), a dock of bikes, drummers, a food truck, a squirrel). Its fraction, if any, the way it faces.
+    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 62 a park (benches (two),
+    // picnics (two), a dock of bikes, drummers, a food truck, a squirrel, a hot dog cart, a crêpe
+    // stand, a saxophone player, chess, a dog walker, a painter, a Morris column, a fountain),
+    // 63 to 67 a rowing basin (racked shells, a stand, a coach on land and in a launch, geese,
+    // two more stands). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 38.0 ? 1.0 : (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind == 38.0 ? 1.0 : kind > 62.5 || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
@@ -53,7 +56,7 @@ void main()
         // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
         bool arm = colour.a < 0.7;
         float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
-        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * 0.045 * position.y;
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind > 67.5 ? 0.02 : 0.045 * position.y);
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }

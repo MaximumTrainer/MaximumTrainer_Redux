@@ -107,7 +107,9 @@ constexpr double kPropCellM = 100.0;
 // How far each kind of prop shows, as a share of the pass's range (prop.vert).
 float propReach(int kind)
 {
-    if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind != 27 && kind != 38 && (kind < 41 || kind > 43) && kind != 53))
+    if (kind == 54)
+        return 0.15f;
+    if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind != 27 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && kind < 63))
         return 0.35f;
     return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind > 1 && kind != 15 && kind != 38 ? 0.5f : 1.0f;
 }
