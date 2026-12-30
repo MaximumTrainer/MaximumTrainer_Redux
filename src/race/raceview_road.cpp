@@ -3269,6 +3269,21 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 if (point == 1 || QLineF(at, building.centre).length() < QLineF(nearestRoad, building.centre).length())
                     nearestRoad = at;
             }
+        const double roofM = std::clamp(0.3 * std::sqrt(building.areaM2()), 1.5, 7.0);   // about a third as high as the building is wide
+        // The old gables of Flanders: steps of brick over the front, the roof's ridge running back from behind them.
+        constexpr int kGableSteps = 5;
+        constexpr double kRidgeSteps = 4.5;   // the ridge's height, under the top step
+        QHash<qsizetype, double> gableStepM;  // by wall
+        // A house's whole front, square to its sides and with the roof's top behind its middle.
+        const auto gabled = [&](qsizetype wallAt, double wallM) {
+            if (!building.pitched || wallM < 4.5 || wallM > 11.5 || houseRoll(138) >= 0.45 || wallM < 0.6 * std::sqrt(building.areaM2()))
+                return false;
+            const QPointF start = footprint.at(wallAt), end = footprint.at((wallAt + 1) % count);
+            const QPointF along = (end - start) / wallM;
+            const auto square = [&along](const QPointF &side) { return std::abs(QPointF::dotProduct(side, along)) < 0.5 * std::hypot(side.x(), side.y()); };
+            const double topAt = QPointF::dotProduct(building.centre - start, along) / wallM;
+            return square(start - footprint.at((wallAt + count - 1) % count)) && square(footprint.at((wallAt + 2) % count) - end) && std::abs(topAt - 0.5) < 0.2;
+        };
         const QColor shutter = chalet ? kChaletShutters.at(static_cast<std::size_t>(houseRoll(125) * 5.0))
             : style == HouseStyle::Riviera
             ? std::array<QColor, 3>{QColor(0x3e, 0x6a, 0x44), QColor(0x3f, 0x66, 0x7e), QColor(0x7a, 0x5a, 0x3a)}.at(pick)
@@ -3547,13 +3562,13 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
                 const double toRoadM = std::max(0.1, std::hypot(toRoad.x(), toRoad.y()));
                 const bool facesRoad = (toRoad.x() * outward.x() + toRoad.y() * outward.y()) / toRoadM > 0.75;
                 const bool whole = open.x() < 0.05 && open.y() > wallM - 0.05;
-                // The old gables of Flanders: steps of brick over the front, each capped in pale stone.
-                if (facesRoad && whole && building.pitched && wallM > 4.5 && wallM < 11.5 && houseRoll(138) < 0.45) {
-                    constexpr int kSteps = 5;
+                if (facesRoad && whole && gabled(index, wallM)) {
+                    constexpr int kSteps = kGableSteps;
                     constexpr double kFrontM = 0.04;
                     constexpr double kBackM = -0.34;
                     constexpr double kCapM = 0.12;
-                    const double stepM = std::clamp(0.4 * wallM, 2.2, 3.8) / kSteps;
+                    const double stepM = std::min(std::clamp(0.4 * wallM, 2.2, 3.8) / kSteps, roofM / kRidgeSteps);
+                    gableStepM.insert(index, stepM);
                     // Laid in the wall's own brick or plaster.
                     fullHeightM = wallHeightM + (kSteps + 1) * stepM;
                     auto masonry = [&](double fromU, double toU, double lowM, double highM, double outM) {
@@ -3744,8 +3759,6 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             }
         }
         if (building.pitched && !hall) {
-            // A roof about a third as high as the building is wide.
-            const double roofM = std::clamp(0.3 * std::sqrt(building.areaM2()), 1.5, 7.0);
             const QVector3D apex(static_cast<float>(building.centre.x()), static_cast<float>(wallHeightM + roofM),
                                  static_cast<float>(-building.centre.y()));
             // Deep eaves in the Alps: the slopes run on past the walls, boxed in underneath.
@@ -3753,6 +3766,23 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
             const double beyond = chalet ? std::min(0.25, kEavesM / std::max(1.0, 0.5 * std::sqrt(building.areaM2()))) : 0.0;
             const double eaveUpM = wallHeightM - roofM * beyond;
             for (qsizetype index = 0; index < count; ++index) {
+                if (gableStepM.contains(index)) {   // two slopes up to the ridge, from the gable back to the top
+                    const QPointF ridge = (footprint.at(index) + footprint.at((index + 1) % count)) / 2.0;
+                    const double ridgeUpM = wallHeightM + kRidgeSteps * gableStepM.value(index);
+                    auto point = [](const QPointF &at, double upM) { return QVector3D(static_cast<float>(at.x()), static_cast<float>(upM), static_cast<float>(-at.y())); };
+                    for (const QPointF &eave : {footprint.at(index), footprint.at((index + 1) % count)}) {
+                        QVector3D normal = QVector3D::crossProduct(point(ridge, ridgeUpM) - point(eave, wallHeightM), apex - point(eave, wallHeightM));
+                        if (normal.y() < 0.0f)
+                            normal = -normal;
+                        const quint32 normalRgba = packNormal(normal.normalized());
+                        const double ridgeM = QLineF(ridge, building.centre).length();
+                        const double slopeM = std::hypot(QLineF(eave, ridge).length(), ridgeUpM - wallHeightM);
+                        corner(eave, packColour(roof), 0.0, wallHeightM, -1.0, -1.0, 0, 0.0, normalRgba);
+                        corner(ridge, packColour(roof), 0.0, ridgeUpM, -1.0, -1.0, 0, slopeM, normalRgba);
+                        corner(building.centre, packColour(roof), ridgeM, wallHeightM + roofM, -1.0, -1.0, 0, slopeM, normalRgba);
+                    }
+                    continue;
+                }
                 const QPointF from = footprint.at(index) + (footprint.at(index) - building.centre) * beyond;
                 const QPointF to = footprint.at((index + 1) % count) + (footprint.at((index + 1) % count) - building.centre) * beyond;
                 const QVector3D a(static_cast<float>(from.x()), static_cast<float>(eaveUpM), static_cast<float>(-from.y()));
