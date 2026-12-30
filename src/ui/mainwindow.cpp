@@ -540,6 +540,9 @@ void MainWindow::leftMenuChanged(int tabSelected) {
     }
     if (tabSelected == m_tabs.achievements && m_achievementsPage)
         m_achievementsPage->reload();
+    if (tabSelected == m_tabs.achievements && !account->rowing_mode)
+        if (const auto *manager = ManagerAchievement::current(); manager && manager->riderRating().confirmed)
+            UsageStats::noteDaily(UsageStats::Daily::RiderRating);
     if (tabSelected == m_tabs.courses && m_coursesPage) {
         m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg,
                               RacePhysics::cdaForHeight(account->userCda, account->height_cm));
