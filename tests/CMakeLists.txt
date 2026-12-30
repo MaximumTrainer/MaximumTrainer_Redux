@@ -320,7 +320,7 @@ mt_add_test(login_screen_tests QWT
     SOURCES ${LOGGER} ${APP_MODEL} ${APP_DAO} ${CRED_STUB} ${REPEAT_WIDGET}
         "${SRC}/btle/simulator_hub.cpp"
         "${SRC}/persistence/db/intervals_icu_oauth_flow.cpp"
-        "${SRC}/ui/aboutyoupage.cpp" "${SRC}/ui/dialoglogin.cpp" "${SRC}/ui/dialoglogin.ui" "${SRC}/app/account_profiles.cpp"
+        "${SRC}/ui/aboutyoupage.cpp" "${SRC}/ui/firstridedialog.cpp" "${SRC}/ui/components/sidebaricons.cpp" "${SRC}/fitness/powerzones.cpp" "${SRC}/ui/dialoglogin.cpp" "${SRC}/ui/dialoglogin.ui" "${SRC}/app/account_profiles.cpp"
         "${SRC}/app/settingssync.cpp" "${SRC}/app/usage_stats.cpp" "${SRC}/fitness/achievements/achievementsync.cpp" "${SRC}/fitness/achievements/achievementstore.cpp"
         "${SRC}/app/updatenotifier.cpp"
         integration/tst_login_screen.cpp

@@ -2136,11 +2136,13 @@ void WorkoutDialog::trainerConnected()
     targetPowerChanged_f(m_lastPowerTargetPct, m_lastPowerTargetRange);
 }
 
-void WorkoutDialog::showSimulatedDataNotice()
+void WorkoutDialog::showSimulatedDataNotice(bool thisRideOnly)
 {
     m_simulatedDataNotice = true;
     m_dataWorkout->setSimulated(true);
-    const QString simulated = tr("Using simulated data - turn it on or off in Devices > Simulated Sensors");
+    const QString simulated = thisRideOnly
+        ? tr("A ride on simulated data - pair your trainer in Devices to ride it yourself")
+        : tr("Using simulated data - turn it on or off in Devices > Simulated Sensors");
     ui->widget_workoutPlot->showNotice(m_activityNotice.isEmpty() ? simulated
                                                                   : m_activityNotice + QLatin1Char('\n') + simulated);
 }

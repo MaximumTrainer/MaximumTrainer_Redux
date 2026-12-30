@@ -112,6 +112,7 @@
 #include "../../src/app/util.h"
 #include "../../src/model/account.h"
 #include "../../src/model/settings.h"
+#include "../../src/ui/firstridedialog.h"
 #include "../../src/ui/aboutyoupage.h"
 #include "../../src/ui/dialoglogin.h"
 
@@ -1044,6 +1045,27 @@ private slots:
     //   • account->email == "local@offline".
     //   • Screenshot saved and non-empty.
     // -----------------------------------------------------------------------
+    void testFirstRideDialog_asksOnceAndSaysWhatWasPicked()
+    {
+        QSettings().remove(SettingKeys::Account::FirstRideAsked.pathString());
+        QVERIFY(FirstRideDialog::wanted(false, false));
+        QVERIFY(!FirstRideDialog::wanted(true, false));   // has sensors
+        QVERIFY(!FirstRideDialog::wanted(false, true));   // has ridden
+        struct Pick { const char *button; int pair; int tried; };
+        for (const Pick &pick : {Pick{"firstRidePair", 1, 0}, Pick{"firstRideTry", 0, 1}, Pick{"firstRideLook", 0, 0}}) {
+            QSettings().remove(SettingKeys::Account::FirstRideAsked.pathString());
+            FirstRideDialog dialog;
+            QSignalSpy pair(&dialog, &FirstRideDialog::pairRequested);
+            QSignalSpy tried(&dialog, &FirstRideDialog::tryRequested);
+            dialog.open();
+            dialog.findChild<QPushButton *>(QLatin1String(pick.button))->click();
+            QVERIFY(!dialog.isVisible());
+            QCOMPARE(pair.count(), pick.pair);
+            QCOMPARE(tried.count(), pick.tried);
+            QVERIFY(!FirstRideDialog::wanted(false, false));
+        }
+    }
+
     void testDialogLoginOfflineFlow()
     {
         DialogLogin dialog(nullptr, /*testMode=*/true);

@@ -35,6 +35,8 @@ export const EVENTS = [
   'group_host', 'group_host_free', 'group_join', 'group_failed', 'group_lost',
   // brought from another computer
   'achievements_received', 'settings_received', 'records_received',
+  // the choice at the first launch
+  'first_pair', 'first_try', 'first_look',
 ];
 // What the other workers add themselves (RelayUsage), never the app: what uses the free plan.
 export const RELAY_EVENTS = {

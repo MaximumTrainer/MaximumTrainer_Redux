@@ -58,6 +58,8 @@ public:
     void closeEvent(QCloseEvent *event) override;
     /// Connects the saved sensors and Zwift Click for the whole session (after login).
     void startDevices();
+    /// The first launch, no sensor paired yet: pair, try a ride, or look around.
+    void offerFirstRide();
 
 
 signals :
@@ -274,6 +276,8 @@ private:
     RaceBot::FieldSettings m_pendingRaceBots;
     bool m_pendingWorkoutOnCourse = false;
     void askRideOn(const Workout &workout);
+    /// Simulated sensors for the next ride only, whatever the Devices page says.
+    bool m_simulateNextRide = false;
     QList<Workout> m_courseWorkouts;   // the Courses page's "Workout" choices
     std::optional<Workout> m_plannedWorkout;   ///< the last one started from the calendar, for a course
     void refreshCourseWorkouts();

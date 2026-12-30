@@ -61,6 +61,10 @@ inline constexpr const char *GroupLost      = "group_lost";     // no connection
 inline constexpr const char *AchievementsReceived = "achievements_received";   // from another computer
 inline constexpr const char *SettingsReceived     = "settings_received";
 inline constexpr const char *RecordsReceived      = "records_received";
+// The choice at the first launch
+inline constexpr const char *FirstPair      = "first_pair";
+inline constexpr const char *FirstTry       = "first_try";      // a ride without a trainer
+inline constexpr const char *FirstLook      = "first_look";
 } // namespace Each
 
 /// A finished or saved ride, for rideEvents().

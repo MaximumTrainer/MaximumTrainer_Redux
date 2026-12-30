@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Renders the landing page's two videos. "Ride Real Roads": a workout in a
-# group in the sun on Alpe d'Huez, then in the rain in Central Park, 10.5 s at
-# 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
+# Renders the landing page's two videos. "Ride Real Roads": a sprint to the
+# line at Longchamp, a workout in a group in the sun on Alpe d'Huez, then in the
+# rain in Central Park, 14 s at 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
 # on Milan-San Remo, two messages coming in, 9 s.
 # The frames come from --race-video (stepped frame by frame, the same on any
 # computer); ffmpeg encodes them to H.264 (every browser plays it).
@@ -33,16 +33,19 @@ export HOME="$WORK/profile" XDG_CONFIG_HOME="$WORK/profile/.config" \
 
 # clip NAME COURSE METRES_BEFORE_THE_LINE WEATHER HOUR W/KG CADENCE HEART_RATE
 clip() {
-  MT_NO_NETWORK=1 MT_GRAPHICS=high MT_RACE_HOUR=$5 MT_RACE_WEATHER=$4 \
-    MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
+  MT_NO_NETWORK=1 MT_GRAPHICS=high MT_RACE_HOUR=$5 MT_RACE_WEATHER=$4 MT_PREVIEW_DARK=1 \
     MT_RACE_VIDEO_FPS=60 MT_RACE_VIDEO_FRAMES=${FRAMES:-390} MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=$6 MT_RACE_VIDEO_CADENCE=$7 MT_RACE_VIDEO_HR=$8 \
     "${RUN[@]}" --race-video "$WORK/$1" "$2" "$3"
 }
+# From the 200 m banner on three wheels, past them, to just before the line.
+MT_RACE_VIDEO_SPRINT="0.3|9.3" FRAMES=985 clip sprint longchamp 220 fair 17 2.98 108 181 & sprint=$!
+export MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1
 # 5.9 km from the top, the church ahead: 2.98 W/kg sits on the front group's wheels.
 clip sun alpe-dhuez 5945 fair 16 2.98 88 158 & sun=$!
 # 1.2 km in, the front group still together.
 clip rain central-park 17981 rain 14 3.0 91 151 & rain=$!
+wait "$sprint"
 wait "$sun"
 wait "$rain"
 # 4.1 km in, the village on the hill ahead.
@@ -50,11 +53,12 @@ MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!;6|Marc|Coffee s
   clip together milan-sanremo 27450 fair 10 3.0 90 149
 
 # The first second of each left out: the sensors' first readings come in during it.
-"$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/sun/frame-%05d.png" \
+"$FFMPEG" -y -loglevel error -framerate 60 -start_number 685 -i "$WORK/sprint/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/sun/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/rain/frame-%05d.png" \
-  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=5" \
-  -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
-"$FFMPEG" -y -loglevel error -i "$WORK/sun/frame-00060.png" -q:v 3 "$DEST/course_workout.jpg"
+  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9" \
+  -c:v libx264 -preset slow -t 14 -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
+"$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00700.png" -q:v 3 "$DEST/course_workout.jpg"
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" -frames:v 540 \
   -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
 # Its poster with a message on it.
