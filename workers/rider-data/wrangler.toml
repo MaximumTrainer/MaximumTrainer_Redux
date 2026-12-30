@@ -11,6 +11,12 @@ class_name = "RiderData"
 tag                = "v1"
 new_sqlite_classes = ["RiderData"]
 
+# Counts requests, as a total, for the usage dashboard (workers/usage-stats).
+[[services]]
+binding    = "USAGE"
+service    = "mt-usage-stats"
+entrypoint = "RelayUsage"
+
 # No logs: requests carry the rider's Intervals.icu token.
 [observability]
 enabled = false

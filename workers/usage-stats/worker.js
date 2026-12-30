@@ -35,8 +35,12 @@ export const EVENTS = [
   // achievements brought from another computer
   'achievements_received',
 ];
-// What the group relay adds itself (RelayUsage), never the app.
-export const RELAY_EVENTS = { rooms: 'relay_rooms', riders: 'relay_riders', messages: 'relay_messages' };
+// What the other workers add themselves (RelayUsage), never the app: what uses the free plan.
+export const RELAY_EVENTS = {
+  rooms: 'relay_rooms', riders: 'relay_riders', messages: 'relay_messages',
+  riderData: 'rider_data_requests',
+};
+const OWN_REQUESTS = 'count_requests';   // counting uses the free plan too
 const SYSTEMS = ['linux', 'windows', 'mac', 'web'];
 const WEB_ORIGINS = ['https://maximum-trainer.github.io', 'https://maximumtrainer.github.io'];
 
@@ -84,19 +88,24 @@ export class UsageCounts extends DurableObject {
         row.day, row.event, row.os, row.count);
   }
 
+  /** Every call is one request of the free plan, so it counts itself. */
+  addAndCountCall(rows) {
+    this.add([...rows, { day: dayOf(Date.now()), event: OWN_REQUESTS, os: 'relay', count: 1 }]);
+  }
+
   since(day) {
     return this.ctx.storage.sql.exec('SELECT day, event, os, count FROM counts WHERE day >= ? ORDER BY day', day).toArray();
   }
 }
 
-// Reached only through the group relay's service binding, not from the internet.
+// Reached only through the service bindings of the group relay and rider data, not from the internet.
 export class RelayUsage extends WorkerEntrypoint {
   async add(totals) {
     const day = dayOf(Date.now());
     const rows = Object.entries(RELAY_EVENTS)
       .map(([name, event]) => ({ day, event, os: 'relay', count: Math.floor(Number(totals?.[name]) || 0) }))
       .filter((row) => row.count > 0);
-    if (rows.length) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).add(rows);
+    if (rows.length) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).addAndCountCall(rows);
   }
 }
 
@@ -122,7 +131,7 @@ export default {
       try { body = text.length <= MAX_BODY_BYTES ? JSON.parse(text) : null; } catch { /* not JSON */ }
       const rows = tally(body, Date.now());
       if (!rows || (body.os === 'web') !== Boolean(origin)) return json({ error: 'bad_request' }, 400, cors);
-      if (rows.length) await counts.add(rows);
+      if (rows.length) await counts.addAndCountCall(rows);
       return json({ ok: true, counted: rows.reduce((sum, row) => sum + row.count, 0) }, 200, cors);
     }
 

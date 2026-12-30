@@ -37,6 +37,6 @@ Without `--var` it asks the real Intervals.icu; run the app against it with
 
 ## Free plan
 
-100,000 requests a day, shared with the other workers of the account. The app sends one when it opens
-and one after achievements are earned: as much of the Durable Objects limit as about a minute and a
-half of a group ride. Past the limit it tries again later; nothing is lost.
+Shares the account's 100,000 Durable Object requests a day with the group rooms. The app sends one
+request when it opens and one after achievements are earned; each counts as two, itself and its line on
+the usage dashboard. Past the limit the app tries again later; nothing is lost.

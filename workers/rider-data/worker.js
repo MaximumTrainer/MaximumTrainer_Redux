@@ -82,7 +82,7 @@ async function whoAsks(request, env) {
   return typeof id === 'string' && /^i?\d+$/.test(id) ? { id } : { status: 502 };
 }
 
-async function respond(request, env, json) {
+async function respond(request, env, ctx, json) {
   const { pathname } = new URL(request.url);
   if (request.method === 'GET' && pathname === '/health') return json({ ok: true });
 
@@ -102,6 +102,7 @@ async function respond(request, env, json) {
   const rider = await whoAsks(request, env);
   if (!rider.id) return json({ error: rider.status === 401 ? 'not_signed_in' : 'intervals_unavailable' }, rider.status);
   const store = env.RIDERS.get(env.RIDERS.idFromName(`intervals:${rider.id}`));
+  if (env.USAGE) ctx.waitUntil(env.USAGE.add({ riderData: 1 }).catch(() => { /* not counted */ }));
   if (forgets) {
     await store.forget();
     return json({ ok: true });
@@ -110,7 +111,7 @@ async function respond(request, env, json) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin');
     if (origin && !WEB_ORIGINS.includes(origin)) return new Response('forbidden', { status: 403 });
     const cors = origin ? {
@@ -125,6 +126,6 @@ export default {
       status,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors },
     });
-    return respond(request, env, json);
+    return respond(request, env, ctx, json);
   },
 };

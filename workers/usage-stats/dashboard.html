@@ -67,7 +67,7 @@ const NAMES = {
   group_host: 'Group room opened', group_join: 'Group room joined', group_failed: 'Group room not reached', group_lost: 'Group connection lost',
   achievements_received: 'Achievements from another computer',
 };
-// Cloudflare's free plan: 100,000 requests a day, 20 messages to a room counting as one, joining a room as one.
+// Cloudflare's free plan: 100,000 Durable Object requests a day for all workers together, 20 messages to a room counting as one.
 const FREE_REQUESTS_PER_DAY = 100000;
 const RIDES = ['workout_graph', 'workout_course', 'course_ride'];
 const $ = (id) => document.getElementById(id);
@@ -124,10 +124,15 @@ function draw() {
   const completed = RIDES.reduce((sum, event) => sum + total(event), 0);
   const rides = completed + total('ride_ended_early');
   const web = rows.reduce((sum, row) => sum + (row.event === 'app_open' && row.os === 'web' ? row.count : 0), 0);
-  // The relay's own totals: whatever version is picked above.
+  // The workers' own totals: whatever version is picked above.
   const relayPerDay = (event) => days.map((day) => data.rows.reduce((sum, row) => sum + (row.event === event && row.day === day ? row.count : 0), 0));
   const joined = relayPerDay('relay_riders');
-  const allowance = relayPerDay('relay_messages').map((messages, at) => 100 * (messages / 20 + joined[at]) / FREE_REQUESTS_PER_DAY);
+  const share = (requests) => 100 * requests / FREE_REQUESTS_PER_DAY;
+  const limitUsed = [
+    { name: 'Group rides', colour: '--s1', values: relayPerDay('relay_messages').map((messages, at) => share(messages / 20 + joined[at])) },
+    { name: 'Achievements online', colour: '--s2', values: relayPerDay('rider_data_requests').map(share) },
+    { name: 'These usage counts', colour: '--s3', values: relayPerDay('count_requests').map(share) }];
+  const allowance = days.map((_, at) => limitUsed.reduce((sum, one) => sum + one.values[at], 0));
   const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));
   $('tiles').replaceChildren(
     tile('People today (UTC)', number(perDay((row) => row.event === 'app_open').at(-1))),
@@ -136,7 +141,8 @@ function draw() {
     tile('Of those, on a course', percent(total('workout_course') + total('course_ride'), completed)),
     tile('People on the web version', percent(web, people)),
     tile('Simulated rides, not counted', number(total('ride_simulated'))),
-    tile('Group rides, busiest day’s share of the free server limit', `${number(Math.max(...allowance))}%`));
+    tile('Free server limit used today (UTC)', `${number(allowance.at(-1))}%`),
+    tile('Free server limit used, busiest day', `${number(Math.max(...allowance))}%`));
 
   const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import)/.test(event));
   const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated');
@@ -149,8 +155,7 @@ function draw() {
     bars('Pages and tools', 'Share of each day’s people who used it. Click one to see it over time.', pages, total, people),
     bars('Rides and uploads', 'Share of all rides, ended early included. Click one to see it over time.', extras, total, rides),
     columns(`${NAMES[picked] || picked} per day`, 'The feature picked above', days, [{ name: NAMES[picked] || picked, colour: '--s1', values: perDay((row) => row.event === picked) }]),
-    columns('Group rides: free server limit used', 'Percent of a day’s free allowance on Cloudflare. At 100 the rooms stop until midnight UTC; solo rides are never affected.', days,
-      [{ name: '% of the free limit', colour: '--s1', values: allowance }]),
+    columns('Free server limit used', 'Percent of a day’s free allowance on Cloudflare. At 100 the rooms stop and achievements wait until midnight UTC; solo rides are never affected.', days, limitUsed),
     columns('Group rides: riders in rooms', 'Times someone opened, joined or rejoined a room', days, [{ name: 'Riders', colour: '--s1', values: joined }]));
 }
 
