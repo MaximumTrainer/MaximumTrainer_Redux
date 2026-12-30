@@ -101,6 +101,7 @@ private:
     std::vector<std::unique_ptr<QRhiShaderResourceBindings>> m_pipelineBindings;
     // The ground along the road: its cover, a pixel a cell of the fine grid.
     std::unique_ptr<QRhiTexture> m_coverTexture;
+    std::unique_ptr<QRhiTexture> m_noiseTable;   // the ground's and road's noise (noise.glsl)
     std::unique_ptr<QRhiTexture> m_coverNormals;   // the ground's normal there, for the verge's light
     std::unique_ptr<QRhiSampler> m_coverSampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_terrainBindings;        // the ground in the mirror and the shafts' mask

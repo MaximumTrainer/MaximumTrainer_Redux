@@ -10,6 +10,7 @@ layout(binding = 1) uniform sampler2D cover;
 layout(binding = 3) uniform sampler2D coverNormals;
 #include "frame.glsl"
 #include "shadow.glsl"
+#define NOISE_TABLE
 #include "noise.glsl"
 #include "ground.glsl"
 #include "toon.glsl"

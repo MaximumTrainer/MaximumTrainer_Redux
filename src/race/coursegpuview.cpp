@@ -536,6 +536,7 @@ void CourseGpuView::releaseResources()
     m_waterCells.clear();
     m_coverTexture.reset();
     m_coverNormals.reset();
+    m_noiseTable.reset();
     m_coverSampler.reset();
     m_frameUniforms.reset();
     m_skyVertices.reset();
@@ -1435,6 +1436,29 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_coverSampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     m_coverSampler->create();
+    // noise.glsl's table of hashes.
+    constexpr int kNoiseCells = 256;
+    auto hashed = [](int column, int row) {
+        auto fraction = [](float value) { return value - std::floor(value); };
+        const auto x = static_cast<float>(column % kNoiseCells);
+        const auto y = static_cast<float>(row % kNoiseCells);
+        QVector3D p(fraction(x * 0.1031f), fraction(y * 0.1031f), fraction(x * 0.1031f));
+        const float mixed = QVector3D::dotProduct(p, QVector3D(p.y(), p.z(), p.x()) + QVector3D(33.33f, 33.33f, 33.33f));
+        p += QVector3D(mixed, mixed, mixed);
+        return static_cast<int>(std::lround(fraction((p.x() + p.y()) * p.z()) * 255.0f));
+    };
+    QImage noise(kNoiseCells, kNoiseCells, QImage::Format_RGBA8888);
+    for (int row = 0; row < kNoiseCells; ++row)
+        for (int column = 0; column < kNoiseCells; ++column) {
+            uchar *const texel = noise.scanLine(row) + static_cast<qsizetype>(column) * 4;
+            for (int corner = 0; corner < 4; ++corner)
+                texel[corner] = static_cast<uchar>(hashed(column + corner % 2, row + corner / 2));
+        }
+    m_noiseTable.reset(m_rhi->newTexture(QRhiTexture::RGBA8, noise.size()));
+    m_noiseTable->create();
+    uploads->uploadTexture(m_noiseTable.get(), noise);
+    const QRhiShaderResourceBinding noiseTable = QRhiShaderResourceBinding::sampledTexture(
+        6, QRhiShaderResourceBinding::FragmentStage, m_noiseTable.get(), m_coverSampler.get());
     m_terrainBindings.reset(m_rhi->newShaderResourceBindings());
     m_terrainBindings->setBindings(
         {QRhiShaderResourceBinding::uniformBuffer(
@@ -1443,7 +1467,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                    m_coverSampler.get()),
          sunDepth,
          QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_coverNormals.get(),
-                                                   m_coverSampler.get())});
+                                                   m_coverSampler.get()),
+         noiseTable});
     m_terrainBindings->create();
     // The wet road's reflections (sized when first drawn, render()).
     m_mirrorColour.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(16, 16), 1, QRhiTexture::RenderTarget));
@@ -1474,6 +1499,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
          sunDepth,
          QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_coverNormals.get(),
                                                    m_coverSampler.get()),
+         noiseTable,
          QRhiShaderResourceBinding::sampledTexture(4, QRhiShaderResourceBinding::FragmentStage, m_mirrorColour.get(),
                                                    m_mirrorSampler.get()),
          QRhiShaderResourceBinding::sampledTexture(5, QRhiShaderResourceBinding::FragmentStage, m_mirrorDepth.get(),
