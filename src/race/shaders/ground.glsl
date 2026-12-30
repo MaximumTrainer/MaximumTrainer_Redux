@@ -81,6 +81,8 @@ vec3 scree(vec3 colour, vec2 map, float pixelM)
 // where the trees and riders would be left out of them.
 float cloudShade(vec2 map, float distanceM)
 {
+    if (distanceM <= 150.0)
+        return 0.0;
     vec2 drift = vec2(frame.wind.y, -frame.wind.z) * frame.wind.x * 8.0;
     float clouds = valueNoise((map - drift) / 850.0 + 3.7) * 0.65 + valueNoise((map - drift) / 310.0 + 19.0) * 0.35;
     return smoothstep(0.6, 0.68, clouds) * smoothstep(150.0, 400.0, distanceM) * 0.75;
@@ -90,7 +92,7 @@ float cloudShade(vec2 map, float distanceM)
 // Painted, not photographed: the cover colour in two or three flat tones
 // with crisp, wandering edges (sunlit and shaded patches), and short light
 // strokes of grass close by.
-vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
+vec3 landDetail(vec3 colour, vec2 map, float pixelM)
 {
     vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
     float big = 0.65 * valueNoise((map + warp * 14.0) / 34.0) + 0.35 * valueNoise((map + warp * 6.0) / 11.0 + 5.3);
@@ -144,11 +146,20 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
     }
     if (stone > 0.0)
         painted = mix(painted, scree(painted, map, pixelM), stone);
+    return painted;
+}
+
+vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
+{
     // Water, Wind Waker style: a flat saturated blue with crisp white foam
     // drifting on it, a foam line breaking where it meets the shore (the
     // cover blends from land to water there), sparkles near by, and the
     // sky's horizon in it the further off it is.
     float wet = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
+    // Well out on the water none of the land shows.
+    vec3 painted = colour;
+    if (wet < 0.7)
+        painted = landDetail(colour, map, pixelM);
     if (wet > 0.0) {
         float water = paintedStep(0.35, wet);
         float seconds = frame.wind.x;

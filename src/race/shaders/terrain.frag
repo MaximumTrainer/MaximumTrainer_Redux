@@ -149,7 +149,10 @@ void main()
             colour = mix(colour, rockFace(normal, vMap, vUp, pixelM) * groundLight(normal), rock);
     }
     vec3 ground = toonColour(colour);
-    colour = sunShaded(ground, mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny));
+    float lit = 1.0;
+    if (sunny > 0.0)
+        lit = mix(1.0, sunLit(vSunMap) * (1.0 - cloudShade(vMap, vDistance)), sunny);
+    colour = sunShaded(ground, lit);
     if (frame.grade.y > 0.01)
         colour += ground * lampPools(vec3(vMap.x - frame.originEye.x, vUp, -(vMap.y - frame.originEye.y)), normal);
 #ifndef IN_MIRROR
