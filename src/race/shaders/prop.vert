@@ -33,12 +33,12 @@ void main()
     // stand, a saxophone player, chess, a walker with three dogs, a painter, a Morris column, a fountain),
     // 63 to 67 a rowing basin (racked shells, a stand, a coach on land and in a launch, geese,
     // two more stands), 70 to 74 more of the park (a bench, a reader on it, walkers: two together, with
-    // a dog, with two). Its fraction, if any, the way it faces.
+    // a dog, with two), 75 to 77 more of 11's vines. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
     bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;

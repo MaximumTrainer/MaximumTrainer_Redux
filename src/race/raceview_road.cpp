@@ -4598,11 +4598,16 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (land->coverAt(vineMap) != Cover::Vineyard || land->nearBuilding(vineMap, 4.0)
                     || !clearOfRoad(onFirstLap(distance, vineMap), kRoadHalfWidthM + 3.5))
                     continue;
+                // Plants of every sort along a row, either way round; far from the road a plainer sort.
+                const qint64 key = slot * 64 + static_cast<qint64>(row) * 2 + (side > 0 ? 1 : 0);
+                const double sort = scatter(key, 176);
+                const int plants = row > 3 ? 77 : sort < 0.45 ? 11 : sort < 0.7 ? 75 : 76;
+                const bool turned = scatter(key, 177) < 0.5;
                 const double startM = land->heightAt(mapPoint(distance - kVineSegmentM / 2.0, side * outM));
                 const double endM = land->heightAt(mapPoint(distance + kVineSegmentM / 2.0, side * outM));
                 m_gpuProps.append({static_cast<float>(vineMap.x()), static_cast<float>(vineMap.y()),
-                                   static_cast<float>(std::min((startM + endM) / 2.0, land->heightAt(vineMap))), facing(11, yaw),
-                                   static_cast<float>((endM - startM) / kVineSegmentM)});
+                                   static_cast<float>(std::min((startM + endM) / 2.0, land->heightAt(vineMap))), facing(plants, turned ? yaw + M_PI : yaw),
+                                   static_cast<float>((turned ? startM - endM : endM - startM) / kVineSegmentM)});
             }
         }
     }
@@ -4623,7 +4628,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         return false;
     };
     for (const GpuProp &prop : std::as_const(m_gpuProps))
-        if (static_cast<int>(prop.kind) == 11)
+        if (const int kind = static_cast<int>(prop.kind); kind == 11 || kind > 74)
             planted.insert(plantedSquare({prop.eastM, prop.northM}));
     if (country == HouseStyle::Provence) {
         auto field = [&](const QPointF &at) {
@@ -6469,7 +6474,14 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
     constexpr double kWordSpacingM = 35.0;
     // Only on a climb's upper part: from this share of the way up.
     constexpr double kFromShareUp = 0.45;
-    static const std::array<const char *, 5> kCheers{"ALLEZ", "VAS-Y", "GO", "FORZA", "ALLEZ ALLEZ"};
+    // In the country's own words; the first two also go before your name.
+    using Cheers = std::array<const char *, 4>;
+    static const Cheers kFrench{"ALLEZ", "VAS-Y", "ALLEZ ALLEZ", "GO"};
+    static const Cheers kItalian{"FORZA", "DAI", "VAI VAI", "DAI DAI"};
+    static const Cheers kFlemish{"KOM AAN", "HUP", "HUP HUP", "ALLEZ"};
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    const HouseStyle country = houseStyleNamed(land ? land->houseStyle() : QString());
+    const Cheers &cheers = country == HouseStyle::Riviera ? kItalian : country == HouseStyle::Flemish ? kFlemish : kFrench;
     const RaceCourse &course = m_race->course();
     constexpr double kWordLengthM = 2.6;
     constexpr double kJitterM = 20.0;
@@ -6492,11 +6504,11 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
             || scatter(slot, 41) >= 0.2 + 0.5 * (shareUp - kFromShareUp) / (1.0 - kFromShareUp))
             continue;
         QString text;
-        const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(kCheers.size())) % kCheers.size();
+        const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(cheers.size())) % cheers.size();
         if (scatter(slot, 44) < 0.55 && !m_riderName.isEmpty())
-            text = QStringLiteral("%1 %2").arg(QLatin1String(scatter(slot, 45) < 0.6 ? "ALLEZ" : "FORZA"), m_riderName);
+            text = QStringLiteral("%1 %2").arg(QLatin1String(cheers.at(scatter(slot, 45) < 0.6 ? 0 : 1)), m_riderName);
         else
-            text = QLatin1String(kCheers.at(pickCheer));
+            text = QLatin1String(cheers.at(pickCheer));
         const QColor paint = scatter(slot, 46) < 0.75 ? QColor(0xf4, 0xf4, 0xee) : QColor(0xf5, 0xd0, 0x2e);
         const double widthM = std::clamp(0.55 * static_cast<double>(text.size()), 1.6, 4.2);
         const double lateral = (scatter(slot, 47) - 0.5) * 2.0 * std::max(0.0, kRoadHalfWidthM - 0.4 - widthM / 2.0);
