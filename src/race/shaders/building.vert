@@ -26,7 +26,8 @@ void main()
     // The far side of a house: folded away. (Not what is a single sheet: awnings, balconies, stairs.)
     if (wall.w >= 0.0 && wall.z > 0.0 && frame.shadow.z < 0.5 && dot(facing, world - frame.eyeWorld.xyz) > 0.2)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vColour = vec4(colour.rgb * toonLight(facing), normal.a * 12.0 - 3.0);
+    vec3 paint = frame.birds.w > 0.5 && facing.y > 0.3 ? vec3(0.93, 0.95, 0.99) : colour.rgb;   // snow on the roofs
+    vColour = vec4(paint * toonLight(facing), normal.a * 12.0 - 3.0);
     vDistance = length(fromEye);
     vWall = wall;
     vLook = look;

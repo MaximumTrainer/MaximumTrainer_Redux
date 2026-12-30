@@ -1191,12 +1191,42 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         }
         tube({0, 0.74f, -0.44f}, {0, 0.84f, -0.52f}, 0.03f, 0.03f, 0.015f, 0.015f, tag(kCoat, 2, 2), 8);
         m_animalFirstVertex.at(3) = static_cast<quint32>(mesh.size());
+        // Elk: long legs, a dark shaggy neck, a pale rump, antlers swept back and up.
+        const quint32 neck = rgb(0x4e, 0x36, 0x26), shank = rgb(0x5a, 0x40, 0x2e), rump = rgb(0xe0, 0xc8, 0x9c), antler = rgb(0xc8, 0xb4, 0x90);
+        tube({0, 1.24f, -0.44f}, {0, 1.22f, 0.4f}, 0.27f, 0.31f, 0.27f, 0.33f, tag(kCoat, 3, 0), 12);
+        ball({0, 1.26f, -0.44f}, {0.275f, 0.32f, 0.34f}, tag(kCoat, 3, 0));
+        ball({0, 1.23f, 0.42f}, {0.27f, 0.35f, 0.32f}, tag(kCoat, 3, 0));
+        ball({0, 1.29f, -0.6f}, {0.2f, 0.24f, 0.22f}, tag(rump, 3, 0));
+        for (const float x : {-0.16f, 0.16f})
+            for (const float z : {-0.52f, 0.46f}) {
+                tube({x, 0.72f, z}, {x, 1.15f, z}, 0.065f, 0.075f, 0.11f, 0.14f, tag(kCoat, 3, 0), 7);
+                tube({x, 0.06f, z}, {x, 0.74f, z}, 0.04f, 0.045f, 0.062f, 0.07f, tag(shank, 3, 0), 7);
+                tube({x, 0.0f, z}, {x, 0.08f, z}, 0.055f, 0.06f, 0.045f, 0.05f, tag(hoof, 3, 0), 7);
+            }
+        tube({0, 1.3f, 0.5f}, {0, 1.72f, 0.86f}, 0.19f, 0.25f, 0.12f, 0.15f, tag(neck, 3, 1), 9);
+        ball({0, 1.76f, 0.9f}, {0.12f, 0.13f, 0.15f}, tag(neck, 3, 1));
+        tube({0, 1.77f, 0.92f}, {0, 1.64f, 1.26f}, 0.105f, 0.115f, 0.065f, 0.07f, tag(rgb(0x6e, 0x50, 0x38), 3, 1), 8);
+        ball({0, 1.635f, 1.27f}, {0.06f, 0.058f, 0.05f}, tag(dark, 3, 1));
+        for (const float x : {-1.0f, 1.0f}) {
+            tube({x * 0.09f, 1.83f, 0.86f}, {x * 0.24f, 1.88f, 0.8f}, 0.045f, 0.03f, 0.02f, 0.012f, tag(neck, 3, 1), 6);
+            ball({x * 0.095f, 1.78f, 1.02f}, {0.02f, 0.024f, 0.024f}, tag(dark, 3, 1));
+            // Each antler one curving beam, its tines pointing forward and up.
+            const std::array<QVector3D, 5> beam{{{x * 0.05f, 1.86f, 0.9f}, {x * 0.2f, 2.1f, 0.76f}, {x * 0.34f, 2.38f, 0.58f}, {x * 0.38f, 2.64f, 0.44f}, {x * 0.32f, 2.86f, 0.4f}}};
+            for (std::size_t part = 0; part + 1 < beam.size(); ++part) {
+                const float thick = 0.032f - 0.006f * static_cast<float>(part);
+                tube(beam.at(part), beam.at(part + 1), thick, thick, thick - 0.006f, thick - 0.006f, tag(antler, 3, 1), 6);
+                tube(beam.at(part), beam.at(part) + QVector3D(x * 0.05f, 0.16f, 0.26f - 0.03f * static_cast<float>(part)), thick * 0.8f, thick * 0.8f, 0.006f, 0.006f,
+                     tag(antler, 3, 1), 5);
+            }
+        }
+        tube({0, 1.42f, -0.76f}, {0, 1.28f, -0.84f}, 0.035f, 0.03f, 0.02f, 0.015f, tag(rump, 3, 2), 6);
+        m_animalFirstVertex.at(4) = static_cast<quint32>(mesh.size());
         m_animalShape.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                              static_cast<quint32>(mesh.size() * sizeof(GpuShapes::Vertex))));
         m_animalShape->create();
         uploads->uploadStaticBuffer(m_animalShape.get(), mesh.constData());
         QVector<RaceView::GpuAnimal> bySpecies;
-        for (std::size_t species = 0; species < 3; ++species) {
+        for (std::size_t species = 0; species < 4; ++species) {
             QVector<RaceView::GpuAnimal> herd;
             for (const RaceView::GpuAnimal &animal : animals)
                 if (static_cast<std::size_t>(animal.kind) == species)
@@ -1843,7 +1873,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {1, 5, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuTree, riseEast)}});
     m_treePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("tree.vert"))},
-                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treesnow.frag"))}});
     m_treePipeline->setVertexInputLayout(treeLayout);
     m_treePipeline->setShaderResourceBindings(ownBindings());
     m_treePipeline->setRenderPassDescriptor(scenePass());
@@ -2556,6 +2586,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     } else {
         uniforms.birdGround.fill(static_cast<float>(frame.originElevationM));
     }
+    if (const RaceScenery::Surroundings *land = m_view->race()->course().surroundings())
+        uniforms.birds[3] = land->underSnow() ? 1.0f : 0.0f;
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(),
                      static_cast<float>(frame.windStrength)};
@@ -3154,7 +3186,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (m_animalInstances) {
         commands->setGraphicsPipeline(m_animalPipeline.get());
         commands->setShaderResources();
-        for (std::size_t species = 0; species < 3; ++species) {
+        for (std::size_t species = 0; species < 4; ++species) {
             const quint32 first = m_animalFirstVertex.at(species);
             drawNear(m_animalCells.at(species), m_animalShape.get(), m_animalFirstVertex.at(species + 1) - first, m_animalInstances.get(), 270.0,
                      first, sizeof(RaceView::GpuAnimal));

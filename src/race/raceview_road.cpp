@@ -454,7 +454,10 @@ RaceWeather::State weatherAt(const RaceCourse &course, const QString &choice, do
         return climb.lengthM >= kMountainClimbM && climb.grade >= kMountainGrade;
     });
     const RaceWeather::Kind kind = RaceWeather::kindOn(course.id(), choice);
-    return RaceWeather::stateAt(kind, RaceWeather::showerOn(course.id(), choice, course.totalDistanceM(), mountains), distanceM);
+    RaceWeather::State state = RaceWeather::stateAt(kind, RaceWeather::showerOn(course.id(), choice, course.totalDistanceM(), mountains), distanceM);
+    if (course.surroundings() && course.surroundings()->underSnow())
+        state.wet = 0.0;   // it falls as snow
+    return state;
 }
 
 QString weatherNote(const RaceCourse &course, const QString &choice)
@@ -495,7 +498,7 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar, Lodgepole, BareAspen, Spruce, DeadTrunk };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -540,6 +543,20 @@ struct TreeKind {
     double extraHeightM = 5.0;
     double coniferShare = 0.0;
 };
+// Round a frozen lake the shore lies open, with a stand of firs here and there, so you look out over the ice.
+bool onOpenShore(const RaceScenery::Surroundings &land, const QPointF &at)
+{
+    constexpr double kStandM = 55.0;
+    constexpr double kStandShare = 0.15;
+    if (!land.underSnow()
+        || scatter(static_cast<qint64>(std::floor(at.x() / kStandM)) * 7919 + static_cast<qint64>(std::floor(at.y() / kStandM)), 146) < kStandShare)
+        return false;
+    for (const double reachM : {30.0, 60.0, 90.0, 120.0})
+        for (int way = 0; way < 8; ++way)
+            if (land.coverAt(at + QPointF(std::cos(way * M_PI_4), std::sin(way * M_PI_4)) * reachM) == Cover::Water)
+                return true;
+    return false;
+}
 TreeKind treesFor(Cover cover, double elevationM)
 {
     const double mountain = std::clamp((elevationM - 700.0) / 600.0, 0.0, 1.0);
@@ -571,6 +588,7 @@ double lowBranchesM(TreePicture picture, double heightM)
     case TreePicture::ConiferA: return 0.34 * heightM;
     case TreePicture::ConiferB: return 0.29 * heightM;
     case TreePicture::Larch: return 0.25 * heightM;
+    case TreePicture::Spruce: return 0.17 * heightM;
     default: return 0.0;
     }
 }
@@ -583,6 +601,9 @@ double treeHeightShare(TreePicture picture)
     case TreePicture::StonePine: return 1.15;
     case TreePicture::Willow: return 0.55;
     case TreePicture::Poplar: return 1.6;
+    case TreePicture::Lodgepole: return 1.2;
+    case TreePicture::Spruce: return 1.15;
+    case TreePicture::DeadTrunk: return 0.9;
     default: return 1.0;
     }
 }
@@ -2590,7 +2611,7 @@ private:
 };
 
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
-                    double timeSec, FanDetail detail, FanPart part)
+                    double timeSec, FanDetail detail, FanPart part, bool winter)
 {
     static const std::array<QColor, 10> kShirts{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x4a, 0x86, 0xe0),
                                                 QColor(0xf4, 0xf0, 0xe4), QColor(0x3e, 0x9a, 0x5c), QColor(0xe8, 0x7a, 0x2a),
@@ -2617,7 +2638,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const FanShape shape = fanShape(seed);
     const FanBuild build = shape.build;
     const bool child = build == FanBuild::Child;
-    const bool dress = !child && build != FanBuild::Thin && scatter(seed, 18) < 0.3;
+    const bool dress = !winter && !child && build != FanBuild::Thin && scatter(seed, 18) < 0.3;
     const auto tall = static_cast<float>(shape.tall);
     const QVector3D up(0, 1, 0);
     const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
@@ -2662,7 +2683,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         } else {
             for (const int leg : {-1, 1}) {
                 const double across = leg * shape.hipR * 0.5;
-                const bool shorts = child && scatter(seed, 19) < 0.6;
+                const bool shorts = !winter && child && scatter(seed, 19) < 0.6;
                 if (shorts) {
                     mesh.tube(at(0, across, 0.04), at(0, across, shape.hipUp * 0.55), shape.legR * 0.85, shape.legR * 0.9, skin, sides);
                     mesh.tube(at(0, across, shape.hipUp * 0.5), at(0, across, shape.hipUp + 0.02), shape.legR * 1.25, shape.legR * 1.3, trousers, sides);
@@ -2726,6 +2747,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
                       QColor(0x3a, 0x2a, 0x1e), sides + 2);
+        if (winter && !far)   // a woolly scarf round the neck
+            mesh.tube(at(0, 0, shape.shoulderUp - 0.03), at(0, 0, shape.shoulderUp + 0.06), shape.headR * 0.85, shape.headR * 0.7,
+                      kShirts.at((pick(1, kShirts.size()) + 4) % kShirts.size()), sides + 2);
     }
     if (body) {
         // The head: big, a touch egg-shaped. The hair or hat is a shell of
@@ -2741,8 +2765,8 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         // Hair, cap, beanie or headscarf at every distance, so a head never changes as it comes closer.
         const double hat = scatter(seed, 5);
         const bool scarf = dress && hat < 0.35;
-        const bool cap = !scarf && hat < 0.28;
-        const bool beanie = !scarf && !cap && hat < 0.42;
+        const bool cap = !winter && !scarf && hat < 0.28;
+        const bool beanie = !scarf && !cap && hat < (winter ? 0.8 : 0.42);
         const bool bald = !scarf && !cap && !beanie && !child && scatter(seed, 15) > 0.88;
         const auto headR = static_cast<float>(shape.headR);
         const QColor crown = cap || beanie || scarf ? kShirts.at(pick(6, kShirts.size())) : hair;
@@ -3067,7 +3091,7 @@ CourseSound::Scene RaceView::soundScene() const
     }
     scene.cobbles = !scene.onWater && course.surfaceAt(distance) == RaceCourse::Surface::Cobbles ? 1.0 : 0.0;
     const RaceWeather::State weather = weatherAt(course, m_weatherChoice, distance);
-    scene.rain = weather.rain;
+    scene.rain = course.surroundings() && course.surroundings()->underSnow() ? 0.0 : weather.rain;   // snow falls without a sound
     scene.wet = weather.wet;
     scene.night = nightAt(dayLightAt(hourOfDay(m_hour)).sunElevationDeg);
     scene.nature = 0.6;
@@ -3111,7 +3135,9 @@ void RaceView::hearAnimals(CourseSound::Scene &scene, double distance) const
     const RaceScenery::Surroundings *land = m_race->course().surroundings();
     const bool alpine = land && houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine;
     for (const GpuAnimal &animal : std::as_const(m_gpuAnimals)) {
-        const int species = static_cast<int>(animal.kind);   // cow, sheep, goat, as set out
+        const int species = static_cast<int>(animal.kind);   // cow, sheep, goat, as set out; the elk keep quiet
+        if (species > 2)
+            continue;
         hear(species == 0 ? Animal::Cow : species == 1 ? Animal::Sheep : Animal::Goat, animal.eastM, animal.northM);
         if (species > 0 || alpine)
             hear(species == 0 ? Animal::CowBell : Animal::SheepBell, animal.eastM, animal.northM);
@@ -4198,6 +4224,27 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
+    auto openShore = [land](const QPointF &at) { return onOpenShore(*land, at); };
+    // The woods of a winter course: firs, with groves of bare aspens, stands of
+    // tall pines and of narrow spruces among them, and a dead trunk now and then.
+    auto inSeason = [land](TreePicture picture, const QPointF &at, qint64 key) {
+        if (!land->underSnow())
+            return picture;
+        const double roll = scatter(key, 156);
+        const double aspens = patchField(at, 75.0, 157);
+        const double stand = patchField(at, 130.0, 158);
+        if (roll > 0.975)
+            return TreePicture::DeadTrunk;
+        if (roll < (aspens > 0.66 ? 0.75 : 0.05))
+            return TreePicture::BareAspen;
+        if (roll < (stand > 0.56 ? 0.85 : 0.2))
+            return TreePicture::Lodgepole;
+        if (roll < (stand < 0.36 ? 0.8 : 0.35))
+            return TreePicture::Spruce;
+        return scatter(key, 159) > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB;
+    };
+    // Young trees among the grown ones there.
+    auto grownShare = [land](qint64 key) { return land->underSnow() && scatter(key, 160) < 0.2 ? 0.3 + 0.3 * scatter(key, 168) : 1.0; };
     const double fromDistance = course.isLoop() ? 0.0 : firstDistance;
     const double toDistance = course.isLoop() ? lapLength : lastDistance;
     const auto firstSlot = static_cast<qint64>(std::floor(fromDistance / kTreeSlotM));
@@ -4223,7 +4270,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (std::abs(lateral) > kRealVergeWidthM && treesFor(land->coverAt(treeMap), 0.0).copies == 0)
                     continue;
                 constexpr double kCrownClearM = 3.5;
-                if (land->nearBuilding(treeMap, kCrownClearM))
+                if (land->nearBuilding(treeMap, kCrownClearM) || openShore(treeMap))
                     continue;
                 // None on a face too steep to hold soil, or on the lip of one (its trunk would stand out of the hill).
                 constexpr double kSteepestTree = 0.6;
@@ -4240,9 +4287,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (land->nearMappedTree(treeMap, surveyed ? 25.0 : 6.0))
                     continue;
                 const bool conifer = scatter(key, 6) < kind.coniferShare;
-                const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
-                                                      land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
-                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
+                const TreePicture picture = inSeason(localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
+                                                               land->heightAt(treeMap), scatter(key, 7), scatter(key, 5)), treeMap, key);
+                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture) * grownShare(key);
                 if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
                     || nearSign(treeMap) || crowded(treeMap, crownM(picture, heightM)))
                     continue;
@@ -4417,7 +4464,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                             continue;
                         if (roadM < 80.0 && !clearOfRoad(treeMap, kTreeClearanceM + 1.0))
                             continue;
-                        if (land->nearBuilding(treeMap, 3.5) || nearSign(treeMap) || inClearing(treeMap) || land->nearMappedTree(treeMap, 5.0))
+                        if (land->nearBuilding(treeMap, 3.5) || openShore(treeMap) || nearSign(treeMap) || inClearing(treeMap) || land->nearMappedTree(treeMap, 5.0))
                             continue;
                         constexpr double kSteepestWoods = 0.9;
                         constexpr double kProbeM = 3.0;
@@ -4428,8 +4475,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         const double elevationM = land->heightAt(treeMap);
                         const TreeKind kind = treesFor(cover, elevationM);
                         const bool conifer = scatter(key, 124) < kind.coniferShare;
-                        const TreePicture picture = localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126));
-                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown;
+                        const TreePicture picture = inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)), treeMap, key);
+                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown * grownShare(key);
                         if (roadM < 80.0) {
                             if (crowded(treeMap, crownM(picture, heightM)))
                                 continue;
@@ -5325,6 +5372,104 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    facing(launch ? 66 : 67, alongRoad(distance) + (launch ? 0.0 : (scatter(slot, 195) - 0.5) * 2.0))});
         }
     }
+    if (land->underSnow()) {
+        // Round the frozen lake: people skating, a fishing hut out on the
+        // ice; others warming up at a fire and log cabins by the road.
+        constexpr double kSlotM = 30.0;
+        constexpr double kLookM = 150.0;
+        auto allCover = [&](const QPointF &at, double reachM, bool water) {
+            return (land->coverAt(at) == Cover::Water) == water
+                && std::all_of(std::cbegin(kAround), std::cend(kAround), [&](const QPointF &step) { return (land->coverAt(at + step * reachM) == Cover::Water) == water; });
+        };
+        auto levelAround = [&](const QPointF &at, double reachM, double withinM) {
+            const double middleM = land->heightAt(at);
+            return std::all_of(std::cbegin(kAround), std::cend(kAround), [&](const QPointF &step) { return std::abs(land->heightAt(at + step * reachM) - middleM) < withinM; });
+        };
+        auto put = [&](const QPointF &at, int kind, double yaw) {
+            m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(land->heightAt(at)), facing(kind, yaw)});
+        };
+        // In sight as you ride up to it: not behind a rise, down a bank or behind trees.
+        auto inSight = [&](double distance, double lateral) {
+            constexpr double kEyeUpM = 2.2;
+            constexpr double kTopUpM = 1.0;
+            constexpr int kLooks = 16;
+            const QPointF at = mapPoint(distance, lateral);
+            for (const double back : {1.0, 1.6}) {   // well inside the camera's view, and earlier
+                const double eyeAtM = std::max(0.0, distance - back * std::abs(lateral) - 10.0);
+                const QPointF eye = mapPoint(eyeAtM, 0.0);
+                const double eyeM = course.elevationAt(eyeAtM) + kEyeUpM;
+                const double topM = land->heightAt(at) + kTopUpM;
+                for (int look = 1; look < kLooks; ++look) {
+                    const double share = static_cast<double>(look) / kLooks;
+                    const QPointF under = eye + (at - eye) * share;
+                    if (land->heightAt(under) > eyeM + (topM - eyeM) * share || crowded(under, 0.5))
+                        return false;
+                }
+            }
+            return true;
+        };
+        double nextSkatersM = 0.0;
+        double nextHutM = 0.0;
+        // Three fires a lap, one in each third of it.
+        constexpr int kFires = 3;
+        int fires = 0;
+        double nextFireM = 500.0;
+        double nextCabinM = 400.0;
+        const auto lastSlotHere = static_cast<qint64>(std::min(toDistance, lapLength) / kSlotM);
+        for (qint64 slot = 0; slot <= lastSlotHere; ++slot)
+            for (const int side : {-1, 1}) {
+                const double distance = (static_cast<double>(slot) + 0.5) * kSlotM;
+                const double yaw = alongRoad(distance) + (side > 0 ? 0.0 : M_PI);
+                double shoreM = 0.0;
+                for (int look = 0; look < static_cast<int>(kLookM / 4.0) && shoreM <= 0.0; ++look) {
+                    const double outM = kRoadHalfWidthM + 6.0 + 4.0 * look;
+                    if (land->coverAt(mapPoint(distance, side * outM)) == Cover::Water)
+                        shoreM = outM;
+                }
+                if (shoreM > 0.0) {
+                    // Out on the ice, and back on the shore, where it can be seen from the road.
+                    auto firstSpot = [&](std::initializer_list<double> outs, double reachM, bool onIce) {
+                        for (const double outM : outs) {
+                            const double lateral = side * (shoreM + outM);
+                            const QPointF at = mapPoint(distance, lateral);
+                            if (allCover(at, reachM, onIce) && inSight(distance, lateral)
+                                && (onIce || (clearOfRoad(at, kRoadHalfWidthM + 5.0) && levelAround(at, 2.0, 0.6) && !crowded(at, 2.5))))
+                                return std::optional(at);
+                        }
+                        return std::optional<QPointF>();
+                    };
+                    if (const auto rink = distance >= nextSkatersM ? firstSpot({12.0, 20.0, 30.0, 42.0}, 8.0, true) : std::nullopt) {
+                        put(*rink, 79, yaw);
+                        nextSkatersM = distance + 800.0 + 700.0 * scatter(slot, 149);
+                    } else if (const auto hut = distance >= nextHutM ? firstSpot({14.0, 24.0, 36.0}, 5.0, true) : std::nullopt) {
+                        put(*hut, 81, yaw + (scatter(slot, 150) - 0.5) * 1.6);
+                        nextHutM = distance + 600.0 + 700.0 * scatter(slot, 151);
+                    }
+                }
+                // A fire in a clearing by the road, close enough to see who is round it.
+                for (const double outM : {9.0, 11.0, 14.0}) {
+                    const double lateral = side * (kRoadHalfWidthM + outM);
+                    const QPointF fire = mapPoint(distance, lateral);
+                    if (fires == kFires || distance < nextFireM || !allCover(fire, 3.0, false) || !clearOfRoad(fire, kRoadHalfWidthM + 6.0) || !levelAround(fire, 2.0, 0.6)
+                        || land->nearBuilding(fire, 12.0) || crowded(fire, 3.0) || !inSight(distance, lateral))
+                        continue;
+                    put(fire, 78, yaw);
+                    standing(fire, 3.0);
+                    ++fires;
+                    nextFireM = lapLength * (fires + 0.5 * scatter(slot, 153)) / kFires;
+                }
+                constexpr double kCabinReachM = 5.0;
+                for (const double outM : {15.0, 19.0, 24.0}) {
+                    const QPointF cabin = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    if (distance < nextCabinM || !allCover(cabin, kCabinReachM, false) || !clearOfRoad(cabin, kRoadHalfWidthM + 9.0)
+                        || !levelAround(cabin, 4.0, 0.9) || land->nearBuilding(cabin, 12.0) || crowded(cabin, kCabinReachM))
+                        continue;
+                    put(cabin, 80, yaw);
+                    standing(cabin, kCabinReachM);
+                    nextCabinM = distance + 900.0 + 900.0 * scatter(slot, 152);
+                }
+            }
+    }
     // Oleanders and agaves along the Riviera's open road, in runs.
     if (riviera) {
         constexpr double kBushSlotM = 7.0;
@@ -5542,6 +5687,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 species = 2;
             if (species == 0 && mediterranean)
                 species = scatter(herdKey, 98) < 0.6 ? 1 : 2;
+            if (land->underSnow())   // elk, down by the frozen lake
+                species = herdCover == Cover::Conifer && onOpenShore(*land, middle) ? 3 : -1;
             if (species < 0)
                 continue;
             static const std::array<QColor, 4> kCowCoats{QColor(0xf2, 0xee, 0xe6), QColor(0x8a, 0x56, 0x34), QColor(0xe6, 0xd2, 0xae),
@@ -5554,11 +5701,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double outM = 2.0 + 9.0 * std::sqrt(scatter(animalKey, 94));
                 const QPointF spot = middle + QPointF(std::cos(angle), std::sin(angle)) * outM;
                 const Cover here = land->coverAt(spot);
-                if (here == Cover::Water || here == Cover::Town || here == Cover::Forest || here == Cover::Conifer || here == Cover::Snow
+                if (here == Cover::Water || here == Cover::Town || here == Cover::Forest || (here == Cover::Conifer && (species != 3 || !onOpenShore(*land, spot))) || here == Cover::Snow
                     || land->nearBuilding(spot, 4.0) || !clearOfRoad(onFirstLap(along, spot), kRoadHalfWidthM + 6.0))
                     continue;
                 QColor coat = species == 0 ? kCowCoats.at(static_cast<std::size_t>(scatter(animalKey, 95) * 3.999))
                     : species == 1         ? QColor(0xee, 0xe6, 0xd4)
+                    : species == 3         ? QColor(0xa0, 0x7a, 0x52)
                                            : kGoatCoats.at(static_cast<std::size_t>(scatter(animalKey, 95) * 2.999));
                 if (species == 0 && coat.red() > 0xf0 && scatter(animalKey, 96) < 0.7)
                     coat.setAlpha(120);   // black and white
@@ -5586,6 +5734,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double lateral = side * (kRoadHalfWidthM + 0.5 + out);
                 const QPointF tuftMap = mapPoint(distance, lateral);
                 const Cover cover = land->coverAt(tuftMap);
+                if (land->underSnow())
+                    continue;
                 double tallM = 0.0;
                 double thin = 1.0;
                 switch (cover) {
@@ -6153,6 +6303,37 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             strip(at(bankNearM, toNearM, step), at(bankNearM, toNearM, step + 1), at(bankFarM, toFarM, step),
                   at(bankFarM, toFarM, step + 1), false);
     };
+    // What the plough left along the road: a low edge of snow, steeper on
+    // the road's side, running out where the verge is too narrow for it.
+    const bool ploughed = land && land->underSnow();
+    auto snowBank = [&](const Station &near, const Station &far, int side, double reachNearM, double reachFarM) {
+        // Out from the road's edge, and the share of its height there.
+        constexpr std::array<std::pair<double, double>, 5> kProfile{{{0.12, 0.0}, {0.42, 0.72}, {0.78, 1.0}, {1.25, 0.62}, {2.1, 0.0}}};
+        // Bluer up its cut face, white on top.
+        static const std::array<quint32, 4> kFaces{packColour(QColor(0xc2, 0xd2, 0xee, 128)), packColour(QColor(0xe2, 0xea, 0xf9, 128)),
+                                                   packColour(QColor(0xf3, 0xf6, 0xfd, 128)), packColour(QColor(0xe6, 0xed, 0xfa, 128))};
+        auto point = [&](const Station &station, double reachM, std::size_t at) {
+            const double lapM = course.lapDistanceM();
+            const double alongM = course.isLoop() ? std::fmod(station.distance + lapM, lapM) : station.distance;
+            const QPointF lumps(alongM, side * 400.0 + 9.0 * static_cast<double>(at));
+            // About level with the road, piled up only here and there.
+            const double piled = std::clamp((patchField(QPointF(alongM, side * 400.0), 70.0, 148) - 0.72) / 0.15, 0.0, 1.0);
+            const double highM = (0.05 + 0.07 * patchField(lumps, 3.4, 147) + piled * (0.15 + 0.4 * patchField(lumps, 3.4, 147)))
+                * std::clamp((reachM - kRoadHalfWidthM - 1.0) / 1.5, 0.0, 1.0);
+            const auto [outM, share] = kProfile.at(at);
+            const double lateralM = side * (kRoadHalfWidthM + outM);
+            const QPointF map = station.ground + station.right * std::clamp(lateralM, -station.reachLeftM, station.reachRightM);
+            const double groundUpM = (land->heightAt(map) - pose.originElevation) * kElevationScale - station.height;
+            // From the road's height out to the ground's, as the verge under it.
+            const double baseM = std::max(groundUpM, groundUpM * outM / kProfile.back().first);
+            return toWorld(station, lateralM, share > 0.0 ? baseM + highM * share : std::min(baseM, groundUpM) - 0.05);
+        };
+        for (std::size_t at = 0; at + 1 < kProfile.size(); ++at) {
+            const QVector3D corners[4] = {point(near, reachNearM, at), point(near, reachNearM, at + 1), point(far, reachFarM, at + 1), point(far, reachFarM, at)};
+            for (const int corner : {0, 1, 2, 0, 2, 3})
+                frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), kFaces.at(at)});
+        }
+    };
     // How far each verge reaches at each station, shared by the slices either
     // side of it so their edges meet. On a bend's inside it stops short of
     // the bend's middle; where the bend is tighter than that, there is none
@@ -6309,6 +6490,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             constexpr double kBarrierShoulderM = 1.2;
             const double shoulderM = !merged && (barrierBeside(near.distance) || barrierBeside(far.distance)) ? kBarrierShoulderM : 0.0;
             vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeNearM, side * vergeFarM, verge, shoulderM);
+            if (ploughed && !merged && shoulderM <= 0.0)
+                snowBank(near, far, side, std::abs(vergeNearM), std::abs(vergeFarM));
             if (!merged)
                 quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - kEdgeLineM), 0.05,
                      fade(RaceColours::gradeBlended(edgeGrade(near.distance)), kHaze, haze * 0.6));
@@ -6939,6 +7122,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // Each spot along the road always has the same fan (or none).
     {
         auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
+        const bool winter = land && land->underSnow();
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
@@ -6970,7 +7154,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (m_fanSpots.size() > 20000)
                             m_fanSpots.clear();
                         FanSpot spot;
-                        const double outM = kRoadHalfWidthM + 0.7 + row * 0.9 + 0.3 * scatter(seed, 21);
+                        // Behind the ploughed bank where there is one.
+                        const double outM = kRoadHalfWidthM + (winter ? 2.4 : 0.7) + row * 0.9 + 0.3 * scatter(seed, 21);
                         spot.along = distance + (scatter(seed, 22) - 0.5) * 0.6;
                         const QPointF onMap = mapPoint(spot.along, side * outM);
                         // Not inside a guard rail or wall, nor on the drop behind it.
@@ -7095,7 +7280,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             bodyMesh.keepInkFaces(&built.ink);
                             // The smile is all of the body that cheering changes.
                             buildSpectator(bodyMesh, feet, facing, seed, cheer > 0.0 ? 1.0 : 0.0, 0.0, detail,
-                                           still ? FanPart::All : FanPart::Body);
+                                           still ? FanPart::All : FanPart::Body, winter);
                             movedToFixedSpot(built.vertices);
                             for (FanInkFace &face : built.ink) {
                                 for (QVector3D *corner : {&face.a, &face.b, &face.c, &face.inside})
@@ -7113,7 +7298,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         }
                         fans.inkFaces(inked);
                         if (!still)
-                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms);
+                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms, winter);
                     } else {
                         fans.ink(eye, 0.0f);
                         const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
@@ -7123,13 +7308,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                 m_fanBodies.clear();
                             QVector<GpuVertex> built;
                             RiderMesh bodyMesh(built, 1.0);
-                            buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body);
+                            buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body, winter);
                             movedToFixedSpot(built);
                             cached = m_fanBodies.insert(key, built);
                         }
                         copyMoved(*cached);
                         if (!still)
-                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms);
+                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms, winter);
                     }
                 }
             }

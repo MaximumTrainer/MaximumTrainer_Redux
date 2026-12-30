@@ -536,6 +536,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("mont-royal") << "mont-royal" << true << 13.0 << 14.2;
     QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
     QTest::newRow("flanders") << "flanders" << true << 10.5 << 11.5;
+    QTest::newRow("lake-minnewanka") << "lake-minnewanka" << true << 12.5 << 13.6;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -1967,7 +1968,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround()
 // between a hairpin's legs, where it stays down at the lower one).
 void TstRace::surroundings_roadSitsOnTheGround()
 {
-    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders")}) {
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -1992,7 +1993,7 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
     // anywhere across it: on the switchbacks a cut slope's triangles did.
     constexpr double kHalfWidthM = 3.5;
     for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("milan-sanremo"),
-                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders")}) {
+                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -2176,7 +2177,7 @@ void TstRace::surroundings_aLakeKeepsItsWater()
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()
 {
     QTest::addColumn<QString>("courseId");
-    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders"})
+    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders", "lake-minnewanka"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2404,7 +2405,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2680,7 +2681,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2889,7 +2890,7 @@ void TstRace::surface_followsTheRoadUpAndBack()
 void TstRace::roadWear_variesAlongEveryCourse_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "lake-minnewanka", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
