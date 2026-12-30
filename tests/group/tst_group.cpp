@@ -39,6 +39,7 @@ private slots:
     void courseAndKeepTogetherAreShared();
     void aFreeRideIsACourseWithoutAWorkout();
     void coordinatorKeepsSendingPastTheFinish();
+    void finishTimesCountFromTheRoomsStart();
     void aPausedRiderIsNotLost();
     void liveTwoRidersShareStartAndTelemetry();
     void liveHostReadyAfterDelaySurvivesJoins();
@@ -490,6 +491,13 @@ void TstGroup::coordinatorKeepsSendingPastTheFinish()
     QCOMPARE(telemetry.status, RiderStatus::Done);
     QCOMPARE(telemetry.elapsedWorkoutSeconds, 1234.5);
     QCOMPARE(telemetry.distanceM, std::optional<double>(14300.0));
+}
+
+void TstGroup::finishTimesCountFromTheRoomsStart()
+{
+    QCOMPARE(GroupRideCoordinator::startLagSec(524.3, 523.5), 524.3 - 523.5);
+    QCOMPARE(GroupRideCoordinator::startLagSec(0.0, 523.5), 0.0);     // joined late: your own time
+    QCOMPARE(GroupRideCoordinator::startLagSec(40.0, 2489.0), 0.0);   // fast forward
 }
 
 void TstGroup::aPausedRiderIsNotLost()

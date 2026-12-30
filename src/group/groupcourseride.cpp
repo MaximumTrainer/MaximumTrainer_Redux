@@ -97,7 +97,7 @@ void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
     const bool finished = hasFinished(telemetry);
     const bool riding = telemetry.status == RiderStatus::Riding || finished;
     if (finished)
-        m_race->setRemoteFinish(*index, telemetry.elapsedWorkoutSeconds);
+        m_race->setRemoteFinish(*index, telemetry.elapsedWorkoutSeconds - m_yourStartLagSec);
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
                            riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0);
     placeRiders();

@@ -53,6 +53,11 @@ public:
     bool isHost() const;
 
     /// Host: schedule the start kStartDelayMs from now, unless already scheduled.
+    /// Since the start everyone in the room shares; 0 when you joined after it.
+    double secondsSinceSharedStart() const;
+    /// How late your own clock began, from a finish at \a sharedSec on the room's clock and \a ownSec on
+    /// yours. 0 when they are too far apart to be that: you joined late, or did not ride in real time.
+    static double startLagSec(double sharedSec, double ownSec);
     void requestStart();
 
     void recordPower(int watts);
@@ -83,6 +88,7 @@ private:
     bool m_awaitingStart = true;
     qint64 m_startLocalMs = 0;
     int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
+    bool m_startedWithRoom = false;
     qint64 m_lastSentMs = 0;
     double m_lastSentDistanceM = 0.0;
     GroupProtocol::RiderStatus m_lastSentStatus = GroupProtocol::RiderStatus::Riding;

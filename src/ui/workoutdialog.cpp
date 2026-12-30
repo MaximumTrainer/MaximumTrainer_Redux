@@ -3978,6 +3978,11 @@ void WorkoutDialog::stepRace() {
     if (const std::optional<double> finish = m_race->you().finishTimeSec) {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->fieldSize()
                 << "in" << *finish << "s";
+        if (m_groupRide) {
+            const double crossedAgoSec = m_race->elapsedSec() - *finish;
+            m_groupStartLagSec = GroupRideCoordinator::startLagSec(m_groupRide->secondsSinceSharedStart() - crossedAgoSec, *finish);
+            m_groupCourse->setYourStartLag(m_groupStartLagSec);
+        }
         achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
         workoutOver();   // save and upload, as for a workout
         // Nobody stops at the line: you and the bots ride on behind the
@@ -4033,7 +4038,8 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.ftpWatts = account->FTP;
         ride.distanceM = m_race->you().distanceM;
         if (!m_workoutOnCourse)
-            ride.finishedInSec = m_race->resultSec(0);
+            if (const std::optional<double> finish = m_race->resultSec(0))
+                ride.finishedInSec = *finish + m_groupStartLagSec;
         return ride;
     }, this);
     if (keepTogether)

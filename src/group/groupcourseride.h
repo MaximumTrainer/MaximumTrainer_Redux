@@ -32,6 +32,8 @@ public:
     /// Your own numbers come from the workout, not the relay.
     void setOwnTelemetry(const GroupProtocol::RiderTelemetry &telemetry);
     void setRoomCodeForPreview(const QString &roomCode) { m_previewCode = roomCode; refresh(); }
+    /// Their finish times count from the room's start; your own clock began \a seconds after it.
+    void setYourStartLag(double seconds) { m_yourStartLagSec = seconds; }
     void setRideStarted();
     void showChat(const GroupProtocol::ChatMessage &message);
     /// A line of the app's own, among the messages.
@@ -56,6 +58,7 @@ private:
     GroupRidersModel *m_riders;
     bool m_keepTogether;
     bool m_rideStarted = false;
+    double m_yourStartLagSec = 0.0;
     QElapsedTimer m_sinceStart;
     bool m_codeCopied = false;
     QHash<QString, int> m_onRoad;   // rider id to index in the race

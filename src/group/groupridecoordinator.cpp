@@ -51,6 +51,18 @@ void GroupRideCoordinator::requestStart()
         m_session->startIn(kStartDelayMs);
 }
 
+double GroupRideCoordinator::secondsSinceSharedStart() const
+{
+    return m_startedWithRoom ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
+}
+
+double GroupRideCoordinator::startLagSec(double sharedSec, double ownSec)
+{
+    constexpr double kMostSec = 10.0;
+    const double lag = sharedSec - ownSec;
+    return std::abs(lag) < kMostSec ? lag : 0.0;
+}
+
 void GroupRideCoordinator::record(Sample &sample, int value)
 {
     sample = { value, QDateTime::currentMSecsSinceEpoch() };
@@ -73,6 +85,7 @@ void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)
         beginRide();
         return;
     }
+    m_startedWithRoom = true;
     m_startTimer.start(static_cast<int>(delayMs));
     m_countdownTimer.start();
     emit statusChanged();
