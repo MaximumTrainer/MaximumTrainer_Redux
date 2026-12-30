@@ -756,6 +756,12 @@ private slots:
         fans->setChecked(false);
         QVERIFY(!AppSettings::read(QSettings(), SettingKeys::Courses::SoundFans));
         QSettings().remove(SettingKeys::Courses::SoundFans.pathString());
+        // With the sounds off there is nothing to choose from.
+        auto *sounds = dialog->findChild<QCheckBox *>(QStringLiteral("checkBox_sound"));
+        QVERIFY(sounds && sounds->isChecked() && fans->isEnabledTo(dialog));
+        sounds->setChecked(false);
+        QVERIFY(!fans->isEnabledTo(dialog));
+        sounds->setChecked(true);
         QTest::mouseClick(view, Qt::LeftButton, {}, startButton.center().toPoint());
         QTRY_COMPARE(view->topBar().start, RaceView::TopBar::Start::Pause);
 

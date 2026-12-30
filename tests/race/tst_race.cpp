@@ -118,6 +118,44 @@ private slots:
         QVERIFY(hear(all, 100).peak < 0.97);   // not driven flat against the limit
     }
 
+    // An animal is louder the nearer it stands, and heard from its side; the others stay silent.
+    void courseSound_hearsAnimalsFromWhereTheyStand()
+    {
+        using CourseSound::Animal;
+        constexpr int kRate = 48000;
+        auto clips = std::make_shared<CourseSound::Clips>();
+        CourseSound::Clip moo{Animal::Cow, 22050.0f, std::vector<float>(22050)};
+        for (std::size_t index = 0; index < moo.samples.size(); ++index)
+            moo.samples.at(index) = 0.3f * std::sin(0.06f * static_cast<float>(index));
+        clips->push_back(moo);
+        auto hear = [&clips](Animal animal, double level, double pan) {
+            CourseSound::Mixer mixer(kRate);
+            mixer.setVolume(100);
+            mixer.setClips(clips);
+            CourseSound::Scene quiet;
+            quiet.riding = true;
+            quiet.bike = quiet.wind = false;
+            quiet.animals.at(static_cast<std::size_t>(animal)) = {level, pan};
+            mixer.setScene(quiet);
+            std::vector<float> samples(static_cast<std::size_t>(kRate) * 2 * 20);
+            mixer.render(samples.data(), samples.size() / 2);
+            std::pair<double, double> ears{0.0, 0.0};
+            for (std::size_t index = 0; index < samples.size(); ++index) {
+                const double sample = static_cast<double>(samples.at(index));
+                (index % 2 == 0 ? ears.first : ears.second) += sample * sample;
+            }
+            return ears;
+        };
+        const auto [nearLeft, nearRight] = hear(Animal::Cow, 0.8, -0.8);
+        QVERIFY(nearLeft > 1.0);
+        QVERIFY(nearLeft > nearRight * 4.0);
+        const auto [farLeft, farRight] = hear(Animal::Cow, 0.2, 0.8);
+        QVERIFY(farRight > farLeft * 4.0);
+        QVERIFY(farRight > 0.0 && farRight < nearLeft * 0.2);
+        QCOMPARE(hear(Animal::Cow, 0.0, 0.0), std::pair(0.0, 0.0));
+        QCOMPARE(hear(Animal::Goose, 0.8, 0.0), std::pair(0.0, 0.0));   // no recording of one here
+    }
+
     // The splash comes as the blades drawn on screen go in, wherever in the stroke the sound began.
     void courseSound_splashesAsTheBladesGoIn()
     {

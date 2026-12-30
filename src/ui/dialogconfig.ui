@@ -741,210 +741,130 @@ QLabel#label_imageCalories {
        </property>
        <item>
         <widget class="QWidget" name="widget_soundOptions">
-<layout class="QVBoxLayout" name="verticalLayout_16">
+          <layout class="QVBoxLayout" name="verticalLayout_16">
            <property name="topMargin">
             <number>20</number>
            </property>
            <item>
             <widget class="QCheckBox" name="checkBox_sound">
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-               <horstretch>0</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>20</height>
-              </size>
-             </property>
-             <property name="text">
-              <string>Enable Sounds</string>
-             </property>
-             <property name="marginLeft" stdset="0">
-              <string/>
-             </property>
-             <property name="class" stdset="0">
-              <string/>
-             </property>
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Enable sounds</string></property>
+               </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="groupBox_workoutSounds">
+             <property name="title"><string>Workout</string></property>
+             <layout class="QGridLayout" name="gridLayout_workoutSounds" columnstretch="1,1">
+              <item row="0" column="0" colspan="2">
+               <layout class="QHBoxLayout" name="layout_horizontalSlider_volume">
+                <item><widget class="QLabel" name="label_horizontalSlider_volume"><property name="text"><string>Volume:</string></property></widget></item>
+                <item>
+                 <widget class="QSlider" name="horizontalSlider_volume">
+                  <property name="accessibleName"><string>Workout sounds volume</string></property>
+                  <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                  <property name="maximum"><number>100</number></property>
+                  <property name="value"><number>50</number></property>
+                  <property name="orientation"><enum>Qt::Horizontal</enum></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="label_valueVolume">
+                  <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item row="1" column="0">
+               <widget class="QCheckBox" name="checkBox_intervalSound">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Interval changes</string></property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QCheckBox" name="checkBox_startStopSound">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Start, pause and end</string></property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QCheckBox" name="checkBox_achievementSound">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Achievements</string></property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="label_powerAlert"><property name="text"><string>Beep when power is:</string></property></widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QComboBox" name="comboBox_powerAlert"><property name="accessibleName"><string>Power alert</string></property><item><property name="text"><string>Off</string></property></item><item><property name="text"><string>Too low</string></property></item><item><property name="text"><string>Too high</string></property></item><item><property name="text"><string>Too low or too high</string></property></item></widget>
+              </item>
+              <item row="4" column="0">
+               <widget class="QLabel" name="label_cadenceAlert"><property name="text"><string>Beep when cadence is:</string></property></widget>
+              </item>
+              <item row="4" column="1">
+               <widget class="QComboBox" name="comboBox_cadenceAlert"><property name="accessibleName"><string>Cadence alert</string></property><item><property name="text"><string>Off</string></property></item><item><property name="text"><string>Too low</string></property></item><item><property name="text"><string>Too high</string></property></item><item><property name="text"><string>Too low or too high</string></property></item></widget>
+              </item>
+             </layout>
             </widget>
            </item>
            <item>
-            <widget class="QGroupBox" name="groupBox">
-             <property name="title">
-              <string>Workout sounds</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-             <layout class="QVBoxLayout" name="verticalLayout_20">
-              <item>
-               <widget class="QCheckBox" name="checkBox_intervalSound">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>20</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>Interval Change</string>
-                </property>
-                <property name="class" stdset="0">
-                 <string/>
-                </property>
+            <widget class="QGroupBox" name="groupBox_courseSounds">
+             <property name="title"><string>On a course</string></property>
+             <layout class="QGridLayout" name="gridLayout_courseSounds" columnstretch="1,1">
+              <item row="0" column="0" colspan="2">
+               <layout class="QHBoxLayout" name="layout_slider_courseSounds">
+                <item><widget class="QLabel" name="label_slider_courseSounds"><property name="text"><string>Volume:</string></property></widget></item>
+                <item>
+                 <widget class="QSlider" name="slider_courseSounds">
+                  <property name="accessibleName"><string>Course sounds volume</string></property>
+                  <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                  <property name="maximum"><number>100</number></property>
+                  <property name="value"><number>50</number></property>
+                  <property name="orientation"><enum>Qt::Horizontal</enum></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="label_courseSounds">
+                  <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item row="1" column="0">
+               <widget class="QCheckBox" name="checkBox_soundBike">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Bike, boat and road</string></property>
                </widget>
               </item>
-              <item>
-               <widget class="QCheckBox" name="checkBox_achievementSound">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>20</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>Achievement</string>
-                </property>
-                <property name="class" stdset="0">
-                 <string/>
-                </property>
+              <item row="1" column="1">
+               <widget class="QCheckBox" name="checkBox_soundWeather">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Wind and rain</string></property>
                </widget>
               </item>
-              <item>
-               <widget class="QCheckBox" name="checkBox_pauseStartSound">
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>20</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>Pause/Start Workout</string>
-                </property>
-                <property name="class" stdset="0">
-                 <string/>
-                </property>
+              <item row="2" column="0">
+               <widget class="QCheckBox" name="checkBox_soundNature">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Birds and animals</string></property>
                </widget>
               </item>
-              <item>
-               <widget class="QCheckBox" name="checkBox_endWorkoutSound">
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>20</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>End Workout</string>
-                </property>
-                <property name="class" stdset="0">
-                 <string/>
-                </property>
+              <item row="2" column="1">
+               <widget class="QCheckBox" name="checkBox_soundFans">
+                <property name="minimumSize"><size><width>0</width><height>20</height></size></property>
+                <property name="text"><string>Fans</string></property>
                </widget>
               </item>
              </layout>
             </widget>
            </item>
-<item><widget class="QGroupBox" name="groupBox_powerAlerts"><property name="title"><string>Power alerts</string></property><layout class="QVBoxLayout" name="verticalLayout_powerAlerts"><item><widget class="QCheckBox" name="checkBox_underTargetPower">
-             <property name="text">
-              <string>Below target</string>
-             </property>
-             <property name="class" stdset="0">
-              <string/>
-             </property>
-            </widget></item><item><widget class="QCheckBox" name="checkBox_aboveTargetPower">
-             <property name="text">
-              <string>Above target</string>
-             </property>
-             <property name="class" stdset="0">
-              <string/>
-             </property>
-            </widget></item></layout></widget></item>
-<item><widget class="QGroupBox" name="groupBox_cadenceAlerts"><property name="title"><string>Cadence alerts</string></property><layout class="QVBoxLayout" name="verticalLayout_cadenceAlerts"><item><widget class="QCheckBox" name="checkBox_underTargetCadence">
-             <property name="text">
-              <string>Below target</string>
-             </property>
-             <property name="class" stdset="0">
-              <string/>
-             </property>
-            </widget></item><item><widget class="QCheckBox" name="checkBox_aboveTargetCadence">
-             <property name="text">
-              <string>Above target</string>
-             </property>
-             <property name="class" stdset="0">
-              <string/>
-             </property>
-            </widget></item></layout></widget></item>
-
            <item>
-            <widget class="QGroupBox" name="groupBox_volume">
-             <property name="title">
-              <string>Volume</string>
-             </property>
-            <layout class="QGridLayout" name="gridLayout_2">
-             <item row="0" column="0">
-              <widget class="QLabel" name="label_8">
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>20</height>
-                </size>
-               </property>
-               <property name="text">
-                <string>Beeps and alerts:</string>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="2">
-              <widget class="QLabel" name="label_valueVolume">
-               <property name="text">
-                <string>valueVolume</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="1">
-              <widget class="QSlider" name="horizontalSlider_volume">
-<property name="accessibleName">
- <string>Beeps and alerts volume</string>
-</property>
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>20</height>
-                </size>
-               </property>
-               <property name="maximum">
-                <number>100</number>
-               </property>
-               <property name="value">
-                <number>50</number>
-               </property>
-               <property name="orientation">
-                <enum>Qt::Horizontal</enum>
-               </property>
-              </widget>
-             </item>
-            </layout>
-            </widget>
+            <spacer name="spacer_sounds">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+             <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+            </spacer>
            </item>
           </layout>
-</widget>
+         </widget>
        </item>
       </layout>
      </widget>

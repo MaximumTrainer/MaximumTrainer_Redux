@@ -410,6 +410,7 @@ public:
     /// Where the roadside fans placed so far stand: map metres east, north, and their feet's elevation (metres).
     QVector<QVector3D> fanFeet() const;
     QPointF project(double raceDistanceM) const;   // metres east/north of the start
+    void hearAnimals(CourseSound::Scene &scene, double distance) const;
     QPointF projectExact(double raceDistanceM) const;   // the same, worked out rather than read from the table
     /// How wide the verge on \a side (-1 left, 1 right) may be at \a distanceM
     /// before it would reach over another stretch of the road.

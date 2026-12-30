@@ -145,6 +145,38 @@ void Mixer::birdsong()
     }
 }
 
+// Each kind of animal near enough calls now and then, never on top of itself.
+void Mixer::startCalls()
+{
+    constexpr double kFaintest = 0.02;
+    const float step = 1.0f / m_rate;
+    for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+        Voice &voice = m_voices.at(kind);
+        if (voice.clip || m_scene.animals.at(kind).level < kFaintest || !m_clips)
+            continue;
+        voice.waitSec -= step;
+        if (voice.waitSec > 0.0f)
+            continue;
+        const auto animal = static_cast<Animal>(kind);
+        const auto fits = [animal](const Clip &clip) { return clip.animal == animal && !clip.samples.empty(); };
+        const auto count = std::count_if(m_clips->cbegin(), m_clips->cend(), fits);
+        if (count == 0)
+            continue;
+        auto pick = static_cast<std::ptrdiff_t>(random() * static_cast<float>(count));
+        for (const Clip &clip : *m_clips)
+            if (fits(clip) && pick-- == 0)
+                voice.clip = &clip;
+        if (!voice.clip)
+            continue;
+        const bool bell = animal == Animal::CowBell || animal == Animal::SheepBell;
+        voice.at = 0.0;
+        // Another animal, another voice: a little higher or lower.
+        voice.step = static_cast<double>(voice.clip->rate / m_rate * (0.94f + 0.12f * random()));
+        voice.waitSec = bell ? 0.5f + 2.5f * random() : 3.0f + 7.0f * random();
+        voice.left = voice.right = 0.0f;
+    }
+}
+
 // What starts this sample: things that click, drop, splash or sing.
 void Mixer::events()
 {
@@ -254,6 +286,15 @@ void Mixer::render(float *stereo, std::size_t frames)
 
     const float glide = 1.0f - std::exp(-1.0f / (0.18f * m_rate));
     const float slowGlide = 1.0f - std::exp(-1.0f / (0.7f * m_rate));
+    // How loud each kind of animal is in each ear.
+    constexpr std::array<float, kAnimals> kLoudness{1.1f, 1.0f, 1.0f, 0.75f, 0.85f, 0.65f, 0.6f};
+    std::array<std::pair<float, float>, kAnimals> heard;
+    for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+        const Near &near = m_scene.animals.at(kind);
+        const auto [left, right] = panned(static_cast<float>(near.pan));
+        const float loud = kLoudness.at(kind) * static_cast<float>(std::clamp(near.level, 0.0, 1.0));
+        heard.at(kind) = {left * loud, right * loud};
+    }
     const float linksPerSec = static_cast<float>(m_scene.cadenceRpm / 60.0 * 50.0);
     for (std::size_t frame = 0; frame < frames; ++frame) {
         m_now.tyres += (to.tyres - m_now.tyres) * glide;
@@ -275,8 +316,10 @@ void Mixer::render(float *stereo, std::size_t frames)
             stereo[2 * frame] = stereo[2 * frame + 1] = 0.0f;
             continue;
         }
-        if (m_scene.riding)
+        if (m_scene.riding) {
             events();
+            startCalls();
+        }
         if (happens(0.8))
             m_gustTo = 0.45f + 0.55f * random();
         m_gust += (m_gustTo - m_gust) * slowGlide;
@@ -342,6 +385,24 @@ void Mixer::render(float *stereo, std::size_t frames)
             ++each.at;
             left += out * each.left;
             right += out * each.right;
+        }
+        for (std::size_t kind = 0; kind < kAnimals; ++kind) {
+            Voice &voice = m_voices.at(kind);
+            if (!voice.clip)
+                continue;
+            const auto [toLeft, toRight] = heard.at(kind);
+            voice.left += (toLeft - voice.left) * glide;
+            voice.right += (toRight - voice.right) * glide;
+            const auto index = static_cast<std::size_t>(voice.at);
+            if (index + 1 >= voice.clip->samples.size()) {
+                voice.clip = nullptr;
+                continue;
+            }
+            const auto between = static_cast<float>(voice.at - static_cast<double>(index));
+            const float out = std::lerp(voice.clip->samples[index], voice.clip->samples[index + 1], between);
+            voice.at += voice.step;
+            left += out * voice.left;
+            right += out * voice.right;
         }
         stereo[2 * frame] = std::tanh(left * master);
         stereo[2 * frame + 1] = std::tanh(right * master);
