@@ -26,54 +26,62 @@ vec3 mirrorSky(vec3 direction)
 }
 
 // The reflection seen at a road point along a ray; smear: how rough the
-// surface (0 a still puddle, 1 a film on the asphalt).
-// growth: how much longer each step than the last (the road's reflections
-// are near; a lake's far bank may be a kilometre off). minRiseM: what the
-// ray meets standing lower than that over its start is the surface itself
-// (0: anything counts). reachM: how far the ray is followed.
-vec3 mirrorTraceSteps(vec3 from, vec3 direction, float smear, float firstM, float growth, float minRiseM, float reachM)
+// surface (0 a still puddle, 1 a film on the asphalt). The ray is a straight
+// line on the picture, looked at every \a stepPx of its pixels: a shallow one
+// far off covers a few dozen, one under your wheels the whole height.
+// minRiseM: what the ray meets standing lower than that over its start is
+// the surface itself (0: anything counts). reachM: how far the ray is followed.
+vec3 mirrorTraceSteps(vec3 from, vec3 direction, float smear, float stepPx, float minRiseM, float reachM)
 {
-    vec3 eye = frame.eyeWorld.xyz;
-    vec3 forward = frame.cameraForward.xyz;
-    // On the picture the ray is a straight line: worked out once, not at every step.
-    vec4 fromClip = frame.viewProjection * vec4(from, 1.0);
-    vec4 alongClip = frame.viewProjection * vec4(direction, 0.0);
+    vec3 eye = frame.mirrorEye.xyz;
+    vec3 forward = frame.mirrorForward.xyz;
     float fromDepthM = dot(from - eye, forward);
     float alongDepth = dot(direction, forward);
-    float lastM = 0.0;
-    float travelM = firstM;
+    // Towards the eye, only as far as its near plane.
+    float endM = alongDepth < 0.0 ? min(reachM, 0.98 * max(fromDepthM - frame.mirror.y, 0.0) / -alongDepth) : reachM;
+    vec4 fromClip = frame.mirrorView * vec4(from, 1.0);
+    vec4 endClip = frame.mirrorView * vec4(from + direction * endM, 1.0);
+    vec2 fromUv = mirrorUv(fromClip);
+    vec2 across = mirrorUv(endClip) - fromUv;
+    // As much of the line as lies in the picture.
+    vec2 toEdge = (step(vec2(0.0), across) - fromUv) / mix(across, vec2(1e-6), lessThan(abs(across), vec2(1e-6)));
+    float shown = clamp(min(toEdge.x, toEdge.y), 0.0, 1.0);
+    const int kMostSteps = 18;
+    int steps = clamp(int(shown * length(across * vec2(textureSize(mirrorColour, 0))) / stepPx) + 1, 4, kMostSteps);
+    float lastShare = 0.0;
+    float lastDepthM = fromDepthM;
     vec2 lastUv = vec2(-1.0);
     bool hit = false;
-    for (int step = 0; step < 36; ++step) {
+    for (int step = 1; step <= steps && shown > 0.0; ++step) {
+        // Evenly along the picture; how far along the ray that is.
+        float share = shown * float(step) / float(steps);
+        float travelM = endM * share * fromClip.w / mix(endClip.w, fromClip.w, share);
         float depthM = fromDepthM + alongDepth * travelM;
-        if (depthM < frame.mirror.y || travelM > reachM)
-            break;
-        vec2 uv = mirrorUv(fromClip + alongClip * travelM);
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
-            break;
+        vec2 uv = fromUv + across * share;
         float sceneM = mirrorSceneDepthM(uv);
         float behindM = depthM - sceneM;
         // What the picture holds there lies on the eye's line through the
         // ray's point: its height, to tell the surface itself from what stands on it.
         float sceneUp = eye.y + (from.y + direction.y * travelM - eye.y) * sceneM / depthM - from.y;
-        if (behindM > 0.0 && behindM < 0.5 + 0.03 * depthM + (travelM - lastM) && (minRiseM <= 0.0 || sceneUp >= minRiseM)) {
+        if (behindM > 0.0 && behindM < 0.5 + 0.03 * depthM + abs(depthM - lastDepthM) && (minRiseM <= 0.0 || sceneUp >= minRiseM)) {
             // Narrowed down between the last step in front and this one.
-            float frontM = lastM;
-            float backM = travelM;
-            for (int refine = 0; refine < 5; ++refine) {
-                float midM = 0.5 * (frontM + backM);
-                if (fromDepthM + alongDepth * midM > mirrorSceneDepthM(mirrorUv(fromClip + alongClip * midM)))
-                    backM = midM;
+            float front = lastShare;
+            float back = share;
+            for (int refine = 0; refine < 4; ++refine) {
+                float middle = 0.5 * (front + back);
+                float middleM = endM * middle * fromClip.w / mix(endClip.w, fromClip.w, middle);
+                if (fromDepthM + alongDepth * middleM > mirrorSceneDepthM(fromUv + across * middle))
+                    back = middle;
                 else
-                    frontM = midM;
+                    front = middle;
             }
-            lastUv = mirrorUv(fromClip + alongClip * backM);
+            lastUv = fromUv + across * back;
             hit = true;
             break;
         }
         lastUv = uv;
-        lastM = travelM;
-        travelM = travelM * growth + 0.08;
+        lastShare = share;
+        lastDepthM = depthM;
     }
     vec3 sky = mirrorSky(direction);
     if (lastUv.x < 0.0)
@@ -95,5 +103,5 @@ vec3 mirrorTraceSteps(vec3 from, vec3 direction, float smear, float firstM, floa
 
 vec3 mirrorTrace(vec3 from, vec3 direction, float smear)
 {
-    return mirrorTraceSteps(from, direction, smear, 0.12, 1.3, 0.0, 260.0);   // the trees are mirrored to 250 m
+    return mirrorTraceSteps(from, direction, smear, 6.0, 0.0, 260.0);   // the trees are mirrored to 250 m
 }

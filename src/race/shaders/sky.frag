@@ -66,11 +66,13 @@ void main()
     colour = mix(colour, colour * vec3(0.86, 0.9, 1.02), antiSun * (1.0 - smoothstep(1.0, 4.0, elevation)) * 0.8);
     colour = mix(colour, mix(colour, vec3(1.0, 0.74, 0.78), 0.45), antiSun * belt);
     // Long thin brush strokes of high haze low on the sky, crisp-edged as paint.
-    float strokes = horizonNoise(azimuth, elevation * 0.9, 32.0) * 0.7 + horizonNoise(azimuth, elevation * 2.3 + 7.0, 90.0) * 0.3;
-    float stroke = smoothstep(0.6 - pixelDeg, 0.6 + pixelDeg, strokes) * smoothstep(1.5, 4.0, elevation)
-        * (1.0 - smoothstep(8.0, 16.0, elevation));
-    vec3 strokeColour = mix(frame.cloudTop.rgb, frame.sunColour.rgb, 0.3 + 0.4 * golden);
-    colour = mix(colour, strokeColour, stroke * 0.22 * (0.6 + 0.4 * sunward));
+    if (elevation > 1.5 && elevation < 16.0) {
+        float strokes = horizonNoise(azimuth, elevation * 0.9, 32.0) * 0.7 + horizonNoise(azimuth, elevation * 2.3 + 7.0, 90.0) * 0.3;
+        float stroke = smoothstep(0.6 - pixelDeg, 0.6 + pixelDeg, strokes) * smoothstep(1.5, 4.0, elevation)
+            * (1.0 - smoothstep(8.0, 16.0, elevation));
+        vec3 strokeColour = mix(frame.cloudTop.rgb, frame.sunColour.rgb, 0.3 + 0.4 * golden);
+        colour = mix(colour, strokeColour, stroke * 0.22 * (0.6 + 0.4 * sunward));
+    }
 
     float apart = degrees(acos(clamp(dot(look, frame.sun.xyz), -1.0, 1.0)));
     if (sunUp > 0.5) {
@@ -91,13 +93,16 @@ void main()
     vec3 litTop = mix(frame.cloudTop.rgb, frame.cloudTop.rgb * frame.sunColour.rgb * 1.08, 0.7 * golden);
     vec3 under = mix(frame.cloudUnder.rgb, frame.cloudUnder.rgb * vec3(1.1, 0.82, 0.9), 0.6 * golden * sunUp);
     float nearSun = exp(-apart / 12.0) * sunUp;
+    float narrowed = cos(radians(elevation));
     for (int cloud = 0; cloud < 18; ++cloud) {
         vec4 box = frame.clouds[cloud];
-        float across = (mod(azimuth - box.x + 540.0, 360.0) - 180.0) * cos(radians(elevation));
-        vec2 point = vec2(across, elevation - box.y);
-        if (abs(point.x) > box.z || abs(point.y) > box.w)
+        if (abs(elevation - box.y) > box.w)
             continue;
-        vec2 sunPoint = vec2((mod(sunAzimuth - box.x + 540.0, 360.0) - 180.0) * cos(radians(elevation)), sunElevation - box.y);
+        float across = (mod(azimuth - box.x + 540.0, 360.0) - 180.0) * narrowed;
+        vec2 point = vec2(across, elevation - box.y);
+        if (abs(point.x) > box.z)
+            continue;
+        vec2 sunPoint = vec2((mod(sunAzimuth - box.x + 540.0, 360.0) - 180.0) * narrowed, sunElevation - box.y);
         vec2 toSun = normalize(mix(vec2(0.0, 1.0), normalize(sunPoint + vec2(0.0, 0.001)), 0.55 * sunUp));
         colour = mix(colour, under, 0.8 * cover(point, frame.puffs[cloud * 6], pixelDeg));
         float puff = 0.0;

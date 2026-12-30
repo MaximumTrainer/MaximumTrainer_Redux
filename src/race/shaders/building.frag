@@ -200,10 +200,12 @@ void main()
     // plinth, so a house stands on the ground.
     if (windows > -1.5 && vWall.z > 0.0) {
         float pixel = max(alongPx, upPx);
-        float stain = valueNoise(vec2(vWall.x / 2.3, vWall.y / 1.4) + vLook.w);
-        float grain = valueNoise(vec2(vWall.x, vWall.y) / 0.18);
-        colour *= 1.0 + (stain - 0.5) * 0.09 * (1.0 - smoothstep(0.3, 1.2, pixel))
-            + (grain - 0.5) * 0.06 * (1.0 - smoothstep(0.03, 0.12, pixel));
+        float mottle = 1.0;
+        if (pixel < 1.2)
+            mottle += (valueNoise(vec2(vWall.x / 2.3, vWall.y / 1.4) + vLook.w) - 0.5) * 0.09 * (1.0 - smoothstep(0.3, 1.2, pixel));
+        if (pixel < 0.12)
+            mottle += (valueNoise(vec2(vWall.x, vWall.y) / 0.18) - 0.5) * 0.06 * (1.0 - smoothstep(0.03, 0.12, pixel));
+        colour *= mottle;
         // Brick: courses with pale joints, each brick its own shade, a little
         // larger than life; from further off only the wall's own mottle.
         if (vLook.z > 7.5) {
@@ -345,9 +347,8 @@ void main()
     if (windows > -1.5 && vWall.z > 0.0)
         colour *= mix(0.76, 1.0, smoothstep(0.7, 2.6, vWall.y));
     // Shadows cast on it; a wall turned from the sun is in its own shade already.
-    float lit = sunLit(vSunMap);
-    if ((windows > -1.5 || windows < -3.5) && vWall.z > -0.5)
-        lit = mix(1.0, lit, smoothstep(-0.05, 0.15, vLook.y));
+    float takes = (windows > -1.5 || windows < -3.5) && vWall.z > -0.5 ? smoothstep(-0.05, 0.15, vLook.y) : 1.0;
+    float lit = takes > 0.0 ? mix(1.0, sunLit(vSunMap), takes) : 1.0;
     colour = sunShaded(colour, lit);
     fragColour = vec4(aerial(colour, vDistance), 1.0);
 }
