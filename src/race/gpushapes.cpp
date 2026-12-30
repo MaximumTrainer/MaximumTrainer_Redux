@@ -119,10 +119,10 @@ void birch(Builder &shapes, bool near)
         const QVector3D at = trunkAt(std::min(up, kTop)) + out * (0.095f * wide) + QVector3D(0, std::max(0.0f, up - kTop), 0);
         const float size = (0.062f + 0.055f * wide) * dice.between(0.92f, 1.08f);
         const QColor green = shade(leaves, dice, 14);
-        shapes.ball(at, QVector3D(size, size * 1.05f, size), green, near ? 4 : 3, near ? 7 : 5);
-        if (near && share < 0.8f)
+        shapes.ball(at, QVector3D(size, size * 1.05f, size), green, near ? 4 : 3, 7);
+        if (share < 0.8f)
             shapes.tube(at + out * (size * 0.45f) - QVector3D(0, size * 0.6f, 0), at + out * (size * 0.75f) - QVector3D(0, size * 1.75f, 0),
-                        size * 0.42f, 0.004f, green.darker(106), 5);
+                        size * 0.42f, 0.004f, green.darker(106), near ? 5 : 4);
     }
 }
 

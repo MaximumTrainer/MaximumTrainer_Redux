@@ -4477,7 +4477,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     || !clearOfRoad(onFirstLap(distance, vineMap), kRoadHalfWidthM + 3.5))
                     continue;
                 // Plants of every sort along a row, either way round; far from the road a plainer sort.
-                const qint64 key = slot * 64 + row * 2 + (side > 0 ? 1 : 0);
+                const qint64 key = slot * 64 + static_cast<qint64>(row) * 2 + (side > 0 ? 1 : 0);
                 const double sort = scatter(key, 176);
                 const int plants = row > 3 ? 77 : sort < 0.45 ? 11 : sort < 0.7 ? 75 : 76;
                 const bool turned = scatter(key, 177) < 0.5;
