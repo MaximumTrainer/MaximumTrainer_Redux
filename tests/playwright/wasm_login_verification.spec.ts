@@ -302,6 +302,9 @@ test.describe('Login verification – Layer B: OAuth popup flow', () => {
         'INTERVALS_ICU_API_KEY / INTERVALS_ICU_ATHLETE_ID may still be valid.',
       );
     }
+    // Down, or refusing more requests for now (429, after many builds): not ours to fail on.
+    if (realApiStatus === 429 || realApiStatus >= 500)
+      test.skip(true, `Skipped: Intervals.icu answered HTTP ${realApiStatus}.`);
     expect(
       realApiStatus,
       `Intervals.icu API returned HTTP ${realApiStatus} for athlete ${athleteId}. ` +
