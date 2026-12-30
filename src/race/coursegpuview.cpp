@@ -1816,7 +1816,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                               {1, 5, QRhiVertexInputAttribute::Float3, offsetof(RaceView::GpuTree, riseEast)}});
     m_treePipeline.reset(m_rhi->newGraphicsPipeline());
     m_treePipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("tree.vert"))},
-                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("tree.frag"))}});
+                                     {QRhiShaderStage::Fragment, loadShader(QStringLiteral("treesnow.frag"))}});
     m_treePipeline->setVertexInputLayout(treeLayout);
     m_treePipeline->setShaderResourceBindings(ownBindings());
     m_treePipeline->setRenderPassDescriptor(scenePass());
@@ -2476,6 +2476,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     } else {
         uniforms.birdGround.fill(static_cast<float>(frame.originElevationM));
     }
+    if (const RaceScenery::Surroundings *land = m_view->race()->course().surroundings())
+        uniforms.birds[3] = land->underSnow() ? 1.0f : 0.0f;
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
     uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(),
                      static_cast<float>(frame.windStrength)};

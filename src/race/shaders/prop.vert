@@ -98,6 +98,9 @@ void main()
     vec3 light = toonLight(turned);
     // Posts and lamps are painted, bright even in shade; the rest is wood, straw and cloth.
     vColour = colour.rgb * (kind < 1.5 ? 0.25 + light : 0.08 + light);
+    // Snow on what faces the sky and stands still.
+    if (frame.birds.w > 0.5 && colour.a > 0.95 && kind > 1.5)
+        vColour = mix(vColour, vec3(0.93, 0.95, 0.99) * (0.08 + light), smoothstep(0.45, 0.75, normal.y));
     // A street lamp's glass glows after dark.
     if (kind == 1.0 && position.y > 4.3 && colour.r > 0.9)
         vColour = mix(vColour, vec3(1.7, 1.4, 0.8), frame.grade.y);

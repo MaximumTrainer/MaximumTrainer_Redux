@@ -4194,6 +4194,21 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         m_gpuTrees.append({static_cast<float>(tree.position.x()), static_cast<float>(tree.position.y()),
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
+    // Round a frozen lake the shore lies open, with a stand of firs here and there, so you look out over the ice.
+    auto openShore = [&](const QPointF &at) {
+        constexpr double kStandM = 55.0;
+        constexpr double kStandShare = 0.2;
+        if (!land->underSnow()
+            || scatter(static_cast<qint64>(std::floor(at.x() / kStandM)) * 7919 + static_cast<qint64>(std::floor(at.y() / kStandM)), 146) < kStandShare)
+            return false;
+        for (const double reachM : {25.0, 50.0, 75.0})
+            for (int way = 0; way < 8; ++way)
+                if (land->coverAt(at + QPointF(std::cos(way * M_PI_4), std::sin(way * M_PI_4)) * reachM) == Cover::Water)
+                    return true;
+        return false;
+    };
+    // The larches have dropped their needles.
+    auto inSeason = [land](TreePicture picture) { return picture == TreePicture::Larch && land->underSnow() ? TreePicture::ConiferB : picture; };
     const double fromDistance = course.isLoop() ? 0.0 : firstDistance;
     const double toDistance = course.isLoop() ? lapLength : lastDistance;
     const auto firstSlot = static_cast<qint64>(std::floor(fromDistance / kTreeSlotM));
@@ -4219,7 +4234,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (std::abs(lateral) > kRealVergeWidthM && treesFor(land->coverAt(treeMap), 0.0).copies == 0)
                     continue;
                 constexpr double kCrownClearM = 3.5;
-                if (land->nearBuilding(treeMap, kCrownClearM))
+                if (land->nearBuilding(treeMap, kCrownClearM) || openShore(treeMap))
                     continue;
                 // None on a face too steep to hold soil, or on the lip of one (its trunk would stand out of the hill).
                 constexpr double kSteepestTree = 0.6;
@@ -4236,8 +4251,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (land->nearMappedTree(treeMap, surveyed ? 25.0 : 6.0))
                     continue;
                 const bool conifer = scatter(key, 6) < kind.coniferShare;
-                const TreePicture picture = localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
-                                                      land->heightAt(treeMap), scatter(key, 7), scatter(key, 5));
+                const TreePicture picture = inSeason(localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
+                                                               land->heightAt(treeMap), scatter(key, 7), scatter(key, 5)));
                 const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
                 if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
                     || nearSign(treeMap) || crowded(treeMap, crownM(picture, heightM)))
@@ -4413,7 +4428,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                             continue;
                         if (roadM < 80.0 && !clearOfRoad(treeMap, kTreeClearanceM + 1.0))
                             continue;
-                        if (land->nearBuilding(treeMap, 3.5) || nearSign(treeMap) || inClearing(treeMap) || land->nearMappedTree(treeMap, 5.0))
+                        if (land->nearBuilding(treeMap, 3.5) || openShore(treeMap) || nearSign(treeMap) || inClearing(treeMap) || land->nearMappedTree(treeMap, 5.0))
                             continue;
                         constexpr double kSteepestWoods = 0.9;
                         constexpr double kProbeM = 3.0;
@@ -4424,7 +4439,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         const double elevationM = land->heightAt(treeMap);
                         const TreeKind kind = treesFor(cover, elevationM);
                         const bool conifer = scatter(key, 124) < kind.coniferShare;
-                        const TreePicture picture = localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126));
+                        const TreePicture picture = inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)));
                         const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown;
                         if (roadM < 80.0) {
                             if (crowded(treeMap, crownM(picture, heightM)))
@@ -5572,6 +5587,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double lateral = side * (kRoadHalfWidthM + 0.5 + out);
                 const QPointF tuftMap = mapPoint(distance, lateral);
                 const Cover cover = land->coverAt(tuftMap);
+                if (land->underSnow())
+                    continue;
                 double tallM = 0.0;
                 double thin = 1.0;
                 switch (cover) {

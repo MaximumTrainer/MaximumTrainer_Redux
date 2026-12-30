@@ -72,7 +72,10 @@ void main()
         vec3 slope = coverNormal(vMap);
         shadowed = groundTakesShadow(slope);
         colour = coverColour(vMap) * groundLight(slope);
-        colour = toonColour(groundDetail(colour, vMap, pixelM));
+        if (frame.birds.w > 0.5)
+            colour = toonColour(winterGround(vMap, pixelM, 0.0) * groundLight(slope));
+        else
+            colour = toonColour(groundDetail(colour, vMap, pixelM));
     } else if (kind > 251.5 && kind < 252.5) {
         // Flemish cobbles: domed stones, no two the same size, sunk joints of
         // dirt and here and there grass; far off only the lots they were laid in.

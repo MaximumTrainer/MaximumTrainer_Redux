@@ -248,3 +248,28 @@ float rainHits(vec2 map, float cellM, float pixelM, float seconds)
     float ring = landing * (1.0 - smoothstep(0.0, 0.035, abs(length(within - centre) - reach)));
     return ring * (1.0 - life) * (1.0 - life) * shown;
 }
+
+const vec3 kSnow = vec3(0.93, 0.95, 0.99);
+
+// Winter: fresh snow in soft drifts, blue in their hollows, glittering close
+// by; over water ice, swept bare in places, with cracks running through it.
+vec3 winterGround(vec2 map, float pixelM, float water)
+{
+    vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
+    float big = 0.65 * valueNoise((map + warp * 14.0) / 38.0) + 0.35 * valueNoise((map + warp * 6.0) / 12.0 + 5.3);
+    float small = valueNoise((map + warp * 5.0) / vec2(6.5, 3.2) + 21.0);
+    vec3 painted = kSnow * mix(0.955, 1.02, smoothstep(0.35, 0.65, big));
+    painted = mix(painted, painted * vec3(0.86, 0.91, 0.99), smoothstep(0.6, 0.74, small) * (1.0 - smoothstep(1.5, 5.0, pixelM)));
+    float glitter = step(0.985, hash12(floor(map / 0.07))) * (1.0 - smoothstep(0.02, 0.05, pixelM));
+    painted += 0.07 * glitter;
+    if (water > 0.0) {
+        vec3 ice = mix(vec3(0.5, 0.7, 0.82), vec3(0.62, 0.8, 0.88), valueNoise(map / 21.0 + 4.0));
+        float line = abs(valueNoise((map + warp * 9.0) / 9.0 + 31.0) - 0.5);
+        float crackShown = 1.0 - smoothstep(0.3, 1.6, pixelM);
+        ice = mix(ice, vec3(0.88, 0.95, 0.99), (1.0 - smoothstep(0.004, 0.012 + fwidth(line), line)) * crackShown * 0.8);
+        // Snow blown over it in long drifts.
+        float drifted = paintedStep(0.52, 0.6 * valueNoise((map + warp * 20.0) / vec2(46.0, 17.0) + 61.0) + 0.4 * valueNoise(map / vec2(13.0, 5.0) + 71.0));
+        painted = mix(painted, ice, water * (1.0 - drifted));
+    }
+    return painted;
+}

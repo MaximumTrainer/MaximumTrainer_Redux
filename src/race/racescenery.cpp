@@ -112,6 +112,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
 
     result.m_highestM = *std::max_element(result.m_heights.cbegin(), result.m_heights.cend());
     result.m_houseStyle = scenery.value(QStringLiteral("style")).toString();
+    result.m_underSnow = scenery.value(QStringLiteral("winter")).toBool();
     result.bakeColours();
 
     for (const auto &value : scenery.value(QStringLiteral("buildings")).toArray()) {

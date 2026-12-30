@@ -41,6 +41,7 @@
         <file alias="sunpanel.frag.qsb">shaders/sunpanel.frag.qsb</file>
         <file alias="tree.vert.qsb">shaders/tree.vert.qsb</file>
         <file alias="tree.frag.qsb">shaders/tree.frag.qsb</file>
+        <file alias="treesnow.frag.qsb">shaders/treesnow.frag.qsb</file>
         <file alias="shape.vert.qsb">shaders/shape.vert.qsb</file>
         <file alias="shape.frag.qsb">shaders/shape.frag.qsb</file>
         <file alias="panel.vert.qsb">shaders/panel.vert.qsb</file>
