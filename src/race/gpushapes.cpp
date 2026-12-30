@@ -1831,26 +1831,32 @@ void parkedBike(Builder &shapes, const QVector3D &at, const QColor &frame)
     shapes.tube(head + QVector3D(0.04f, 0.12f, -0.21f), head + QVector3D(0.04f, 0.12f, 0.21f), 0.02f, 0.02f, QColor(0x22, 0x22, 0x24), 5);
 }
 
-// Someone at the market, in the fans' blocky build, facing -z. Their paint's
-// alpha tells prop.vert what moves: a body shifting its weight, or a busy arm.
-void marketGoer(Builder &shapes, const QVector3D &feet, float yaw, const QColor &top, const QColor &legs, const QColor &hair, const QColor &skin)
+// \a paint for what moves with the person dressed in \a top: its alpha tells
+// prop.vert whether it is a body shifting its weight or a busy arm, and each
+// person's own rhythm.
+constexpr int kBody = 200;
+constexpr int kArm = 130;
+QColor movingWith(const QColor &top, QColor paint, int alpha = kBody)
+{
+    paint.setAlpha(alpha + (top.red() / 7 + top.blue() / 5) % 5 * 8);
+    return paint;
+}
+
+// Someone at the market, in the fans' blocky build, facing -z, their hands
+// \a busy or holding something still.
+void marketGoer(Builder &shapes, const QVector3D &feet, float yaw, const QColor &top, const QColor &legs, const QColor &hair, const QColor &skin, bool busy = true)
 {
     auto at = [&](float x, float y, float z) {
         return feet + QVector3D(x * std::cos(yaw) + z * std::sin(yaw), y, -x * std::sin(yaw) + z * std::cos(yaw));
     };
-    const int rhythm = (top.red() / 7 + top.blue() / 5) % 5 * 8;   // each their own
-    auto moving = [rhythm](QColor colour, int alpha) {
-        colour.setAlpha(alpha + rhythm);
-        return colour;
-    };
-    constexpr int kBody = 200;
-    constexpr int kArm = 130;
+    auto moving = [&top](const QColor &colour, int alpha) { return movingWith(top, colour, alpha); };
+    const int hands = busy ? kArm : kBody;
     for (const float side : {-0.1f, 0.1f})
         shapes.box(at(side, 0, 0), {0.15f, 0.75f, 0.18f}, moving(legs, kBody), yaw);
     shapes.tube(at(0, 0.72f, 0), at(0, 1.3f, 0), 0.25f, 0.19f, moving(top, kBody), 8);
     for (const float side : {-1.0f, 1.0f}) {
-        shapes.tube(at(side * 0.22f, 1.22f, 0), at(side * 0.2f, 0.95f, -0.32f), 0.065f, 0.055f, moving(top.darker(108), kArm), 5);
-        shapes.ball(at(side * 0.2f, 0.94f, -0.35f), {0.055f, 0.055f, 0.055f}, moving(skin, kArm), 3, 6);
+        shapes.tube(at(side * 0.22f, 1.22f, 0), at(side * 0.2f, 0.95f, -0.32f), 0.065f, 0.055f, moving(top.darker(108), hands), 5);
+        shapes.ball(at(side * 0.2f, 0.94f, -0.35f), {0.055f, 0.055f, 0.055f}, moving(skin, hands), 3, 6);
     }
     shapes.ball(at(0, 1.5f, 0), {0.19f, 0.2f, 0.19f}, moving(skin, kBody), 5, 8);
     shapes.dome(at(0, 1.53f, 0.02f), {0.215f, 0.2f, 0.215f}, moving(hair, kBody), 3, 8);
@@ -1866,10 +1872,7 @@ void sitter(Builder &shapes, const QVector3D &spot, float seatM, float yaw, cons
     auto at = [&](float x, float y, float z) {
         return spot + QVector3D(x * std::cos(yaw) + z * std::sin(yaw), y, -x * std::sin(yaw) + z * std::cos(yaw));
     };
-    auto moving = [](QColor colour) {
-        colour.setAlpha(200);
-        return colour;
-    };
+    auto moving = [&top](const QColor &colour) { return movingWith(top, colour); };
     const bool onGrass = seatM < 0.2f;
     for (const float side : {-0.1f, 0.1f}) {
         const QVector3D knee = onGrass ? at(side * 1.4f, 0.3f, -0.42f) : at(side, seatM + 0.08f, -0.45f);
@@ -1889,6 +1892,19 @@ void sitter(Builder &shapes, const QVector3D &spot, float seatM, float yaw, cons
         shapes.ball(at(side, seatM + 0.81f, -0.11f), {0.042f, 0.05f, 0.036f}, moving(QColor(0xfa, 0xf8, 0xf2)), 3, 6);
         shapes.ball(at(side, seatM + 0.805f, -0.14f), {0.02f, 0.026f, 0.012f}, moving(QColor(0x22, 0x1e, 0x1c)), 2, 5);
     }
+}
+
+// Someone on a stand across the water, facing -z: the sitter in a few plain shapes.
+void spectator(Builder &shapes, const QVector3D &spot, const QColor &top, const QColor &legs, const QColor &hair, const QColor &skin)
+{
+    shapes.box(spot + QVector3D(0, 0.45f, -0.2f), {0.34f, 0.15f, 0.5f}, legs);
+    shapes.box(spot + QVector3D(0, 0.05f, -0.45f), {0.32f, 0.45f, 0.13f}, legs);
+    shapes.tube(spot + QVector3D(0, 0.5f, 0.02f), spot + QVector3D(0, 1.08f, 0.05f), 0.25f, 0.2f, movingWith(top, top), 5);
+    shapes.box(spot + QVector3D(0, 0.66f, -0.2f), {0.42f, 0.11f, 0.26f}, movingWith(top, top.darker(108)));
+    shapes.ball(spot + QVector3D(0, 1.25f, 0.04f), {0.19f, 0.2f, 0.19f}, movingWith(top, skin), 3, 6);
+    shapes.dome(spot + QVector3D(0, 1.28f, 0.07f), {0.22f, 0.2f, 0.22f}, movingWith(top, hair), 2, 6);
+    for (const float side : {-0.075f, 0.075f})
+        shapes.box(spot + QVector3D(side, 1.23f, -0.15f), {0.05f, 0.07f, 0.03f}, movingWith(top, QColor(0x22, 0x1e, 0x1c)));
 }
 
 // A round sunshade of \a a and \a b by turns, its top at \a top.
@@ -2358,11 +2374,13 @@ void villageProp(Builder &shapes, int kind)
     }
     case 57: {   // a saxophone player, coins in the open case
         const QColor brass(0xe4, 0xb0, 0x3c);
-        marketGoer(shapes, {0, 0, 0}, 0.0f, QColor(0x3c, 0x40, 0x58), QColor(0x2e, 0x30, 0x36), QColor(0x24, 0x1c, 0x18), QColor(0x7c, 0x50, 0x38));
-        shapes.tube({0, 1.4f, -0.2f}, {0, 1.32f, -0.36f}, 0.018f, 0.02f, brass, 6);
-        shapes.tube({0, 1.32f, -0.36f}, {0.04f, 0.78f, -0.42f}, 0.025f, 0.05f, brass, 7);
-        shapes.tube({0.04f, 0.78f, -0.42f}, {0.1f, 0.74f, -0.52f}, 0.05f, 0.06f, brass, 7);
-        shapes.tube({0.1f, 0.74f, -0.52f}, {0.12f, 1.02f, -0.6f}, 0.06f, 0.12f, brass, 9);
+        const QColor jacket(0x3c, 0x40, 0x58);
+        const QColor horn = movingWith(jacket, brass);
+        marketGoer(shapes, {0, 0, 0}, 0.0f, jacket, QColor(0x2e, 0x30, 0x36), QColor(0x24, 0x1c, 0x18), QColor(0x7c, 0x50, 0x38), false);
+        shapes.tube({0, 1.4f, -0.2f}, {0, 1.32f, -0.36f}, 0.018f, 0.02f, horn, 6);
+        shapes.tube({0, 1.32f, -0.36f}, {0.04f, 0.78f, -0.42f}, 0.025f, 0.05f, horn, 7);
+        shapes.tube({0.04f, 0.78f, -0.42f}, {0.1f, 0.74f, -0.52f}, 0.05f, 0.06f, horn, 7);
+        shapes.tube({0.1f, 0.74f, -0.52f}, {0.12f, 1.02f, -0.6f}, 0.06f, 0.12f, horn, 9);
         shapes.box({-0.1f, 0, -1.1f}, {0.95f, 0.1f, 0.4f}, QColor(0x2a, 0x26, 0x24));
         shapes.box({-0.1f, 0.1f, -1.1f}, {0.86f, 0.02f, 0.32f}, QColor(0x9c, 0x30, 0x3c));
         shapes.quad({-0.57f, 0.1f, -0.9f}, {0.37f, 0.1f, -0.9f}, {0.37f, 0.45f, -0.76f}, {-0.57f, 0.45f, -0.76f}, QColor(0x9c, 0x30, 0x3c));
@@ -2392,13 +2410,14 @@ void villageProp(Builder &shapes, int kind)
         break;
     }
     case 59: {   // a dog walker with three dogs
-        marketGoer(shapes, {0, 0, 0.5f}, 0.0f, QColor(0x4c, 0x9c, 0x84), QColor(0x3a, 0x3c, 0x44), QColor(0xc8, 0x92, 0x4a), QColor(0xec, 0xc0, 0x9c));
+        const QColor coat(0x4c, 0x9c, 0x84);
+        marketGoer(shapes, {0, 0, 0.5f}, 0.0f, coat, QColor(0x3a, 0x3c, 0x44), QColor(0xc8, 0x92, 0x4a), QColor(0xec, 0xc0, 0x9c), false);
         const std::array<std::pair<QVector3D, float>, 3> dogs{{{{-0.7f, 0, -0.6f}, 1.0f}, {{0.05f, 0, -0.85f}, 0.62f}, {{0.65f, 0, -0.5f}, 0.85f}}};
         const std::array<QColor, 3> coats{QColor(0xd8, 0xa8, 0x5c), QColor(0xf0, 0xea, 0xe0), QColor(0x5a, 0x40, 0x30)};
         for (std::size_t each = 0; each < dogs.size(); ++each) {
             const auto &[at, size] = dogs.at(each);
             dog(shapes, at, size, coats.at(each));
-            shapes.tube({0, 0.94f, 0.15f}, at + QVector3D(0, 0.55f, -0.3f) * size, 0.01f, 0.01f, QColor(0xb8, 0x30, 0x34), 3);
+            shapes.tube({0, 0.94f, 0.15f}, at + QVector3D(0, 0.55f, -0.3f) * size, 0.01f, 0.01f, movingWith(coat, QColor(0xb8, 0x30, 0x34)), 3);
         }
         break;
     }
@@ -2414,8 +2433,9 @@ void villageProp(Builder &shapes, int kind)
             shapes.ball({-0.22f, 1.14f, z}, {0.12f, 0.12f, 0.008f}, QColor(0x3e, 0x80, 0x3a), 4, 8);
             shapes.ball({0.2f, 1.11f, z}, {0.09f, 0.09f, 0.008f}, QColor(0x5c, 0x98, 0x44), 4, 8);
         }
-        marketGoer(shapes, {0.12f, 0, 0.1f}, 0.0f, QColor(0x5c, 0x7c, 0xa8), QColor(0x6a, 0x54, 0x40), QColor(0x3a, 0x34, 0x34), QColor(0xec, 0xc0, 0x9c));
-        shapes.ball({0.14f, 1.72f, 0.1f}, {0.25f, 0.06f, 0.25f}, QColor(0x9c, 0x30, 0x3c), 3, 9);   // the beret
+        const QColor smock(0x5c, 0x7c, 0xa8);
+        marketGoer(shapes, {0.12f, 0, 0.1f}, 0.0f, smock, QColor(0x6a, 0x54, 0x40), QColor(0x3a, 0x34, 0x34), QColor(0xec, 0xc0, 0x9c));
+        shapes.ball({0.14f, 1.72f, 0.1f}, {0.25f, 0.06f, 0.25f}, movingWith(smock, QColor(0x9c, 0x30, 0x3c)), 3, 9);   // the beret
         break;
     }
     case 61: {   // a Morris column with its bills
@@ -2429,9 +2449,9 @@ void villageProp(Builder &shapes, int kind)
         for (std::size_t bill = 0; bill < bills.size(); ++bill) {
             const float turn = 2.0f * static_cast<float>(M_PI) * static_cast<float>(bill) / 5.0f;
             const QVector3D out(-std::sin(turn), 0, -std::cos(turn));
-            shapes.box(out * 0.6f + QVector3D(0, 0.75f, 0), {0.6f, 1.5f, 0.08f}, bills.at(bill), turn);
-            shapes.box(out * 0.63f + QVector3D(0, 1.55f, 0), {0.42f, 0.42f, 0.06f}, QColor(0xf8, 0xf2, 0xe4), turn);
-            shapes.box(out * 0.63f + QVector3D(0, 1.0f, 0), {0.44f, 0.1f, 0.06f}, QColor(0x2a, 0x26, 0x24), turn);
+            shapes.box(out * 0.6f + QVector3D(0, 0.75f, 0), {0.6f, 1.5f, 0.08f}, bills.at(bill), -turn);
+            shapes.box(out * 0.63f + QVector3D(0, 1.55f, 0), {0.42f, 0.42f, 0.06f}, QColor(0xf8, 0xf2, 0xe4), -turn);
+            shapes.box(out * 0.63f + QVector3D(0, 1.0f, 0), {0.44f, 0.1f, 0.06f}, QColor(0x2a, 0x26, 0x24), -turn);
         }
         break;
     }
@@ -2473,22 +2493,26 @@ void villageProp(Builder &shapes, int kind)
         }
         break;
     }
-    case 64: {   // a small stand by the finish, half full
+    case 64:
+    case 68:
+    case 69: {   // a small stand by the finish: half full, nearly full, a few people
         const QColor steel(0xa4, 0xa8, 0xac);
         const std::array<QColor, 6> tops{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x4a, 0x86, 0xe0), QColor(0xf4, 0xf0, 0xe4), QColor(0x3e, 0x9a, 0x5c), QColor(0xe9, 0x6f, 0x9b)};
         const std::array<QColor, 4> skins{QColor(0xec, 0xc0, 0x9c), QColor(0x8c, 0x5c, 0x40), QColor(0xe8, 0xb8, 0x94), QColor(0xb8, 0x80, 0x58)};
         const std::array<QColor, 4> hairs{QColor(0x5c, 0x3c, 0x26), QColor(0x24, 0x1c, 0x18), QColor(0xc8, 0x92, 0x4a), QColor(0xb8, 0xb4, 0xac)};
         constexpr int kSteps = 4;
+        const int crowd = kind == 64 ? 0 : kind - 67;
+        const std::array<int, 3> seatsTakenOf11{6, 9, 3};
         for (int step = 0; step < kSteps; ++step) {
             const float y = 0.45f + 0.42f * static_cast<float>(step);
             const float z = -1.2f + 0.8f * static_cast<float>(step);
-            shapes.box({0, 0, z}, {6.4f, y - 0.06f, 0.78f}, steel.darker(118));
+            shapes.box({0, -0.35f, z}, {6.4f, y + 0.29f, 0.78f}, steel.darker(118));
             shapes.box({0, y - 0.06f, z}, {6.4f, 0.06f, 0.5f}, QColor(0x34, 0x74, 0xa8));
             for (int seat = 0; seat < 7; ++seat) {
-                const int who = (step * 5 + seat * 3) % 11;
-                if (who % 3 == 1)
+                const int who = (step * (5 + crowd) + seat * (crowd == 2 ? 4 : 3 + 4 * crowd) + 2 * crowd) % 11;
+                if (who >= seatsTakenOf11.at(static_cast<std::size_t>(crowd)))
                     continue;
-                sitter(shapes, {-2.7f + 0.9f * static_cast<float>(seat), y - 0.45f, z - 0.05f}, 0.45f, 0.12f * static_cast<float>(who % 3 - 1), tops.at(static_cast<std::size_t>(who) % tops.size()),
+                spectator(shapes, {-2.7f + 0.9f * static_cast<float>(seat), y - 0.45f, z - 0.05f}, tops.at(static_cast<std::size_t>(who + step + crowd) % tops.size()),
                        QColor(0x4c, 0x50, 0x5c), hairs.at(static_cast<std::size_t>(who) % hairs.size()), skins.at(static_cast<std::size_t>(who + step) % skins.size()));
             }
         }
@@ -2510,8 +2534,9 @@ void villageProp(Builder &shapes, int kind)
         const float forward = -static_cast<float>(M_PI) / 2.0f;
         sitter(shapes, {0.0f, 0.36f, 0}, 0.4f, forward, QColor(0xf0, 0xc4, 0x3c), QColor(0x3a, 0x3c, 0x44), QColor(0x5c, 0x3c, 0x26), QColor(0xec, 0xc0, 0x9c));
         shapes.box({0.0f, 0.36f, 0}, {0.45f, 0.4f, 0.6f}, QColor(0x5a, 0x5e, 0x64));
-        marketGoer(shapes, {-1.1f, 0.36f, -0.2f}, 0.0f, QColor(0xe0, 0x54, 0x34), QColor(0x3a, 0x3c, 0x44), QColor(0xb8, 0xb4, 0xac), QColor(0x9a, 0x68, 0x48));
-        shapes.tube({-1.0f, 1.76f, -0.44f}, {-1.0f, 1.78f, -0.82f}, 0.04f, 0.15f, QColor(0xf4, 0xf0, 0xe6), 9);
+        const QColor jacket(0xe0, 0x54, 0x34);   // calling across to the lanes, on its right
+        marketGoer(shapes, {-1.1f, 0.36f, 0.2f}, static_cast<float>(M_PI), jacket, QColor(0x3a, 0x3c, 0x44), QColor(0xb8, 0xb4, 0xac), QColor(0x9a, 0x68, 0x48), false);
+        shapes.tube({-1.1f, 1.76f, 0.4f}, {-1.1f, 1.78f, 0.78f}, 0.04f, 0.15f, movingWith(jacket, QColor(0xf4, 0xf0, 0xe6)), 9);
         break;
     }
     case 67: {   // four Canada geese afloat
@@ -2535,8 +2560,9 @@ void villageProp(Builder &shapes, int kind)
     }
     case 65: {   // a coach beside a bike, calling through a megaphone
         parkedBike(shapes, {0.2f, 0, 0.45f}, QColor(0x2f, 0x6c, 0xb0));
-        marketGoer(shapes, {-0.1f, 0, 0}, 0.0f, QColor(0xe0, 0x54, 0x34), QColor(0x3a, 0x3c, 0x44), QColor(0xb8, 0xb4, 0xac), QColor(0xe8, 0xb8, 0x94));
-        shapes.tube({0.0f, 1.4f, -0.24f}, {0.0f, 1.42f, -0.62f}, 0.04f, 0.15f, QColor(0xf4, 0xf0, 0xe6), 9);
+        const QColor jacket(0xe0, 0x54, 0x34);
+        marketGoer(shapes, {-0.1f, 0, 0}, 0.0f, jacket, QColor(0x3a, 0x3c, 0x44), QColor(0xb8, 0xb4, 0xac), QColor(0xe8, 0xb8, 0x94), false);
+        shapes.tube({-0.1f, 1.4f, -0.2f}, {-0.1f, 1.42f, -0.58f}, 0.04f, 0.15f, movingWith(jacket, QColor(0xf4, 0xf0, 0xe6)), 9);
         break;
     }
     case 39:

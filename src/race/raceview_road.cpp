@@ -4929,10 +4929,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double roll = scatter(key, 191);
                 const double distance = (static_cast<double>(slot) + 0.5) * kBankSlotM;
                 const bool finish = distance > lapLength - 420.0;
-                const int kind = finish ? 64 : roll < 0.09 ? 63 : roll < 0.14 ? 65 : roll < 0.21 ? 47 : roll < 0.28 ? 50 : -1;
+                const std::array<int, 3> stands{64, 68, 69};
+                const int kind = finish ? (roll < 0.35 ? -1 : stands.at(static_cast<std::size_t>(slot + (side > 0 ? 1 : 0)) % stands.size())) : roll < 0.09 ? 63 : roll < 0.14 ? 65 : roll < 0.21 ? 47 : roll < 0.28 ? 50 : -1;
                 if (kind < 0)
                     continue;
-                const double reachM = kind == 64 ? 3.4 : kind == 63 ? 4.0 : 1.4;
+                const double reachM = finish ? 3.4 : kind == 63 ? 4.0 : 1.4;
                 constexpr int kBankSteps = 100;
                 for (int step = 0; step < kBankSteps; ++step) {
                     const double outM = 10.0 + 1.5 * step;
@@ -4954,7 +4955,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         // On the water outside the lanes: geese, and now and then a coach's launch going along.
         constexpr double kAfloatSlotM = 70.0;
         double lanesEndM[2] = {0.0, 0.0};
-        for (int lane = 0; lane < kLanes; ++lane) {
+        for (int lane = 0; lane < RaceSimulation::kMaxLanes; ++lane) {
             const double lateral = RaceSimulation::laneLateralM(lane);
             lanesEndM[lateral > 0.0 ? 1 : 0] = std::max(lanesEndM[lateral > 0.0 ? 1 : 0], std::abs(lateral) + RaceSimulation::kLaneWidthM / 2.0);
         }
@@ -5424,7 +5425,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     // On a rowing course the course is the water: nothing set along a road stands in it.
     if (course.onWater())
         m_gpuProps.removeIf([land](const GpuProp &prop) {
-            const bool afloat = static_cast<int>(prop.kind) >= 66;   // a launch, geese
+            const bool afloat = static_cast<int>(prop.kind) == 66 || static_cast<int>(prop.kind) == 67;   // a launch, geese
             return !afloat && land->coverAt(QPointF(prop.eastM, prop.northM)) == Cover::Water;
         });
     return m_gpuTrees;
