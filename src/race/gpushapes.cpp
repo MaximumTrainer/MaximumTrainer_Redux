@@ -2854,20 +2854,29 @@ QVector<Vertex> prop(int kind)
         shapes.tube({-0.6f, 0.68f, 0}, {-0.63f, 0.68f, 0}, 0.6f, 0.6f, end, 12);
     } else if (kind == 11) {
         // A 4 m length of a vine row along x: a stake at one end, the wire,
-        // the trained vines a leafy hedge on short trunks, a rounder top.
+        // and three plants on thin bent trunks, each a loose mound of leaves
+        // of its own size with a few shoots reaching past the wire.
         const QColor stake(0x7a, 0x62, 0x46);
-        const QColor leaves(0x5c, 0x7d, 0x2e);
-        const QColor sunlit(0x74, 0x95, 0x38);
+        const QColor leaves(0x5f, 0x82, 0x30);
+        const QColor sunlit(0x7e, 0xa0, 0x3c);
         const QColor trunk(0x5a, 0x48, 0x34);
-        shapes.box({-2.0f, 0, 0}, {0.07f, 1.45f, 0.07f}, stake);
+        shapes.box({-2.0f, 0, 0}, {0.06f, 1.4f, 0.06f}, stake);
         shapes.box({0, 1.05f, 0}, {4.0f, 0.02f, 0.02f}, QColor(0x8c, 0x8c, 0x88));
-        // Three plants, each its own clump on a gnarled trunk, light showing between.
-        constexpr std::array<float, 3> kAt{-1.3f, 0.05f, 1.35f};
-        constexpr std::array<float, 3> kTall{0.62f, 0.7f, 0.58f};
-        for (std::size_t plant = 0; plant < kAt.size(); ++plant) {
-            shapes.box({kAt.at(plant), 0, 0}, {0.1f, 0.5f, 0.1f}, trunk);
-            shapes.box({kAt.at(plant), 0.48f, 0}, {1.15f, kTall.at(plant), 0.55f}, leaves);
-            shapes.box({kAt.at(plant), 0.48f + kTall.at(plant), 0}, {0.95f, 0.16f, 0.38f}, sunlit);
+        struct Vine { float x, leanM, wideM, tallM, deepM; };
+        constexpr std::array<Vine, 3> kVines{{{-1.28f, 0.1f, 0.74f, 0.4f, 0.34f}, {0.08f, -0.08f, 0.66f, 0.47f, 0.38f}, {1.34f, 0.06f, 0.72f, 0.36f, 0.31f}}};
+        quint32 seed = 61;
+        for (const Vine &vine : kVines) {
+            const float top = 0.82f + 0.75f * vine.tallM;
+            shapes.tube({vine.x - vine.leanM, 0, 0}, {vine.x, 0.6f, 0}, 0.055f, 0.04f, trunk, 4);
+            boulder(shapes, {vine.x, 0.86f, 0}, {vine.wideM, vine.tallM, vine.deepM}, leaves, seed);
+            for (const float shoot : {-0.36f, 0.02f, 0.4f}) {
+                const float x = vine.x + shoot;
+                const float tip = top + 0.2f + 0.12f * std::sin(static_cast<float>(seed) + 7.0f * shoot);
+                const float aside = 0.12f * std::cos(static_cast<float>(seed) * 1.7f + 9.0f * shoot);
+                shapes.leaf({x - 0.09f, top - 0.18f, 0}, {x + 0.09f, top - 0.18f, 0}, {x + 0.1f + shoot * 0.25f, tip - 0.06f, aside},
+                            {x - 0.03f + shoot * 0.25f, tip, aside}, sunlit);
+            }
+            seed += 6;
         }
     } else if (kind == 12 || kind == 13) {
         // A few stones in the grass, half sunk: grey (12) or pale limestone (13).
