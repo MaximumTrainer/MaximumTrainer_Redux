@@ -107,17 +107,22 @@ void birch(Builder &shapes, bool near)
         shapes.tube(trunkAt(from), trunkAt(band), fromRadius, toRadius, bark, 6);
         shapes.tube(trunkAt(band), trunkAt(to), toRadius * 1.02f, toRadius, mark, 6);
     }
-    constexpr int clumps = 7;
+    // One airy, narrow crown: clumps that overlap round the trunk, widest a
+    // third of the way up, each hanging to a point as a birch's twigs do.
+    constexpr int clumps = 11;
     for (int clump = 0; clump < clumps; ++clump) {
         const float share = static_cast<float>(clump) / static_cast<float>(clumps - 1);
-        const float up = 0.46f + 0.46f * share;
-        const float around = 2.4f * static_cast<float>(clump) + dice.between(-0.4f, 0.4f);
-        const float out = (0.13f - 0.08f * share) * dice.between(0.8f, 1.15f);
-        const QVector3D at = trunkAt(std::min(up, kTop)) + QVector3D(std::cos(around) * out, up > kTop ? up - kTop : 0.0f, std::sin(around) * out);
-        if (near)   // a twig out to it
-            shapes.tube(trunkAt(std::min(up - 0.05f, kTop)), at, 0.006f, 0.003f, bark.darker(115), 3);
-        const float size = (0.12f - 0.04f * share) * dice.between(0.9f, 1.1f);
-        shapes.ball(at, QVector3D(size, size * 0.85f, size), shade(leaves, dice, 14), 4, 7);
+        const float up = 0.42f + 0.46f * share;
+        const float around = 2.4f * static_cast<float>(clump) + dice.between(-0.3f, 0.3f);
+        const float wide = share < 0.3f ? 0.75f + 0.25f * share / 0.3f : 1.0f - 0.75f * (share - 0.3f) / 0.7f;
+        const QVector3D out(std::cos(around), 0, std::sin(around));
+        const QVector3D at = trunkAt(std::min(up, kTop)) + out * (0.095f * wide) + QVector3D(0, std::max(0.0f, up - kTop), 0);
+        const float size = (0.062f + 0.055f * wide) * dice.between(0.92f, 1.08f);
+        const QColor green = shade(leaves, dice, 14);
+        shapes.ball(at, QVector3D(size, size * 1.05f, size), green, near ? 4 : 3, near ? 7 : 5);
+        if (near && share < 0.8f)
+            shapes.tube(at + out * (size * 0.45f) - QVector3D(0, size * 0.6f, 0), at + out * (size * 0.75f) - QVector3D(0, size * 1.75f, 0),
+                        size * 0.42f, 0.004f, green.darker(106), 5);
     }
 }
 
@@ -491,9 +496,23 @@ void steeple(Builder &shapes, float heightM)
     for (int side = 0; side < 4; ++side) {
         const float angle = static_cast<float>(side) * static_cast<float>(M_PI) / 2.0f;
         const QVector3D out(std::sin(angle), 0, std::cos(angle));
-        shapes.box(out * 3.0f + QVector3D(0, towerTop - 5.0f, 0), {2.1f, 3.0f, 0.12f}, slate, angle);
+        // An arched opening with its louvres, a clock below.
+        const QVector3D foot = out * 3.0f + QVector3D(0, towerTop - 4.6f, 0);
+        shapes.box(foot, {1.9f, 2.4f, 0.12f}, slate, angle);
+        shapes.tube(foot + QVector3D(0, 2.4f, 0) - out * 0.06f, foot + QVector3D(0, 2.4f, 0) + out * 0.06f, 0.95f, 0.95f, slate, 12);
+        for (int louvre = 0; louvre < 4; ++louvre)
+            shapes.box(foot + out * 0.08f + QVector3D(0, 0.3f + 0.6f * static_cast<float>(louvre), 0), {1.7f, 0.16f, 0.12f}, stone.darker(125), angle);
+        const QVector3D clock = out * 3.0f + QVector3D(0, towerTop - 6.6f, 0);
+        shapes.tube(clock, clock + out * 0.08f, 0.95f, 0.95f, QColor(0xf4, 0xf0, 0xe2), 16);
+        shapes.box(clock + out * 0.1f, {0.12f, 0.7f, 0.06f}, slate, angle);
+        shapes.box(clock + out * 0.1f + QVector3D(std::cos(angle) * 0.22f, -0.06f, -std::sin(angle) * 0.22f), {0.5f, 0.12f, 0.06f}, slate, angle);
     }
-    shapes.pyramid({0, towerTop, 0}, 6.6f, 6.6f, heightM - towerTop, slate);
+    for (const float up : {towerTop - 8.2f, towerTop - 0.35f})
+        shapes.box({0, up, 0}, {6.5f, 0.35f, 6.5f}, stone.darker(110));
+    shapes.pyramid({0, towerTop, 0}, 6.6f, 6.6f, heightM - towerTop - 1.6f, slate);
+    const QColor iron(0x2c, 0x2c, 0x30);
+    shapes.box({0, heightM - 2.0f, 0}, {0.14f, 2.0f, 0.14f}, iron);
+    shapes.box({0, heightM - 0.8f, 0}, {0.9f, 0.14f, 0.14f}, iron);
 }
 
 // The Eiffel Tower on its real profile: four legs splayed over a 125 m
@@ -1127,14 +1146,17 @@ void mountainChurch(Builder &shapes, float heightM, bool rendered)
     shapes.gable({0, kWallM, 0}, kLength + 0.6f, kWidth + 0.8f, 4.2f, slate, static_cast<float>(M_PI) / 2.0f);
     // The front gable's wall, its eaves board, round window and porch.
     const float front = kLength / 2.0f;
-    shapes.gable({0, kWallM, front - 0.4f}, kWidth, 0.8f, 4.0f, nave);
+    constexpr float kAcross = static_cast<float>(M_PI) / 2.0f;   // the ridge along the nave
+    const float gableFace = front + 0.4f;
+    for (const float end : {-1.0f, 1.0f})
+        shapes.gable({0, kWallM, end * front}, 0.8f, kWidth, 3.9f, nave, kAcross);
     if (rendered)
-        shapes.gable({0, kWallM - 0.05f, front + 0.28f}, kWidth + 0.8f, 0.12f, 4.3f, wood);
-    shapes.tube({0, kWallM + 1.3f, front - 0.02f}, {0, kWallM + 1.3f, front + 0.06f}, 0.75f, 0.75f, rendered ? stone : spireStone, 14);
-    shapes.tube({0, kWallM + 1.3f, front + 0.06f}, {0, kWallM + 1.3f, front + 0.09f}, 0.5f, 0.5f, dark, 14);
+        shapes.gable({0, kWallM - 0.05f, front + 0.28f}, 0.16f, kWidth + 0.8f, 4.3f, wood, kAcross);
+    shapes.tube({0, kWallM + 1.3f, gableFace - 0.02f}, {0, kWallM + 1.3f, gableFace + 0.06f}, 0.75f, 0.75f, rendered ? stone : spireStone, 14);
+    shapes.tube({0, kWallM + 1.3f, gableFace + 0.06f}, {0, kWallM + 1.3f, gableFace + 0.09f}, 0.5f, 0.5f, dark, 14);
     shapes.box({0, 0, front + 0.03f}, {1.8f, 2.8f, 0.06f}, wood);
     shapes.box({0, 3.3f, front + 0.9f}, {3.2f, 0.2f, 1.8f}, slate);
-    shapes.gable({0, 3.5f, front + 0.9f}, 3.2f, 1.8f, 0.9f, slate);
+    shapes.gable({0, 3.5f, front + 0.9f}, 1.8f, 3.2f, 0.9f, slate, kAcross);
     for (int window = 0; window < 3; ++window)
         for (const float side : {-1.0f, 1.0f})
             shapes.box({side * (kWidth / 2.0f + 0.03f), 2.6f, -4.5f + 4.5f * static_cast<float>(window)}, {0.06f, 2.4f, 0.8f}, dark);
@@ -1182,7 +1204,7 @@ void brickChurch(Builder &shapes, float heightM)
     shapes.box({0, kWallM - 0.25f, 0}, {kWidth + 0.3f, 0.3f, kLength + 0.3f}, stone);
     shapes.gable({0, kWallM, 0}, kLength + 0.5f, kWidth + 0.8f, 5.6f, slate, static_cast<float>(M_PI) / 2.0f);
     for (const float end : {-1.0f, 1.0f})
-        shapes.gable({0, kWallM, end * (front - 0.1f)}, kWidth, 0.9f, 5.5f, brick);
+        shapes.gable({0, kWallM, end * (front - 0.1f)}, 0.9f, kWidth, 5.3f, brick, static_cast<float>(M_PI) / 2.0f);
     // Buttresses and tall arched windows down each side.
     for (int bay = 0; bay < 4; ++bay) {
         const float z = -front + 2.6f + 4.6f * static_cast<float>(bay);
@@ -1413,7 +1435,7 @@ void cathedral(Builder &shapes, float heightM)
     }
     // The front: its gable, the rose window, the portal and the aisles' doors.
     const float front = kLength / 2.0f + 0.04f;
-    shapes.gable({0, kNaveM, kLength / 2.0f - 0.3f}, kNaveWidth + 0.6f, 0.8f, 4.5f, stone);
+    shapes.gable({0, kNaveM, kLength / 2.0f - 0.3f}, 0.8f, kNaveWidth + 0.6f, 4.5f, stone, static_cast<float>(M_PI) / 2.0f);
     shapes.tube({0, kNaveM - 2.5f, front - 0.05f}, {0, kNaveM - 2.5f, front + 0.08f}, 2.3f, 2.3f, shade, 20);
     shapes.tube({0, kNaveM - 2.5f, front + 0.08f}, {0, kNaveM - 2.5f, front + 0.12f}, 1.6f, 1.6f, dark, 16);
     for (int spoke = 0; spoke < 8; ++spoke) {
@@ -1423,7 +1445,7 @@ void cathedral(Builder &shapes, float heightM)
     }
     // The portal: a deep arch in a gabled porch.
     shapes.box({0, 0, front}, {6.4f, 9.0f, 1.6f}, shade);
-    shapes.gable({0, 9.0f, front}, 6.8f, 1.6f, 2.2f, stone);
+    shapes.gable({0, 9.0f, front}, 1.6f, 6.8f, 2.2f, stone, static_cast<float>(M_PI) / 2.0f);
     shapes.box({0, 0, front + 0.82f}, {3.4f, 4.8f, 0.06f}, dark);
     shapes.tube({0, 4.8f, front + 0.79f}, {0, 4.8f, front + 0.85f}, 1.7f, 1.7f, dark, 14);
     for (const float side : {-1.0f, 1.0f}) {
@@ -1791,14 +1813,27 @@ namespace {
 // Geraniums over a planter's rim: leaves, and blooms standing out of them.
 void geraniums(Builder &shapes, const QVector3D &rim, float radius, const QColor &petals)
 {
-    shapes.ball(rim + QVector3D(0, 0.06f, 0), {radius, radius * 0.62f, radius}, QColor(0x3e, 0x6a, 0x2c), 4, 8);
-    constexpr int kBlooms = 7;
+    // A mound of leaves with a ragged edge, heads of blossom of their own size and shade all over it.
+    const QColor leaf(0x3e, 0x6a, 0x2c);
+    shapes.ball(rim + QVector3D(0, 0.04f, 0), {radius * 0.9f, radius * 0.55f, radius * 0.9f}, leaf, 3, 8);
+    Dice dice(static_cast<quint32>(petals.rgb() & 0xffffU));
+    constexpr int kLeaves = 16;
+    for (int at = 0; at < kLeaves; ++at) {
+        const float turn = 2.4f * static_cast<float>(at);
+        const QVector3D out(std::cos(turn), 0, std::sin(turn));
+        const QVector3D aside(-out.z(), 0, out.x());
+        const QVector3D stalk = rim + out * (radius * 0.72f) + QVector3D(0, radius * dice.between(0.0f, 0.4f), 0);
+        const QVector3D tip = stalk + out * (radius * 0.42f) + QVector3D(0, radius * dice.between(-0.25f, 0.2f), 0);
+        const QVector3D middle = (stalk + tip) / 2.0f + QVector3D(0, radius * 0.08f, 0);
+        shapes.quad(stalk, middle + aside * (radius * 0.2f), tip, middle - aside * (radius * 0.2f), at % 2 == 0 ? leaf.lighter(122) : leaf.lighter(106));
+    }
+    constexpr int kBlooms = 15;
     for (int bloom = 0; bloom < kBlooms; ++bloom) {
+        const float share = std::sqrt((static_cast<float>(bloom) + 0.4f) / kBlooms);
         const float turn = static_cast<float>(bloom) * 2.4f;
-        const float out = radius * (bloom % 3 == 0 ? 0.35f : 0.8f);
-        const float up = bloom % 3 == 0 ? radius * 0.62f : radius * 0.34f;
-        shapes.ball(rim + QVector3D(std::cos(turn) * out, up + 0.06f, std::sin(turn) * out),
-                    {radius * 0.24f, radius * 0.2f, radius * 0.24f}, bloom % 4 == 1 ? petals.lighter(122) : petals, 2, 5);
+        const float size = radius * dice.between(0.13f, 0.21f);
+        const QVector3D at(std::cos(turn) * share * radius * 0.92f, radius * (0.68f - 0.5f * share * share) + 0.05f, std::sin(turn) * share * radius * 0.92f);
+        shapes.ball(rim + at, {size, size * 0.72f, size}, bloom % 3 == 0 ? petals.lighter(124) : bloom % 3 == 1 ? petals : petals.darker(112), 2, 6);
     }
 }
 
@@ -2453,9 +2488,11 @@ void villageProp(Builder &shapes, int kind)
             shapes.tube({side * 1.5f, 0.2f, -0.05f}, {side * 0.5f, 0.17f, -0.115f}, 0.018f, 0.014f, fur.darker(108), 4);
         }
         shapes.ball({0, 0.18f, -0.125f}, {0.024f, 0.028f, 0.024f}, QColor(0x8c, 0x58, 0x2c), 3, 6);
-        const std::array<QVector3D, 5> tail{{{0, 0.06f, 0.1f}, {0, 0.16f, 0.16f}, {0, 0.27f, 0.165f}, {0, 0.36f, 0.13f}, {0, 0.4f, 0.19f}}};
-        for (std::size_t part = 0; part < tail.size(); ++part)
-            shapes.ball(tail.at(part), {0.055f, 0.075f, 0.06f}, part % 2 == 0 ? fur.lighter(112) : fur.lighter(104), 3, 7);
+        // One bushy tail, up the back and curling over at the end.
+        const std::array<QVector3D, 7> tail{{{0, 0.03f, 0.05f}, {0, 0.07f, 0.12f}, {0, 0.17f, 0.155f}, {0, 0.28f, 0.145f}, {0, 0.37f, 0.14f}, {0, 0.42f, 0.19f}, {0, 0.4f, 0.25f}}};
+        constexpr std::array<float, 7> kThickM{0.025f, 0.045f, 0.06f, 0.065f, 0.06f, 0.045f, 0.012f};
+        for (std::size_t part = 0; part + 1 < tail.size(); ++part)
+            shapes.tube(tail.at(part), tail.at(part + 1), kThickM.at(part), kThickM.at(part + 1), fur.lighter(part % 2 == 0 ? 114 : 108), 8);
         break;
     }
     case 55:
@@ -2810,20 +2847,27 @@ void villageProp(Builder &shapes, int kind)
     case 24: {   // a 3 m length of clipped hedge, sunk a little, its shoulders rounded
         const QColor leaf(0x44, 0x78, 0x30);
         constexpr float kHalfM = 1.5f;
-        shapes.box({0, -0.25f, 0}, {2.0f * kHalfM, 1.15f, 0.76f}, leaf);
+        shapes.box({0, -0.25f, 0}, {2.0f * kHalfM, 1.1f, 0.66f}, leaf.darker(122));
         for (const float side : {-1.0f, 1.0f}) {
-            const QVector3D low(0, 0.9f, side * 0.38f);
-            const QVector3D high(0, 1.12f, side * 0.22f);
+            const QVector3D low(0, 0.85f, side * 0.33f);
+            const QVector3D high(0, 1.05f, side * 0.18f);
             const QVector3D along(kHalfM * side, 0, 0);
             shapes.quad(low + along, low - along, high - along, high + along, leaf.lighter(108));
         }
-        shapes.quad({-kHalfM, 1.12f, 0.22f}, {kHalfM, 1.12f, 0.22f}, {kHalfM, 1.12f, -0.22f}, {-kHalfM, 1.12f, -0.22f}, leaf.lighter(118));
-        // Tufts, so it is leaves and not a wall.
-        for (int tuft = 0; tuft < 16; ++tuft) {
-            const float x = -1.35f + 0.18f * static_cast<float>(tuft);
-            const float y = 0.18f + 0.23f * static_cast<float>((tuft * 7) % 4);
-            const float side = tuft % 2 == 0 ? -0.37f : 0.37f;
-            shapes.ball({x, y, side}, {0.2f, 0.13f, 0.03f}, tuft % 3 == 0 ? leaf.lighter(109) : leaf.darker(107), 4, 9);
+        shapes.quad({-kHalfM, 1.05f, 0.18f}, {kHalfM, 1.05f, 0.18f}, {kHalfM, 1.05f, -0.18f}, {-kHalfM, 1.05f, -0.18f}, leaf.lighter(116));
+        // Sprigs all over it and over the top, so it is leaves and not a wall.
+        Dice dice(24);
+        constexpr int kSprigs = 84;
+        for (int sprig = 0; sprig < kSprigs; ++sprig) {
+            const float side = sprig % 2 == 0 ? -1.0f : 1.0f;
+            const bool top = sprig % 7 < 2;
+            const float x = -kHalfM + 2.0f * kHalfM * (static_cast<float>(sprig) + dice.next()) / kSprigs;
+            const QVector3D foot(x, top ? 0.98f : dice.between(0.02f, 0.86f), side * (top ? dice.between(0.0f, 0.18f) : 0.32f));
+            const QVector3D points = QVector3D(dice.between(-0.7f, 0.7f), top ? 1.0f : dice.between(0.2f, 1.0f), side * dice.between(0.12f, 0.45f)).normalized();
+            const QVector3D aside = QVector3D::crossProduct(points, QVector3D(0, 0.2f, side)).normalized() * dice.between(0.06f, 0.1f);
+            const QVector3D tip = foot + points * dice.between(0.2f, 0.32f);
+            const QVector3D middle = (foot + tip) / 2.0f;
+            shapes.quad(foot, middle + aside, tip, middle - aside, sprig % 3 == 0 ? leaf.lighter(126) : sprig % 3 == 1 ? leaf.lighter(110) : leaf);
         }
         break;
     }

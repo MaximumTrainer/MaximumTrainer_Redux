@@ -1095,12 +1095,30 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                 put(b, along); put(q0, along); put(q1, along);
             }
         };
+        auto ball = [&mesh](const QVector3D &centre, const QVector3D &radii, quint32 rgba) {
+            GpuShapes::Builder round;
+            round.ball(centre, radii, QColor(255, 255, 255), 4, 8);
+            for (GpuShapes::Vertex &corner : round.vertices) {
+                corner.rgba = rgba;
+                mesh.append(corner);
+            }
+        };
         constexpr quint32 kCoat = 0xffffffU;   // bytes r, g, b in memory: little endian 0xbbggrr
         auto rgb = [](int r, int g, int b) { return static_cast<quint32>(r) | (static_cast<quint32>(g) << 8) | (static_cast<quint32>(b) << 16); };
         const quint32 dark = rgb(0x2a, 0x24, 0x22), hoof = rgb(0x3a, 0x30, 0x2a), pink = rgb(0xe6, 0xa8, 0x9c), horn = rgb(0xe8, 0xdc, 0xc0);
+        const quint32 patch = rgb(0xff, 0x00, 0xff);   // black on a pied cow, else its coat (animal.vert)
         m_animalFirstVertex.at(0) = 0;
-        // Cow.
-        tube({0, 0.98f, -0.8f}, {0, 1.02f, 0.74f}, 0.4f, 0.42f, 0.38f, 0.4f, tag(kCoat, 0, 0), 10);
+        // Cow: a deep barrel between the rump and the chest, patches lying on it.
+        tube({0, 1.0f, -0.46f}, {0, 0.99f, 0.42f}, 0.38f, 0.4f, 0.38f, 0.4f, tag(kCoat, 0, 0), 12);
+        ball({0, 1.02f, -0.46f}, {0.38f, 0.41f, 0.4f}, tag(kCoat, 0, 0));
+        ball({0, 1.0f, 0.42f}, {0.38f, 0.42f, 0.38f}, tag(kCoat, 0, 0));
+        ball({0.18f, 1.12f, -0.5f}, {0.28f, 0.3f, 0.3f}, tag(patch, 0, 0));
+        ball({0.19f, 1.04f, 0.14f}, {0.26f, 0.3f, 0.27f}, tag(patch, 0, 0));
+        ball({-0.18f, 1.13f, 0.36f}, {0.28f, 0.3f, 0.32f}, tag(patch, 0, 0));
+        ball({-0.19f, 0.98f, -0.34f}, {0.26f, 0.29f, 0.29f}, tag(patch, 0, 0));
+        ball({0, 1.24f, -0.12f}, {0.24f, 0.19f, 0.2f}, tag(patch, 0, 0));
+        ball({0.06f, 1.2f, 1.02f}, {0.115f, 0.13f, 0.14f}, tag(patch, 0, 1));
+        ball({-0.07f, 1.2f, 0.98f}, {0.11f, 0.12f, 0.12f}, tag(patch, 0, 1));
         tube({0, 0.62f, -0.42f}, {0, 0.6f, -0.24f}, 0.12f, 0.1f, 0.1f, 0.08f, tag(pink, 0, 0), 6);
         for (const float x : {-0.22f, 0.22f})
             for (const float z : {-0.6f, 0.54f}) {
@@ -1118,14 +1136,23 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         tube({0, 1.24f, -0.76f}, {0, 0.62f, -0.86f}, 0.03f, 0.03f, 0.02f, 0.02f, tag(kCoat, 0, 2), 5);
         tube({0, 0.66f, -0.85f}, {0, 0.5f, -0.88f}, 0.05f, 0.05f, 0.02f, 0.02f, tag(dark, 0, 2), 5);
         m_animalFirstVertex.at(1) = static_cast<quint32>(mesh.size());
-        // Sheep: a fluffy body, black face and legs.
-        tube({0, 0.66f, -0.5f}, {0, 0.68f, 0.46f}, 0.33f, 0.31f, 0.31f, 0.29f, tag(kCoat, 1, 0), 10);
-        tube({0, 0.62f, -0.4f}, {0, 0.64f, 0.36f}, 0.37f, 0.36f, 0.36f, 0.35f, tag(kCoat, 1, 0), 10);
+        // Sheep: a body of tufts of wool, black face and legs.
+        const std::array<quint32, 3> wool{rgb(0xee, 0xe6, 0xd4), rgb(0xe2, 0xd9, 0xc6), rgb(0xf6, 0xf0, 0xe2)};
+        ball({0, 0.64f, -0.02f}, {0.31f, 0.3f, 0.5f}, tag(wool.at(1), 1, 0));
+        constexpr int kTufts = 26;
+        for (int tuft = 0; tuft < kTufts; ++tuft) {
+            const float along = -1.0f + 2.0f * (static_cast<float>(tuft) + 0.5f) / kTufts;
+            const float round = 2.4f * static_cast<float>(tuft);
+            const float girth = std::sqrt(1.0f - 0.75f * along * along);
+            ball({0.27f * girth * std::cos(round), 0.65f + 0.25f * girth * std::sin(round), -0.02f + 0.46f * along}, {0.14f, 0.135f, 0.145f},
+                 tag(wool.at(static_cast<std::size_t>(tuft % 3)), 1, 0));
+        }
         for (const float x : {-0.14f, 0.14f})
             for (const float z : {-0.32f, 0.3f})
                 tube({x, 0.0f, z}, {x, 0.42f, z}, 0.045f, 0.045f, 0.05f, 0.05f, tag(dark, 1, 0), 6);
         tube({0, 0.86f, 0.4f}, {0, 0.72f, 0.78f}, 0.13f, 0.14f, 0.08f, 0.09f, tag(dark, 1, 1), 8);
-        tube({0, 0.94f, 0.4f}, {0, 0.92f, 0.56f}, 0.15f, 0.08f, 0.12f, 0.06f, tag(kCoat, 1, 1), 8);
+        for (const float x : {-0.06f, 0.06f})
+            ball({x, 0.95f, 0.46f}, {0.09f, 0.07f, 0.09f}, tag(wool.at(2), 1, 1));   // its topknot
         for (const float x : {-1.0f, 1.0f}) {
             tube({x * 0.1f, 0.86f, 0.5f}, {x * 0.26f, 0.8f, 0.46f}, 0.04f, 0.02f, 0.05f, 0.02f, tag(dark, 1, 1), 5);
             tube({x * 0.09f, 0.83f, 0.62f}, {x * 0.115f, 0.83f, 0.64f}, 0.025f, 0.025f, 0.025f, 0.025f, tag(rgb(0xe8, 0xe0, 0xc8), 1, 1), 5);
