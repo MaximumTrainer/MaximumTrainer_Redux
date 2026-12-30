@@ -36,6 +36,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <limits>
+#include <vector>
 #include <functional>
 #include <optional>
 
@@ -2907,11 +2909,11 @@ void RaceView::hearAnimals(CourseSound::Scene &scene, double distance) const
         if (species > 0 || alpine)
             hear(species == 0 ? Animal::CowBell : Animal::SheepBell, animal.eastM, animal.northM);
     }
-    constexpr int kDogWalker = 59;
+    constexpr std::array<int, 3> kDogWalkers{59, 73, 74};
     constexpr int kGeese = 67;
     for (const GpuProp &prop : std::as_const(m_gpuProps)) {
         const int kind = static_cast<int>(prop.kind);
-        if (kind == kDogWalker || kind == kGeese)
+        if (kind == kGeese || std::find(kDogWalkers.cbegin(), kDogWalkers.cend(), kind) != kDogWalkers.cend())
             hear(kind == kGeese ? Animal::Goose : Animal::Dog, prop.eastM, prop.northM);
     }
 }
@@ -4745,6 +4747,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         auto beforeShop = [&](const QPointF &at, double clearM) {
             return std::any_of(shopDoors.cbegin(), shopDoors.cend(), [&](const QPointF &door) { return QLineF(door, at).length() < clearM; });
         };
+        // Now and then in a Flemish village, never two in sight of each other: a chip stand, beers by a café.
+        constexpr double kChipStandEveryM = 2500.0;
+        constexpr double kBeersEveryM = 700.0;
+        double nextChipStandM = 0.0;
+        double nextBeersM = 0.0;
         constexpr double kStreetSlotM = 11.0;
         constexpr double kBehindFansM = 2.9;   // past the pavement and the two rows of fans on it
         const auto lastStreet = static_cast<qint64>(std::min(toDistance, lapLength) / kStreetSlotM);
@@ -4764,15 +4771,15 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double lateral = side * (kRoadHalfWidthM + std::max(pavementM, kBehindFansM) + 0.65);
                 const QPointF spot = mapPoint(distance, lateral);
                 const QPointF roomySpot = mapPoint(distance, lateral + side * (provence ? 1.5 : 0.8));   // its people on the grass, not in the kerb
-                constexpr qint64 kChipStandEvery = 9;
-                if (flanders && slot % kChipStandEvery == 4) {
+                if (flanders && distance >= nextChipStandM) {
                     constexpr double kStandBackM = 1.3;
                     const QPointF at = mapPoint(distance, lateral + side * kStandBackM);
                     if (fits(at, 1.9, 1.8) && apart(at, 2.2)) {
                         put(at, 25, yaw);
                         placed.append({at, 2.2});
+                        nextChipStandM = distance + kChipStandEveryM;
+                        continue;
                     }
-                    continue;
                 }
                 // Few enough to be an event, on one side of the street.
                 constexpr qint64 kVillageMarketEvery = 18;
@@ -4803,7 +4810,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 }
                 const double roll = scatter(key, 133);
-                const int kind = flanders ? (slot % 3 == 0 ? (roll < 0.55 ? 26 : 17) : roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
+                constexpr double kByCafeM = 25.0;
+                const bool beers = flanders && distance >= nextBeersM && beforeShop(spot, kByCafeM);
+                const int kind = beers ? 26
+                    : flanders    ? (roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
                     : provence    ? (roll < 0.2 ? 16 : roll < 0.46 ? 17 : roll < 0.62 ? 44 : roll < 0.68 ? 18 : roll < 0.76 ? 22 : -1)
                     : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.6 ? 22 : roll < 0.72 && slot % 5 == 2 && side > 0 ? 35 : -1)
                                           : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
@@ -4813,10 +4823,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF &stand = roomy ? roomySpot : spot;
                 if (kind < 0 || !(roomy ? fits(stand, 1.9, 1.5) : fits(stand, 0.7, 1.0)) || !apart(stand, reachM))
                     continue;
-                if (kind == 26)
+                if (beers) {
                     put(spot, scatter(key, 149) < 0.5 ? 26 : 29, yaw + (scatter(key, 148) - 0.5) * 2.0);
-                else
+                    nextBeersM = distance + kBeersEveryM;
+                } else {
                     put(stand, kind, yaw);
+                }
                 placed.append({stand, reachM});
                 if (kind == 16)   // a tub at one end of the bench
                     put(mapPoint(distance + 1.75, lateral), riviera ? 34 : 17, yaw);
@@ -4850,14 +4862,17 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     // squirrels; on Mont-Royal the Sunday drummers, a dock of bikes, a food truck;
     // hot dogs, music and chess in New York; a painter, bills and crêpes in Paris.
     if (!course.onWater() && (country == HouseStyle::Montreal || country == HouseStyle::NewYork || country == HouseStyle::Paris)) {
+        // The town's own: how many a lap, spread along it.
         struct Special {
             int kind;
             double reachM;
+            int aLap;
         };
-        using Specials = std::array<Special, 4>;
-        const Specials specials = country == HouseStyle::Montreal ? Specials{{{52, 1.9}, {51, 2.7}, {53, 3.0}, {59, 1.4}}}
-            : country == HouseStyle::NewYork                      ? Specials{{{55, 1.6}, {57, 1.2}, {58, 1.4}, {59, 1.4}}}
-                                                                  : Specials{{{56, 1.6}, {60, 1.1}, {61, 0.9}, {62, 0.8}}};
+        constexpr int kWalkers = 73;
+        const std::vector<Special> specials = country == HouseStyle::Montreal ? std::vector<Special>{{52, 1.9, 1}, {51, 2.7, 3}, {53, 3.0, 2}, {kWalkers, 1.4, 6}}
+            : country == HouseStyle::NewYork                                  ? std::vector<Special>{{57, 1.2, 2}, {55, 1.6, 3}, {58, 1.4, 2}, {kWalkers, 1.4, 6}}
+                                                                              : std::vector<Special>{{60, 1.1, 1}, {56, 1.6, 2}, {61, 0.9, 2}, {62, 0.8, 2}, {kWalkers, 1.4, 4}};
+        std::vector<int> placedOf(specials.size(), 0);
         constexpr double kParkSlotM = 19.0;
         const auto lastPark = static_cast<qint64>(std::min(toDistance, lapLength) / kParkSlotM);
         QVector<std::pair<QPointF, double>> set;
@@ -4885,23 +4900,30 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double roll = scatter(key, 181);
                 // Runs of lively lawn, quiet woods between.
                 const bool lively = scatter(slot / 8 * 2 + (side > 0 ? 1 : 0), 182) < 0.45;
-                // Every sixth place on a side is one of the town's own, in turn.
-                constexpr qint64 kSpecialEvery = 6;
-                const qint64 turnOf = slot + (side > 0 ? 0 : 3);
-                const bool special = lively && turnOf % kSpecialEvery == 0;
-                const Special own = specials.at(static_cast<std::size_t>(turnOf / kSpecialEvery + (side > 0 ? 0 : 2)) % specials.size());
-                const int kind = special            ? own.kind
-                    : roll < (lively ? 0.16 : 0.06) ? 47
-                    : roll < (lively ? 0.32 : 0.1)  ? 48
-                    : lively && roll < 0.44         ? 49
-                    : lively && roll < 0.56         ? 50
-                    : roll > 0.78                   ? 54
-                                                    : -1;
+                const double distance = (static_cast<double>(slot) + 0.2 + 0.6 * scatter(key, 184)) * kParkSlotM;
+                // The first of the town's own that is due by here; it waits for a place that suits it.
+                std::size_t due = 0;
+                auto dueAtM = [&](std::size_t index) {
+                    const double share = (placedOf.at(index) + 0.1 + 0.6 * scatter(static_cast<qint64>(index), 187)) / specials.at(index).aLap;
+                    return placedOf.at(index) < specials.at(index).aLap ? share * lapLength : std::numeric_limits<double>::infinity();
+                };
+                while (due < specials.size() && dueAtM(due) > distance)
+                    ++due;
+                const bool special = due < specials.size();
+                const bool walkers = special && specials.at(due).kind == kWalkers;
+                constexpr int kBench = 70;
+                const double company = scatter(key, 188);
+                const int kind = walkers           ? (company < 0.35 ? 72 : company < 0.75 ? 73 : company < 0.93 ? 74 : 59)
+                    : special                      ? specials.at(due).kind
+                    : roll < (lively ? 0.09 : 0.03) ? kBench
+                    : lively && roll < 0.14        ? 49
+                    : lively && roll < 0.19        ? 50
+                    : roll > 0.86                  ? 54
+                                                   : -1;
                 if (kind < 0)
                     continue;
-                const double reachM = special ? own.reachM : kind == 54 ? 0.3 : kind < 49 ? 1.1 : 1.6;
+                const double reachM = special ? specials.at(due).reachM : kind == 54 ? 0.3 : kind == kBench ? 1.1 : 1.6;
                 const double outM = kind == 54 ? 2.4 + 4.0 * scatter(key, 183) : kind == 49 || kind == 50 ? 7.0 + 9.0 * scatter(key, 183) : 5.4 + 0.6 * reachM;
-                const double distance = (static_cast<double>(slot) + 0.2 + 0.6 * scatter(key, 184)) * kParkSlotM;
                 const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
                 const Cover under = land->coverAt(at);
                 const bool wooded = under == Cover::Forest || under == Cover::Conifer;
@@ -4923,17 +4945,45 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     && std::abs(rise) < (turned ? kLevelM / reachM : kSteepestLean);
                 // Nothing big behind a fence.
                 const bool fenced = special && (taken(mapPoint(distance, side * (kRoadHalfWidthM + 1.5)), 1.5) || taken(mapPoint(distance, side * (kRoadHalfWidthM + 4.0)), 1.5));
-                if ((under != Cover::Park && under != Cover::Meadow && !(wooded && (kind == 54 || kind == 47 || kind == 48))) || !level || fenced || taken(at, reachM)
+                if ((under != Cover::Park && under != Cover::Meadow && !(wooded && (kind == 54 || kind == kBench || walkers))) || !level || fenced || taken(at, reachM)
                     || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None
                     || pavementWidthBeside(distance, side) > 0.0 || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, reachM + 1.5)
                     || crowded(at, reachM) || nearSignPosts(at) || inTheRows(at)
                     || std::any_of(set.cbegin(), set.cend(), [&](const auto &other) { return QLineF(other.first, at).length() < other.second + reachM; }))
                     continue;
+                // A walk needs its whole length straight, even and free.
+                constexpr double kWalkM = 8.0;   // prop.vert's, either way
+                if (walkers) {
+                    const QPointF ahead = mapPoint(distance + 0.5, side * (kRoadHalfWidthM + outM)) - mapPoint(distance - 0.5, side * (kRoadHalfWidthM + outM));
+                    const QPointF along = ahead / std::max(0.01, std::hypot(ahead.x(), ahead.y()));
+                    bool free = true;
+                    constexpr int kReachM = 9;
+                    for (int stepM = -kReachM; free && stepM <= kReachM; ++stepM) {
+                        const QPointF there = at + along * stepM;
+                        const QPointF beside = mapPoint(distance + stepM, side * (kRoadHalfWidthM + outM));
+                        free = QLineF(there, beside).length() < 0.6 && std::abs(drawnAt(stepM, outM) - middleM - stepM * rise) < kLevelM && !crowded(there, 0.8)
+                            && !taken(there, 0.6) && !land->nearBuilding(there, 1.5) && land->coverAt(there) != Cover::Water
+                            && std::none_of(set.cbegin(), set.cend(), [&](const auto &other) { return QLineF(other.first, there).length() < other.second + 0.9; });
+                    }
+                    if (!free)
+                        continue;
+                    for (const double stepM : {-kWalkM, -kWalkM / 2.0, kWalkM / 2.0, kWalkM})
+                        set.append({at + along * stepM, reachM});
+                }
+                if (special)
+                    ++placedOf.at(due);
                 set.append({at, reachM});
                 const double turn = kind == 54 ? scatter(key, 185) * 2.0 * M_PI : kind == 49 || kind == 50 ? (scatter(key, 185) - 0.5) * 2.0 : 0.0;
                 m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
                                    static_cast<float>(middleM), facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + turn),
                                    turned ? 0.0f : static_cast<float>(side * rise)});
+                // Most benches are free.
+                if (kind == kBench && scatter(key, 186) < 0.35) {
+                    const std::array<int, 3> sitters{47, 48, 71};
+                    GpuProp who = m_gpuProps.constLast();
+                    who.kind += static_cast<float>(sitters.at(static_cast<std::size_t>(scatter(key, 189) * 2.999)) - kBench);
+                    m_gpuProps.append(who);
+                }
             }
         // No stone in anybody's way.
         QMultiHash<std::pair<int, int>, std::pair<QPointF, double>> kept;
@@ -4964,7 +5014,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double distance = (static_cast<double>(slot) + 0.5) * kBankSlotM;
                 const bool finish = distance > lapLength - 420.0;
                 const std::array<int, 3> stands{64, 68, 69};
-                const int kind = finish ? (roll < 0.35 ? -1 : stands.at(static_cast<std::size_t>(slot + (side > 0 ? 1 : 0)) % stands.size())) : roll < 0.09 ? 63 : roll < 0.14 ? 65 : roll < 0.21 ? 47 : roll < 0.28 ? 50 : -1;
+                const int kind = finish ? (roll < 0.35 ? -1 : stands.at(static_cast<std::size_t>(slot + (side > 0 ? 1 : 0)) % stands.size())) : roll < 0.09 ? 63 : roll < 0.14 ? 65 : roll < 0.19 ? 70 : roll < 0.21 ? 47 : roll < 0.25 ? 50 : -1;
                 if (kind < 0)
                     continue;
                 const double reachM = finish ? 3.4 : kind == 63 ? 4.0 : 1.4;
@@ -4981,8 +5031,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         && std::abs(land->heightAt(at - along * reachM) - middleM) < 0.3;
                     if (level && land->coverAt(at + along * reachM) != Cover::Water && land->coverAt(at - along * reachM) != Cover::Water
                         && land->coverAt(at) != Cover::Water && !land->nearBuilding(at, reachM + 1.0) && !crowded(at, reachM))
-                        m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(middleM),
-                                           facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI))});
+                        for (const int part : {kind, kind == 47 ? 70 : -1})   // who sits there, and their bench
+                            if (part >= 0)
+                                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(middleM),
+                                                   facing(part, alongRoad(distance) + (side > 0 ? 0.0 : M_PI))});
                     break;
                 }
             }
@@ -5008,38 +5060,6 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(course.elevationAt(std::min(distance, lastDistance))),
                                    facing(launch ? 66 : 67, alongRoad(distance) + (launch ? 0.0 : (scatter(slot, 195) - 0.5) * 2.0))});
         }
-    }
-    // Out in Flanders' fields: beers behind the fans on the cobbled climbs,
-    // and now and then a heap of sugar beet waiting for its lorry.
-    if (flanders) {
-        constexpr double kFieldSlotM = 26.0;
-        constexpr qint64 kBeetEvery = 9;
-        const auto lastField = static_cast<qint64>(std::min(toDistance, lapLength) / kFieldSlotM);
-        for (qint64 slot = 0; slot <= lastField; ++slot)
-            for (const int side : {-1, 1}) {
-                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
-                const double distance = (static_cast<double>(slot) + scatter(key, 145)) * kFieldSlotM;
-                const bool cobbled = course.surfaceAt(distance) == RaceCourse::Surface::Cobbles;
-                const bool beet = !cobbled && (slot + (side > 0 ? 4 : 0)) % kBeetEvery == 2;
-                if ((!cobbled && !beet) || (cobbled && scatter(key, 146) > 0.45))
-                    continue;
-                const double outM = beet ? 8.5 : 3.6 + 1.2 * scatter(key, 147);
-                const double halfM = beet ? 4.0 : 1.0;
-                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
-                const QPointF along = mapPoint(distance + 0.5, 0.0) - mapPoint(distance - 0.5, 0.0);
-                const Cover under = land->coverAt(at);
-                const bool field = under == Cover::Farmland || under == Cover::Meadow;
-                const double middleM = land->heightAt(at);
-                constexpr double kLevelShare = 0.1;
-                if (!field || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, halfM + 1.0) || crowded(at, halfM)
-                    || nearSignPosts(at) || std::abs(land->heightAt(at + along * halfM) - middleM) > kLevelShare * halfM
-                    || std::abs(land->heightAt(at - along * halfM) - middleM) > kLevelShare * halfM)
-                    continue;
-                const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
-                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
-                                   static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : middleM),
-                                   facing(beet ? 27 : scatter(key, 149) < 0.5 ? 26 : 29, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + (beet ? 0.0 : (scatter(key, 148) - 0.5) * 2.0))});
-            }
     }
     // Oleanders and agaves along the Riviera's open road, in runs.
     if (riviera) {
