@@ -91,6 +91,16 @@ bool RaceBot::isWoman() const
     return kWomen.contains(m_name);
 }
 
+RiderShape RaceBot::shape() const
+{
+    quint32 letters = 2166136261U;   // the same on every computer, unlike qHash
+    for (const QChar letter : m_name)
+        letters = (letters ^ letter.unicode()) * 16777619U;
+    RiderShape shape = RiderShape::ofBot(isWoman(), (letters >> 8U) % 101U / 100.0, (letters >> 18U) % 101U / 100.0);
+    shape.glasses = RiderShape::glassesOf(static_cast<int>((letters >> 25U) % 6U));   // half of them wear some
+    return shape;
+}
+
 QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, double riderKg)
 {
     QRandomGenerator random(seed);

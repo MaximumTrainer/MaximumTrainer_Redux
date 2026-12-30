@@ -95,6 +95,7 @@ void TstGroup::joinUrlCarriesVersionCodeNameAndToken() {
 }
 
 void TstGroup::createUrlKeepsRelayPathPrefix() {
+    QVERIFY(createRoomUrl(QUrl("wss://example.com"), "Host", "w42").query().contains("look=w42"));
     const QUrl url = createRoomUrl(QUrl("wss://example.com/relay"), "Host");
     QCOMPARE(url.path(), QStringLiteral("/relay/ws"));
     QCOMPARE(QUrlQuery(url).queryItemValue("create"), QStringLiteral("1"));
@@ -157,11 +158,13 @@ void TstGroup::decodeWelcomeWithWorkoutAndStart() {
 
 void TstGroup::decodeRoster() {
     const IncomingMessage message = decode(R"({"type":"roster","hostId":"r1","riders":[
-        {"id":"r1","name":"Host","host":true,"ready":true,"sensors":{"power":true,"hr":true,"cad":false}},
+        {"id":"r1","name":"Host","look":"w42","host":true,"ready":true,"sensors":{"power":true,"hr":true,"cad":false}},
         {"id":"r2","name":"Julie","host":false,"ready":false,"sensors":{}}]})");
     QCOMPARE(message.type, MessageType::Roster);
     QCOMPARE(message.hostRiderId, QStringLiteral("r1"));
     QCOMPARE(message.roster.size(), 2);
+    QCOMPARE(message.roster[0].look, QStringLiteral("w42"));
+    QVERIFY(message.roster[1].look.isEmpty());
     QVERIFY(message.roster[0].isHost);
     QVERIFY(message.roster[0].isReady);
     QVERIFY(message.roster[0].sensors.heartRate);

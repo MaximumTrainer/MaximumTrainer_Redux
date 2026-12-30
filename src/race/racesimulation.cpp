@@ -127,7 +127,7 @@ void RaceSimulation::addBot(const RaceBot &bot)
     Rider rider;
     rider.name = bot.name();
     rider.isRival = bot.isRival();
-    rider.woman = bot.isWoman();
+    rider.shape = bot.shape();
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
     rider.massKg = bot.massKg() + (m_course.onWater() ? RowingPhysics::kSingleScullKg : you().massKg - you().riderKg);
@@ -147,7 +147,7 @@ void RaceSimulation::addBot(const RaceBot &bot)
     m_bots.append(bot);
 }
 
-int RaceSimulation::addRemoteRider(const QString &name, double riderKg)
+int RaceSimulation::addRemoteRider(const QString &name, double riderKg, const RiderShape &shape)
 {
     // A bot's slot holds their place on the grid; the power is theirs.
     // Only before the start: someone joining later does not send you back to it.
@@ -161,6 +161,7 @@ int RaceSimulation::addRemoteRider(const QString &name, double riderKg)
         rider.speedMps = you.speedMps;
     }
     rider.isRemote = true;
+    rider.shape = shape;
     rider.powerW = 0.0;
     const int index = static_cast<int>(m_riders.size()) - 1;
     m_remote.insert(index, {});

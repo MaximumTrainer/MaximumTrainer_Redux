@@ -1,5 +1,6 @@
 #include "ridersettings.h"
 
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -9,17 +10,20 @@
 #include <QVBoxLayout>
 
 #include "racecolours.h"
-#include "setting_keys.h"
+#include "usage_stats.h"
+
+namespace {
+constexpr int kPortraitPx = 88;
+}
 
 RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), parent)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *intro = new QLabel(tr("How you look on a course."), this);
+    auto *intro = new QLabel(tr("How you look on a course. Your height and weight shape your rider."), this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
-    constexpr int kPortraitPx = 88;
-    const QString saved = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar);
+    const bool fromProfile = !AppSettings::read(SettingKeys::Account::Sex).isEmpty();
     auto *row = new QHBoxLayout();
     m_bodies = new QButtonGroup(this);
     for (const bool woman : {false, true}) {
@@ -27,29 +31,127 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
         auto *button = new QToolButton(this);
         button->setObjectName(QStringLiteral("avatar_") + key);
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        button->setIcon(portrait(woman, kPortraitPx, devicePixelRatioF()));
         button->setIconSize({kPortraitPx, kPortraitPx});
         button->setText(woman ? tr("Female") : tr("Male"));
         button->setCheckable(true);
-        button->setChecked((saved == QLatin1String("woman")) == woman);
-        button->setCursor(Qt::PointingHandCursor);
+        button->setChecked(isWoman() == woman);
+        if (fromProfile) {   // your picture alone, not a choice
+            button->setVisible(isWoman() == woman);
+            button->setAttribute(Qt::WA_TransparentForMouseEvents);
+            button->setFocusPolicy(Qt::NoFocus);
+        } else {
+            button->setCursor(Qt::PointingHandCursor);
+        }
         button->setStyleSheet(QStringLiteral("QToolButton { border: 3px solid transparent; border-radius: 8px; padding: 6px; }"
                                              "QToolButton:hover { border-color: palette(mid); }"
                                              "QToolButton:checked { border-color: palette(highlight); }"));
-        m_bodies->addButton(button);
+        m_bodies->addButton(button, woman ? 1 : 0);
         row->addWidget(button);
         connect(button, &QToolButton::toggled, this, [key](bool on) {
             QSettings settings;
             if (on)
                 AppSettings::write(settings, SettingKeys::Courses::Avatar, key);
+            UsageStats::note(UsageStats::Daily::RiderLook);
         });
     }
     row->addStretch(1);
     layout->addLayout(row);
+    if (fromProfile) {
+        auto *source = new QLabel(tr("From your Intervals.icu profile. Change it in <a href=\"https://intervals.icu/settings\">Intervals.icu "
+                                     "settings</a>; it updates here at your next sign-in."), this);
+        source->setObjectName(QStringLiteral("label_riderSource"));
+        source->setOpenExternalLinks(true);
+        source->setWordWrap(true);
+        source->setStyleSheet(QStringLiteral("color: #888; font-size: 11px;"));
+        layout->addWidget(source);
+    }
+
+    namespace Keys = SettingKeys::Courses;
+    using namespace RaceColours;
+    const RiderShape now = yourShape();
+    auto *form = new QFormLayout();
+    form->addRow(tr("Skin:"), picks(QStringLiteral("skin"), Keys::Skin, {}, {kSkins.cbegin(), kSkins.cend()}, now.skin));
+    form->addRow(tr("Hair:"), picks(QStringLiteral("hairColour"), Keys::HairColour, {}, {kHairs.cbegin(), kHairs.cend()}, now.hairColour));
+    // Numbered as RiderShape::Hair, whose Auto shows as what it gives.
+    const int hair = static_cast<int>(now.ponytail() ? RiderShape::Hair::Ponytail : RiderShape::Hair::Short);
+    form->addRow(QString(), picks(QStringLiteral("hair"), Keys::Hair, {QString(), tr("Short"), tr("Ponytail")}, {}, hair));
+    form->addRow(tr("Glasses:"), picks(QStringLiteral("glasses"), Keys::Glasses, {tr("None"), tr("Dark"), tr("Red"), tr("Blue")}, {}, static_cast<int>(now.glasses)));
+    layout->addLayout(form);
+    drawPortraits();
 }
 
-QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
+// A row of buttons, one of them down: colours, or words (an empty one is not offered).
+QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, const QStringList &labels, const QVector<QColor> &colours, int current)
 {
+    auto *row = new QWidget(this);
+    auto *layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+    const int choices = static_cast<int>(std::max(labels.size(), colours.size()));
+    for (int choice = 0; choice < choices; ++choice) {
+        if (colours.isEmpty() && labels.at(choice).isEmpty())
+            continue;
+        auto *button = new QToolButton(row);
+        button->setObjectName(QStringLiteral("%1_%2").arg(name).arg(choice));
+        button->setCheckable(true);
+        button->setCursor(Qt::PointingHandCursor);
+        if (colours.isEmpty()) {
+            button->setText(labels.at(choice));
+            button->setStyleSheet(QStringLiteral("QToolButton { border: 2px solid rgba(128, 128, 128, 110); border-radius: 6px; padding: 4px 10px; }"
+                                                 "QToolButton:hover { border-color: palette(light); }"
+                                                 "QToolButton:checked { border-color: palette(highlight); background: palette(highlight); color: palette(highlighted-text); }"));
+        } else {
+            button->setAccessibleName(tr("Colour %1").arg(choice + 1));
+            button->setFixedSize(30, 30);
+            button->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 3px solid transparent; border-radius: 15px; }"
+                                                 "QToolButton:hover { border-color: palette(mid); }"
+                                                 "QToolButton:checked { border-color: palette(highlight); }").arg(colours.at(choice).name()));
+        }
+        button->setAutoExclusive(true);
+        button->setChecked(choice == current);
+        layout->addWidget(button);
+        connect(button, &QToolButton::clicked, this, [this, key, choice]() {
+            AppSettings::write(key, choice);
+            UsageStats::note(UsageStats::Daily::RiderLook);
+            drawPortraits();
+        });
+    }
+    layout->addStretch(1);
+    return row;
+}
+
+void RiderSettings::drawPortraits()
+{
+    RiderShape look = yourShape();
+    for (const bool woman : {false, true}) {
+        look.woman = woman;
+        m_bodies->button(woman ? 1 : 0)->setIcon(portrait(look, kPortraitPx, devicePixelRatioF()));
+    }
+}
+
+bool RiderSettings::isWoman()
+{
+    const QString sex = AppSettings::read(SettingKeys::Account::Sex);
+    return sex.isEmpty() ? AppSettings::read(SettingKeys::Courses::Avatar) == QLatin1String("woman") : sex == QLatin1String("F");
+}
+
+RiderShape RiderSettings::yourShape()
+{
+    namespace Keys = SettingKeys::Courses;
+    RiderShape shape = RiderShape::of(isWoman(), AppSettings::read(SettingKeys::Account::HeightCm), AppSettings::read(SettingKeys::Account::WeightKg));
+    // Not picked yet: named all the same, so friends see what you see.
+    const int skin = AppSettings::read(Keys::Skin), hairColour = AppSettings::read(Keys::HairColour);
+    shape.skin = skin >= 0 ? skin : RaceColours::kYourSkin;
+    shape.hairColour = hairColour >= 0 ? hairColour : RaceColours::kYourHair;
+    shape.hair = RiderShape::hairOf(AppSettings::read(Keys::Hair));
+    shape.glasses = RiderShape::glassesOf(AppSettings::read(Keys::Glasses));
+    return shape;
+}
+
+QPixmap RiderSettings::portrait(const RiderShape &look, int sizePx, qreal devicePixelRatio)
+{
+    const bool woman = look.woman;
+    const bool ponytail = look.ponytail();
     QPixmap picture(QSize(sizePx, sizePx) * devicePixelRatio);
     picture.setDevicePixelRatio(devicePixelRatio);
     picture.fill(Qt::transparent);
@@ -57,8 +159,9 @@ QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.scale(sizePx / 100.0, sizePx / 100.0);   // drawn on a 100 by 100 sheet
     const QPen ink(QColor(0x1e, 0x1f, 0x24), 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    const QColor skin(0xd9, 0xa4, 0x7c);
-    const QColor hair(0x6e, 0x40, 0x22);
+    auto picked = [](const auto &colours, int pick, int yours) { return colours.at(static_cast<std::size_t>(pick >= 0 ? pick : yours) % colours.size()); };
+    const QColor skin = picked(RaceColours::kSkins, look.skin, RaceColours::kYourSkin);
+    const QColor hair = picked(RaceColours::kHairs, look.hairColour, RaceColours::kYourHair);
 
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(0x9f, 0xc9, 0xe8));
@@ -68,7 +171,7 @@ QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
     painter.setClipPath(disc);
     painter.setPen(ink);
 
-    if (woman) {   // the ponytail, over one shoulder
+    if (ponytail) {   // over one shoulder
         QPainterPath tail(QPointF(60, 42));
         tail.cubicTo(QPointF(80, 42), QPointF(80, 62), QPointF(73, 82));
         tail.cubicTo(QPointF(66, 76), QPointF(62, 66), QPointF(58, 56));
@@ -90,11 +193,11 @@ QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
     painter.drawRect(QRectF(50 - neckHalf, 58, 2 * neckHalf, 14));
     painter.setBrush(RaceColours::kYou.darker(130));
     painter.drawRoundedRect(QRectF(50 - neckHalf - 3, 69, 2 * neckHalf + 6, 5), 2, 2);
-    if (woman) {   // in front of the ears
-        painter.setBrush(hair);
-        painter.drawEllipse(QRectF(31, 36, 9, 22));
-        painter.drawEllipse(QRectF(60, 36, 9, 22));
-    }
+    // Before the ears, longer with a ponytail.
+    const double lockM = ponytail ? 22.0 : 15.0;
+    painter.setBrush(hair);
+    painter.drawEllipse(QRectF(31, 36, 9, lockM));
+    painter.drawEllipse(QRectF(60, 36, 9, lockM));
     // The face: a rounder chin or a squarer jaw.
     QPainterPath face(QPointF(34, 36));
     if (woman) {
@@ -122,6 +225,13 @@ QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)
         painter.setPen(QPen(hair.darker(120), 1.8, Qt::SolidLine, Qt::RoundCap));
         painter.setBrush(Qt::NoBrush);
         painter.drawLine(QPointF(centre - 4.0, 40.6), QPointF(centre + 4.0, 40.0 + (centre < 50.0 ? 0.0 : 0.6)));
+    }
+    if (look.glasses != RiderShape::Glasses::None) {
+        painter.setPen(QPen(QColor(0x1c, 0x1d, 0x22), 1.8));
+        painter.setBrush(RaceColours::kGlasses.at(static_cast<std::size_t>(look.glasses)));
+        painter.drawLine(QPointF(34, 43), QPointF(66, 43));
+        for (const double centre : {42.0, 58.0})
+            painter.drawRoundedRect(QRectF(centre - 7.0, 41.0, 14.0, 9.0), 4.5, 4.5);
     }
     painter.setPen(ink);
     QPainterPath helmet(QPointF(29, 39));

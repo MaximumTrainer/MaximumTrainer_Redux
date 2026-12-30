@@ -500,6 +500,7 @@ private slots:
     void mixedWeights_holdingAWheelCostsWhatThePhysicsSays();
     void mixedWeights_nobodyIsGivenMoreThanTheirWatts();
     void cda_followsWeight();
+    void riderShape_followsHeightAndWeight();
     void lightRider_atTheSameWattsPerKg_holdsAHeavyWheelOnTheFlat();
     void gears_easyEndHasManySmallSteps();
     void gears_climbingMakesTheSameGearHarder();
@@ -2808,6 +2809,43 @@ void TstRace::cda_followsWeight()
         QVERIFY(cdaForWeight(0.35, kg) > cdaForWeight(0.35, kg - 1.0));
     QCOMPARE(cdaForWeight(0.35, 10.0), cdaForWeight(0.35, 40.0));   // nonsense weights are held to a range
     QCOMPARE(cdaForWeight(0.35, 400.0), cdaForWeight(0.35, 150.0));
+
+    // At one weight a small rider pushes less air than a tall one.
+    using RacePhysics::cdaForHeight;
+    QCOMPARE(cdaForHeight(0.35, 0.0), 0.35);   // not known
+    QCOMPARE(cdaForHeight(0.35, 175.0), 0.35);
+    const double shortRider = cdaForWeight(cdaForHeight(0.35, 150.0), 80.0), tallRider = cdaForWeight(cdaForHeight(0.35, 200.0), 80.0);
+    QVERIFY2(std::abs(shortRider / tallRider - 0.81) < 0.01, qPrintable(QString::number(shortRider / tallRider)));
+}
+
+void TstRace::riderShape_followsHeightAndWeight()
+{
+    const RiderShape usual = RiderShape::of(false, 0.0, 0.0);
+    QCOMPARE(usual.size, 1.0);
+    QCOMPARE(usual.girth, 1.0);
+    QVERIFY(RiderShape::of(true, 0.0, 0.0).size < 1.0);
+    const RiderShape small = RiderShape::of(false, 150.0, 80.0), tall = RiderShape::of(false, 200.0, 80.0);
+    QVERIFY(small.size < usual.size && usual.size < tall.size);
+    QVERIFY(small.girth > usual.girth && usual.girth > tall.girth);
+    for (const RiderShape &shape : {small, tall, RiderShape::of(true, 90.0, 300.0), RiderShape::of(false, 250.0, 20.0)}) {
+        QVERIFY(shape.size >= RiderShape::kMinSize && shape.size <= RiderShape::kMaxSize);
+        QVERIFY(shape.girth >= RiderShape::kMinGirth && shape.girth <= RiderShape::kMaxGirth);
+        const RiderShape seen = RiderShape::fromWire(shape.toWire());   // by a friend
+        QCOMPARE(seen.woman, shape.woman);
+        QVERIFY(std::abs(seen.size - shape.size) < 0.03 && std::abs(seen.girth - shape.girth) < 0.05);
+    }
+    for (const char *wire : {"", "w", "x11", "m", "mab", "m99"}) {   // an older app, or nonsense
+        const RiderShape seen = RiderShape::fromWire(QLatin1String(wire));
+        QVERIFY(seen.size <= RiderShape::kMaxSize && seen.girth <= RiderShape::kMaxGirth);
+    }
+    // Bots come in all sizes, each the same every time.
+    QSet<QString> shapes;
+    const QVector<RaceBot> field = RaceBot::field({RaceBot::kMaxBots, 1.0, 3.0}, 4);
+    for (const RaceBot &bot : field) {
+        QCOMPARE(bot.shape().toWire(), RaceBot(bot.name(), 2.0, 90.0, 7).shape().toWire());
+        shapes.insert(bot.shape().toWire());
+    }
+    QVERIFY2(shapes.size() >= 10, qPrintable(QString::number(shapes.size())));
 }
 
 // The case a shared CdA got wrong: 55 kg at 3.0 W/kg (165 W) on the wheel of

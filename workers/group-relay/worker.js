@@ -68,6 +68,11 @@ function sanitizeName(raw) {
   return name || "Rider";
 }
 
+// The body and looks the others draw you with: short codes of the app's, never shown as text.
+function sanitizeLook(raw) {
+  return /^[a-z0-9.-]{1,32}$/.test(raw || "") ? raw : undefined;
+}
+
 // Refusals are sent over an accepted socket so clients can read the reason;
 // browsers and QWebSocket hide the HTTP status of a failed upgrade.
 function refuse(errorCode, extra = {}) {
@@ -163,6 +168,7 @@ export class GroupRoom {
     const code = url.searchParams.get("code");
     const create = url.searchParams.get("create") === "1";
     const name = sanitizeName(url.searchParams.get("name"));
+    const look = sanitizeLook(url.searchParams.get("look"));
     const rejoinToken = url.searchParams.get("token") || "";
     const now = Date.now();
 
@@ -190,9 +196,10 @@ export class GroupRoom {
         return refuse("room_full", { max: MAX_RIDERS });
       }
       riderId = "r" + this.meta.nextId++;
-      this.riders[riderId] = { token: randomToken(), name, joinedAt: now };
+      this.riders[riderId] = { token: randomToken(), name, look, joinedAt: now };
     } else {
       this.riders[riderId].name = name;
+      this.riders[riderId].look = look;
       for (const old of this.socketsFor(riderId)) {
         // Reconnecting must not reset the chat limits.
         chat = old.deserializeAttachment().chat || chat;
@@ -251,6 +258,7 @@ export class GroupRoom {
       .map(([id, att]) => ({
         id,
         name: this.riders[id]?.name || "Rider",
+        look: this.riders[id]?.look,
         host: id === this.meta.hostId,
         ready: !!att.ready,
         sensors: att.sensors || {},

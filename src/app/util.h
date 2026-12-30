@@ -124,11 +124,9 @@ public:
     static QString      getLocalRadioListPath();
 
     /// Intervals.icu — parse the GET /api/v1/athlete/{id} response.
-    /// Updates the global Account object with name, weight, FTP, and LTHR.
+    /// Updates the global Account object with name, weight, height, FTP, and
+    /// LTHR, and keeps the height and the sex, which shape the rider on the courses.
     static void parseJsonIntervalsIcuAthlete(const QString &data);
-    /// The rider on the courses from the athlete's sex on Intervals.icu ("F"
-    /// or "M"), until one is picked in Settings (kept in \a settings).
-    static void pickCourseRider(QSettings &settings, const QString &sex);
 
     /// Intervals.icu — parse the GET /api/v1/athlete/{id}/sport-settings
     /// response (array of per-sport settings).  Applies the cycling entry's

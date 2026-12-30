@@ -768,27 +768,27 @@ private slots:
         qDebug().noquote() << "[ParseSportSettings] PASS";
     }
 
-    // The athlete's sex on Intervals.icu picks the rider on the courses, until
-    // one is picked in Settings. (Its own settings file: the live login above
-    // has set the real account's rider in the app's.)
-    void testParseAthleteSetsCourseRider()
+    // The athlete's sex and height on Intervals.icu shape the rider on the
+    // courses; without them the choice in Settings and an average height do.
+    void testParseAthleteShapesCourseRider()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        QSettings settings(dir.filePath(QStringLiteral("rider.ini")), QSettings::IniFormat);
-        Util::pickCourseRider(settings, QStringLiteral("F"));
-        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("woman"));
-        // Once set, a later login leaves it as it is.
-        Util::pickCourseRider(settings, QStringLiteral("M"));
-        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("woman"));
-        // No sex given: nothing is chosen for the rider.
-        settings.remove(SettingKeys::Courses::Avatar.pathString());
-        Util::pickCourseRider(settings, QString());
-        QVERIFY(!settings.contains(SettingKeys::Courses::Avatar.pathString()));
-        Util::pickCourseRider(settings, QStringLiteral("M"));
-        QCOMPARE(AppSettings::read(settings, SettingKeys::Courses::Avatar), QStringLiteral("man"));
+        Account *account = qApp->property("Account").value<Account *>();
+        QVERIFY(account);
+        // Windows keeps no settings for an app without an organisation.
+        const QString organisation = QCoreApplication::organizationName();
+        const auto restore = qScopeGuard([&organisation]() { QCoreApplication::setOrganizationName(organisation); });
+        QCoreApplication::setOrganizationName(QStringLiteral("MaximumTrainerTests"));
+        const QString sexBefore = AppSettings::read(SettingKeys::Account::Sex);
+        const double heightBefore = account->height_cm;
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"sex":"F","height":1.69})"));
+        QCOMPARE(AppSettings::read(SettingKeys::Account::Sex), QStringLiteral("F"));
+        QCOMPARE(qRound(account->height_cm), 169);
+        Util::parseJsonIntervalsIcuAthlete(QStringLiteral(R"({"sex":null,"height":null})"));
+        QVERIFY(AppSettings::read(SettingKeys::Account::Sex).isEmpty());
+        QCOMPARE(account->height_cm, 0.0);
+        AppSettings::write(SettingKeys::Account::Sex, sexBefore);
+        account->saveHeight(heightBefore);
     }
-
 
     // intervals.icu API using credentials from environment variables.
     //

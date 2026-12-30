@@ -63,21 +63,23 @@ QString normalizeRoomCode(const QString &userInput) {
     return code;
 }
 
-QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName) {
+QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
     query.addQueryItem(QStringLiteral("create"), QStringLiteral("1"));
     query.addQueryItem(QStringLiteral("name"), displayName);
+    if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
     return wsUrl(relayBaseUrl, query);
 }
 
 QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
-                 const QString &displayName, const QString &rejoinToken) {
+                 const QString &displayName, const QString &rejoinToken, const QString &look) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
     query.addQueryItem(QStringLiteral("code"), normalizeRoomCode(roomCode));
     query.addQueryItem(QStringLiteral("name"), displayName);
     if (!rejoinToken.isEmpty()) query.addQueryItem(QStringLiteral("token"), rejoinToken);
+    if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
     return wsUrl(relayBaseUrl, query);
 }
 
@@ -179,6 +181,7 @@ IncomingMessage decode(const QByteArray &frame) {
             RosterEntry entry;
             entry.riderId = rider.value(QStringLiteral("id")).toString();
             entry.name = rider.value(QStringLiteral("name")).toString();
+            entry.look = rider.value(QStringLiteral("look")).toString();
             entry.isHost = rider.value(QStringLiteral("host")).toBool();
             entry.isReady = rider.value(QStringLiteral("ready")).toBool();
             entry.sensors = sensorsFromJson(rider.value(QStringLiteral("sensors")).toObject());

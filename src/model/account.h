@@ -26,6 +26,7 @@ public:
     /// Persist athlete profile (FTP / LTHR / weight) locally so it survives a
     /// restart and offline use. Edited from the Preferences dialog.
     void saveProfileFields(int ftp, int lthr, double weightKg);
+    void saveHeight(double heightCm);
     void saveIntervalsIcuCredentials();
     /// Sign out: clear the Intervals.icu identity (OAuth tokens, manual API key
     /// and athlete id) from memory, the encrypted credential store and QSettings.
@@ -63,6 +64,7 @@ public:
     int FTP;
     int LTHR;
     double weight_kg;
+    double height_cm = 0.0;   // 0: not known
     bool weight_in_kg;
 
     double bike_weight_kg;
