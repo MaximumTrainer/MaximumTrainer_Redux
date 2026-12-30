@@ -53,12 +53,27 @@ if (process.argv.includes('--local')) {
   assert.deepEqual(await set('token-ben', {}), {}, 'each rider their own');
   const ahead = await set('token-ben', { 'courses/rival': { v: true, at: '2999-01-01T00:00:00Z' } });
   assert.ok(Date.parse(ahead['courses/rival'].at) <= Date.now() + 5000, 'a clock ahead does not win for ever');
+  const best = async (token, have, records) => { const { records: better, wanted } = await call('POST', '/v1/records', { token, body: { have, records } }); return { better, wanted }; };
+  const climb = 'flanders/climb/Oude Kwaremont@9000-11200';
+  const slow = { seconds: 400, roadM: 2200, at: march }, fast = { seconds: 390.5, roadM: 2200, at: april };
+  assert.deepEqual(await best('token-anna', { [climb]: slow }), { better: {}, wanted: [climb] }, 'asks for the one it lacks');
+  assert.deepEqual(await best('token-anna', { [climb]: slow }, { [climb]: { ...slow, track: 'QUJD' } }), { better: {}, wanted: [] });
+  assert.deepEqual(await best('token-anna-2', {}), { better: { [climb]: { ...slow, track: 'QUJD' } }, wanted: [] }, 'her other computer');
+  assert.deepEqual(await best('token-anna-2', { [climb]: fast }), { better: {}, wanted: [climb] }, 'a faster one is wanted');
+  await best('token-anna-2', { [climb]: fast }, { [climb]: { ...fast, track: 'REVG' } });
+  assert.equal((await best('token-anna', { [climb]: slow }, { [climb]: { ...slow, track: 'QUJD' } })).better[climb].seconds, 390.5, 'a slower one never wins');
+  const moved = { seconds: 500, roadM: 2300, at: '2026-05-01T08:00:00.000Z' };
+  assert.deepEqual((await best('token-anna', { [climb]: moved })).wanted, [climb], 'the road changed: the later one counts');
+  assert.deepEqual(await best('token-ben', {}), { better: {}, wanted: [] }, 'each rider their own');
+  assert.deepEqual(await best('token-ben', { 'BAD/ride/1': slow, 'flanders/ride/1': { ...slow, seconds: 0 } }), { better: {}, wanted: [] });
+  assert.equal((await call('POST', '/v1/records', { token: 'token-ben', body: {} })).status, 400);
   down = true;
   assert.equal((await add('token-anna', {})).status, 502, 'Intervals.icu down: not "signed out"');
   down = false;
   await call('DELETE', '/v1/rider', { token: 'token-anna' });
   assert.deepEqual((await add('token-anna', {})).earned, {}, 'forgotten');
   assert.deepEqual(await set('token-anna', {}), {}, 'forgotten');
+  assert.deepEqual(await best('token-anna', {}), { better: {}, wanted: [] }, 'forgotten');
   intervals.close();
 }
 console.log('rider worker OK');

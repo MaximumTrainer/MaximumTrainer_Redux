@@ -19,6 +19,7 @@ class CoursesPage;
 #include "settings.h"
 #include "settingspage.h"
 #include "settingssync.h"
+#include "recordsync.h"
 #include "myconstants.h"
 #include "tab_intervals_icu.h"
 #include "historywidget.h"
@@ -244,6 +245,7 @@ private:
     Ui::MainWindow *ui;
     SettingsPage *dconfig;
     SettingsSync *m_settingsSync = nullptr;
+    RecordSync *m_recordSync = nullptr;
 
     QList<Radio> lstRadio;
 

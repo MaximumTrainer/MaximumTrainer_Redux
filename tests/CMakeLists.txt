@@ -139,6 +139,11 @@ mt_add_test(achievement_sync_tests
     QT Network
     INCLUDES "${SRC}/fitness/achievements" "${SRC}/app")
 
+mt_add_test(record_sync_tests
+    SOURCES ${LOGGER} "${SRC}/race/courserecords.cpp" "${SRC}/race/recordsync.cpp" record_sync/tst_record_sync.cpp
+    QT Network
+    INCLUDES "${SRC}/race" "${SRC}/app")
+
 mt_add_test(settings_sync_tests
     SOURCES ${LOGGER} "${SRC}/app/settingssync.cpp" settings_sync/tst_settings_sync.cpp
     QT Network

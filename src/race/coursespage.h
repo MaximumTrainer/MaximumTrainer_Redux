@@ -47,6 +47,8 @@ public:
     /// Pick a workout (an index into the names) to ride on the next course;
     /// -1 for none, a plain course ride.
     void selectWorkout(int index);
+    /// Your best times changed.
+    void refreshBests();
     int selectedWorkout() const;
 
 signals:

@@ -54,6 +54,20 @@ CourseRecords::Ride readRide(const QJsonObject &object)
     return ride;
 }
 
+struct Mark {
+    double seconds;
+    double roadM;
+    QDateTime date;
+};
+
+bool better(const Mark &a, const Mark &b)
+{
+    constexpr double kSameTimeSec = 0.005;
+    if (std::abs(a.roadM - b.roadM) > kSameRoadM)
+        return a.date > b.date;
+    return a.seconds < b.seconds - kSameTimeSec;
+}
+
 QString filePath(const QString &courseId)
 {
     return CourseRecords::directory() + QLatin1Char('/') + courseId + QStringLiteral(".json");
@@ -65,6 +79,24 @@ QString CourseRecords::directory()
     if (!s_directoryOverride.isEmpty())
         return s_directoryOverride;
     return AccountScope::folder(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)) + QStringLiteral("/course-records");
+}
+
+QStringList CourseRecords::courses()
+{
+    QStringList ids = QDir(directory()).entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+    for (QString &id : ids)
+        id.chop(5);
+    return ids;
+}
+
+bool CourseRecords::isBetter(const Ride &a, const Ride &b)
+{
+    return better({a.seconds, a.lapDistanceM, a.date}, {b.seconds, b.lapDistanceM, b.date});
+}
+
+bool CourseRecords::isBetter(const Climb &a, const Climb &b)
+{
+    return better({a.seconds, a.lengthM, a.date}, {b.seconds, b.lengthM, b.date});
 }
 
 void CourseRecords::setDirectoryForTesting(const QString &directory)
@@ -176,6 +208,26 @@ bool CourseRecords::offerClimb(const QString &key, const Climb &climb)
     if (climb.seconds <= 0.0)
         return false;
     if (const auto current = climbOn(key, climb.lengthM); current && current->seconds <= climb.seconds)
+        return false;
+    m_climbs.insert(key, climb);
+    return true;
+}
+
+bool CourseRecords::mergeRide(const Ride &ride)
+{
+    if (ride.seconds <= 0.0 || ride.laps <= 0)
+        return false;
+    if (const auto ours = m_bests.constFind(ride.laps); ours != m_bests.constEnd() && !isBetter(ride, *ours))
+        return false;
+    m_bests.insert(ride.laps, ride);
+    return true;
+}
+
+bool CourseRecords::mergeClimb(const QString &key, const Climb &climb)
+{
+    if (climb.seconds <= 0.0 || key.isEmpty())
+        return false;
+    if (const auto ours = m_climbs.constFind(key); ours != m_climbs.constEnd() && !isBetter(climb, *ours))
         return false;
     m_climbs.insert(key, climb);
     return true;
