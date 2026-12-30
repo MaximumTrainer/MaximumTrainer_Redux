@@ -80,15 +80,11 @@ void main()
     vec2 normalMap = right * bodyNormal.x + heading * bodyNormal.z;
     vec3 worldNormal = normalize(vec3(normalMap.x, bodyNormal.y, -normalMap.y));
     vec3 painted = colour.rgb;
-    if (min(painted.r, min(painted.g, painted.b)) > 0.99) {
+    bool patchOfBlack = painted.r > 0.99 && painted.g < 0.01 && painted.b > 0.99;
+    if (patchOfBlack)
+        painted = coat.a < 0.9 ? vec3(0.13, 0.12, 0.12) : coat.rgb;
+    else if (min(painted.r, min(painted.g, painted.b)) > 0.99)
         painted = coat.rgb;
-        // A black and white cow: big soft-edged patches.
-        if (coat.a < 0.9) {
-            vec3 cell = floor(position * vec3(2.2, 2.4, 1.7) + seed * 31.0);
-            float blotch = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-            painted = blotch < 0.45 ? vec3(0.13, 0.12, 0.12) : painted;
-        }
-    }
     vColour = toonColour(painted) * toonLight(worldNormal);
     vDistance = length(fromEyeAt);
     vSunMap = sunMapPoint(world, 0.3);
