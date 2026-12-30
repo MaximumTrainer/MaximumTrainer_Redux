@@ -15,8 +15,9 @@
 /// equally fast, which W/kg alone does not say.
 ///
 /// A rating fades when it is not backed up: a best counts in full for four
-/// weeks, 90 % at 90 days, and no more after 180. FTP carries it from there,
-/// fading too while there are no rides, and at 90 % until a ride backs it up.
+/// weeks, 90 % at 90 days, and no more after 180. FTP carries it from there, at
+/// 90 % until a ride backs it up. FTP itself never fades: the rider may be
+/// training in another app.
 namespace RiderRating {
 
 constexpr double kPointsPerWattKg = 200.0;
@@ -42,8 +43,6 @@ struct Rating {
 
 /// The share of a best effort that still counts \a days later; 0 once it is too old.
 double freshness(qint64 days);
-/// The share of an FTP that still counts \a days after the last ride with power.
-double ftpFreshness(qint64 days);
 
 /// The W/kg a 75 kg rider needs to go as fast as \a riderKg does at \a watts on \a grade.
 double equivalentWattsPerKg(double watts, double riderKg, double grade);

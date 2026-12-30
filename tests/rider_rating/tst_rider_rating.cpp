@@ -74,15 +74,15 @@ private slots:
         QCOMPARE(honest.sprint.watts, 592.0);   // the real one, not what FTP promises
         // No step as a ride comes close to it.
         int before = 0;
-        for (double watts = 220.0; watts <= 330.0; watts += 1.0) {
-            const int now = RiderRating::rate({rideOf(3, 0.0, 0.0, watts)}, 300.0, 75.0, kToday).points;
+        for (int watts = 220; watts <= 330; ++watts) {
+            const int now = RiderRating::rate({rideOf(3, 0.0, 0.0, static_cast<double>(watts))}, 300.0, 75.0, kToday).points;
             QVERIFY(now >= before);
             QVERIFY(before == 0 || now - before <= 5);
             before = now;
         }
     }
 
-    void fadesWithoutRides()
+    void fadesWithoutRides_downToWhatFtpAloneGives()
     {
         const QList<PowerBests::Ride> rides{rideOf(0, 900.0, 354.0, 300.0 / 0.95)};
         int before = RiderRating::rate(rides, 300.0, 75.0, kToday).points;
@@ -94,8 +94,8 @@ private slots:
             QVERIFY2(before - now <= 60, qPrintable(QStringLiteral("%1 points lost on day %2").arg(before - now).arg(days)));
             before = now;
         }
-        QVERIFY(before < 0.8 * fresh);
-        QVERIFY(before > 0.6 * fresh);
+        QVERIFY(before < 0.9 * fresh);
+        QCOMPARE(before, RiderRating::rate({}, 300.0, 75.0, kToday).points);
     }
 
     void easyRide_neverLowersIt()

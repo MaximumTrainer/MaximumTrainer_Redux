@@ -93,13 +93,6 @@ double freshness(qint64 days)
     return kLeftWhenOld - (kLeftWhenOld - kLeftAtTheEnd) * static_cast<double>(days - kOldDays) / (kForgottenDays - kOldDays);
 }
 
-double ftpFreshness(qint64 days)
-{
-    constexpr double kLostPerWeek = 0.01;
-    constexpr double kMostLost = 0.20;
-    return 1.0 - std::clamp(kLostPerWeek * static_cast<double>(days - kFreshDays) / 7.0, 0.0, kMostLost);
-}
-
 double equivalentWattsPerKg(double watts, double riderKg, double grade)
 {
     constexpr double kReferenceKg = RacePhysics::kReferenceRiderKg;
@@ -115,16 +108,7 @@ Rating rate(const QList<PowerBests::Ride> &rides, double ftpWatts, double riderK
     if (riderKg <= 0.0)
         return rating;
 
-    QDate lastRide;
-    for (const PowerBests::Ride &ride : rides) {
-        const QDate date = ride.summary.startTime.date();
-        const bool hasPower = std::any_of(ride.bests.cbegin(), ride.bests.cend(), [](double watts) { return watts > 0.0; });
-        if (!ride.summary.rowing && hasPower && date.isValid() && date <= day && (!lastRide.isValid() || date > lastRide))
-            lastRide = date;
-    }
-    // Never ridden here: a new rider's FTP has nothing to fade from.
-    const double typedFtp = std::max(0.0, ftpWatts) * ftpFreshness(lastRide.isValid() ? lastRide.daysTo(day) : 0);
-
+    const double typedFtp = std::max(0.0, ftpWatts);
     constexpr double kFtpShareOf20Min = 0.95;
     const Best twentyMinutes = bestOver(rides, FtpEstimator::kEffortSeconds, day);
     // A number anyone can type: in full only when a ride comes close to it.
