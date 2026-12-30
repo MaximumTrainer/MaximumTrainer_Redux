@@ -628,12 +628,14 @@ private:
     mutable CardCache m_standingsCard;
     mutable CardCache m_nowCard;
     mutable CardCache m_overviewCard;
+    mutable CardCache m_climbCard;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;
     void paintClimbCard(QPainter &painter, const QRectF &mapArea) const;
     /// The climb's kilometres, \a rows of them, under the climb card's time.
     void paintClimbSplits(QPainter &painter, const QRectF &table, int rows) const;
+    void paintClimbFace(QPainter &painter, const QRectF &card) const;
     /// The workout card under the map (or its one-line pill when hidden); its
     /// bottom, for the climb card under it.
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;

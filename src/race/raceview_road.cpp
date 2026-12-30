@@ -790,7 +790,7 @@ QVector3D toonLight(const QVector3D &normal, double golden)
 // As std::lround() for what is never negative; these run for every corner of every rider.
 int rounded(double value)
 {
-    return static_cast<int>(value + 0.5);
+    return static_cast<int>(value + 0.5);   // NOLINT(bugprone-incorrect-roundings)
 }
 
 int litChannel(int value, float by)

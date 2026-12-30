@@ -62,6 +62,7 @@ constexpr qint64 kGearFlashMs = 350;
 constexpr qint64 kWattsLockFlashMs = 200;
 // Time in zone and the gears under it, top right: one width.
 constexpr double kProfileHeight = 78.0;
+constexpr double kClimbHeadPx = 66.0;
 constexpr double kSplitsHeadPx = 15.0;   // the climb table: its titles, a kilometre, and what is under the last
 constexpr double kSplitRowPx = 20.0;
 constexpr double kSplitsFootPx = 6.0;
@@ -984,11 +985,9 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     // then for a while after the top, how that went.
     constexpr qint64 kResultShownMs = 20000;
     const double above = m_workoutMode && m_workout ? workoutCardRect(mapArea).bottom() : profileRect(mapArea).bottom();
-    constexpr double kHeadHeight = 66.0;
-    QRectF card(mapArea.left() + 12, above + 10, 260, kHeadHeight);
+    QRectF card(mapArea.left() + 12, above + 10, 260, kClimbHeadPx);
     if (card.bottom() > mapArea.bottom() - 8)
         return;
-    const QVector<RaceCourse::NamedClimb> &climbs = m_race->course().climbs();
     const std::optional<RaceSimulation::OnClimb> on = m_race->onClimb();
     const bool showResult = !on && m_climbResult
         && QDateTime::currentMSecsSinceEpoch() - m_climbResult->shownAtMs < kResultShownMs;
@@ -1003,7 +1002,18 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     const QRectF table(card.left(), card.bottom(), card.width(), kSplitsHeadPx + rows * kSplitRowPx + kSplitsFootPx);
     if (splitsShown)
         card.setBottom(table.bottom());
+    const std::size_t key = qHashMulti(0, on ? on->climb : -1, m_climbSplits.current(), splitsShown);
+    paintCardCached(painter, m_climbCard, card.adjusted(-2, -2, 2, 2), [&](QPainter &face) {
+        paintClimbFace(face, card);
+        if (splitsShown)
+            paintClimbSplits(face, table, rows);
+    }, key);
+}
 
+void RaceView::paintClimbFace(QPainter &painter, const QRectF &card) const
+{
+    const QVector<RaceCourse::NamedClimb> &climbs = m_race->course().climbs();
+    const std::optional<RaceSimulation::OnClimb> on = m_race->onClimb();
     QColor fill = palette().color(QPalette::Base);
     fill.setAlpha(240);
     painter.setPen(QPen(RaceColours::kSprint, 1.5));
@@ -1039,13 +1049,13 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
         } else if (const auto best = m_records ? m_records->climbOn(climb.key, climb.lengthM) : std::nullopt) {
             verdict = tr("best %1").arg(clockText(best->seconds));
         }
-        const QRectF bar(card.left() + 12, card.top() + kHeadHeight - 7, card.width() - 24, 3);
+        const QRectF bar(card.left() + 12, card.top() + kClimbHeadPx - 7, card.width() - 24, 3);
         painter.setPen(Qt::NoPen);
         painter.setBrush(palette().color(QPalette::Mid));
         painter.drawRect(bar);
         painter.setBrush(RaceColours::kSprint);
         painter.drawRect(QRectF(bar.left(), bar.top(), bar.width() * done / climb.lengthM, bar.height()));
-    } else {
+    } else if (m_climbResult) {
         name = m_climbResult->name;
         right = tr("TOP");
         seconds = m_climbResult->seconds;
@@ -1074,8 +1084,6 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     painter.setFont(verdictColour == palette().color(QPalette::PlaceholderText) ? font() : title);
     painter.setPen(verdictColour);
     painter.drawText(timeRow, Qt::AlignRight | Qt::AlignVCenter, verdict);
-    if (splitsShown)
-        paintClimbSplits(painter, table, rows);
 }
 
 void RaceView::paintClimbSplits(QPainter &painter, const QRectF &table, int rows) const
