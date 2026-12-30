@@ -23,7 +23,7 @@ export const EVENTS = [
   'app_open',
   'page_courses', 'page_calendar', 'page_stats', 'page_achievements', 'page_devices', 'page_settings',
   'rider_rating',   // looked at one their rides confirm
-  'workout_editor', 'workout_import',
+  'workout_editor', 'workout_import', 'rider_look',
   // every ride
   'workout_graph', 'workout_course', 'course_ride', 'ride_ended_early', 'ride_simulated',
   // what a ride used
