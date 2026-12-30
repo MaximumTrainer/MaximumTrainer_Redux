@@ -5,6 +5,7 @@
 #include <QString>
 #include <QVector>
 
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -36,6 +37,24 @@ public:
         Surface surface = Surface::Asphalt;
         double fromM = 0.0;   // along one lap
         double toM = 0.0;
+    };
+
+    /// How old the asphalt is.
+    enum class Wear { New, Good, Old };
+    /// A stretch of road laid in one go.
+    struct RoadSection {
+        double fromM = 0.0;   // along one lap
+        double toM = 0.0;
+        Wear wear = Wear::Good;
+        double shade = 1.0;   // times the road's own colour
+        bool sameAs(const RoadSection &other) const { return wear == other.wear && std::abs(shade - other.shade) < 1e-9; }
+    };
+    /// A hole or a trench cut in the road and filled with fresh asphalt.
+    struct RoadRepair {
+        double fromM = 0.0;   // along one lap
+        double toM = 0.0;
+        double leftM = 0.0;   // right of the road's middle
+        double rightM = 0.0;
     };
 
     struct Climb {
@@ -87,6 +106,11 @@ public:
     /// The road's surface at a race distance; asphalt where the course file names no other.
     Surface surfaceAt(double raceDistanceM) const;
     const QVector<SurfaceStretch> &surfaces() const { return m_surfaces; }
+    /// The road's sections, one after the other round the lap, the same for
+    /// every rider: looks only, nothing rolls slower for them.
+    const QVector<RoadSection> &roadSections() const { return m_roadSections; }
+    const RoadSection &roadSectionAt(double raceDistanceM) const;
+    const QVector<RoadRepair> &roadRepairs() const { return m_roadRepairs; }
     /// The rolling resistance there (RacePhysics' Crr).
     double rollingResistanceAt(double raceDistanceM) const;
     /// The next section of at least \a minLengthM averaging \a minGrade or
@@ -133,6 +157,10 @@ private:
     /// Where the route meets itself (a crossing, or a street ridden twice),
     /// eases each pass to one shared height.
     void levelWhereRouteMeets();
+    /// Each point's nearest point on another pass within \a meetM, -1 where the route meets no other.
+    QVector<qsizetype> otherPasses(double meetM) const;
+    double alongBetween(qsizetype pointA, qsizetype pointB) const;   // the shorter way round a loop
+    void layRoadSections();
     /// Rounds a corner too sharp for the road's width (a hairpin is one or
     /// two points turning 100 degrees or more) into an arc it can follow,
     /// clear of \a walls (map metres, each two points a wall).
@@ -149,6 +177,8 @@ private:
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
     QVector<SurfaceStretch> m_surfaces;   // in order, none overlapping
+    QVector<RoadSection> m_roadSections;
+    QVector<RoadRepair> m_roadRepairs;    // in order
     QVector<NamedClimb> m_climbs;
     QVector<ClimbName> m_climbNames;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;

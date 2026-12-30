@@ -514,6 +514,9 @@ private slots:
     void climbSplits_cutsAKilometreAtATime();
     void surface_cobblesAreSlowerOnEveryLap();
     void surface_followsTheRoadUpAndBack();
+    void roadWear_variesAlongEveryCourse_data();
+    void roadWear_variesAlongEveryCourse();
+    void roadWear_isTheSameRoadBackDown();
     void climbSplits_timesEachKilometreAgainstYourBest();
     void surroundings_waterLiesLevelOnEveryCourse_data();
     void surroundings_waterLiesLevelOnEveryCourse();
@@ -2881,6 +2884,63 @@ void TstRace::surface_followsTheRoadUpAndBack()
         QVERIFY2(upAndBack.surfaceAt(atM) == RaceCourse::Surface::Cobbles, qPrintable(QString::number(atM)));
     for (const double atM : {100.0, 1000.0, 2.0 * lengthM - 1000.0, 2.0 * lengthM - 100.0})
         QVERIFY2(upAndBack.surfaceAt(atM) == RaceCourse::Surface::Asphalt, qPrintable(QString::number(atM)));
+}
+
+void TstRace::roadWear_variesAlongEveryCourse_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+void TstRace::roadWear_variesAlongEveryCourse()
+{
+    QFETCH(QString, id);
+    using Wear = RaceCourse::Wear;
+    const RaceCourse course = loadCourse(id);
+    const QVector<RaceCourse::RoadSection> &sections = course.roadSections();
+    QCOMPARE(sections.constFirst().fromM, 0.0);
+    QCOMPARE(sections.constLast().toM, course.lapDistanceM());
+    QMap<Wear, double> lengthM;
+    for (qsizetype index = 0; index < sections.size(); ++index) {
+        const RaceCourse::RoadSection &section = sections.at(index);
+        QVERIFY(section.toM - section.fromM >= 149.0 && section.toM - section.fromM <= 1151.0);
+        if (index > 0)
+            QCOMPARE(section.fromM, sections.at(index - 1).toM);
+        lengthM[section.wear] += section.toM - section.fromM;
+        const double middleM = (section.fromM + section.toM) / 2.0;
+        QVERIFY(course.roadSectionAt(middleM).sameAs(section));
+        if (course.isLoop())
+            QVERIFY(course.roadSectionAt(middleM + course.lapDistanceM()).sameAs(section));
+    }
+    const double lapM = course.lapDistanceM();
+    qInfo().noquote() << QStringLiteral("%1: %2 % new, %3 % good, %4 % old, %5 repairs").arg(id)
+                             .arg(100.0 * lengthM.value(Wear::New) / lapM, 0, 'f', 0).arg(100.0 * lengthM.value(Wear::Good) / lapM, 0, 'f', 0)
+                             .arg(100.0 * lengthM.value(Wear::Old) / lapM, 0, 'f', 0).arg(course.roadRepairs().size());
+    QVERIFY(lengthM.value(Wear::New) > 0.1 * lapM);
+    QVERIFY(lengthM.value(Wear::Old) > 0.1 * lapM);
+    QVERIFY(lengthM.value(Wear::Good) > 0.35 * lapM);
+    if (course.isLoop())   // no joint at the start line
+        QVERIFY(sections.constFirst().sameAs(sections.constLast()));
+    for (const RaceCourse::RoadRepair &repair : course.roadRepairs()) {
+        QVERIFY(course.roadSectionAt(repair.fromM).wear != Wear::New);
+        for (const double atM : {repair.fromM, repair.toM})
+            QVERIFY(course.surfaceAt(atM) == RaceCourse::Surface::Asphalt);
+    }
+}
+
+void TstRace::roadWear_isTheSameRoadBackDown()
+{
+    const RaceCourse up = loadCourse(QStringLiteral("alpe-dhuez"));
+    const RaceCourse upAndBack = up.endless(100000.0);
+    const double outM = up.lapDistanceM();
+    for (double atM = 5.0; atM < outM; atM += 100.0)
+        QVERIFY2(upAndBack.roadSectionAt(2.0 * outM - atM).sameAs(up.roadSectionAt(atM)), qPrintable(QString::number(atM)));
+    QCOMPARE(upAndBack.roadRepairs().size(), 2 * up.roadRepairs().size());
+    const RaceCourse::RoadRepair &first = upAndBack.roadRepairs().constFirst();
+    const RaceCourse::RoadRepair &last = upAndBack.roadRepairs().constLast();
+    QCOMPARE(last.fromM, 2.0 * outM - first.toM);
+    QCOMPARE(last.leftM, -first.rightM);
 }
 
 void TstRace::cda_followsWeight()
