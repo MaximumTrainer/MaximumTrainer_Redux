@@ -1,7 +1,10 @@
 #include "dialoglogin.h"
 #include "account_profiles.h"
 #include "account_scope.h"
+#include "achievementsync.h"
 #include "setting_keys.h"
+#include "settingssync.h"
+#include "usage_stats.h"
 #include "ui_dialoglogin.h"
 
 #include <QDateTime>
@@ -890,8 +893,20 @@ void DialogLogin::completeLogin()
 {
     if (!this->isVisible()) return;
 
-    LOG_INFO("DialogLogin", QStringLiteral("Login complete – entering application"));
-    this->accept();
+    // Your preferences from your other computers, before anything reads them;
+    // slow or unreachable, the ones here do.
+    constexpr int kSettingsMs = 3000;
+    auto *sync = new SettingsSync(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), AchievementSync::workerUrl(),
+                                  account->intervals_icu_access_token, this);
+    connect(sync, &SettingsSync::pulled, this, [this](bool changed) {
+        if (changed) {
+            account->load();
+            UsageStats::note(UsageStats::Each::SettingsReceived);
+        }
+        LOG_INFO("DialogLogin", QStringLiteral("Login complete – entering application"));
+        accept();
+    });
+    sync->pull(kSettingsMs);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

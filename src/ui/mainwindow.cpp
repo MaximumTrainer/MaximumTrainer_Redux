@@ -47,6 +47,7 @@
 #include "xmlutil.h"
 #include "managerachievement.h"
 #include "achievementsync.h"
+#include "settingssync.h"
 #include "simulator_hub.h"
 #include "networkmonitor.h"
 #include "dialogkeyboardshortcuts.h"
@@ -344,6 +345,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(achievementSync, &AchievementSync::received, achievementManager, &ManagerAchievement::achievementsChanged);
     connect(achievementSync, &AchievementSync::received, this,
             []() { UsageStats::note(UsageStats::Each::AchievementsReceived); });
+    m_settingsSync = new SettingsSync(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(),
+                                      AchievementSync::workerUrl(), account->intervals_icu_access_token, this);
+    m_settingsSync->watch();
     connect(dconfig, &SettingsPage::logoutRequested, this, &MainWindow::on_actionLogout_triggered);
     connect(dconfig, &SettingsPage::switchAccountRequested, this, &MainWindow::on_actionSwitch_Account_triggered);
     connect(dconfig, &SettingsPage::keyboardShortcutsRequested, this, &MainWindow::on_actionKeyboard_Shortcuts_triggered);
@@ -737,6 +741,9 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     XmlUtil::saveLocalSaveFile(account);
 
     qDebug () << "closeEvent Done mainWindow";
+    hide();
+    constexpr int kLastSettingsMs = 1500;
+    m_settingsSync->flush(kLastSettingsMs);
 
     // On logout, hand back to the login screen in-process rather than quitting;
     // main.cpp tears this window down and re-shows the login dialog.

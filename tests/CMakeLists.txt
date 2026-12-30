@@ -139,6 +139,11 @@ mt_add_test(achievement_sync_tests
     QT Network
     INCLUDES "${SRC}/fitness/achievements" "${SRC}/app")
 
+mt_add_test(settings_sync_tests
+    SOURCES ${LOGGER} "${SRC}/app/settingssync.cpp" settings_sync/tst_settings_sync.cpp
+    QT Network
+    INCLUDES "${SRC}/app")
+
 mt_add_test(workout_logic_tests
     SOURCES "${SRC}/workout/sensorsecondaccumulator.cpp" "${SRC}/workout/maptesttracker.cpp"
         "${SRC}/workout/targetalert.cpp" "${SRC}/ui/components/clock.cpp"
@@ -311,6 +316,7 @@ mt_add_test(login_screen_tests QWT
         "${SRC}/btle/simulator_hub.cpp"
         "${SRC}/persistence/db/intervals_icu_oauth_flow.cpp"
         "${SRC}/ui/dialoglogin.cpp" "${SRC}/ui/dialoglogin.ui" "${SRC}/app/account_profiles.cpp"
+        "${SRC}/app/settingssync.cpp" "${SRC}/app/usage_stats.cpp" "${SRC}/fitness/achievements/achievementsync.cpp" "${SRC}/fitness/achievements/achievementstore.cpp"
         "${SRC}/app/updatenotifier.cpp"
         integration/tst_login_screen.cpp
     QT Gui Widgets Network
