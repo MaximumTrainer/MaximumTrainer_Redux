@@ -97,7 +97,7 @@ QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, c
         button->setCursor(Qt::PointingHandCursor);
         if (colours.isEmpty()) {
             button->setText(labels.at(choice));
-            button->setStyleSheet(QStringLiteral("QToolButton { border: 2px solid palette(mid); border-radius: 6px; padding: 4px 10px; }"
+            button->setStyleSheet(QStringLiteral("QToolButton { border: 2px solid rgba(128, 128, 128, 110); border-radius: 6px; padding: 4px 10px; }"
                                                  "QToolButton:hover { border-color: palette(light); }"
                                                  "QToolButton:checked { border-color: palette(highlight); background: palette(highlight); color: palette(highlighted-text); }"));
         } else {
