@@ -797,7 +797,7 @@ int rounded(double value)
 
 int litChannel(int value, float by)
 {
-    return std::clamp(rounded(static_cast<float>(value) * by), 0, 255);
+    return std::clamp(rounded(value * static_cast<double>(by)), 0, 255);
 }
 
 QVector3D unit(const QVector3D &vector)
