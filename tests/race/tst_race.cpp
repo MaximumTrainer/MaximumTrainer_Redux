@@ -477,6 +477,7 @@ private slots:
     void surroundings_groundStaysUnderTheRoadBehindTheStart();
     void surroundings_courseWithoutSceneryStillLoads();
     void pose_youStandBelow65AndAlwaysSitAgain();
+    void pose_aShiftPushesTheLeverOnce();
     void pose_cobblesShakeTheBikeMoreThanTheHead();
     void pose_theBodyMovesWithTheEffort();
     void pose_tucksOnlyCoastingDownFast();
@@ -2430,6 +2431,16 @@ void TstRace::pose_youStandBelow65AndAlwaysSitAgain()
     QVERIFY(youStanding(false, 60, 0.5, true, false, 0.0, 1.2));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, 0.0, 0.5));
     QVERIFY(!youStanding(false, 60, 0.5, true, false, -0.07, 1.2));   // a fast descent: seated
+}
+
+void TstRace::pose_aShiftPushesTheLeverOnce()
+{
+    using namespace RacePose;
+    QCOMPARE(shiftPushAt(-1.0), 0.0);
+    QCOMPARE(shiftPushAt(0.0), 0.0);
+    QCOMPARE(shiftPushAt(0.12), 1.0);
+    QVERIFY(shiftPushAt(0.3) > 0.0 && shiftPushAt(0.3) < 1.0);
+    QCOMPARE(shiftPushAt(kShiftSec), 0.0);
 }
 
 // On cobbles the bike rattles, the body soaks it up: the head bobs slowly.

@@ -275,6 +275,8 @@ struct RiderLook {
     double tuckShare = 0.0;    // down for a descent (0..1)
     double dropsShare = 0.0;   // seated with the hands in the drops (0..1)
     RacePose::Drink drink;
+    int shiftSide = 0;         // changing gear: 1 the right hand (harder), -1 the left
+    double shiftPush = 0.0;    // RacePose::shiftPushAt()
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
     bool handsOnly = false;   // you, seen from your own eyes: the arms and the bike
 };
@@ -1820,7 +1822,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.loft({{at(0.52 + reachM, side * 0.2, barM + 0.012), 0.016, 0.018, tape}, {at(0.565 + reachM, side * 0.2, barM + 0.025), 0.016, 0.02, tape},
                        {at(0.59 + reachM, side * 0.2, barM + 0.055), 0.013, 0.016, tape}, {at(0.592 + reachM, side * 0.2, barM + 0.07), 0.004, 0.005, tape}},
                       acrossBike, 8);
-            mesh.tube(at(0.585 + reachM, side * 0.2, barM + 0.025), at(0.6 + reachM, side * 0.205, barM - 0.06), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
+            const double pushed = side == look.shiftSide ? look.shiftPush : 0.0;
+            mesh.tube(at(0.585 + reachM, side * 0.2, barM + 0.025), at(0.6 + reachM, side * (0.205 - 0.045 * pushed), barM - 0.06), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
         }
     }
     if (near) {
@@ -2074,7 +2077,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                        {wrist, 0.026 * m, 0.022 * m, skin}},
                       QVector3D::crossProduct(upperArm, forward).normalized());
             const QColor glove(0x26, 0x27, 0x2c);
-            const QVector3D gripAcross = (outward - reach * QVector3D::dotProduct(outward, reach)).normalized();
+            // A shift: the hand rolls in and two fingers reach out over the hood and sweep the lever inwards.
+            const auto push = static_cast<float>(side == look.shiftSide && !(side > 0 && drinkShare > 0.0f) ? look.shiftPush : 0.0);
+            QVector3D gripAcross = (outward - reach * QVector3D::dotProduct(outward, reach)).normalized();
+            gripAcross = (gripAcross + QVector3D::crossProduct(reach, gripAcross) * (0.35f * push * static_cast<float>(side))).normalized();
             QVector3D palmDown = QVector3D::crossProduct(reach, gripAcross).normalized();
             if (QVector3D::dotProduct(palmDown, bikeUp) > 0.0f)
                 palmDown = -palmDown;
@@ -2082,6 +2088,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                        {hand + reach * 0.012f, 0.038, 0.023, glove}, {hand + reach * 0.036f + palmDown * 0.012f, 0.035, 0.02, skin},
                        {hand + reach * 0.046f + palmDown * 0.036f, 0.031, 0.015, skin}, {hand + reach * 0.036f + palmDown * 0.055f, 0.024, 0.01, skin}},
                       gripAcross, 10);
+            if (push > 0.0f)
+                for (const float finger : {0.0f, 1.0f}) {
+                    const QVector3D knuckle = hand + reach * 0.034f + gripAcross * (0.012f - 0.02f * finger) + palmDown * 0.004f;
+                    const QVector3D tip = knuckle + forward * (0.03f + 0.03f * push) - outward * (0.05f * push) - bikeUp * (0.012f + 0.012f * finger);
+                    mesh.tube(knuckle, (knuckle + tip) / 2.0f + bikeUp * 0.008f, 0.0095, 0.009, glove, 6);
+                    mesh.tube((knuckle + tip) / 2.0f + bikeUp * 0.008f, tip, 0.009, 0.0075, skin, 6);
+                }
             // The thumb, round the inside of the bar.
             mesh.tube(hand - gripAcross * 0.028f, hand - gripAcross * 0.04f + reach * 0.03f + palmDown * 0.022f, 0.012, 0.009, skin, 6);
         } else {
@@ -7333,6 +7346,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.dropsShare = motion.dropsShare;
             if (motion.drinkSec >= 0.0)
                 look.drink = RacePose::drinkAt(motion.drinkSec);
+            if (rider.isYou) {
+                static const int previewShift = qEnvironmentVariableIntValue("MT_PREVIEW_SHIFT");   // one a second, held when 2 or -2
+                const double sinceSec = std::abs(previewShift) == 2 ? 0.12 : previewShift != 0 ? std::fmod(raceSec, 1.0)
+                    : m_shiftAtMs > 0 ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_shiftAtMs) / 1000.0 : RacePose::kShiftSec;
+                look.shiftSide = (previewShift != 0 ? previewShift : m_shiftDirection) > 0 ? 1 : -1;
+                look.shiftPush = RacePose::shiftPushAt(sinceSec);
+            }
             look.effort = motion.effort;
             look.breath = motion.breath;
             look.wheelAngle = motion.wheelAngle;
