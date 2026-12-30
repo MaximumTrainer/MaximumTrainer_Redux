@@ -20,6 +20,7 @@ struct WorkoutHistorySummary
     int       maxHrBpm       = 0;
     int       totalStrokes   = 0;
     bool      rowing         = false; ///< session sport is rowing
+    bool      simulated      = false; ///< ridden on simulated sensors
     bool      valid          = false;
 };
 

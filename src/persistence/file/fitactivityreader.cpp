@@ -1,5 +1,7 @@
 #include "fitactivityreader.h"
 
+#include "fitactivitycreator.h"
+
 #include <fstream>
 
 #include <QDebug>
@@ -33,6 +35,7 @@ WorkoutHistorySummary FitActivityReader::readFile(const QString &filePath)
     fit::Decode       decoder;
     fit::MesgBroadcaster broadcaster;
     broadcaster.AddListener(static_cast<fit::SessionMesgListener &>(reader));
+    broadcaster.AddListener(static_cast<fit::DeviceInfoMesgListener &>(reader));
 
     try {
         decoder.Read(stream, broadcaster, broadcaster);
@@ -63,6 +66,12 @@ QString FitActivityReader::workoutNameFromFileName(const QString &filePath)
 QDate FitActivityReader::dateFromFileName(const QString &filePath)
 {
     return QDate::fromString(QFileInfo(filePath).fileName().left(10), QStringLiteral("yyyy-MM-dd"));
+}
+
+void FitActivityReader::OnMesg(fit::DeviceInfoMesg &mesg)
+{
+    if (mesg.IsProductNameValid() && mesg.GetProductName() == FitActivityCreator::kSimulatedSensorsName)
+        m_summary.simulated = true;
 }
 
 void FitActivityReader::OnMesg(fit::SessionMesg &mesg)
