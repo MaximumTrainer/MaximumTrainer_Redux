@@ -1,5 +1,5 @@
 {
-  "name": "Maximum Trainer",
+  "name": "MaximumTrainer",
   "short_name": "MaxTrainer",
   "description": "Free, open-source indoor cycling training — ERG mode, real-time power, BLE sensors & structured intervals.",
   "start_url": "./",

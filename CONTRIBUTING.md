@@ -1,7 +1,7 @@
 
 ### 🐛 How to Report a Bug or Issue
 
-If you encounter a problem while running MaximumTrainer Redux, please let us know! Reporting defects helps us improve the software for everyone.
+If you encounter a problem while running MaximumTrainer, please let us know! Reporting defects helps us improve the software for everyone.
 
 To submit a bug report, please follow these steps:
 

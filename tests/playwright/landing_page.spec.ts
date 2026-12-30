@@ -24,7 +24,7 @@ test.describe('Landing page content', () => {
   test('page has the correct title', async ({ page }) => {
     const landingPage = new LandingPage(page);
     await landingPage.goto();
-    await expect(page).toHaveTitle(/Maximum Trainer/i);
+    await expect(page).toHaveTitle(/MaximumTrainer/i);
   });
 
   test('hero section is visible', async ({ page }) => {
