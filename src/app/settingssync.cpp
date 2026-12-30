@@ -51,7 +51,7 @@ const QVector<Synced> &syncedSettings()
              D::ShowCadenceCurve, D::EnableSound, D::SoundInterval, D::SoundPauseResumeWorkout, D::SoundAchievement, D::SoundEndWorkout,
              D::SoundAlertPowerUnderTarget, D::SoundAlertPowerAboveTarget, D::SoundAlertCadenceUnderTarget, D::SoundAlertCadenceAboveTarget,
              C::Bots, C::BoatsOnWater, C::MinWattsPerKg, C::MaxWattsPerKg, C::BotsFollowWorkout, C::Field, C::Rival, C::Weather, C::Camera,
-             C::SoundBike, C::SoundWeather, C::SoundNature, C::Avatar, C::Skin, C::HairColour, C::Hair, C::Glasses, C::Laps,
+             C::SoundBike, C::SoundWeather, C::SoundNature, C::Avatar, C::Skin, C::HairColour, C::Hair, C::Helmet, C::Glasses, C::Laps,
              SettingKeys::WorkoutFilter::Favourites, SettingKeys::Training::WeeklyGoalHours, SettingKeys::Training::FtpSuggestionDismissedW,
              SettingKeys::Calendar::MonthView);
     return kAll;
@@ -213,5 +213,7 @@ void SettingsSync::flush(int timeoutMs)
     connect(m_reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
     loop.exec(QEventLoop::ExcludeUserInputEvents);
+#else
+    Q_UNUSED(timeoutMs)
 #endif
 }
