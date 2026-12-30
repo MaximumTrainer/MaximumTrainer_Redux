@@ -4340,7 +4340,30 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     }
     // Lavender in rows on Provence's lower fields, a field here and there.
     const HouseStyle country = houseStyleNamed(land->houseStyle());
+    // Squares of the map under lavender or vines, for nothing else to stand in.
+    QSet<std::pair<int, int>> planted;
+    auto plantedSquare = [](const QPointF &at) {
+        constexpr double kSquareM = 3.0;
+        return std::pair(static_cast<int>(std::floor(at.x() / kSquareM)), static_cast<int>(std::floor(at.y() / kSquareM)));
+    };
+    auto inTheRows = [&](const QPointF &at) {
+        const auto [column, row] = plantedSquare(at);
+        for (int across = -1; across <= 1; ++across)
+            for (int down = -1; down <= 1; ++down)
+                if (planted.contains({column + across, row + down}))
+                    return true;
+        return false;
+    };
+    for (const GpuProp &prop : std::as_const(m_gpuProps))
+        if (static_cast<int>(prop.kind) == 11)
+            planted.insert(plantedSquare({prop.eastM, prop.northM}));
     if (country == HouseStyle::Provence) {
+        auto field = [&](const QPointF &at) {
+            const Cover under = land->coverAt(at);
+            return under == Cover::Farmland || under == Cover::Meadow || under == Cover::Scrub;
+        };
+        QSet<std::pair<int, int>> vines;
+        vines.swap(planted);
         constexpr double kRowM = 3.0;
         constexpr double kRowGapM = 1.7;
         constexpr double kFirstRowM = 5.5;
@@ -4353,15 +4376,17 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             if (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) > kHighestM)
                 continue;
             for (const int side : {-1, 1}) {
-                const qint64 field = slot / kFieldSegments * 2 + (side > 0 ? 1 : 0);
-                if (scatter(field, 171) > 0.5 || slot % kFieldSegments < 2)
+                const qint64 patch = slot / kFieldSegments * 2 + (side > 0 ? 1 : 0);
+                if (scatter(patch, 171) > 0.5 || slot % kFieldSegments < 2)
                     continue;
-                const int rows = 8 + static_cast<int>(scatter(field, 172) * 9.0);
+                const int rows = 8 + static_cast<int>(scatter(patch, 172) * 9.0);
                 for (int row = 0; row < rows; ++row) {
                     const double outM = kRoadHalfWidthM + kFirstRowM + row * kRowGapM;
                     const QPointF at = mapPoint(distance, side * outM);
-                    const Cover under = land->coverAt(at);
-                    if ((under != Cover::Farmland && under != Cover::Meadow && under != Cover::Scrub) || land->nearBuilding(at, 6.0)
+                    // Whole rows, not a bush alone at a field's edge.
+                    constexpr double kEdgeM = 9.0;
+                    if (!field(at) || !field(mapPoint(distance - kEdgeM, side * outM)) || !field(mapPoint(distance + kEdgeM, side * outM))
+                        || vines.contains(plantedSquare(at)) || land->nearBuilding(at, 6.0)
                         || !clearOfRoad(onFirstLap(distance, at), kRoadHalfWidthM + 4.0) || crowded(at, 1.6))
                         continue;
                     const double startM = land->heightAt(mapPoint(distance - kRowM / 2.0, side * outM));
@@ -4369,9 +4394,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
                                        static_cast<float>(std::min((startM + endM) / 2.0, land->heightAt(at))), facing(41, alongRoad(distance)),
                                        static_cast<float>((endM - startM) / kRowM)});
+                    planted.insert(plantedSquare(at));
                 }
             }
         }
+        planted.unite(vines);
     }
     // Camper vans come up days ahead for a place on the great climbs, their
     // awnings out; hives and cairns where nobody parks.
@@ -4399,7 +4426,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     kind = 46;
                 if (kind < 0 || under == Cover::Water || pavementWidthBeside(distance, side) > 0.0
                     || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None
-                    || !clearOfRoad(at, kRoadHalfWidthM + kVanOutM - 0.8) || land->nearBuilding(at, 5.0) || crowded(at, 3.0) || nearSignPosts(at))
+                    || !clearOfRoad(at, kRoadHalfWidthM + kVanOutM - 0.8) || land->nearBuilding(at, 5.0) || crowded(at, 3.0) || nearSignPosts(at)
+                    || inTheRows(at) || inTheRows(mapPoint(distance - 2.5, lateral)) || inTheRows(mapPoint(distance + 2.5, lateral)))
                     continue;
                 const double startM = land->heightAt(mapPoint(distance - kVanHalfM, lateral));
                 const double endM = land->heightAt(mapPoint(distance + kVanHalfM, lateral));
@@ -4408,7 +4436,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kLevelAcrossM = 0.4;
                 if (std::abs(nearM - farM) > kLevelAcrossM)
                     continue;
-                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(std::max(nearM, land->heightAt(at))),
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(kind < 44 ? std::max(nearM, land->heightAt(at)) : land->heightAt(at)),
                                    facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI)),
                                    static_cast<float>(side * (endM - startM) / (2.0 * kVanHalfM))});
             }
@@ -4994,6 +5022,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             if (!herdsHere || scatter(herdKey, 90) >= 0.002)
                 continue;
             const QPointF middle = mapPoint(along, side * (kRoadHalfWidthM + 15.0 + 30.0 * scatter(herdKey, 91)));
+            constexpr double kHerdReachM = 8.0;
+            if (std::any_of(std::cbegin(kAround), std::cend(kAround), [&](const QPointF &step) { return inTheRows(middle + step * kHerdReachM); }))
+                continue;
             const Cover herdCover = land->coverAt(middle);
             const double herdHighM = land->heightAt(middle);
             int species = -1;
