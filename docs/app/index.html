@@ -4,14 +4,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Maximum Trainer — Web App (Beta)</title>
-  <meta name="description" content="Maximum Trainer running in your browser via WebAssembly and WebBluetooth." />
+  <title>MaximumTrainer — Web App (Beta)</title>
+  <meta name="description" content="MaximumTrainer running in your browser via WebAssembly and WebBluetooth." />
   <link rel="icon" type="image/png" href="../assets/images/main_icon.png" />
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#e05a00" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Maximum Trainer" />
+  <meta name="apple-mobile-web-app-title" content="MaximumTrainer" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -152,8 +152,8 @@
 
   <!-- Loading screen -->
   <div id="loading-screen">
-    <img src="../assets/images/main_icon.png" alt="Maximum Trainer" />
-    <div id="loading-title">Maximum Trainer</div>
+    <img src="../assets/images/main_icon.png" alt="MaximumTrainer" />
+    <div id="loading-title">MaximumTrainer</div>
     <div id="loading-progress-wrap">
       <div id="loading-progress"></div>
     </div>
@@ -324,7 +324,7 @@
       function showNotDeployed() {
         loadingStatus.textContent = '';
         document.getElementById('loading-screen').innerHTML = `
-          <img src="../assets/images/main_icon.png" alt="Maximum Trainer" style="width:80px;opacity:0.9"/>
+          <img src="../assets/images/main_icon.png" alt="MaximumTrainer" style="width:80px;opacity:0.9"/>
           <div style="font-size:1.4rem;font-weight:600">Browser App — Coming Soon</div>
           <div style="max-width:360px;text-align:center;color:#aaa;line-height:1.6;font-size:0.95rem">
             The WebAssembly build hasn't been deployed yet.<br>

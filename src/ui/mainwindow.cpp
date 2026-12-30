@@ -824,7 +824,7 @@ void MainWindow::performLogout()
 
 void MainWindow::on_actionAbout_MT_triggered()
 {
-    const QString appName = QCoreApplication::applicationName();
+    const QString appName = QStringLiteral("MaximumTrainer");
     QString nameWithVersion = appName + " " + QCoreApplication::applicationVersion();
     QString copyright = tr("Copyright 2013-2019 maximus321")
                       + "<br/>"

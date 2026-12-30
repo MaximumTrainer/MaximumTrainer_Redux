@@ -1,5 +1,5 @@
 /* ──────────────────────────────────────────────────────────────────────────────
-   Maximum Trainer — Website Stylesheet
+   MaximumTrainer — Website Stylesheet
    Dark theme, responsive, accessible.
 ────────────────────────────────────────────────────────────────────────────── */
 
@@ -256,7 +256,7 @@ code, pre {
 }
 
 .hero h1 {
-  font-size: clamp(2.5rem, 7vw, 4.5rem);
+  font-size: clamp(2rem, 9vw, 4.5rem);
   font-weight: 800;
   color: var(--clr-heading);
   line-height: 1.1;

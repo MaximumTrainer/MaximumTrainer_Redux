@@ -221,7 +221,7 @@ jobs:
         # Desktop entry required by linuxdeploy
         cat > AppDir/usr/share/applications/maximumtrainer.desktop << 'EOF'
         [Desktop Entry]
-        Name=Maximum Trainer
+        Name=MaximumTrainer
         Exec=MaximumTrainer
         Icon=maximumtrainer
         Type=Application
@@ -240,7 +240,7 @@ jobs:
           --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/maximumtrainer.png \
           --output appimage
         # linuxdeploy names the AppImage after the desktop Name= entry + arch
-        # (e.g. Maximum_Trainer-x86_64.AppImage), so use a wildcard to rename it
+        # (e.g. MaximumTrainer-x86_64.AppImage), so use a wildcard to rename it
         appimage=$(find . -maxdepth 1 -name "*.AppImage" | head -1)
         if [ -z "$appimage" ]; then echo "Error: No AppImage found"; exit 1; fi
         mv "$appimage" MaximumTrainer-linux-x86_64.AppImage

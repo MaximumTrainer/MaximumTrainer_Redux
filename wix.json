@@ -1,5 +1,5 @@
 {
-  "product": "MaximumTrainer Redux",
+  "product": "MaximumTrainer",
   "company": "MaximumTrainer Team",
   "license": "LICENSE",
   "upgrade-code": "B076B8C4-CC65-4286-90F3-B34DA237EFAD",
@@ -27,7 +27,7 @@
     "guid": "AC37E9C8-4FF6-4F3F-864E-DA527596356F",
     "items": [
       {
-        "name": "MaximumTrainer Redux",
+        "name": "MaximumTrainer",
         "description": "Cycling and Rowing Training Application",
         "target": "[INSTALLDIR]\\MaximumTrainer.exe",
         "wdir": "INSTALLDIR",
@@ -37,7 +37,7 @@
     ]
   },
   "choco": {
-    "description": "MaximumTrainer Redux - Cycling and Rowing Training Application",
+    "description": "MaximumTrainer - Cycling and Rowing Training Application",
     "tags": "maximumtrainer cycling training",
     "license-url": "https://www.gnu.org/licenses/gpl-3.0.html"
   }

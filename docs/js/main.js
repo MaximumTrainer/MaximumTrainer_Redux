@@ -1,4 +1,4 @@
-/* Maximum Trainer — Website JavaScript */
+/* MaximumTrainer — Website JavaScript */
 (function () {
   'use strict';
 
