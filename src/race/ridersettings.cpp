@@ -14,12 +14,12 @@
 RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), parent)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *intro = new QLabel(tr("How you look on a course."), this);
+    auto *intro = new QLabel(tr("How you look on a course. Your height and weight shape your rider."), this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
     constexpr int kPortraitPx = 88;
-    const QString saved = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar);
+    const bool fromProfile = !AppSettings::read(SettingKeys::Account::Sex).isEmpty();
     auto *row = new QHBoxLayout();
     m_bodies = new QButtonGroup(this);
     for (const bool woman : {false, true}) {
@@ -31,7 +31,8 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
         button->setIconSize({kPortraitPx, kPortraitPx});
         button->setText(woman ? tr("Female") : tr("Male"));
         button->setCheckable(true);
-        button->setChecked((saved == QLatin1String("woman")) == woman);
+        button->setChecked(isWoman() == woman);
+        button->setEnabled(!fromProfile);
         button->setCursor(Qt::PointingHandCursor);
         button->setStyleSheet(QStringLiteral("QToolButton { border: 3px solid transparent; border-radius: 8px; padding: 6px; }"
                                              "QToolButton:hover { border-color: palette(mid); }"
@@ -46,6 +47,26 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     }
     row->addStretch(1);
     layout->addLayout(row);
+    if (fromProfile) {
+        auto *source = new QLabel(tr("From your Intervals.icu profile. Change it in <a href=\"https://intervals.icu/settings\">Intervals.icu "
+                                     "settings</a>; it updates here at your next sign-in."), this);
+        source->setObjectName(QStringLiteral("label_riderSource"));
+        source->setOpenExternalLinks(true);
+        source->setWordWrap(true);
+        source->setStyleSheet(QStringLiteral("color: #888; font-size: 11px;"));
+        layout->addWidget(source);
+    }
+}
+
+bool RiderSettings::isWoman()
+{
+    const QString sex = AppSettings::read(SettingKeys::Account::Sex);
+    return sex.isEmpty() ? AppSettings::read(SettingKeys::Courses::Avatar) == QLatin1String("woman") : sex == QLatin1String("F");
+}
+
+RiderShape RiderSettings::yourShape()
+{
+    return RiderShape::of(isWoman(), AppSettings::read(SettingKeys::Account::HeightCm), AppSettings::read(SettingKeys::Account::WeightKg));
 }
 
 QPixmap RiderSettings::portrait(bool woman, int sizePx, qreal devicePixelRatio)

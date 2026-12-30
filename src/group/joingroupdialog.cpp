@@ -1,6 +1,7 @@
 #include "joingroupdialog.h"
 
 #include "groupworkoutcodec.h"
+#include "ridersettings.h"
 #include "usage_stats.h"
 
 #include <QDialogButtonBox>
@@ -105,6 +106,7 @@ void JoinGroupDialog::join() {
         accept();
     });
 
+    m_session->setLook(RiderSettings::yourShape().toWire());
     m_session->joinRoom(code, name);
 }
 

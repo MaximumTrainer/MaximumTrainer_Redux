@@ -21,6 +21,10 @@ namespace Account {
 inline constexpr SettingKey<int>    Ftp                      {"account/FTP",                         ConfigDefaults::FTP};
 inline constexpr SettingKey<int>    Lthr                     {"account/LTHR",                        ConfigDefaults::LTHR};
 inline constexpr SettingKey<double> WeightKg                 {"account/weight_kg",                   ConfigDefaults::WeightKg};
+/// 0: not known.
+inline constexpr SettingKey<double> HeightCm                 {"account/height_cm",                   0.0};
+/// "M" or "F" as on Intervals.icu; empty: not said there, Courses::Avatar decides.
+inline const SettingKey<QString>    Sex                      {"account/sex",                         QString()};
 inline constexpr SettingKey<int>    NbSecShowInterval        {"account/nb_sec_show_interval",        ConfigDefaults::NbSecShowInterval};
 inline constexpr SettingKey<int>    NbSecShowIntervalBefore  {"account/nb_sec_show_interval_before", ConfigDefaults::NbSecShowIntervalBefore};
 inline constexpr SettingKey<int>    ErgSmoothingDurationS    {"account/erg_smoothing_duration_s",    ConfigDefaults::ErgSmoothingDurationS};

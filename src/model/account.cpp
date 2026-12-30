@@ -77,6 +77,7 @@ void Account::load()
     FTP       = AppSettings::read(settings, Keys::Ftp);
     LTHR      = AppSettings::read(settings, Keys::Lthr);
     weight_kg = AppSettings::read(settings, Keys::WeightKg);
+    height_cm = AppSettings::read(settings, Keys::HeightCm);
     AppSettings::remove(settings, Keys::IntervalsIcuApiKey);  // retired manual API key
     intervals_icu_athlete_id  = AppSettings::read(settings, Keys::IntervalsIcuAthleteId);
     intervals_icu_auto_upload = AppSettings::read(settings, Keys::IntervalsIcuAutoUpload);
@@ -163,6 +164,12 @@ void Account::saveProfileFields(int ftp, int lthr, double weightKg)
     AppSettings::write(settings, SettingKeys::Account::Ftp,      FTP);
     AppSettings::write(settings, SettingKeys::Account::Lthr,     LTHR);
     AppSettings::write(settings, SettingKeys::Account::WeightKg, weight_kg);
+}
+
+void Account::saveHeight(double heightCm)
+{
+    height_cm = heightCm;
+    AppSettings::write(SettingKeys::Account::HeightCm, height_cm);
 }
 
 // Group/key prefix for the locally-persisted display & sound preferences.

@@ -24,6 +24,8 @@
 #include "updatenotifier.h"
 #include "usage_stats.h"
 #include "achievementswidget.h"
+#include "racephysics.h"
+#include "ridersettings.h"
 #include <QDir>
 #include <QFile>
 #include <QTextStream>
@@ -278,7 +280,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     m_achievementsPage = new AchievementsWidget(ui->stackedWidget_menu);
     ui->stackedWidget_menu->addWidget(m_achievementsPage);   // page 4, after the .ui pages
     m_coursesPage = new CoursesPage(ui->stackedWidget_menu);
-    m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg, account->userCda);
+    m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg,
+                              RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     m_coursesPage->setSport(account->rowing_mode ? RaceCourse::Sport::Rowing : RaceCourse::Sport::Cycling);
     ui->stackedWidget_menu->addWidget(m_coursesPage);     // page 5
     connect(m_coursesPage, &CoursesPage::rideRequested, this, &MainWindow::rideCourse);
@@ -527,7 +530,8 @@ void MainWindow::leftMenuChanged(int tabSelected) {
     if (tabSelected == m_tabs.achievements && m_achievementsPage)
         m_achievementsPage->reload();
     if (tabSelected == m_tabs.courses && m_coursesPage) {
-        m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg, account->userCda);
+        m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg,
+                              RacePhysics::cdaForHeight(account->userCda, account->height_cm));
         refreshCourseWorkouts();
     }
 }
@@ -1482,6 +1486,7 @@ void MainWindow::openGroupRoom(const Workout &workout, const RaceCourse &course,
                 ? tr("Could not reach the group server. You can still ride this workout on your own; try the group again later.")
                 : tr("The group server refused to open a room (%1).").arg(errorCode));
     });
+    session->setLook(RiderSettings::yourShape().toWire());
     session->hostRoom(displayName);
 }
 

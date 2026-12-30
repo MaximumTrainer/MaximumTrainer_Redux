@@ -5,6 +5,8 @@
 #include <QString>
 #include <QVector>
 
+#include "ridershape.h"
+
 /// A computer rider. It holds a W/kg target and rides a little like a person:
 /// its power wanders by about +/-5 % over tens of seconds and it soft-pedals
 /// downhill. It does not push harder on climbs, so a 3.0 W/kg bot is one you
@@ -16,8 +18,9 @@ public:
 
     QString name() const { return m_name; }
     double wattsPerKg() const { return m_wattsPerKg; }
-    /// The body it is drawn with, from its name.
+    /// The body it is drawn with, from its name: the bots all weigh about what you do.
     bool isWoman() const;
+    RiderShape shape() const;
     double massKg() const { return m_massKg; }   // rider only; the race adds the bike
 
     /// Power for the next \a dtSec on a road of \a grade, \a metresToFinish
