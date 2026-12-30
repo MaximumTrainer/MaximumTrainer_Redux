@@ -31,7 +31,8 @@ public:
 
 signals:
     /// Ownership of the session passes to the receiver.
-    void workoutReady(GroupSession *session, const Workout &workout, const RaceCourse &course, bool keepTogether);
+    /// No \a workout: a free ride on the course.
+    void workoutReady(GroupSession *session, const std::optional<Workout> &workout, const RaceCourse &course, bool keepTogether);
 
 private:
     void join();

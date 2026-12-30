@@ -857,12 +857,16 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
     QDir().mkpath(outDir);
     account->use_simulated_sensors = true;
     account->isOffline = true;
-    const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+    auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
     if (!course) {
         qWarning() << "CourseCheck: no course" << courseId;
         QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
         return;
     }
+    // MT_COURSE_CHECK_LAPS=n: that many laps of a loop.
+    if (const int laps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_LAPS"); laps > 0)
+        course = course->withLaps(laps);
+    // MT_COURSE_CHECK_NO_WORKOUT=1: a free ride to the finish instead.
     // MT_COURSE_CHECK_ROOM=n: the demo workout in a room opened on MT_GROUP_RELAY_URL
     // (its code is logged), started once n riders are in it (--group-sim --join
     // brings some). MT_COURSE_CHECK_APART=1: each at their own distance.
@@ -873,15 +877,18 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         free.setPowerStepType(Interval::NONE);
         free.setRightPowerTarget(-1.0);
         const Workout freeInterval("free.workout", Workout::USER_MADE, {free}, "Free interval", "MaximumTrainer", "", "Race", Workout::T_OTHERS);
-        openGroupRoom(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout(), *course, QStringLiteral("Host"), !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
+        const bool noWorkout = qEnvironmentVariableIsSet("MT_COURSE_CHECK_NO_WORKOUT");
+        const std::optional<Workout> workout = noWorkout ? std::nullopt
+            : std::optional<Workout>(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout());
+        openGroupRoom(workout, *course, QStringLiteral("Host"), !noWorkout && !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
     // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
     if (const QString code = qEnvironmentVariable("MT_COURSE_CHECK_JOIN"); !code.isEmpty()) {
         auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
         connect(session, &GroupSession::workoutReceived, this, [this, session, course = *course](const GroupProtocol::SharedWorkout &shared) {
             session->disconnect(this);
-            if (const std::optional<Workout> workout = GroupWorkoutCodec::decode(shared))
-                startGroupWorkout(*workout, course, session, shared.keepTogether);
+            if (const std::optional<Workout> workout = GroupWorkoutCodec::decode(shared); workout || shared.isFreeRide())
+                startGroupWorkout(workout, course, session, shared.keepTogether);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
         session->joinRoom(code, QStringLiteral("Friend"));

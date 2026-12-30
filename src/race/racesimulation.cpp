@@ -91,7 +91,7 @@ void RaceSimulation::rideOn(RaceCourse road)
         you.distanceM = std::max(you.distanceM, m_finishLineM + kPastTheTurnM);
     for (int index = 1; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (rider.finishTimeSec && m_yourResultSec && rider.distanceM <= m_finishLineM) {
+        if (!rider.isRemote && rider.finishTimeSec && m_yourResultSec && rider.distanceM <= m_finishLineM) {
             const double leadSec = std::max(0.0, *m_yourResultSec - *rider.finishTimeSec);
             rider.distanceM = m_finishLineM + std::min(kFurthestAheadM, leadSec * kEasyAfterLineMps);
             rider.speedMps = std::min(rider.speedMps, kEasyAfterLineMps + 2.0);
@@ -891,9 +891,17 @@ QVector<int> RaceSimulation::standings() const
             return *a < *b;
         if (a.has_value() != b.has_value())
             return a.has_value();
+        if (m_riders.at(left).away != m_riders.at(right).away)
+            return m_riders.at(right).away;
         return m_riders.at(left).distanceM > m_riders.at(right).distanceM;
     });
     return order;
+}
+
+int RaceSimulation::fieldSize() const
+{
+    return static_cast<int>(std::count_if(m_riders.cbegin(), m_riders.cend(),
+                                          [](const Rider &rider) { return !rider.away || rider.finishTimeSec; }));
 }
 
 int RaceSimulation::yourPosition() const

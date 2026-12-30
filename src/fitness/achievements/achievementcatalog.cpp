@@ -85,7 +85,8 @@ QList<Definition> buildList()
         {"cadence_100_10min", tr("High Revs"),       tr("Hold 100 rpm for 10 minutes."),            C::Power, K::PeakCadence, 100, 600},
         // Special
         {Events::TargetManiac, tr("Target Maniac"),    tr("Finish a workout with power, power balance, cadence and heart rate targets."), C::Special, K::Event, 0},
-        {Events::GroupRide,    tr("Better Together"),  tr("Finish a group ride, as the host or as a guest."),               C::Special, K::Event, 0},
+        {Events::GroupRide,    tr("Better Together"),  tr("Finish a workout online with at least one friend."),          C::Special, K::Event, 0},
+        {Events::GroupFreeRide, tr("Bunch Ride"),      tr("Finish a free ride online with at least one friend."),        C::Special, K::Event, 0},
         // Courses: cross the finish line of each course
         {Events::courseFinished(QStringLiteral("central-park")), tr("Harlem Hill"),       tr("Finish the Central Park loop course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("longchamp")),    tr("Longchamp Regular"), tr("Finish the Longchamp loop course."), C::Courses, K::Event, 0},

@@ -172,6 +172,8 @@ public slots:
     void workoutOver();
 
     // Group workouts (desktop only for now).
+    /// The ride a course without a workout is: open, its distance the only end.
+    static Workout openRideOn(const RaceCourse &course);
     void hostGroupWorkout(const RaceCourse &course);
     void showJoinGroupDialog();
 
@@ -261,8 +263,8 @@ private:
     // workout is actually running.
     bool m_launchingWorkout = false;
 
-    void openGroupRoom(const Workout &workout, const RaceCourse &course, const QString &displayName, bool keepTogether);
-    void startGroupWorkout(const Workout &workout, const RaceCourse &course, GroupSession *session, bool keepTogether);
+    void openGroupRoom(const std::optional<Workout> &workout, const RaceCourse &course, const QString &displayName, bool keepTogether);
+    void startGroupWorkout(const std::optional<Workout> &workout, const RaceCourse &course, GroupSession *session, bool keepTogether);
     bool m_pendingKeepTogether = true;
     void attachPendingGroupSession(WorkoutDialog *dialog);
     void rideCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots);

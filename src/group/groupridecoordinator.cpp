@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QDebug>
 
+#include <cmath>
+
 #include "groupsession.h"
 
 GroupRideCoordinator::GroupRideCoordinator(GroupSession *session,
@@ -49,6 +51,18 @@ void GroupRideCoordinator::requestStart()
         m_session->startIn(kStartDelayMs);
 }
 
+double GroupRideCoordinator::secondsSinceSharedStart() const
+{
+    return m_startedWithRoom ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
+}
+
+double GroupRideCoordinator::startLagSec(double sharedSec, double ownSec)
+{
+    constexpr double kMostSec = 10.0;
+    const double lag = sharedSec - ownSec;
+    return std::abs(lag) < kMostSec ? lag : 0.0;
+}
+
 void GroupRideCoordinator::record(Sample &sample, int value)
 {
     sample = { value, QDateTime::currentMSecsSinceEpoch() };
@@ -71,6 +85,7 @@ void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)
         beginRide();
         return;
     }
+    m_startedWithRoom = true;
     m_startTimer.start(static_cast<int>(delayMs));
     m_countdownTimer.start();
     emit statusChanged();
@@ -101,7 +116,7 @@ void GroupRideCoordinator::sendTelemetry()
     };
 
     GroupProtocol::RiderTelemetry telemetry;
-    telemetry.elapsedWorkoutSeconds = ride.elapsedSeconds;
+    telemetry.elapsedWorkoutSeconds = ride.finishedInSec.value_or(ride.elapsedSeconds);
     telemetry.intervalIndex = ride.intervalIndex;
     telemetry.status = ride.over ? GroupProtocol::RiderStatus::Done
                      : ride.paused ? GroupProtocol::RiderStatus::Paused
@@ -118,14 +133,17 @@ void GroupRideCoordinator::sendTelemetry()
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;
-    const int intervalMs = telemetry.status == GroupProtocol::RiderStatus::Paused
+    // Past the finish and standing still, only that you are still there.
+    const bool resting = ride.finishedInSec && std::abs(ride.distanceM.value_or(0.0) - m_lastSentDistanceM) < 1.0;
+    const int intervalMs = telemetry.status == GroupProtocol::RiderStatus::Paused || resting
         ? GroupProtocol::kPausedTelemetryIntervalMs : m_rideIntervalMs;
     constexpr int kTimerSlackMs = 100;
     if (m_session && (changed || m_lastSentMs == 0 || nowMs - m_lastSentMs >= intervalMs - kTimerSlackMs)) {
         m_session->sendTelemetry(telemetry);
         m_lastSentMs = nowMs;
         m_lastSentStatus = telemetry.status;
+        m_lastSentDistanceM = ride.distanceM.value_or(0.0);
     }
-    if (ride.over)
+    if (ride.over && !ride.finishedInSec)   // past a course's finish you are still on the road
         m_telemetryTimer.stop();
 }

@@ -2364,7 +2364,7 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
     const double finish = you.finishTimeSec.value_or(0.0);
     painter.drawText(box.adjusted(0, 0, 0, m_finishCompared ? -42 : -18), Qt::AlignHCenter | Qt::AlignBottom,
                      tr("%1 of %2 riders · %3").arg(ordinal(m_race->yourPosition()))
-                         .arg(m_race->riders().size())
+                         .arg(m_race->fieldSize())
                          .arg(raceClock(finish)));
     if (!m_finishCompared)
         return;

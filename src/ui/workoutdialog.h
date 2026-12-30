@@ -594,6 +594,8 @@ private:
 
     void stepRace();
     void noteCourseRecords();   // climb times at each top, the ride at the finish
+    void showFinishPlace();
+    double m_groupStartLagSec = 0.0;   // how much later than the room's start your clock began
     double raceTrainerSlopePercent() const;
     std::unique_ptr<RaceSimulation> m_race;
     bool m_workoutOnCourse = false;

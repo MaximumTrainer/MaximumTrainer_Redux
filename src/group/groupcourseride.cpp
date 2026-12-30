@@ -94,7 +94,10 @@ void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
     constexpr qint64 kOldestMs = 5000;
     const qint64 ageMs = m_session && telemetry.sentServerMs
         ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
-    const bool riding = telemetry.status == RiderStatus::Riding;
+    const bool finished = hasFinished(telemetry);
+    const bool riding = telemetry.status == RiderStatus::Riding || finished;
+    if (finished)
+        m_race->setRemoteFinish(*index, telemetry.elapsedWorkoutSeconds - m_yourStartLagSec);
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
                            riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0);
     placeRiders();
@@ -110,6 +113,14 @@ void GroupCourseRide::setRideStarted()
     m_rideStarted = true;
     m_sinceStart.start();
     refresh();
+}
+
+// Done at the finish line, not a ride cut short on the way or a workout's end (its road has no finish).
+bool GroupCourseRide::hasFinished(const RiderTelemetry &telemetry) const
+{
+    constexpr double kAtTheLineM = 1.0;
+    return telemetry.status == RiderStatus::Done && !m_keepTogether && telemetry.distanceM
+        && *telemetry.distanceM >= m_race->finishLineM() - kAtTheLineM;
 }
 
 void GroupCourseRide::placeRiders()
@@ -129,8 +140,11 @@ void GroupCourseRide::placeRiders()
         case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
             shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
             break;
+        case RowState::Finished:   // across a course's line: riding on, for as long as they are heard from
+            shown = !rider.isYou && rider.telemetry && hasFinished(*rider.telemetry)
+                && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kPausedStaleAfterMs;
+            break;
         case RowState::Connecting:
-        case RowState::Finished:
         case RowState::Paused:   // only alone in the room: out of the group until they go on
             break;
         }
@@ -175,11 +189,19 @@ void GroupCourseRide::refresh()
             shown.numbers = state == RowState::Waiting ? tr("ready")
                 : state == RowState::Paused            ? tr("paused")
                                                        : m_riders->detailLine(rider, now);
+        if (rider.telemetry && hasFinished(*rider.telemetry)) {
+            shown.numbers = tr("finished");
+            shown.gap = RaceView::clockText(rider.telemetry->elapsedWorkoutSeconds);
+        }
         const auto index = m_onRoad.constFind(rider.riderId);
-        if (!m_keepTogether && m_rideStarted && index != m_onRoad.cend() && !m_race->riders().at(*index).away) {
-            const double aheadM = m_race->riders().at(*index).distanceM - m_race->you().distanceM;
+        if (shown.gap.isEmpty() && !m_keepTogether && m_rideStarted && index != m_onRoad.cend() && !m_race->riders().at(*index).away) {
+            // Once you have finished: how far they still have to the line.
+            const bool toTheLine = m_race->resultSec(0).has_value();
+            const double aheadM = m_race->riders().at(*index).distanceM - (toTheLine ? m_race->finishLineM() : m_race->you().distanceM);
+            const int laps = toTheLine ? 0 : -m_race->lapsToYou(*index);
             const QString sign = aheadM >= 0.0 ? QStringLiteral("+") : QStringLiteral("\u2212");
-            shown.gap = std::abs(aheadM) < 1000.0 ? tr("%1%2 m").arg(sign).arg(qRound(std::abs(aheadM)))
+            shown.gap = laps != 0 ? (std::abs(laps) == 1 ? tr("%1%2 lap") : tr("%1%2 laps")).arg(sign).arg(std::abs(laps))
+                : std::abs(aheadM) < 1000.0 ? tr("%1%2 m").arg(sign).arg(qRound(std::abs(aheadM)))
                                                   : tr("%1%2 km").arg(sign).arg(std::abs(aheadM) / 1000.0, 0, 'f', 1);
         }
         shown.colour = stateColour(state);
