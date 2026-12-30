@@ -922,7 +922,7 @@ private slots:
             AppSettings::write(SettingKeys::Account::Sex, QStringLiteral("M"));
             RiderSettings box;
             QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_man"))->isChecked());
-            QVERIFY(!box.findChild<QToolButton *>(QStringLiteral("avatar_woman"))->isEnabled());
+            QVERIFY(box.findChild<QToolButton *>(QStringLiteral("avatar_woman"))->isHidden());
             QVERIFY(box.findChild<QLabel *>(QStringLiteral("label_riderSource")));
             QVERIFY(!RiderSettings::yourShape().woman);
             AppSettings::remove(SettingKeys::Account::Sex);

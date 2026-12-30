@@ -35,8 +35,13 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
         button->setText(woman ? tr("Female") : tr("Male"));
         button->setCheckable(true);
         button->setChecked(isWoman() == woman);
-        button->setEnabled(!fromProfile);
-        button->setCursor(Qt::PointingHandCursor);
+        if (fromProfile) {   // your picture alone, not a choice
+            button->setVisible(isWoman() == woman);
+            button->setAttribute(Qt::WA_TransparentForMouseEvents);
+            button->setFocusPolicy(Qt::NoFocus);
+        } else {
+            button->setCursor(Qt::PointingHandCursor);
+        }
         button->setStyleSheet(QStringLiteral("QToolButton { border: 3px solid transparent; border-radius: 8px; padding: 6px; }"
                                              "QToolButton:hover { border-color: palette(mid); }"
                                              "QToolButton:checked { border-color: palette(highlight); }"));
@@ -92,6 +97,9 @@ QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, c
         button->setCursor(Qt::PointingHandCursor);
         if (colours.isEmpty()) {
             button->setText(labels.at(choice));
+            button->setStyleSheet(QStringLiteral("QToolButton { border: 2px solid palette(mid); border-radius: 6px; padding: 4px 10px; }"
+                                                 "QToolButton:hover { border-color: palette(light); }"
+                                                 "QToolButton:checked { border-color: palette(highlight); background: palette(highlight); color: palette(highlighted-text); }"));
         } else {
             button->setAccessibleName(tr("Colour %1").arg(choice + 1));
             button->setFixedSize(30, 30);
