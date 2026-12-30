@@ -387,6 +387,16 @@
             </property>
            </widget>
           </item>
+          <item row="2" column="0" colspan="2">
+           <widget class="QCheckBox" name="checkBox_achievementsOnline">
+            <property name="toolTip">
+             <string>Your achievements follow you to every computer you sign in on. Turning this off deletes the online copy; the ones on this computer stay.</string>
+            </property>
+            <property name="text">
+             <string>Keep my achievements online</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>

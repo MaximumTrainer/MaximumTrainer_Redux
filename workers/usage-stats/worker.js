@@ -32,6 +32,8 @@ export const EVENTS = [
   'upload_strava', 'upload_intervals', 'upload_concept2',
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
   'group_host', 'group_join', 'group_failed', 'group_lost',
+  // achievements brought from another computer
+  'achievements_received',
 ];
 // What the group relay adds itself (RelayUsage), never the app.
 export const RELAY_EVENTS = { rooms: 'relay_rooms', riders: 'relay_riders', messages: 'relay_messages' };
