@@ -2349,11 +2349,15 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const float depthY = -frame.view(2, 1);
     const float depthZ = -frame.view(2, 2);
     const float depthW = -frame.view(2, 3);
-    for (const QVector<RaceView::GpuVertex> *part : riderParts)
+    // From your own eyes the nearest thing is known: your hands. (The saddle, nearer, is out of sight.)
+    for (const QVector<RaceView::GpuVertex> *part : riderParts) {
+        if (frame.firstPerson)
+            break;
         for (const RaceView::GpuVertex &vertex : *part) {
             const float depthM = depthX * vertex.x + depthY * vertex.y + depthZ * vertex.z + depthW;
             nearM = std::min(nearM, depthM > 0.0f ? depthM : kNearM);
         }
+    }
     nearM = std::clamp(nearM * 0.8f, kNearestM, kNearM);
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
     projection.perspective(static_cast<float>(frame.fovDeg), static_cast<float>(pixels.width()) / static_cast<float>(std::max(1, pixels.height())),
@@ -3068,12 +3072,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &panelInput);
         commands->draw(panelCount);
     }
-    if (riderCount > shadowCount) {
+    const quint32 firstSeen = shadowCount + static_cast<quint32>(m_view->gpuUnseenBody().size());
+    if (riderCount > firstSeen) {
         commands->setGraphicsPipeline(m_riderPipeline.get());
         commands->setShaderResources();
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
-        commands->draw(riderCount - shadowCount, 1, shadowCount);
+        commands->draw(riderCount - firstSeen, 1, firstSeen);
     }
     if (shafts) {
         commands->setGraphicsPipeline(m_shaftAddPipeline.get());

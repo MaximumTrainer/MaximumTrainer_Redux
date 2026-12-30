@@ -11,15 +11,18 @@
 /// Where a course is watched from. TV cuts between the others by itself.
 namespace RaceCamera {
 
-enum class View { Behind, Side, Front, Wheel, Helicopter, Tv, Roadside };
+enum class View { Behind, FirstPerson, Front, Helicopter, Tv, Side, Roadside };
 
 /// The views you pick from, in the order the camera button goes through them;
-/// the roadside camera is TV's own.
-inline constexpr std::array<View, 6> kChoices{View::Behind, View::Side, View::Front, View::Wheel, View::Helicopter, View::Tv};
+/// the side and roadside cameras are TV's own.
+inline constexpr std::array<View, 5> kChoices{View::Behind, View::FirstPerson, View::Front, View::Helicopter, View::Tv};
 
-inline constexpr std::array<std::pair<View, const char *>, 6> kKeys{{{View::Behind, "behind"}, {View::Side, "side"},
-                                                                    {View::Front, "front"}, {View::Wheel, "wheel"},
-                                                                    {View::Helicopter, "helicopter"}, {View::Tv, "tv"}}};
+inline constexpr std::array<std::pair<View, const char *>, 5> kKeys{{{View::Behind, "behind"}, {View::FirstPerson, "first_person"},
+                                                                    {View::Front, "front"}, {View::Helicopter, "helicopter"},
+                                                                    {View::Tv, "tv"}}};
+
+/// A rower sits with their back to the bow: nothing to see from their eyes.
+inline bool offered(View view, bool onWater) { return view != View::FirstPerson || !onWater; }
 
 inline QString key(View view)
 {
@@ -37,11 +40,14 @@ inline View fromKey(const QString &key)
     return View::Behind;
 }
 
-inline View next(View view)
+inline View next(View view, bool onWater)
 {
     for (std::size_t at = 0; at < kChoices.size(); ++at)
         if (kChoices.at(at) == view)
-            return kChoices.at((at + 1) % kChoices.size());
+        {
+            const View after = kChoices.at((at + 1) % kChoices.size());
+            return offered(after, onWater) ? after : next(after, onWater);
+        }
     return View::Behind;
 }
 
@@ -55,8 +61,8 @@ struct TvShot {
 inline TvShot tvShot(double sceneSec)
 {
     struct Cut { View view; double lengthSec; };
-    constexpr std::array<Cut, 8> kCuts{{{View::Behind, 12.0}, {View::Side, 9.0}, {View::Behind, 10.0}, {View::Roadside, 8.0},
-                                        {View::Helicopter, 11.0}, {View::Behind, 12.0}, {View::Front, 9.0}, {View::Wheel, 9.0}}};
+    constexpr std::array<Cut, 7> kCuts{{{View::Behind, 12.0}, {View::Side, 9.0}, {View::Behind, 10.0}, {View::Roadside, 8.0},
+                                        {View::Helicopter, 11.0}, {View::Behind, 12.0}, {View::Front, 9.0}}};
     double roundSec = 0.0;
     for (const Cut &cut : kCuts)
         roundSec += cut.lengthSec;

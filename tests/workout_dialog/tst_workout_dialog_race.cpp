@@ -738,7 +738,7 @@ private slots:
         // The camera, by key or button, kept for the next ride.
         QCOMPARE(view->camera(), RaceCamera::View::Behind);
         QTest::keyClick(dialog, Qt::Key_C);
-        QCOMPARE(view->camera(), RaceCamera::View::Side);
+        QCOMPARE(view->camera(), RaceCamera::View::FirstPerson);
         QTest::mouseClick(view, Qt::LeftButton, {}, view->topBarButtonRect(RaceView::TopBarButton::Camera).center().toPoint());
         QCOMPARE(view->camera(), RaceCamera::View::Front);
         QCOMPARE(AppSettings::read(QSettings(), SettingKeys::Courses::Camera), QStringLiteral("front"));

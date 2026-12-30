@@ -206,11 +206,21 @@ private slots:
         for (std::size_t press = 0; press < RaceCamera::kChoices.size(); ++press) {
             seen.insert(RaceCamera::key(view));
             QCOMPARE(RaceCamera::fromKey(RaceCamera::key(view)), view);
-            view = RaceCamera::next(view);
+            view = RaceCamera::next(view, false);
         }
         QCOMPARE(view, RaceCamera::View::Behind);
         QCOMPARE(seen.size(), static_cast<qsizetype>(RaceCamera::kChoices.size()));
-        QCOMPARE(RaceCamera::fromKey(QStringLiteral("nonsense")), RaceCamera::View::Behind);
+        // No longer offered, and never known.
+        for (const char *gone : {"side", "wheel", "nonsense"})
+            QCOMPARE(RaceCamera::fromKey(QLatin1String(gone)), RaceCamera::View::Behind);
+        // A rower looks at the stern: every view but their own.
+        int presses = 0;
+        do {
+            view = RaceCamera::next(view, true);
+            QVERIFY(view != RaceCamera::View::FirstPerson);
+            ++presses;
+        } while (view != RaceCamera::View::Behind);
+        QCOMPARE(presses, static_cast<int>(RaceCamera::kChoices.size()) - 1);
     }
 
     // Weaving over the road's middle leaves the camera where it is; staying over there moves it once.

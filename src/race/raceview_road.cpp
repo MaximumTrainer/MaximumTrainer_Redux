@@ -272,6 +272,7 @@ struct RiderLook {
     double dropsShare = 0.0;   // seated with the hands in the drops (0..1)
     RacePose::Drink drink;
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
+    bool handsOnly = false;   // you, seen from your own eyes: the arms and the bike
 };
 
 
@@ -701,6 +702,26 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
     const double glidingSide = m_cameraSide.eased();
     const QVector3D rider = beside(yourDistance, lateral, 1.0);
     switch (view) {
+    case RaceCamera::View::FirstPerson: {
+        // On the bike, so the bars stay put, but level however it leans, and
+        // looking where the road goes: a little back from the real eyes, for
+        // the hands and the bars to be in the picture.
+        constexpr float kEyeAlongM = -0.18f;
+        constexpr float kEyeUpM = 1.43f;
+        constexpr double kLooksDownRad = 0.17;
+        constexpr double kFurthestTurnRad = 0.35;   // from where the bike points
+        constexpr double kWiderDeg = 6.0;
+        constexpr double kEyeNearestM = 0.35;
+        const QVector3D facing = (behind.target - behind.eye) * QVector3D(1, 0, 1);
+        const YourBike bike = m_yourBike.value_or(YourBike{facing.normalized(), QVector3D(0, 1, 0), 0.0, lateral});
+        const QVector3D eye = beside(yourDistance, bike.lateralM, bike.overRoadM) + bike.forward * kEyeAlongM + bike.up * kEyeUpM;
+        const double pointsYaw = std::atan2(-bike.forward.z(), bike.forward.x());
+        const double yaw = pointsYaw + std::clamp(wrapAngle(m_cameraYaw - pointsYaw), -kFurthestTurnRad, kFurthestTurnRad);
+        const double pitch = m_cameraPitch / kPitchShare - kLooksDownRad;
+        const QVector3D looks(static_cast<float>(std::cos(yaw) * std::cos(pitch)), static_cast<float>(std::sin(pitch)),
+                              static_cast<float>(-std::sin(yaw) * std::cos(pitch)));
+        return {behind.origin, behind.originElevation, eye, eye + looks * 10.0f, behind.fovDeg + kWiderDeg, 4.0, false, kEyeNearestM, true};
+    }
     case RaceCamera::View::Tv: {
         if (shot.view != RaceCamera::View::Roadside)
             return shot.view == RaceCamera::View::Behind ? behind : cameraFrom(shot.view, behind, raceSec);
@@ -727,11 +748,9 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
                 beside(yourDistance + 0.5 * size, lateral, 0.95), 48.0, 40.0, false};
     }
     case RaceCamera::View::Front:
-        return {behind.origin, behind.originElevation, beside(yourDistance + 5.2 * size, lateral + glidingSide * 1.3 * size, 1.5 * size),
-                beside(yourDistance - 1.0, lateral, 1.05), 50.0, 160.0, false};
-    case RaceCamera::View::Wheel:
-        return {behind.origin, behind.originElevation, beside(yourDistance - 2.3 * size, lateral + side * 0.85 * size, 0.42 * size),
-                beside(yourDistance + 5.0, lateral - side * 0.35, 1.25), 62.0, 10.0, false, 0.2};
+        // High and to the side enough to see over your shoulder who is on your wheel.
+        return {behind.origin, behind.originElevation, beside(yourDistance + 4.6 * size, lateral + glidingSide * 1.7 * size, 2.0 * size),
+                beside(yourDistance - 3.0, lateral - glidingSide * 0.5, 0.95), 54.0, 160.0, false};
     case RaceCamera::View::Helicopter:
         // Over the road rather than beside it: no tree or roof comes between.
         return {behind.origin, behind.originElevation, beside(yourDistance - 12.0 * size, lateral + glidingSide * 3.0, 9.0 * size),
@@ -1787,6 +1806,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     constexpr double kCrankM = 0.17;
     const QColor skin = riderSkin(look);
     for (const int side : {-1, 1}) {
+        if (look.handsOnly)
+            break;
         const double angle = look.pedalPhase + (side > 0 ? M_PI : 0.0);
         const double footAlong = -0.05 + kCrankM * std::cos(angle);
         const double footUp = 0.3 + kCrankM * std::sin(angle);
@@ -1852,7 +1873,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QVector3D hipCentre = body(hipAlong + 0.02, 0, hipUp + 0.04);
     const QVector3D shoulderCentre = body(shoulderAlong, sway.shouldersAcrossM, shoulderUp);
     const QVector3D bodyAcross = QVector3D::crossProduct(forward, bodyUp).normalized();
-    if (near) {
+    if (near && !look.handsOnly) {
         // One back from the shorts to the collar: wider than it is deep,
         // narrow at the waist, broad at the shoulders and a little arched.
         const QVector3D spine = shoulderCentre - hipCentre;
@@ -1893,7 +1914,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             const int seam = (step - kBackStep + kJerseySeams + kJerseySeams / 2) % kJerseySeams - kJerseySeams / 2;
             return clothAt(kit, jersey, std::min(row, kJerseyRows), seam);
         });
-    } else {
+    } else if (!near) {
         // Too small for the pattern: its two colours, laid out as roughly as they are seen.
         const double toRadius = build.chestM - 0.02;
         if (kit.pattern == Pattern::Halves) {
@@ -1935,7 +1956,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QVector3D intoMouth = (-facing * 0.9f - headUp * (0.45f * static_cast<float>(look.drink.tipBack)) - bodyAcross * 0.3f).normalized();
     const QVector3D atMouth = head + facing * 0.105f - headUp * 0.05f - intoMouth * kHandToNozzleM;
     for (const int side : {-1, 1}) {
-        const QVector3D shoulder = shoulderOn(side);
+        QVector3D shoulder = shoulderOn(side);
         // On the hoods, in the drops for a sprint.
         QVector3D hand = at(blend(0.55 - 0.02 * drops, 0.555, 0.53), side * 0.2, blend(kBarM + 0.02 - 0.12 * drops, kBarM + 0.03, kBarM - 0.1));
         const QColor sleeve = kit.sleeves.value_or(jersey).darker(115);
@@ -1965,8 +1986,12 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         }
         const QVector3D climbElbow = body(0.45 - 0.03 * pull, side * (0.25 + 0.03 * pull), 1.07 + 0.02 * pull);
         const QVector3D sprintElbow = body(0.37 - 0.05 * pull, side * (0.3 + 0.08 * pull), 0.91 + 0.04 * pull);
-        const QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
+        QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
+        if (look.handsOnly) {   // the arms come up from the corners of the picture, not end on out of the lens
+            elbow = hand - forward * 0.2f - bodyUp * 0.2f + outward * 0.1f;
+            shoulder = elbow - forward * 0.12f - bodyUp * 0.24f;
+        }
         if (near) {
             // One arm from inside the shoulder to the wrist: a short sleeve,
             // the forearm full below the elbow, then a gloved hand round the bar.
@@ -2008,6 +2033,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(elbow, hand, 0.035, 0.03, sleeve, sides);
         }
     }
+    if (look.handsOnly)
+        return {};
     if (near) {
         const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
         mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
@@ -5710,6 +5737,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     frame.originElevationM = pose.originElevation;
     frame.fovDeg = pose.fovDeg;
     frame.nearestM = pose.nearestM;
+    frame.firstPerson = pose.firstPerson;
     frame.horizonShare = areaPx.height() > 0.0 ? std::clamp(lens.horizonY() / areaPx.height(), 0.0, 1.0) : 0.5;
     frame.skyTop = daylight.skyTop;
     frame.skyHorizon = daylight.skyHorizon;
@@ -6330,6 +6358,7 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
 // banners for the graphics card, built for this frame's camera.
 void RaceView::buildGpuScene(const QSizeF &areaPx) const
 {
+    m_gpuUnseenBody.clear();
     m_gpuRiders.clear();
     m_gpuRidersSeeThrough.clear();
     m_gpuSeeThroughCasters = 0;
@@ -7082,7 +7111,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double frontM = height(roadUnder(ground2d + along * kAxleM, distance));
         const double backM = height(roadUnder(ground2d - along * kAxleM, distance));
         const QVector3D ground = toWorld(ground2d, (frontM + backM) / 2.0);
-        const auto groundOnScreen = lens.project(ground);
+        auto groundOnScreen = lens.project(ground);
+        if (rider.isYou && pose.firstPerson)   // under your eyes: what is shown at your feet goes low in the middle
+            groundOnScreen = {QPointF(area.center().x(), area.bottom() - 0.1 * area.height()), 1.4};
         if (rider.isYou)
             m_yourGroundPx = groundOnScreen ? std::optional<QPointF>(groundOnScreen->first) : std::nullopt;
         if (!groundOnScreen)
@@ -7266,6 +7297,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (pose.behindYou) {
             nearCamera = std::clamp((lensM - 3.0) / 3.0, 0.0, 1.0);
             inTheWay = gapM(index) < 0.0 && !oncoming ? kSeeThrough : 1.0;
+        } else if (pose.firstPerson) {
+            nearCamera = rider.isYou ? 1.0 : std::clamp((lensM - 0.45) / 0.35, 0.0, 1.0);
         } else if (!rider.isYou && yourFeet) {
             nearCamera = std::clamp((lensM - 1.0) / 1.2, 0.0, 1.0);
             const double fromYouM = std::abs(groundOnScreen->first.x() - yourFeet->x()) / pxPerM;
@@ -7273,15 +7306,22 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                                std::clamp((lensM - yourLensM + 0.4) / 0.4, 0.0, 1.0));
             hiddenByYou = fromYouM < 0.7 && lensM > yourLensM;
             const bool fromAbove = eye.y() > 6.0f;
-            // Down among the wheels a see-through bike over yours is only a tangle: gone altogether.
-            const double least = pose.nearestM < 0.5 ? 0.0 : 0.15;
-            inTheWay = fromAbove ? 1.0 : least + (1.0 - least) * clearShare;
+            constexpr double kLeast = 0.15;
+            inTheWay = fromAbove ? 1.0 : kLeast + (1.0 - kLeast) * clearShare;
         }
         if (!rider.isYou && nearCamera * inTheWay < 0.02)
             continue;
         const double opacity = rider.isYou ? 1.0 : inTheWay * nearCamera;
         const double aheadM = oncoming ? onRoadM - yourDistance : gapM(index);
         const bool tagged = !rider.isYou && (pose.behindYou ? aheadM > 0.0 : !hiddenByYou && opacity > 0.5) && std::abs(aheadM) <= kNameRangeM;
+        if (rider.isYou) {
+            m_yourBike = YourBike{forward, up, ground.y() - height(distance), lateralM};
+            if (pose.firstPerson) {
+                buildRider(m_gpuUnseenBody, ground, forward, right, up, look, 1.0, true);
+                look.handsOnly = true;
+                look.drink = {};   // the bottle would fill the picture
+            }
+        }
         RiderBuild build;
         build.ground = ground;
         build.forward = forward;

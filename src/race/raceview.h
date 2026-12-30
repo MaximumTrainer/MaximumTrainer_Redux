@@ -252,7 +252,7 @@ public:
     /// Where you watch the course from; kept for the next ride.
     RaceCamera::View camera() const { return m_camera; }
     void nextCamera();
-    static QString cameraName(RaceCamera::View view, bool onWater);
+    static QString cameraName(RaceCamera::View view);
     bool topBarShown() const { return m_topBarShown; }
     /// The radio's status (station, or "Connecting to ..."; may hold HTML):
     /// shown under the music buttons.
@@ -298,6 +298,7 @@ public:
         double originElevationM = 0.0;
         double fovDeg = 60.0;       // the camera's, up and down
         double nearestM = 1.0;      // how close to its lens the road comes
+        bool firstPerson = false;
         double horizonShare = 0.5;  // where the level horizon is, down the road view (0..1)
         QColor skyTop;
         QColor skyHorizon;
@@ -435,18 +436,20 @@ public:
     /// and the banners for the view's camera now (\a areaPx: the road view's size).
     void buildGpuScene(const QSizeF &areaPx) const;
     /// The riders as solid shapes, built by buildGpuScene: their shadows
-    /// first (gpuShadows), then the riders, the see-through ones last.
-    QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuRiders + m_gpuRidersSeeThrough; }
-    /// gpuRiders() in its three parts, in that order, without joining them.
-    std::array<const QVector<GpuVertex> *, 3> gpuRiderParts() const
+    /// first (gpuShadows), your own body when you look out from it (it casts
+    /// its shadow but is not drawn), then the riders, the see-through ones last.
+    QVector<GpuVertex> gpuRiders() const { return m_gpuShadows + m_gpuUnseenBody + m_gpuRiders + m_gpuRidersSeeThrough; }
+    /// gpuRiders() in its four parts, in that order, without joining them.
+    std::array<const QVector<GpuVertex> *, 4> gpuRiderParts() const
     {
-        return {&m_gpuShadows, &m_gpuRiders, &m_gpuRidersSeeThrough};
+        return {&m_gpuShadows, &m_gpuUnseenBody, &m_gpuRiders, &m_gpuRidersSeeThrough};
     }
+    const QVector<GpuVertex> &gpuUnseenBody() const { return m_gpuUnseenBody; }
     /// The riders' shadows on the road, as triangles: overlapping, they darken it once.
     const QVector<GpuVertex> &gpuShadows() const { return m_gpuShadows; }
     /// How many of gpuRiders() after the shadows cast a shadow: the solid
     /// riders and fans, then the see-through riders behind you (not your ghost).
-    qsizetype gpuCasterVertices() const { return m_gpuRiders.size() + m_gpuSeeThroughCasters; }
+    qsizetype gpuCasterVertices() const { return m_gpuUnseenBody.size() + m_gpuRiders.size() + m_gpuSeeThroughCasters; }
     /// Moves the camera on to now. \a areaPx: the road view's size.
     GpuFrame gpuFrame(const QSizeF &areaPx) const;
     /// The course is drawn on the graphics card (never with MT_COURSE_GPU=0,
@@ -513,6 +516,7 @@ private:
         double seesBehindM = 0.0;    // how far back down the road from you it may look
         bool behindYou = true;       // the riding view, or another camera
         double nearestM = 1.0;       // how close to the lens the road comes
+        bool firstPerson = false;    // from your eyes: your hands and the bars in view, never your body
     };
     /// Turns the camera smoothly towards where the road goes and returns where it is.
     CameraPose moveCamera() const;
@@ -537,6 +541,7 @@ private:
     void forVergeSamples(double fromM, double toM, int side, Visit visit) const;
     mutable QVector<quint32> m_grassBuckets;   // the first tuft of each kGrassBucketM along the road
     mutable double m_grassFromM = 0.0;
+    mutable QVector<GpuVertex> m_gpuUnseenBody;
     mutable QVector<GpuVertex> m_gpuRiders;              // built by buildGpuScene
     // Each roadside fan's body (all but the arms), by fan and detail, in metres
     // from a fixed spot rather than from you, so it is built once.
@@ -672,6 +677,14 @@ private:
     mutable double m_cameraPitch = 0.0;
     mutable double m_cameraRaceSec = -1.0;  // race time the camera was last moved at
     mutable double m_cameraLateral = 0.0;   // metres right of the road's middle: your line, eased
+    /// Your bike as last drawn, for the camera on it: the way it points, its lean, and
+    /// how far its road is over the middle of it.
+    struct YourBike {
+        QVector3D forward, up;
+        double overRoadM = 0.0;
+        double lateralM = 0.0;
+    };
+    mutable std::optional<YourBike> m_yourBike;
     mutable double m_cameraFovDeg = 60.0;   // widens with your speed, eased
     mutable double m_laneRaceSec = -1.0;    // race time the lanes were last moved at
     /// Race seconds since the last frame moved the riders across the road.

@@ -190,6 +190,8 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     m_weatherChoice = AppSettings::read(QSettings(), SettingKeys::Courses::Weather);
     const QString forcedCamera = qEnvironmentVariable("MT_PREVIEW_CAMERA");
     m_camera = RaceCamera::fromKey(forcedCamera.isEmpty() ? AppSettings::read(QSettings(), SettingKeys::Courses::Camera) : forcedCamera);
+    if (!RaceCamera::offered(m_camera, race->course().onWater()))
+        m_camera = RaceCamera::View::Behind;
     m_avatarWoman = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar) == QLatin1String("woman");
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
@@ -1590,15 +1592,15 @@ void RaceView::flashTopBarButton(TopBarButton button)
     update();
 }
 
-QString RaceView::cameraName(RaceCamera::View view, bool onWater)
+QString RaceView::cameraName(RaceCamera::View view)
 {
     switch (view) {
-    case RaceCamera::View::Side: return tr("Side");
-    case RaceCamera::View::Front: return onWater ? tr("Ahead of the bow") : tr("Front");
-    case RaceCamera::View::Wheel: return onWater ? tr("Low by the stern") : tr("Low by the wheel");
+    case RaceCamera::View::FirstPerson: return tr("First person");
+    case RaceCamera::View::Front: return tr("Looking back");
     case RaceCamera::View::Helicopter: return tr("Helicopter");
     case RaceCamera::View::Tv: return tr("TV (changes by itself)");
     case RaceCamera::View::Behind:
+    case RaceCamera::View::Side:
     case RaceCamera::View::Roadside: break;
     }
     return tr("Behind you");
@@ -1606,12 +1608,12 @@ QString RaceView::cameraName(RaceCamera::View view, bool onWater)
 
 void RaceView::nextCamera()
 {
-    m_camera = RaceCamera::next(m_camera);
+    m_camera = RaceCamera::next(m_camera, m_race->course().onWater());
     QSettings settings;
     AppSettings::write(settings, SettingKeys::Courses::Camera, RaceCamera::key(m_camera));
     flashTopBarButton(TopBarButton::Camera);
     constexpr int kShownSec = 2;
-    showNotice(tr("Camera: %1").arg(cameraName(m_camera, m_race->course().onWater())), kShownSec);
+    showNotice(tr("Camera: %1").arg(cameraName(m_camera)), kShownSec);
 }
 
 void RaceView::flashCardButton(CardButton button)
