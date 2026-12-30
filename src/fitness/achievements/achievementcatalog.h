@@ -97,7 +97,8 @@ inline const QString MapStep6      = QStringLiteral("map_step_6");
 inline const QString MapStep7      = QStringLiteral("map_step_7");
 inline const QString FtpRaised     = QStringLiteral("ftp_raised");
 inline const QString TargetManiac  = QStringLiteral("target_maniac");
-inline const QString GroupRide     = QStringLiteral("group_ride");
+inline const QString GroupRide     = QStringLiteral("group_ride");        // a workout with friends
+inline const QString GroupFreeRide = QStringLiteral("group_free_ride");
 /// Crossing the finish line of a course (Courses tab); one per course id.
 inline QString courseFinished(const QString &courseId) { return QStringLiteral("course_") + courseId; }
 }

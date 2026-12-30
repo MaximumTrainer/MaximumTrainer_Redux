@@ -1413,8 +1413,9 @@ void WorkoutDialog::workoutOver() {
 
     achievementManager->finishLiveRide();
     achievementManager->workoutCompleted(workout);
-    if (m_groupRide)
-        achievementManager->recordEvent(AchievementCatalog::Events::GroupRide);
+    if (m_groupRide && m_race && m_race->riders().size() > 1)   // someone was in the room with you
+        achievementManager->recordEvent(m_workoutOnCourse ? AchievementCatalog::Events::GroupRide
+                                                          : AchievementCatalog::Events::GroupFreeRide);
     countRide(true);
 
 
