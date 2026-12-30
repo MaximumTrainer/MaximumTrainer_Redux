@@ -21,6 +21,7 @@ struct RiderShape
     int hairColour = -1;  // RaceColours::kHairs
     Hair hair = Hair::Auto;
     Glasses glasses = Glasses::None;
+    bool helmet = true;   // on the water, a cap
 
     bool ponytail() const { return hair == Hair::Auto ? woman : hair == Hair::Ponytail; }
 
@@ -50,13 +51,13 @@ struct RiderShape
     }
 
     /// What friends in a room are told: a few steps of size and girth, not a height
-    /// or a weight, then the picks (skin, hair colour, hair, glasses; "-": not picked).
+    /// or a weight, then the picks (skin, hair colour, hair, glasses, helmet; "-": not picked).
     QString toWire() const
     {
         auto pick = [](int picked) { return picked >= 0 ? QString::number(picked) : QStringLiteral("-"); };
         return QStringLiteral("%1%2%3").arg(woman ? QLatin1Char('w') : QLatin1Char('m'))
                    .arg(step(size, kMinSize, kMaxSize, kSizes)).arg(step(girth, kMinGirth, kMaxGirth, kGirths))
-            + pick(skin) + pick(hairColour) + pick(static_cast<int>(hair)) + pick(static_cast<int>(glasses));
+            + pick(skin) + pick(hairColour) + pick(static_cast<int>(hair)) + pick(static_cast<int>(glasses)) + pick(helmet ? 1 : 0);
     }
     /// An older app sends nothing: the usual rider.
     static RiderShape fromWire(const QString &wire)
@@ -72,6 +73,7 @@ struct RiderShape
         shape.hairColour = pick(4, -1);
         shape.hair = hairOf(pick(5, 0));
         shape.glasses = glassesOf(pick(6, 0));
+        shape.helmet = pick(7, 1) != 0;
         return shape;
     }
 

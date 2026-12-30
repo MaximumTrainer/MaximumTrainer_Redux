@@ -249,6 +249,7 @@ inline constexpr SettingKey<int> Skin       {"courses/skin",        -1};
 inline constexpr SettingKey<int> HairColour {"courses/hair_colour", -1};
 inline constexpr SettingKey<int> Hair       {"courses/hair",        0};
 inline constexpr SettingKey<int> Glasses    {"courses/glasses",     0};
+inline constexpr SettingKey<int> Helmet     {"courses/helmet",      0};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses

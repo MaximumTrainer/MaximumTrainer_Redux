@@ -76,6 +76,7 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     const int hair = static_cast<int>(now.ponytail() ? RiderShape::Hair::Ponytail : RiderShape::Hair::Short);
     form->addRow(QString(), picks(QStringLiteral("hair"), Keys::Hair, {QString(), tr("Short"), tr("Ponytail")}, {}, hair));
     form->addRow(tr("Glasses:"), picks(QStringLiteral("glasses"), Keys::Glasses, {tr("None"), tr("Dark"), tr("Red"), tr("Blue")}, {}, static_cast<int>(now.glasses)));
+    form->addRow(tr("Helmet:"), picks(QStringLiteral("helmet"), Keys::Helmet, {tr("Off"), tr("On")}, {}, now.helmet ? 1 : 0));
     layout->addLayout(form);
     drawPortraits();
 }
@@ -145,6 +146,7 @@ RiderShape RiderSettings::yourShape()
     shape.hairColour = hairColour >= 0 ? hairColour : RaceColours::kYourHair;
     shape.hair = RiderShape::hairOf(AppSettings::read(Keys::Hair));
     shape.glasses = RiderShape::glassesOf(AppSettings::read(Keys::Glasses));
+    shape.helmet = AppSettings::read(Keys::Helmet) != 0;
     return shape;
 }
 
@@ -213,7 +215,7 @@ QPixmap RiderSettings::portrait(const RiderShape &look, int sizePx, qreal device
     painter.drawPath(face);
     painter.setBrush(Qt::NoBrush);
     painter.drawArc(QRectF(44, 52, 12, 8), 200 * 16, 140 * 16);   // the smile
-    // Eyes under the brows, then the helmet over the brow with its vents.
+    // Eyes under the brows, then the hair or the helmet over the brow.
     for (const double centre : {42.0, 58.0}) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(Qt::white);
@@ -234,6 +236,17 @@ QPixmap RiderSettings::portrait(const RiderShape &look, int sizePx, qreal device
             painter.drawRoundedRect(QRectF(centre - 7.0, 41.0, 14.0, 9.0), 4.5, 4.5);
     }
     painter.setPen(ink);
+    if (!look.helmet) {   // the crown, and a fringe swept to one side
+        QPainterPath crown(QPointF(32, 44));
+        crown.cubicTo(QPointF(27, 20), QPointF(39, 12), QPointF(51, 12));
+        crown.cubicTo(QPointF(63, 12), QPointF(73, 21), QPointF(68, 44));
+        crown.cubicTo(QPointF(67, 37), QPointF(65, 34), QPointF(61, 31));
+        crown.cubicTo(QPointF(55, 35), QPointF(45, 36), QPointF(39, 32));
+        crown.cubicTo(QPointF(35, 35), QPointF(33, 39), QPointF(32, 44));
+        painter.setBrush(hair);
+        painter.drawPath(crown);
+        return picture;
+    }
     QPainterPath helmet(QPointF(29, 39));
     helmet.cubicTo(QPointF(28, 16), QPointF(40, 11), QPointF(50, 11));
     helmet.cubicTo(QPointF(60, 11), QPointF(72, 16), QPointF(71, 39));
