@@ -2337,20 +2337,72 @@ void villageProp(Builder &shapes, int kind)
                    QColor(0x5c, 0x3c, 0x26), QColor(0xb8, 0x80, 0x58));
         break;
     }
-    case 37: {   // bougainvillea climbing a wall behind it (+z)
-        const QColor stem(0x6e, 0x54, 0x3c);
-        shapes.tube({0.1f, 0, 0}, {-0.05f, 1.3f, 0.02f}, 0.05f, 0.035f, stem, 5);
-        const QColor leaf(0x4a, 0x80, 0x36);
-        const std::array<QColor, 3> petals{QColor(0xc8, 0x2c, 0x84), QColor(0xe0, 0x4c, 0x9c), QColor(0xb0, 0x28, 0x90)};
-        const std::array<QVector3D, 7> clumps{{{0, 1.1f, 0}, {-0.2f, 1.7f, 0}, {0.18f, 1.95f, 0}, {-0.08f, 2.35f, 0}, {0.28f, 2.65f, 0}, {-0.3f, 2.7f, 0}, {0.1f, 3.05f, 0}}};
-        for (std::size_t clump = 0; clump < clumps.size(); ++clump) {
-            shapes.ball(clumps.at(clump), {0.34f, 0.42f, 0.13f}, leaf, 4, 8);
-            for (int flower = 0; flower < 7; ++flower) {
-                const float turn = 2.39996f * static_cast<float>(flower) + static_cast<float>(clump);
-                const float out = 0.13f * std::sqrt(static_cast<float>(flower) + 0.5f);
-                shapes.ball(clumps.at(clump) + QVector3D(std::cos(turn) * out * 0.85f, std::sin(turn) * out, -0.1f), {0.13f, 0.12f, 0.06f},
-                            petals.at((clump + static_cast<std::size_t>(flower)) % petals.size()), 3, 6);
+    case 37: {   // bougainvillea on a wall behind it (+z): up between two windows, then wide over them, its sprays hanging
+        const QColor bark(0x7a, 0x62, 0x4a);
+        const std::array<QColor, 2> leaves{QColor(0x4a, 0x8a, 0x38), QColor(0x62, 0xa0, 0x46)};
+        const std::array<QColor, 4> petals{QColor(0xe0, 0x34, 0x8c), QColor(0xf2, 0x5c, 0xa4), QColor(0xc8, 0x2a, 0x88), QColor(0xf8, 0x86, 0xb8)};
+        Dice dice(37);
+        // A flower: three papery petals, each leaning its own way.
+        auto flower = [&](const QVector3D &at, float size) {
+            const QColor petal = petals.at(static_cast<std::size_t>(dice.between(0.0f, 3.99f)));
+            const float turn = dice.between(0.0f, 2.1f);
+            for (int side = 0; side < 3; ++side) {
+                const float angle = turn + 2.0944f * static_cast<float>(side);
+                const QVector3D out(std::cos(angle), std::sin(angle), 0);
+                const QVector3D aside(-out.y(), out.x(), 0);
+                shapes.quad(at, at + (out * 0.55f - aside * 0.42f) * size - QVector3D(0, 0, 0.05f), at + out * size - QVector3D(0, 0, 0.02f),
+                            at + (out * 0.55f + aside * 0.42f) * size - QVector3D(0, 0, 0.05f), petal.darker(100 + 6 * side));
             }
+        };
+        auto clump = [&](const QVector3D &at, float wide, float high, int flowers) {
+            shapes.ball(at, {wide, high, 0.15f}, leaves.at(static_cast<std::size_t>(dice.between(0.0f, 1.99f))), 4, 7);
+            for (int one = 0; one < flowers; ++one) {
+                const float angle = 2.39996f * static_cast<float>(one) + dice.between(-0.3f, 0.3f);
+                const float far = std::sqrt((static_cast<float>(one) + 0.5f) / static_cast<float>(flowers)) * 1.12f;
+                const float bulge = 0.16f * std::sqrt(std::max(0.0f, 1.0f - far * far));
+                flower(at + QVector3D(std::cos(angle) * far * wide, std::sin(angle) * far * high, -0.03f - bulge), dice.between(0.12f, 0.19f));
+            }
+        };
+        shapes.tube({0.12f, 0, 0}, {-0.06f, 0.9f, 0.02f}, 0.07f, 0.05f, bark, 6);
+        shapes.tube({-0.06f, 0.9f, 0.02f}, {0.08f, 1.9f, 0.02f}, 0.05f, 0.04f, bark, 6);
+        shapes.tube({-0.16f, 0, 0.02f}, {0.1f, 1.1f, -0.02f}, 0.045f, 0.03f, bark.darker(115), 5);
+        shapes.tube({0.1f, 1.1f, -0.02f}, {-0.1f, 2.1f, 0}, 0.03f, 0.03f, bark.darker(115), 5);
+        shapes.tube({0.08f, 1.9f, 0.02f}, {-1.2f, 3.0f, 0.02f}, 0.04f, 0.02f, bark, 5);
+        shapes.tube({0.0f, 2.0f, 0.02f}, {1.4f, 3.1f, 0.02f}, 0.04f, 0.02f, bark, 5);
+        clump({0.05f, 0.75f, 0}, 0.3f, 0.32f, 5);
+        clump({0.22f, 1.3f, 0}, 0.36f, 0.4f, 9);
+        clump({-0.12f, 1.8f, 0}, 0.42f, 0.42f, 11);
+        clump({0.2f, 2.35f, 0}, 0.52f, 0.42f, 14);
+        clump({-0.45f, 2.75f, 0}, 0.55f, 0.42f, 15);
+        clump({-1.05f, 3.1f, 0}, 0.5f, 0.32f, 13);
+        clump({0.85f, 2.9f, 0}, 0.58f, 0.42f, 15);
+        clump({1.5f, 3.2f, 0}, 0.5f, 0.32f, 12);
+        clump({2.1f, 3.35f, 0}, 0.36f, 0.22f, 8);
+        clump({0.2f, 3.2f, 0}, 0.62f, 0.4f, 15);
+        clump({0.8f, 3.5f, 0}, 0.4f, 0.22f, 7);
+        // The long shoots, arching out and down.
+        constexpr int kSteps = 5;
+        const std::array<std::array<QVector3D, 2>, 6> sprays{{{{{-1.4f, 3.15f, -0.05f}, {-0.65f, -0.75f, -0.2f}}},
+                                                              {{{-0.85f, 2.7f, -0.08f}, {-0.3f, -0.8f, -0.22f}}},
+                                                              {{{2.2f, 3.35f, -0.05f}, {0.45f, -0.85f, -0.2f}}},
+                                                              {{{1.1f, 2.7f, -0.08f}, {0.25f, -0.65f, -0.22f}}},
+                                                              {{{1.5f, 3.0f, -0.08f}, {0.3f, -0.7f, -0.22f}}},
+                                                              {{{0.9f, 3.6f, -0.02f}, {0.7f, 0.12f, -0.18f}}}}};
+        for (const auto &[from, reach] : sprays) {
+            QVector3D before = from;
+            for (int step = 1; step <= kSteps; ++step) {
+                const float share = static_cast<float>(step) / kSteps;
+                const QVector3D here = from + QVector3D(reach.x() * std::sqrt(share), reach.y() * share * share + 0.25f * share * (1.0f - share), reach.z() * share);
+                shapes.tube(before, here, 0.014f, 0.012f, leaves.at(0), 3);
+                flower(here + QVector3D(0.05f, 0.03f, -0.03f), 0.17f - 0.05f * share);
+                flower(here + QVector3D(-0.06f, -0.04f, -0.03f), 0.16f - 0.05f * share);
+                before = here;
+            }
+        }
+        for (int fallen = 0; fallen < 7; ++fallen) {
+            const QVector3D at(dice.between(-0.9f, 0.9f), 0.03f, dice.between(-0.7f, -0.05f));
+            const float size = dice.between(0.05f, 0.08f);
+            shapes.quad(at, at + QVector3D(size, 0, size), at + QVector3D(0, 0, 2.0f * size), at + QVector3D(-size, 0, size), petals.at(static_cast<std::size_t>(fallen) % petals.size()));
         }
         break;
     }
