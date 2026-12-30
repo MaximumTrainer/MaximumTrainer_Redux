@@ -689,6 +689,7 @@ private:
         bool drops = false;
     };
     mutable QVector<RiderMotion> m_riderMotions;
+    mutable QVector<QVector<GpuVertex>> m_riderBodyRooms;   // the riders' bodies, their room kept from frame to frame
     mutable QVector<double> m_footDownShares;   // per rider, eased: stopped with a foot on the road
     mutable QVector<QPointF> m_poseShares;   // per rider, eased: x out of the saddle climbing, y sprinting
     mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
