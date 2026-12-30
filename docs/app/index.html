@@ -143,7 +143,8 @@
         Please use Chrome, Edge, or Bluefy.
       </p>
       <p>
-        Or download the app: it needs no browser settings.
+        Download the native app for the best experience, or try a compatible
+        browser (Chrome / Edge desktop, version 70+).
       </p>
       <a href="..">← Back to site</a>
     </div>
@@ -291,27 +292,14 @@
       return { supported: true };
     }
 
-    // Chromium browsers keep Web Bluetooth off on Linux, Brave everywhere.
-    function howToGetBluetooth() {
-      const agent = navigator.userAgent;
-      const onLinux = /Linux/.test(agent) && !/Android/.test(agent);
-      if (onLinux && /Chrome\//.test(agent)) {
-        const scheme = navigator.brave ? 'brave' : /Edg\//.test(agent) ? 'edge' : 'chrome';
-        return 'It is off by default on Linux: open ' + scheme + '://flags/#enable-experimental-web-platform-features, ' +
-          'enable "Experimental Web Platform features", then restart the browser.';
-      }
-      if (navigator.brave)
-        return 'Brave turns it off: open brave://flags, search for "bluetooth", enable Web Bluetooth, then restart Brave.';
-      return 'Please use Chrome or Edge on a computer.';
-    }
-
     checkBluetoothSupport().then(result => {
       if (!result.supported) {
         document.getElementById('loading-screen').classList.add('hidden');
         const detailEl = document.getElementById('browser-warning-detail');
         if (result.reason === 'api-missing') {
           detailEl.textContent =
-            'Web Bluetooth API is not available in this browser. ' + howToGetBluetooth();
+            'Web Bluetooth API is not available in this browser. ' +
+            'Please use Chrome or Edge (desktop, version 70+).';
         } else if (result.reason === 'insecure-context') {
           detailEl.textContent =
             'Web Bluetooth requires a secure connection (HTTPS or localhost). ' +
