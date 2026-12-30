@@ -33,12 +33,12 @@ void main()
     // stand, a saxophone player, chess, a walker with three dogs, a painter, a Morris column, a fountain),
     // 63 to 67 a rowing basin (racked shells, a stand, a coach on land and in a launch, geese,
     // two more stands), 70 to 74 more of the park (a bench, a reader on it, walkers: two together, with
-    // a dog, with two), 75 to 77 more of 11's vines. Its fraction, if any, the way it faces.
+    // a dog, with two), 75 to 77 more of 11's vines, 78 to 81 round a frozen lake (a fire on the shore, skaters, a log cabin, a fishing hut). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
     bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;
@@ -75,6 +75,15 @@ void main()
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }
+    if (kind == 79.0) {
+        // Skaters going round and round, pushing off from side to side.
+        float stride = frame.wind.x * 2.2 + 9.0 * hash(prop.xy) + 0.6 * floor(colour.a * 255.0 / 8.0);
+        at.x += 0.09 * sin(stride) * min(position.y, 1.2);
+        float round = frame.wind.x * 0.42 + 6.2832 * hash(prop.xy);
+        mat2 going = mat2(cos(round), sin(round), -sin(round), cos(round));
+        at.xz = going * at.xz;
+        normal2 = going * normal2;
+    }
     float slopeAt = position.x;
     if (walks) {
         // Out along the road, round, and back.
@@ -104,5 +113,8 @@ void main()
     // A street lamp's glass glows after dark.
     if (kind == 1.0 && position.y > 4.3 && colour.r > 0.9)
         vColour = mix(vColour, vec3(1.7, 1.4, 0.8), frame.grade.y);
+    // The fire, and the cabin's lamplit window.
+    if ((kind == 78.0 || kind == 80.0) && colour.r > 0.95 && colour.b < 0.5)
+        vColour = colour.rgb * (kind == 78.0 ? 1.15 + 0.15 * sin(frame.wind.x * 11.0 + 9.0 * position.y) : 1.0 + 0.6 * frame.grade.y);
     vDistance = distance;
 }

@@ -130,7 +130,7 @@ void main()
     if (steepFace < 1.0 && !winter)
         colour = mix(groundDetail(colour, vMap, pixelM), colour, steepFace);
     colour *= 1.0 - 0.12 * frame.weather.x;
-    if (frame.weather.y > 0.0)
+    if (frame.weather.y > 0.0 && !winter)
         colour = mix(colour, colour * 0.7 + frame.skyHorizon.rgb * 0.35, 0.4 * frame.weather.y * rainHits(vMap, 0.35, pixelM, frame.wind.x * 1.2));
     if (forest > 0.0)
         colour = mix(colour, forestCanopy(winter ? crowns * light : colour, colour, vMap, pixelM, vDistance, conifer), forest);

@@ -10,5 +10,7 @@ void main()
     float across = 1.0 - vCorner.x * vCorner.x;
     float along = 1.0 - 0.6 * vCorner.y;
     float alpha = vAlpha * across * along;
+    if (frame.birds.w > 0.5)   // a flake, round and soft
+        alpha = vAlpha * (1.0 - smoothstep(0.35, 1.0, length(vec2(vCorner.x, vCorner.y * 2.0 - 1.0))));
     fragColour = vec4(vColour * alpha, alpha);
 }

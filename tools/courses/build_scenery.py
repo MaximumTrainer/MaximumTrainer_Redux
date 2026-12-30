@@ -467,6 +467,14 @@ def copernicus_heights(proj, x0, y0, step, cols, rows, square):
     py = (south + 1.0 - proj.lat0 - gy / M_PER_DEG_LAT) * image.shape[0] - 0.5
     if px.min() < -1 or py.min() < -1 or px.max() > image.shape[1] or py.max() > image.shape[0]:
         raise SystemExit(f"the course's surroundings reach out of {square}")
+    # It has the treetops in it: a narrow stand beside a clearing reads as a
+    # spike. The lowest of each cell's neighbours, then the highest of those,
+    # takes off what is narrower than three cells and leaves the hills.
+    def nearby(grid, pick):
+        padded = np.pad(grid, 1, mode="edge")
+        rows_in, cols_in = grid.shape
+        return pick([padded[1 + dy:1 + dy + rows_in, 1 + dx:1 + dx + cols_in] for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
+    image = nearby(nearby(image, np.min), np.max)
     ix = np.clip(np.floor(px).astype(int), 0, image.shape[1] - 2)
     iy = np.clip(np.floor(py).astype(int), 0, image.shape[0] - 2)
     fx, fy = np.clip(px - ix, 0, 1), np.clip(py - iy, 0, 1)
@@ -1351,6 +1359,11 @@ def build(course_id, spec):
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
+
+    if square:
+        # A lake drawn a little up its bank is shore there: the app would raise a dam to hold it.
+        bank = np.hypot(*np.gradient(fine_heights, fine_step))
+        fine = np.where((fine == WATER) & (bank > 0.2), rule_fine, fine).astype(np.uint8)
 
     lat_box = (lat_s, lon_w, lat_n, lon_e)
     print(f"[{course_id}] buildings")

@@ -139,6 +139,12 @@ void main()
             float blotch = paintedStep(0.6, valueNoise(vMap / 5.0 + 6.1));
             colour *= 1.0 - 0.05 * blotch * crackShown;
         }
+        if (frame.birds.w > 0.5) {
+            // Powder blown over the ploughed road, in thin streaks and in the lee of the banks.
+            vec2 streakAt = vec2(dot(vMap, vec2(frame.wind.y, -frame.wind.z)) / 5.0, dot(vMap, vec2(frame.wind.z, frame.wind.y)) / 0.8);
+            float powder = smoothstep(0.6, 0.85, 0.6 * valueNoise(streakAt + 17.0) + 0.4 * valueNoise(vMap / 9.0 + 35.0));
+            colour = mix(colour, kSnow * 0.9, (0.45 + 0.3 * frame.weather.y) * powder);
+        }
     } else if (!barrier && max(colour.r, max(colour.g, colour.b)) > 0.75) {
         // Road paint (not the grey rails): worn through in places by the tyres.
         float wear = paintedStep(0.64, valueNoise(vMap / vec2(0.2, 0.4) + 12.0) * 0.6 + valueNoise(vMap / 0.06 + 2.0) * 0.4);
