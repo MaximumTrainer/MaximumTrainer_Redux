@@ -36,6 +36,7 @@
 #include "account.h"
 #include "workout.h"
 #include "interval.h"
+#include "live_service.h"
 
 // ---------------------------------------------------------------------------
 // Helper: spin the event loop until the reply finishes or the timeout fires.
@@ -120,6 +121,7 @@ private slots:
 
         const int listStatus =
             listReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        MT_SKIP_IF_SERVICE_DOWN(listStatus);
         QVERIFY2(listStatus == 200,
                  qPrintable(QString("Expected HTTP 200 for workout list, got %1 — %2")
                                 .arg(listStatus)

@@ -881,7 +881,6 @@ private slots:
 
             saveScreenshot(window, screenshotName, m_outDir);
 
-            MT_SKIP_IF_SERVICE_DOWN(httpStatus);
             QVERIFY2(httpStatus == 200,
                      qPrintable(QString("Expected HTTP 200, got %1").arg(httpStatus)));
             QVERIFY2(!name.isEmpty(),
@@ -900,6 +899,7 @@ private slots:
             QCoreApplication::processEvents();
             saveScreenshot(window, screenshotName, m_outDir);
 
+            MT_SKIP_IF_SERVICE_DOWN(httpStatus);
             QFAIL(qPrintable(
                 QString("intervals.icu API returned HTTP %1 (expected 200). "
                         "Error: %2").arg(httpStatus).arg(errMsg)));

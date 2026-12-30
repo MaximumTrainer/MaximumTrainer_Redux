@@ -38,6 +38,7 @@
 #include <QScopeGuard>
 
 #include "intervals_icu_api.h"
+#include "../integration/live_service.h"
 
 static constexpr int TIMEOUT_MS = 30'000;  // 30 s per request
 
@@ -83,6 +84,7 @@ void TstIntervalsIcuIntegration::testGetAthlete()
     QVERIFY2(reply, "getAthlete returned nullptr — NetworkManagerWS not registered");
 
     QVERIFY2(waitForReply(reply), "getAthlete timed out after 30 s");
+    MT_SKIP_IF_SERVICE_DOWN(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
     QCOMPARE(reply->error(), QNetworkReply::NoError);
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -105,6 +107,7 @@ void TstIntervalsIcuIntegration::testGetEvents()
     QVERIFY2(reply, "getEvents returned nullptr — NetworkManagerWS not registered");
 
     QVERIFY2(waitForReply(reply), "getEvents timed out after 30 s");
+    MT_SKIP_IF_SERVICE_DOWN(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
     QCOMPARE(reply->error(), QNetworkReply::NoError);
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -129,6 +132,7 @@ void TstIntervalsIcuIntegration::testEventsCarryWorkoutZwo()
     QNetworkReply *created = IntervalsIcuApi::createEvent(m_athleteId, m_apiKey, QJsonDocument(event).toJson());
     QVERIFY(created);
     QVERIFY(waitForReply(created));
+    MT_SKIP_IF_SERVICE_DOWN(created->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
     QCOMPARE(created->error(), QNetworkReply::NoError);
     const QString eventId = QString::number(QJsonDocument::fromJson(created->readAll()).object()
                                                 .value(QStringLiteral("id")).toVariant().toLongLong());
@@ -145,6 +149,7 @@ void TstIntervalsIcuIntegration::testEventsCarryWorkoutZwo()
     QNetworkReply *listed = IntervalsIcuApi::getEvents(m_athleteId, m_apiKey, day, day, QStringLiteral("zwo"));
     QVERIFY(listed);
     QVERIFY(waitForReply(listed));
+    MT_SKIP_IF_SERVICE_DOWN(listed->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
     QCOMPARE(listed->error(), QNetworkReply::NoError);
     QByteArray zwo;
     const QJsonArray events = QJsonDocument::fromJson(listed->readAll()).array();
@@ -162,6 +167,7 @@ void TstIntervalsIcuIntegration::testGetWorkouts()
     QVERIFY2(reply, "getWorkouts returned nullptr — NetworkManagerWS not registered");
 
     QVERIFY2(waitForReply(reply), "getWorkouts timed out after 30 s");
+    MT_SKIP_IF_SERVICE_DOWN(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
     QCOMPARE(reply->error(), QNetworkReply::NoError);
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -180,6 +186,7 @@ void TstIntervalsIcuIntegration::testBadApiKey()
     QVERIFY2(reply, "getAthlete(bad key) returned nullptr — NetworkManagerWS not registered");
 
     QVERIFY2(waitForReply(reply), "getAthlete(bad key) timed out after 30 s");
+    MT_SKIP_IF_SERVICE_DOWN(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
 
     // intervals.icu returns 401 or 403 depending on endpoint/version for bad credentials.
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

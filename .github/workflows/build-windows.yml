@@ -421,23 +421,43 @@ jobs:
         path: build
 
     - name: BLE API smoke test
-      run: .\build\tests\btle_api_tests.exe -v2
+      run: |
+        .\build\tests\btle_api_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Workout I/O tests
-      run: .\build\tests\workout_io_tests.exe -v2
+      run: |
+        .\build\tests\workout_io_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Workout creator tests
-      run: .\build\tests\workout_creator_tests.exe -v2
+      run: |
+        .\build\tests\workout_creator_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Workout parsing tests
-      run: .\build\tests\workout_parsing_tests.exe -v2
+      run: |
+        .\build\tests\workout_parsing_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Theme tests (links and checkboxes readable with the Windows style)
-      run: .\build\tests\apptheme_tests.exe -v2
+      run: |
+        .\build\tests\apptheme_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Run Intervals.icu live integration tests
@@ -490,15 +510,27 @@ jobs:
         path: build
 
     - name: Runtime validation test
-      run: .\build\tests\runtime_validation_tests.exe -v2
+      run: |
+        .\build\tests\runtime_validation_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: Offline mode test
-      run: .\build\tests\offline_mode_tests.exe -v2
+      run: |
+        .\build\tests\offline_mode_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: UI screens test
-      run: .\build\tests\ui_screens_tests.exe -v2
+      run: |
+        .\build\tests\ui_screens_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     - name: UI navigation tests
@@ -595,7 +627,11 @@ jobs:
         path: build
 
     - name: Online mode authentication test
-      run: .\build\tests\online_mode_tests.exe -v2
+      run: |
+        .\build\tests\online_mode_tests.exe -v2 -o results.txt,txt
+        $code = $LASTEXITCODE
+        if (Test-Path results.txt) { Get-Content results.txt; Remove-Item results.txt }
+        exit $code
       shell: powershell
 
     # QTest stdout from Windows GUI-subsystem processes is not reliably
@@ -615,7 +651,9 @@ jobs:
         # Use QTest's -o flag to capture output to file — Tee-Object does not
         # work for Win32 GUI subsystem apps (no console stdout).
         .\build\tests\login_screen_tests.exe -v2 -o build\tests\login-screen-test-output.txt,txt
-        exit $LASTEXITCODE
+        $code = $LASTEXITCODE
+        if (Test-Path build\tests\login-screen-test-output.txt) { Get-Content build\tests\login-screen-test-output.txt }
+        exit $code
       shell: powershell
 
     - name: Upload live GUI test evidence

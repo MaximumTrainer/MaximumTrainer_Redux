@@ -616,6 +616,7 @@ void TstOnlineMode::testCalendar()
     }
 
     const int        httpStatus  = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(httpStatus);
     const QByteArray body        = reply->readAll();
     const auto       replyError  = reply->error();
     const QString    replyErrStr = reply->errorString();
@@ -694,6 +695,7 @@ void TstOnlineMode::testWorkoutPush()
         QFAIL("listFolders() timed out");
     }
     const int        foldersStatus = foldersReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(foldersStatus);
     const QByteArray foldersBody   = foldersReply->readAll();
     foldersReply->deleteLater();
 
@@ -773,6 +775,7 @@ void TstOnlineMode::testWorkoutPush()
     }
 
     const int        httpStatus  = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(httpStatus);
     const QByteArray body        = reply->readAll();
     const auto       replyError  = reply->error();
     const QString    replyErrStr = reply->errorString();
@@ -868,6 +871,7 @@ void TstOnlineMode::testWorkoutPull()
     }
 
     const int        getStatus  = getReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(getStatus);
     const QByteArray getBody    = getReply->readAll();
     const auto       getError   = getReply->error();
     const QString    getErrStr  = getReply->errorString();
@@ -903,6 +907,7 @@ void TstOnlineMode::testWorkoutPull()
     }
 
     const int        zwoStatus  = zwoReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(zwoStatus);
     const QByteArray zwoBody    = zwoReply->readAll();
     const auto       zwoError   = zwoReply->error();
     const QString    zwoErrStr  = zwoReply->errorString();
@@ -1022,6 +1027,7 @@ void TstOnlineMode::testActivityUpload()
     waitForReply(reply, 60'000);
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(status);
     const QByteArray body = reply->readAll();
     reply->deleteLater();
 
@@ -1074,6 +1080,7 @@ void TstOnlineMode::testWorkoutHistory()
         waitForReply(reply, 30'000);
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        MT_SKIP_IF_SERVICE_DOWN(status);
         const QByteArray body = reply->readAll();
         reply->deleteLater();
 
@@ -1138,6 +1145,7 @@ void TstOnlineMode::testCalendarPlan()
     waitForReply(createReply, 30'000);
 
     const int createStatus = createReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(createStatus);
     const QByteArray createBody = createReply->readAll();
     createReply->deleteLater();
 
@@ -1166,6 +1174,7 @@ void TstOnlineMode::testCalendarPlan()
     waitForReply(listReply, 30'000);
 
     const int listStatus = listReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(listStatus);
     const QByteArray listBody = listReply->readAll();
     listReply->deleteLater();
 
@@ -1203,6 +1212,7 @@ void TstOnlineMode::testCalendarPlan()
     waitForReply(zwoReply, 30'000);
 
     const int zwoStatus = zwoReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    MT_SKIP_IF_SERVICE_DOWN(zwoStatus);
     const QByteArray zwoBody = zwoReply->readAll();
     zwoReply->deleteLater();
 
