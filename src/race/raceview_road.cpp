@@ -498,7 +498,7 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar, Lodgepole, BareAspen, Spruce, DeadTrunk };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -588,6 +588,7 @@ double lowBranchesM(TreePicture picture, double heightM)
     case TreePicture::ConiferA: return 0.34 * heightM;
     case TreePicture::ConiferB: return 0.29 * heightM;
     case TreePicture::Larch: return 0.25 * heightM;
+    case TreePicture::Spruce: return 0.17 * heightM;
     default: return 0.0;
     }
 }
@@ -600,6 +601,9 @@ double treeHeightShare(TreePicture picture)
     case TreePicture::StonePine: return 1.15;
     case TreePicture::Willow: return 0.55;
     case TreePicture::Poplar: return 1.6;
+    case TreePicture::Lodgepole: return 1.2;
+    case TreePicture::Spruce: return 1.15;
+    case TreePicture::DeadTrunk: return 0.9;
     default: return 1.0;
     }
 }
@@ -4221,8 +4225,26 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                            static_cast<float>(tree.baseM), static_cast<float>(heightM), static_cast<float>(picture)});
     }
     auto openShore = [land](const QPointF &at) { return onOpenShore(*land, at); };
-    // The larches have dropped their needles.
-    auto inSeason = [land](TreePicture picture) { return picture == TreePicture::Larch && land->underSnow() ? TreePicture::ConiferB : picture; };
+    // The woods of a winter course: firs, with groves of bare aspens, stands of
+    // tall pines and of narrow spruces among them, and a dead trunk now and then.
+    auto inSeason = [land](TreePicture picture, const QPointF &at, qint64 key) {
+        if (!land->underSnow())
+            return picture;
+        const double roll = scatter(key, 156);
+        const double aspens = patchField(at, 75.0, 157);
+        const double stand = patchField(at, 130.0, 158);
+        if (roll > 0.975)
+            return TreePicture::DeadTrunk;
+        if (roll < (aspens > 0.66 ? 0.75 : 0.05))
+            return TreePicture::BareAspen;
+        if (roll < (stand > 0.56 ? 0.85 : 0.2))
+            return TreePicture::Lodgepole;
+        if (roll < (stand < 0.36 ? 0.8 : 0.35))
+            return TreePicture::Spruce;
+        return scatter(key, 159) > 0.5 ? TreePicture::ConiferA : TreePicture::ConiferB;
+    };
+    // Young trees among the grown ones there.
+    auto grownShare = [land](qint64 key) { return land->underSnow() && scatter(key, 160) < 0.2 ? 0.3 + 0.3 * scatter(key, 168) : 1.0; };
     const double fromDistance = course.isLoop() ? 0.0 : firstDistance;
     const double toDistance = course.isLoop() ? lapLength : lastDistance;
     const auto firstSlot = static_cast<qint64>(std::floor(fromDistance / kTreeSlotM));
@@ -4266,8 +4288,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     continue;
                 const bool conifer = scatter(key, 6) < kind.coniferShare;
                 const TreePicture picture = inSeason(localTree(houseStyle, conifer, land->coverAt(treeMap) == Cover::Town,
-                                                               land->heightAt(treeMap), scatter(key, 7), scatter(key, 5)));
-                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture);
+                                                               land->heightAt(treeMap), scatter(key, 7), scatter(key, 5)), treeMap, key);
+                const double heightM = (kind.minHeightM + scatter(key, 4) * kind.extraHeightM) * treeHeightShare(picture) * grownShare(key);
                 if (!clearOfRoad(onFirstLap(distance, treeMap), kRoadHalfWidthM + 0.8 + lowBranchesM(picture, heightM))
                     || nearSign(treeMap) || crowded(treeMap, crownM(picture, heightM)))
                     continue;
@@ -4453,8 +4475,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         const double elevationM = land->heightAt(treeMap);
                         const TreeKind kind = treesFor(cover, elevationM);
                         const bool conifer = scatter(key, 124) < kind.coniferShare;
-                        const TreePicture picture = inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)));
-                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown;
+                        const TreePicture picture = inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)), treeMap, key);
+                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown * grownShare(key);
                         if (roadM < 80.0) {
                             if (crowded(treeMap, crownM(picture, heightM)))
                                 continue;
@@ -5352,7 +5374,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     }
     if (land->underSnow()) {
         // Round the frozen lake: people skating, a fishing hut out on the
-        // ice, others warming up at a fire on the shore; log cabins by the road.
+        // ice; others warming up at a fire and log cabins by the road.
         constexpr double kSlotM = 30.0;
         constexpr double kLookM = 150.0;
         auto allCover = [&](const QPointF &at, double reachM, bool water) {
@@ -5388,7 +5410,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         };
         double nextSkatersM = 0.0;
         double nextHutM = 0.0;
-        double nextFireM = 0.0;
+        double nextFireM = 500.0;
         double nextCabinM = 400.0;
         const auto lastSlotHere = static_cast<qint64>(std::min(toDistance, lapLength) / kSlotM);
         for (qint64 slot = 0; slot <= lastSlotHere; ++slot)
@@ -5419,10 +5441,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     } else if (const auto hut = distance >= nextHutM ? firstSpot({14.0, 24.0, 36.0}, 5.0, true) : std::nullopt) {
                         put(*hut, 81, yaw + (scatter(slot, 150) - 0.5) * 1.6);
                         nextHutM = distance + 600.0 + 700.0 * scatter(slot, 151);
-                    } else if (const auto fire = distance >= nextFireM ? firstSpot({-7.0, -14.0, -22.0, -32.0}, 3.0, false) : std::nullopt) {
-                        put(*fire, 78, yaw);
-                        nextFireM = distance + 900.0 + 600.0 * scatter(slot, 153);
                     }
+                }
+                // A fire in a clearing by the road, close enough to see who is round it.
+                for (const double outM : {9.0, 11.0, 14.0}) {
+                    const double lateral = side * (kRoadHalfWidthM + outM);
+                    const QPointF fire = mapPoint(distance, lateral);
+                    if (distance < nextFireM || !allCover(fire, 3.0, false) || !clearOfRoad(fire, kRoadHalfWidthM + 6.0) || !levelAround(fire, 2.0, 0.6)
+                        || land->nearBuilding(fire, 12.0) || crowded(fire, 3.0) || !inSight(distance, lateral))
+                        continue;
+                    put(fire, 78, yaw);
+                    standing(fire, 3.0);
+                    nextFireM = distance + 1100.0 + 700.0 * scatter(slot, 153);
                 }
                 constexpr double kCabinReachM = 5.0;
                 for (const double outM : {15.0, 19.0, 24.0}) {
@@ -5636,7 +5666,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         // low meadows, sheep on high meadows and scrub, goats on bare rock.
         for (const int side : {-1, 1}) {
             const qint64 herdKey = metre * 2 + (side > 0 ? 1 : 0) + (qint64{1} << 41);
-            if (!herdsHere || scatter(herdKey, 90) >= (land->underSnow() ? 0.006 : 0.002))
+            if (!herdsHere || scatter(herdKey, 90) >= 0.002)
                 continue;
             const QPointF middle = mapPoint(along, side * (kRoadHalfWidthM + 15.0 + 30.0 * scatter(herdKey, 91)));
             constexpr double kHerdReachM = 8.0;

@@ -51,7 +51,10 @@ export HOME="$PROFILE" XDG_CONFIG_HOME="$PROFILE/.config" \
        XDG_DATA_HOME="$PROFILE/.local/share" XDG_CACHE_HOME="$PROFILE/.cache"
 
 echo "Capturing screenshots to $SHOTS ..."
-"${RUN[@]}" --screenshots "$SHOTS/out"
+# No window opens: the pages are drawn off screen (MT_COURSE_GPU=1 keeps the
+# Courses settings, hidden without a graphics chip), the courses frame by frame.
+# (A release AppImage has no offscreen plugin: SCREENSHOT_PLATFORM=xcb.)
+QT_QPA_PLATFORM="${SCREENSHOT_PLATFORM:-offscreen}" MT_COURSE_GPU=1 "${RUN[@]}" --screenshots "$SHOTS/out"
 
 echo "Updating docs screenshots in $DEST ..."
 updated=0
@@ -67,16 +70,14 @@ for src in "$SHOTS"/out/*.png; do
   fi
 done
 
-# A course ride, the whole window at 1280x720: up Alpe d'Huez at 8.5 km,
-# "ALLEZ ALLEZ" painted on the road, the fans along the climb, the valley
-# behind. Warped x64 to 8350 m (a distance, the same spot on any computer),
-# then real speed; the app's own window grab at 140 s (a frame either side
-# may suit better: the grabs run on the clock).
+# A course ride at 1280x720: up Alpe d'Huez at 8.5 km, a cheer painted on the
+# road, the fans along the climb, the valley behind; frame 13 kept.
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
-  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair \
-    MT_COURSE_CHECK_SIZE=1280x720 MT_COURSE_CHECK_WARP=6 MT_COURSE_CHECK_WARP_TO_M=8350 \
-    "${RUN[@]}" --ride-course alpe-dhuez "$SHOTS/race" 145
-  cp "$SHOTS/race/ride-28.png" "$DEST/screenshot_course_race.png"
+  MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 \
+    MT_RACE_VIDEO_FPS=1 MT_RACE_VIDEO_FRAMES=14 MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=82 MT_RACE_VIDEO_HR=158 \
+    "${RUN[@]}" --race-video "$SHOTS/race" alpe-dhuez 5830
+  cp "$SHOTS/race/frame-00013.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
 fi
@@ -105,13 +106,13 @@ if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
   updated=$((updated + 1))
 fi
 
-# A workout on the Central Park loop in the rain, the whole window at
-# 1280x720: the wet road reflecting the park, the app's own window grab.
+# A workout on the Central Park loop in the rain: the wet road reflecting the park.
 if [[ -f "$DEST/screenshot_workout_rain.png" ]]; then
-  MT_FAST_FORWARD=1 MT_COURSE_GPU=1 MT_RACE_HOUR=16 MT_RACE_WEATHER=rain MT_COURSE_CHECK_WORKOUT=1 MT_COURSE_CHECK_SIZE=1280x720 \
-    MT_COURSE_CHECK_WARP=4 MT_COURSE_CHECK_WARP_FOR=30 \
-    "${RUN[@]}" --ride-course central-park "$SHOTS/rain" 70
-  cp "$SHOTS/rain/ride-08.png" "$DEST/screenshot_workout_rain.png"
+  MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=rain MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
+    MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=41 MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
+    "${RUN[@]}" --race-video "$SHOTS/rain" central-park 16700
+  cp "$SHOTS/rain/frame-00040.png" "$DEST/screenshot_workout_rain.png"
   echo "  updated screenshot_workout_rain.png"
   updated=$((updated + 1))
 fi
