@@ -565,16 +565,32 @@ int main(int argc, char *argv[]) {
         int frame = 0;
         // MT_PREVIEW_CHAT: a group's messages, "seconds|name|text;seconds|name|text".
         const QStringList previewChat = qEnvironmentVariable("MT_PREVIEW_CHAT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        // MT_PREVIEW_SHIFT: gear shifts up (1) and down (-1), "seconds|1;seconds|-1".
+        const QStringList previewShifts = qEnvironmentVariable("MT_PREVIEW_SHIFT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        constexpr int kPreviewGears = 30;
+        int previewGear = 14;
+        if (!previewShifts.isEmpty())
+            view.setGear(previewGear, kPreviewGears, true);
         QElapsedTimer grabTimer;
         double grabWorstMs = 0.0;
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
-            if (!previewChat.isEmpty())
+            if (!previewChat.isEmpty() || !previewShifts.isEmpty())
                 view.setMessageClockForPreview(std::llround(frame * kFrameSec * 1000.0));
             if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
                 showPreviewWorkout(view, frame * kFrameSec, static_cast<int>(std::lround(power)));
             if (group)
                 GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)), frame * kFrameSec);
+            for (const QString &shift : previewShifts) {
+                if (static_cast<int>(std::lround(shift.section(QLatin1Char('|'), 0, 0).toDouble() / kFrameSec)) != frame)
+                    continue;
+                const int direction = shift.section(QLatin1Char('|'), 1, 1).toInt();
+                previewGear += direction;
+                view.setGear(previewGear, kPreviewGears, true);
+                view.flashShift(direction);
+            }
+            if (!previewShifts.isEmpty())
+                view.nextFrame();   // the cards of this very frame, as in a ride
             for (const QString &line : previewChat) {
                 const double atSec = line.section(QLatin1Char('|'), 0, 0).toDouble();
                 if (static_cast<int>(std::lround(atSec / kFrameSec)) != frame)

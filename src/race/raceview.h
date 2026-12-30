@@ -2,6 +2,7 @@
 #define RACEVIEW_H
 
 #include "speechbubble.h"
+#include "gearshifts.h"
 #include "coursesound.h"
 #include "racecamera.h"
 #include "ridershape.h"
@@ -93,7 +94,8 @@ public:
     /// Shows \a strip (the sensor connection chips) at the top of the map, right
     /// of the progress panel. The view takes ownership.
     void setTopStrip(QWidget *strip);
-    /// Light the ▲ (direction > 0) or ▼ button briefly after a shift.
+    /// A shift up (\a direction > 0) or down, once setGear() has the new gear: your
+    /// hand on the lever, the gear beside it, and the ▲ or ▼ button lit, drawn at once.
     void flashShift(int direction);
     /// Light the watts lock's - (\a direction -1) or + (1) for a moment.
     void flashWattsLock(int direction);
@@ -613,8 +615,8 @@ private:
     /// The grade shown where you ride (dashboard and profile alike): the
     /// road's over 40 m round you, so it reads steadily without lagging.
     double shownGrade(double distanceM) const;
-    /// For two seconds after a shift: a small cog and the gear by your chainring.
-    void paintGearBadge(QPainter &painter) const;
+    void paintShiftCallouts(QPainter &painter, const QRectF &mapArea) const;
+    bool gearButtonLit(int direction) const;
     void paintTimeWarp(QPainter &painter, const QRectF &mapArea) const;
     /// Time in each zone ridden so far, as one bar (only zones ridden, by share).
     void paintZoneShareBar(QPainter &painter, const QRectF &bar) const;
@@ -836,13 +838,17 @@ private:
     std::array<qint64, 3> m_cardFlashAtMs {};
     QString m_message;
     int m_timeWarp = 1;
-    int m_shiftDirection = 0;
-    qint64 m_shiftAtMs = 0;
+    GearShifts m_shifts;
     mutable QRectF m_gearUpRect;
     mutable QRectF m_gearDownRect;
     mutable double m_shownSaving = 0.0;     // smoothed, so the number does not flicker
     mutable double m_dashSaving = 0.0;      // the dashboard's draft line, eased in and out
-    mutable std::optional<QPointF> m_yourGroundPx;   // where your wheels touch the road on screen, last frame
+    struct YourBars {   // on screen, in the last scene built
+        std::array<QPointF, 2> levers;   // left and right
+        QPointF body;
+        double pxPerM = 0.0;
+    };
+    mutable std::optional<YourBars> m_yourBars;   // unset: out of view
     mutable double m_ghostLane = -1.0;
     mutable double m_ghostPedalPhase = 0.0;
     const CourseRecords *m_records = nullptr;

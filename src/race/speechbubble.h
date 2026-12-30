@@ -1,6 +1,8 @@
 #ifndef SPEECHBUBBLE_H
 #define SPEECHBUBBLE_H
 
+#include "gearshifts.h"
+
 #include <QFont>
 #include <QPointF>
 #include <QRectF>
@@ -32,6 +34,15 @@ qint64 shownMs(const QString &text);
 /// \a leavingMs since it started to leave (negative: it is staying).
 void paint(QPainter &painter, const QRectF &box, const QPointF &mouth, const Words &words, const QFont &font,
            double ageMs, double leavingMs);
+
+/// The gear cloud's size, before its scale.
+inline constexpr QSizeF kGearBox(82.0, 46.0);
+
+/// The gear you shifted to (empty: only the arrow), in a small cloud round
+/// \a centre with a tail towards the \a hand on the lever: an arrow and a gust
+/// of wind up for a harder gear, down for an easier one.
+void paintGear(QPainter &painter, const QPointF &centre, const QPointF &hand, const QString &gear, int direction, const QFont &font,
+               double scale, const GearShifts::Callout &when);
 
 } // namespace SpeechBubble
 

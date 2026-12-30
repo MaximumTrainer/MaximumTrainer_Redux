@@ -275,8 +275,7 @@ struct RiderLook {
     double tuckShare = 0.0;    // down for a descent (0..1)
     double dropsShare = 0.0;   // seated with the hands in the drops (0..1)
     RacePose::Drink drink;
-    int shiftSide = 0;         // changing gear: 1 the right hand (harder), -1 the left
-    double shiftPush = 0.0;    // RacePose::shiftPushAt()
+    std::array<double, 2> shiftPush{};   // changing gear, left and right hand: RacePose::shiftPushAt()
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
     bool handsOnly = false;   // you, seen from your own eyes: the arms and the bike
 };
@@ -1283,6 +1282,7 @@ struct RiderMarks {
     QVector3D backUp;       // along the back, to the shoulders
     QVector3D across;       // to the rider's right
     QVector3D headTop;
+    std::array<QVector3D, 2> levers;   // the brake hoods, left and right
 };
 
 // Skin from light to deep, one per rider for good; yours a warm mid tone.
@@ -1865,7 +1865,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.loft({{at(0.52 + reachM, side * 0.2, barM + 0.012), 0.016, 0.018, tape}, {at(0.565 + reachM, side * 0.2, barM + 0.025), 0.016, 0.02, tape},
                        {at(0.59 + reachM, side * 0.2, barM + 0.055), 0.013, 0.016, tape}, {at(0.592 + reachM, side * 0.2, barM + 0.07), 0.004, 0.005, tape}},
                       acrossBike, 8);
-            const double pushed = side == look.shiftSide ? look.shiftPush : 0.0;
+            const double pushed = look.shiftPush.at(side > 0 ? 1 : 0);
             mesh.tube(at(0.585 + reachM, side * 0.2, barM + 0.025), at(0.6 + reachM, side * (0.205 - 0.045 * pushed), barM - 0.06), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
         }
     }
@@ -2091,7 +2091,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
         // A shift seen from behind, where the body hides the hands: the elbow gives a little with the push.
-        const auto push = static_cast<float>(side == look.shiftSide && !(side > 0 && drinkShare > 0.0f) ? look.shiftPush : 0.0);
+        const auto push = static_cast<float>(side > 0 && drinkShare > 0.0f ? 0.0 : look.shiftPush.at(side > 0 ? 1 : 0));
         elbow += (outward * 0.025f + bodyUp * 0.006f) * push;
         if (look.handsOnly) {   // the arms come up from the corners of the picture, not end on out of the lens
             elbow = hand - forward * 0.2f - bodyUp * 0.2f + outward * 0.1f;
@@ -2147,8 +2147,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.tube(elbow, hand, 0.035, 0.03, sleeve, sides);
         }
     }
+    RiderMarks marks;
+    marks.levers = {at(0.58 + reachM, -0.2, barM + 0.04), at(0.58 + reachM, 0.2, barM + 0.04)};
     if (look.handsOnly)
-        return {};
+        return marks;
     if (near) {
         const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
         mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
@@ -2175,7 +2177,6 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         buildPonytail(mesh, head, -facing, headUp, (hipCentre - shoulderCentre).normalized(), bodyAcross, swing, riderHair(look), near);
     }
 
-    RiderMarks marks;
     const QVector3D backAlong = (shoulderCentre - hipCentre).normalized();
     marks.across = QVector3D::crossProduct(forward, bodyUp).normalized();
     QVector3D backOut = QVector3D::crossProduct(marks.across, backAlong).normalized();
@@ -7226,6 +7227,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         RiderMarks marks;
     };
     QVector<RiderBuild> riderBuilds;
+    m_yourBars.reset();
     const bool raining = weatherAt(course, m_weatherChoice, yourDistance).wet > 0.5;   // spray off the wheels
     // On a loop a rider laps apart is on this same road: drawn where they are on it.
     const double lapM = course.lapDistanceM();
@@ -7281,8 +7283,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         auto groundOnScreen = lens.project(ground);
         if (rider.isYou && pose.firstPerson)   // under your eyes: what is shown at your feet goes low in the middle
             groundOnScreen = {QPointF(area.center().x(), area.bottom() - 0.1 * area.height()), 1.4};
-        if (rider.isYou)
-            m_yourGroundPx = groundOnScreen ? std::optional<QPointF>(groundOnScreen->first) : std::nullopt;
         if (!groundOnScreen)
             continue;
         const double slope = (frontM - backM) / (2.0 * kAxleM);
@@ -7440,13 +7440,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.dropsShare = motion.dropsShare;
             if (motion.drinkSec >= 0.0)
                 look.drink = RacePose::drinkAt(motion.drinkSec);
-            if (rider.isYou) {
-                static const int previewShift = qEnvironmentVariableIntValue("MT_PREVIEW_SHIFT");   // one a second, held when 2 or -2
-                const double sinceSec = std::abs(previewShift) == 2 ? 0.12 : previewShift != 0 ? std::fmod(raceSec, 1.0)
-                    : m_shiftAtMs > 0 ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_shiftAtMs) / 1000.0 : RacePose::kShiftSec;
-                look.shiftSide = (previewShift != 0 ? previewShift : m_shiftDirection) > 0 ? 1 : -1;
-                look.shiftPush = RacePose::shiftPushAt(sinceSec);
-            }
+            if (rider.isYou)
+                look.shiftPush = m_shifts.pushesAt(messageClockMs());
             look.effort = motion.effort;
             look.breath = motion.breath;
             look.wheelAngle = motion.wheelAngle;
@@ -7538,6 +7533,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const RiderLook &look = build.look;
         const bool tagged = build.tagged;
         const QString &name = build.name;
+        if (look.you) {
+            const auto left = lens.project(marks.levers[GearShifts::Left]);
+            const auto right = lens.project(marks.levers[GearShifts::Right]);
+            const auto back = look.handsOnly ? std::nullopt : lens.project(marks.backCentre);
+            if (left && right && area.contains(left->first) && area.contains(right->first))
+                m_yourBars = YourBars{{left->first, right->first}, back ? back->first : (left->first + right->first) / 2.0, pxPerM};
+        }
         // Edge on, the flat number would stand off the round back.
         constexpr float kEdgeOn = 0.3f;
         if (opacity >= 1.0 && 0.16 * pxPerM >= 9.0

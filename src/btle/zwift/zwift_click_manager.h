@@ -15,10 +15,10 @@ class ZwiftClickHub;
  * ZwiftClickManager
  *
  * Owns the connected Zwift Click v2 controllers as a single logical input. It
- * connects a ZwiftClickHub to each shifter, applies the per-bit cross-device
- * debounce (the linked pair echoes the shift on BOTH BLE devices, and buttons
- * can repeat — so one physical press of any button counts once), and maps each
- * button bit to a high-level action signal.
+ * connects a ZwiftClickHub to each shifter, drops the echo of a press (the linked
+ * pair reports it on BOTH BLE devices) and a bouncing button, so one physical
+ * press counts once and quick presses all count, and maps each button bit to a
+ * high-level action signal.
  *
  * The connection is per-workout: the pre-workout sensor screen feeds it the
  * shifters it discovers (connectDevice) or it can scan itself (start), and the
@@ -90,8 +90,8 @@ signals:
 
 private:
     void onDeviceDiscovered(const QBluetoothDeviceInfo &info);
-    void onButtonPressed(int bit);
-    bool acceptButton(int bit);   // false if this bit fired too recently
+    void onButtonPressed(const ZwiftClickHub *hub, int bit);
+    bool acceptButton(const ZwiftClickHub *hub, int bit);   // false for an echo or a bounce
     void restartDiscovery();      // (re)start the LE scan if not already running
 
     /// Zwift advertises controllers under company id 0x094A; the payload's first
@@ -108,7 +108,9 @@ private:
 
     QElapsedTimer m_clock;
     qint64        m_lastButtonMs[32];
-    static constexpr qint64 BUTTON_DEBOUNCE_MS = 300;
+    const ZwiftClickHub *m_lastButtonHub[32] = {};   // compared only, never followed
+    static constexpr qint64 BUTTON_ECHO_MS = 300;     // from the other device
+    static constexpr qint64 BUTTON_BOUNCE_MS = 50;    // from the same one, released in between
 };
 
 #endif // ZWIFT_CLICK_MANAGER_H

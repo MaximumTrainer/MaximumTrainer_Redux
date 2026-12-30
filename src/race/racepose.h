@@ -115,14 +115,25 @@ inline bool canDrink(double speedMps, double grade, double shareOfFtp)
 }
 
 /// Changing gear: how far the fingers have the lever pushed in, 0..1, \a sec
-/// after the shift. A quick push, a slower release.
-constexpr double kShiftSec = 0.42;
-inline double shiftPushAt(double sec)
+/// after the shift. In at once, so the first frame after it shows the hand move,
+/// then a slower release. Shifting again with the lever still in (\a from), the
+/// fingers let go of it a little and push again.
+constexpr double kShiftSec = 0.4;
+inline double shiftPushAt(double sec, double from = 0.0)
 {
     if (sec < 0.0 || sec >= kShiftSec)
         return 0.0;
-    constexpr double kInSec = 0.09, kHeldToSec = 0.17;
-    const double share = sec < kInSec ? sec / kInSec : std::min(1.0, (kShiftSec - sec) / (kShiftSec - kHeldToSec));
+    constexpr double kFirstFramePush = 0.35;
+    constexpr double kInSec = 0.05, kAgainSec = 0.09, kHeldToSec = 0.15;
+    if (from > kFirstFramePush && sec < kAgainSec) {
+        const double share = sec / kAgainSec;
+        return from + (1.0 - from) * share - 0.6 * std::sin(share * 3.14159265358979323846);
+    }
+    if (sec < kInSec) {
+        const double left = 1.0 - sec / kInSec;
+        return 1.0 - (1.0 - kFirstFramePush) * left * left;
+    }
+    const double share = std::min(1.0, (kShiftSec - sec) / (kShiftSec - kHeldToSec));
     return share * share * (3.0 - 2.0 * share);
 }
 
