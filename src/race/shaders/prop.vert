@@ -28,12 +28,13 @@ void main()
     // stand, a beer table, a heap of beet, a post box, another beer table), 30 to 32 shoppers,
     // 33 to 40 the Riviera (scooters, a potted lemon tree, an ice cream cart, an
     // agave, bougainvillea, a glasshouse, oleanders (two)), 41 to 46 the
-    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives). Its fraction, if any, the way it faces.
+    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 54 a park (benches (two),
+    // picnics (two), a dock of bikes, drummers, a food truck, a squirrel). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 38.0 ? 1.0 : kind > 40.5 && kind < 43.5 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind == 38.0 ? 1.0 : (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : kind > 11.5 && kind < 13.5 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     if (distance > reach * frame.props.x) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
