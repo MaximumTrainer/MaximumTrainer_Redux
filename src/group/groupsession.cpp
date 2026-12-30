@@ -54,13 +54,13 @@ GroupSession::~GroupSession() {
 
 void GroupSession::hostRoom(const QString &displayName) {
     m_displayName = displayName;
-    openSocket(createRoomUrl(m_relayBaseUrl, displayName));
+    openSocket(createRoomUrl(m_relayBaseUrl, displayName, m_look));
 }
 
 void GroupSession::joinRoom(const QString &roomCode, const QString &displayName) {
     m_displayName = displayName;
     m_roomCode = roomCode;
-    openSocket(joinRoomUrl(m_relayBaseUrl, roomCode, displayName));
+    openSocket(joinRoomUrl(m_relayBaseUrl, roomCode, displayName, QString(), m_look));
 }
 
 void GroupSession::leave() {
@@ -170,7 +170,7 @@ void GroupSession::checkAlive() {
 }
 
 void GroupSession::onReconnectTimer() {
-    openSocket(joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken));
+    openSocket(joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken, m_look));
 }
 
 void GroupSession::onTextMessage(const QString &frame) {

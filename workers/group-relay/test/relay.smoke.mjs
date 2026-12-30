@@ -37,18 +37,19 @@ class Client {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const host = new Client({ create: "1", name: "Host" });
+const host = new Client({ create: "1", name: "Host", look: "w42" });
 const hostWelcome = await host.welcome;
 assert.equal(hostWelcome.host, true);
 assert.match(hostWelcome.code, /^GRP-[0-9A-Z]{4}$/);
 const code = hostWelcome.code;
 console.log("created", code);
 
-const rider = new Client({ code: code.toLowerCase(), name: "Julie" });
+const rider = new Client({ code: code.toLowerCase(), name: "Julie", look: "<b>" });
 const riderWelcome = await rider.welcome;
 assert.equal(riderWelcome.host, false);
 const roster = await host.next((m) => m.type === "roster" && m.riders.length === 2);
 assert.deepEqual(roster.riders.map((r) => r.name), ["Host", "Julie"]);
+assert.deepEqual(roster.riders.map((r) => r.look), ["w42", undefined], "only a look of the app's");
 
 rider.send({ type: "workout", name: "x", xml: "<x/>" });
 assert.equal((await rider.next((m) => m.type === "error")).code, "host_only");

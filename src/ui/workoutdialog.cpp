@@ -66,6 +66,7 @@
 #include "idlecursor.h"
 #include "powerzones.h"
 #include "racesimulation.h"
+#include "racephysics.h"
 #include "courserecords.h"
 
 namespace {
@@ -3579,7 +3580,7 @@ void WorkoutDialog::showTestResult() {
 void WorkoutDialog::sendUserInfoToClock() {
 
 
-    emit sendUserInfo(account->userCda, account->bike_weight_kg + account->weight_kg);
+    emit sendUserInfo(RacePhysics::cdaForWeight(RacePhysics::cdaForHeight(account->userCda, account->height_cm), account->weight_kg), account->bike_weight_kg + account->weight_kg);
 }
 
 
@@ -3729,7 +3730,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     constexpr quint32 kFieldSeed = 2026;
     const double riderKg = account->weight_kg;
     const QString name = account->display_name.trimmed().isEmpty() ? tr("You") : account->display_name.trimmed();
-    m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, account->userCda);
+    m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
     m_dataWorkout->setVirtualRoute(true);
@@ -3835,7 +3836,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_workoutOnCourse = true;
     m_botsFollowWorkout = bots.followWorkout;
     m_race = std::make_unique<RaceSimulation>(course.endless(kWorkoutRoadM), name, riderKg,
-                                              account->bike_weight_kg, account->userCda);
+                                              account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
     m_dataWorkout->setVirtualRoute(true);

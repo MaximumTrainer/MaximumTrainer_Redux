@@ -179,7 +179,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
     for (QComboBox *box : {ui->comboBox_distance, ui->comboBox_theme, m_comboLogLevel})
         connect(box, &QComboBox::activated, this, &SettingsPage::apply);
     for (QAbstractSpinBox *box : std::initializer_list<QAbstractSpinBox *>{
-             ui->spinBox_ftp, ui->spinBox_lthr, ui->doubleSpinBox_weight})
+             ui->spinBox_ftp, ui->spinBox_lthr, ui->doubleSpinBox_weight, ui->doubleSpinBox_height})
         connect(box, &QAbstractSpinBox::editingFinished, this, &SettingsPage::apply);
     connect(m_editLogFilePath, &QLineEdit::editingFinished, this, &SettingsPage::apply);
 
@@ -220,6 +220,7 @@ void SettingsPage::initUI() {
     ui->spinBox_ftp->setValue(account->FTP);
     ui->spinBox_lthr->setValue(account->LTHR);
     ui->doubleSpinBox_weight->setValue(account->weight_kg);
+    ui->doubleSpinBox_height->setValue(account->height_cm);   // 0: held to the lowest, shown as "Not set"
 
     m_dropoutEnabled->setChecked(account->sensor_dropout_enabled);
 }
@@ -565,6 +566,7 @@ void SettingsPage::showEvent(QShowEvent *event) {
     ui->spinBox_ftp->setValue(account->FTP);
     ui->spinBox_lthr->setValue(account->LTHR);
     ui->doubleSpinBox_weight->setValue(account->weight_kg);
+    ui->doubleSpinBox_height->setValue(account->height_cm);   // 0: held to the lowest, shown as "Not set"
     updateProfileSyncLabel();
     updateIntervalsAvailability();
 }
@@ -576,10 +578,11 @@ void SettingsPage::updateProfileSyncLabel() {
 
     const bool fromIntervals = !account->intervals_icu_access_token.isEmpty();
     for (QAbstractSpinBox *box : std::initializer_list<QAbstractSpinBox *>{
-             ui->spinBox_ftp, ui->spinBox_lthr, ui->doubleSpinBox_weight}) {
+             ui->spinBox_ftp, ui->spinBox_lthr, ui->doubleSpinBox_weight, ui->doubleSpinBox_height}) {
         box->setReadOnly(fromIntervals);
         box->setButtonSymbols(fromIntervals ? QAbstractSpinBox::NoButtons : QAbstractSpinBox::UpDownArrows);
-        box->setToolTip(fromIntervals ? tr("From your Intervals.icu profile") : QString());
+        if (box != ui->doubleSpinBox_height)
+            box->setToolTip(fromIntervals ? tr("From your Intervals.icu profile") : QString());
         box->setStyleSheet(fromIntervals ? QStringLiteral("color: #9a9aa4;") : QString());
     }
     ui->label_profileSyncSource->setVisible(fromIntervals);
@@ -609,14 +612,18 @@ void SettingsPage::apply() {
 
     // Athlete profile (FTP / LTHR / weight) — persist locally and notify the
     // main window so dependent metrics (zones, workout targets) recompute.
+    const double heightCm = ui->doubleSpinBox_height->value() > ui->doubleSpinBox_height->minimum() ? ui->doubleSpinBox_height->value() : 0.0;
     const bool profileChangedNow = !ui->spinBox_ftp->isReadOnly() && (
+        account->height_cm != heightCm ||
         account->FTP       != ui->spinBox_ftp->value() ||
         account->LTHR      != ui->spinBox_lthr->value() ||
         account->weight_kg != ui->doubleSpinBox_weight->value());
-    if (profileChangedNow)
+    if (profileChangedNow) {
         account->saveProfileFields(ui->spinBox_ftp->value(),
                                    ui->spinBox_lthr->value(),
                                    ui->doubleSpinBox_weight->value());
+        account->saveHeight(heightCm);
+    }
     // Manually edited values no longer come from intervals.icu — drop the
     // sync stamp so the Preferences label doesn't claim otherwise (the next
     // login sync re-stamps it).

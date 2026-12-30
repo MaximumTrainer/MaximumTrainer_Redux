@@ -46,6 +46,7 @@ struct SharedSensors {
 struct RosterEntry {
     QString riderId;
     QString name;
+    QString look = {};                   // RiderShape::toWire(); empty: an older app
     bool isHost = false;
     bool isReady = false;
     SharedSensors sensors;
@@ -104,9 +105,10 @@ struct IncomingMessage {
 
 QString normalizeRoomCode(const QString &userInput);   // "grp-7kq2" -> "7KQ2", empty if invalid
 
-QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName);
+QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look = QString());
 QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
-                 const QString &displayName, const QString &rejoinToken = QString());
+                 const QString &displayName, const QString &rejoinToken = QString(),
+                 const QString &look = QString());
 
 QByteArray encodePing(qint64 localSendMs);
 QByteArray encodeReady(bool isReady, const SharedSensors &sensors);

@@ -49,6 +49,7 @@
 #include "workoutdialog.h"
 #include "racecourse.h"
 #include "raceview.h"
+#include "ridersettings.h"
 #include "workout.h"
 #include "mycreatorplot.h"
 #include "importerworkout.h"
@@ -882,6 +883,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             if (const std::optional<Workout> workout = GroupWorkoutCodec::decode(shared))
                 startGroupWorkout(*workout, course, session, shared.keepTogether);
         }, Qt::QueuedConnection);
+        session->setLook(RiderSettings::yourShape().toWire());
         session->joinRoom(code, QStringLiteral("Friend"));
     } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.

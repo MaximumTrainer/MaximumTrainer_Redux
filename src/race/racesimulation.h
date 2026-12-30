@@ -50,7 +50,7 @@ public:
         QString name;
         bool isYou = false;
         bool isRival = false;          // RaceBot::isRival()
-        bool woman = false;            // RaceBot::isWoman(): the body it is drawn with
+        RiderShape shape;              // the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())
         bool away = false;             // a remote rider not on the road now (setRemoteAway()): not drawn, shelters nobody
         double riderKg = 75.0;         // body weight, for W/kg
@@ -71,6 +71,7 @@ public:
 
     /// \a referenceCda is the CdA of a 75 kg rider in your position; every
     /// rider's own, yours included, follows their weight (RacePhysics::cdaForWeight).
+    /// Fitted to your height (RacePhysics::cdaForHeight()) it fits the bots too: they are your size.
     RaceSimulation(RaceCourse course, QString yourName, double yourRiderKg, double yourBikeKg, double referenceCda);
 
     static constexpr double kBotBikeMassKg = 8.0;
@@ -83,7 +84,7 @@ public:
     /// bot, so they move smoothly and shelter whoever is on their wheel; the
     /// positions they report pull them back into place. Returns their index
     /// in riders().
-    int addRemoteRider(const QString &name, double riderKg);
+    int addRemoteRider(const QString &name, double riderKg, const RiderShape &shape = {});
     /// A report from \a index's client: their power now and where they are.
     /// A position \a ageSec old is moved on by their speed first.
     void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0);

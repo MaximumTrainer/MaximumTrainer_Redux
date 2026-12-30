@@ -11,14 +11,14 @@ after the last rider leaves.
 
 ## Protocol (v1)
 
-Connect to `/ws?v=1&create=1&name=…` to host, or `/ws?v=1&code=7KQ2&name=…[&token=…]`
+Connect to `/ws?v=1&create=1&name=…[&look=…]` to host, or `/ws?v=1&code=7KQ2&name=…[&look=…][&token=…]`
 to join or rejoin. The relay answers with `welcome` (room code, your rider id,
 rejoin token, server time, and the workout/start time if already set) or with
 an `error` frame and a close (`room_not_found`, `room_full`, `protocol_mismatch`, …).
 
 | Message   | From            | Fields                                  |
 |-----------|-----------------|-----------------------------------------|
-| `roster`  | relay           | `hostId`, `riders[{id,name,host,ready,sensors}]` |
+| `roster`  | relay           | `hostId`, `riders[{id,name,look,host,ready,sensors}]` |
 | `workout` | host            | `name`, `xml` (≤ 64 KB), `course`, `together` |
 | `ready`   | rider           | `ready`, `sensors{power,hr,cad}`        |
 | `ping`/`pong` | rider/relay | `t0` / `t0`, `serverMs`                 |

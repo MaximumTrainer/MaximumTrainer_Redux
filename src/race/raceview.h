@@ -4,6 +4,7 @@
 #include "speechbubble.h"
 #include "coursesound.h"
 #include "racecamera.h"
+#include "ridershape.h"
 
 #include <QDateTime>
 #include <QColor>
@@ -739,7 +740,7 @@ private:
     mutable QVector<QPointF> m_overviewPoints;   // each course point on the overview
     mutable QString m_weatherLoggedFor;            // the course whose weather the log has
     mutable double m_weatherGrey = 0.0;           // the last frame's cloud cover, 0..1, for what is lit on the CPU
-    bool m_avatarWoman = false;                  // your rider's body, as picked in Settings > Courses
+    RiderShape m_yourShape;
     std::optional<double> m_hour;
     QString m_weatherChoice;                     // as picked on the Courses page: random, fair, grey or rain
     mutable QPixmap m_overviewRidden;            // the base with the line ridden so far on it

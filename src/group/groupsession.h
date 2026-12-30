@@ -25,6 +25,8 @@ public:
 
     void hostRoom(const QString &displayName);
     void joinRoom(const QString &roomCode, const QString &displayName);
+    /// How the others see you on the road (RiderShape::toWire()); before hosting or joining.
+    void setLook(const QString &look) { m_look = look; }
     void leave();
 
     void setReady(bool isReady, const GroupProtocol::SharedSensors &sensors);
@@ -88,6 +90,7 @@ private:
     QWebSocket m_socket;
     State m_state = State::Idle;
     QString m_displayName;
+    QString m_look;
     QString m_roomCode;
     QString m_riderId;
     QString m_rejoinToken;

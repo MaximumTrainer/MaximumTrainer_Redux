@@ -77,7 +77,7 @@ void GroupCourseRide::setRoster(const QList<RosterEntry> &roster, const QString 
     m_riders->setRoster(roster, yourRiderId);
     for (const RosterEntry &entry : roster)
         if (entry.riderId != yourRiderId && !m_onRoad.contains(entry.riderId))
-            m_onRoad.insert(entry.riderId, m_race->addRemoteRider(entry.name, kAssumedRiderKg));
+            m_onRoad.insert(entry.riderId, m_race->addRemoteRider(entry.name, kAssumedRiderKg, RiderShape::fromWire(entry.look)));
     refresh();
 }
 

@@ -1,4 +1,6 @@
 #include "raceview.h"
+
+#include "ridersettings.h"
 #include "rowingphysics.h"
 
 #include "apptheme.h"
@@ -190,7 +192,7 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     m_weatherChoice = AppSettings::read(QSettings(), SettingKeys::Courses::Weather);
     const QString forcedCamera = qEnvironmentVariable("MT_PREVIEW_CAMERA");
     m_camera = RaceCamera::fromKey(forcedCamera.isEmpty() ? AppSettings::read(QSettings(), SettingKeys::Courses::Camera) : forcedCamera);
-    m_avatarWoman = AppSettings::read(QSettings(), SettingKeys::Courses::Avatar) == QLatin1String("woman");
+    m_yourShape = RiderSettings::yourShape();
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
     setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves
