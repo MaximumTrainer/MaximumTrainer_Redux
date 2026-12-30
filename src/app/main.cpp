@@ -547,6 +547,7 @@ int main(int argc, char *argv[]) {
         // The GPU course view needs a window: show it (not with MT_COURSE_GPU=0).
         if (RaceView::gpuWanted()) {
             view.prepareGpu();
+            view.setAttribute(Qt::WA_DontShowOnScreen);   // frames only, nothing in the way of what you are doing
             view.show();
             QCoreApplication::processEvents();
             // The world is built on another thread: shoot once it is on the card.

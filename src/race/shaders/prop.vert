@@ -25,20 +25,24 @@ void main()
     // 14 a fallen log by its stump, 15 a snow pole, 16 to 23 a
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
     // bikes, a length of stone wall), 24 to 29 Flanders (a length of hedge, a chip
-    // stand, a beer table, a heap of beet, a post box, another beer table), 30 to 32 shoppers,
+    // stand, a beer table, 27 free, a post box, another beer table), 30 to 32 shoppers,
     // 33 to 40 the Riviera (scooters, a potted lemon tree, an ice cream cart, an
     // agave, bougainvillea, a glasshouse, oleanders (two)), 41 to 46 the
-    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 62 a park (benches (two),
+    // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 62 a park (who sits on a bench (two),
     // picnics (two), a dock of bikes, drummers, a food truck, a squirrel, a hot dog cart, a crêpe
-    // stand, a saxophone player, chess, a dog walker, a painter, a Morris column, a fountain),
+    // stand, a saxophone player, chess, a walker with three dogs, a painter, a Morris column, a fountain),
     // 63 to 67 a rowing basin (racked shells, a stand, a coach on land and in a launch, geese,
-    // two more stands). Its fraction, if any, the way it faces.
+    // two more stands), 70 to 74 more of the park (a bench, a reader on it, walkers: two together, with
+    // a dog, with two). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 38.0 ? 1.0 : kind > 62.5 || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
-    if (distance > reach * frame.props.x) {
+    float reach = kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
+    // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
+    bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;
+    if (distance > reach * frame.props.x || (fairWeather && frame.weather.y > 0.1 + 0.4 * hash(prop.xy + 3.0))) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
@@ -52,19 +56,42 @@ void main()
     float widen = kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 1.0 : max(1.0, 1.2 * max(distance, 1.0) * frame.props.y / thinnest);
     // People (GpuShapes' marketGoer): shifting their weight, their hands at work.
     vec3 at = position;
-    if (colour.a < 0.95) {
+    vec2 normal2 = normal.xz;
+    bool walks = kind == 59.0 || (kind > 71.5 && kind < 74.5);
+    const float kWalkM = 8.0;   // either way from where they are set out (raceview_road.cpp's kWalkM)
+    float walked = walks ? fract(frame.wind.x * 1.15 / (4.0 * kWalkM) + hash(prop.xy)) * 4.0 * kWalkM : 0.0;
+    if (colour.a < 0.45) {
+        // A leg: 40 and 60 a person's, 80 and 100 a dog's, swinging from the hip.
+        float leg = colour.a * 255.0;
+        bool dog = leg > 70.0;
+        float side = leg < 50.0 || (dog && leg < 90.0) ? 1.0 : -1.0;
+        if (walks)
+            at.z -= side * sin(walked * (dog ? 11.0 : 4.6)) * max((dog ? 0.36 : 0.75) - position.y, 0.0) * (dog ? 0.5 : 0.42);
+    } else if (colour.a < 0.95) {
         // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
         bool arm = colour.a < 0.7;
         float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
-        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind > 67.5 ? 0.02 : 0.045 * position.y);
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind == 68.0 || kind == 69.0 ? 0.02 : 0.045 * position.y);
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }
+    float slopeAt = position.x;
+    if (walks) {
+        // Out along the road, round, and back.
+        const float kTurnM = 0.7;
+        float about = 3.14159 * (smoothstep(-kTurnM, kTurnM, walked) + smoothstep(2.0 * kWalkM - kTurnM, 2.0 * kWalkM + kTurnM, walked)
+                                 + smoothstep(4.0 * kWalkM - kTurnM, 4.0 * kWalkM + kTurnM, walked) - 1.0);
+        mat2 heading = mat2(cos(about), sin(about), -sin(about), cos(about));
+        at.xz = heading * vec2(-at.z, at.x);
+        normal2 = heading * vec2(-normal.z, normal.x);
+        at.x += walked < 2.0 * kWalkM ? walked - kWalkM : 3.0 * kWalkM - walked;
+        slopeAt = at.x;
+    }
     vec2 across = turn * at.xz * widen;
-    vec2 flatNormal = turn * normal.xz;
+    vec2 flatNormal = turn * normal2;
     float up = (prop.z - frame.params.x) * frame.params.y - dot(fromEye, fromEye) / (2.0 * frame.params.z);
     vec3 foot = vec3(prop.x - frame.originEye.x, up, -(prop.y - frame.originEye.y));
-    vec3 world = foot + vec3(across.x, at.y + position.x * rise * frame.params.y, across.y);
+    vec3 world = foot + vec3(across.x, at.y + slopeAt * rise * frame.params.y, across.y);
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     vSunMap = sunMapPoint(world, 0.3);
     vec3 turned = normalize(vec3(flatNormal.x, normal.y, flatNormal.y));
