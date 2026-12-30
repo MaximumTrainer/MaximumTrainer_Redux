@@ -1047,6 +1047,13 @@ private slots:
     // -----------------------------------------------------------------------
     void testFirstRideDialog_asksOnceAndSaysWhatWasPicked()
     {
+        // Without an organisation QSettings neither reads nor writes on Windows and macOS.
+        const QString organisation = QCoreApplication::organizationName();
+        const auto restore = qScopeGuard([&organisation]() {
+            QSettings().remove(SettingKeys::Account::FirstRideAsked.pathString());
+            QCoreApplication::setOrganizationName(organisation);
+        });
+        QCoreApplication::setOrganizationName(QStringLiteral("MaximumTrainerTests"));
         QSettings().remove(SettingKeys::Account::FirstRideAsked.pathString());
         QVERIFY(FirstRideDialog::wanted(false, false));
         QVERIFY(!FirstRideDialog::wanted(true, false));   // has sensors
