@@ -145,7 +145,40 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
                       climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble()});
     }
     course.findClimbs(names);
+    course.layRoadSections();
     return course;
+}
+
+QVector<qsizetype> RaceCourse::otherPasses(double meetM) const
+{
+    const qsizetype count = m_points.size();
+    const Point &origin = m_points.constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    QVector<QPointF> map(count);
+    for (qsizetype index = 0; index < count; ++index)
+        map[index] = QPointF((m_points.at(index).longitude - origin.longitude) * lonScale,
+                             (m_points.at(index).latitude - origin.latitude) * 110540.0);
+    // Another pass: further along the road than the straight line between
+    // them plus a bend allows.
+    QVector<qsizetype> partner(count, -1);
+    for (qsizetype a = 0; a < count; ++a) {
+        double best = meetM;
+        for (qsizetype b = 0; b < count; ++b) {
+            const QPointF gap = map.at(a) - map.at(b);
+            const double apart = std::hypot(gap.x(), gap.y());
+            if (apart < best && alongBetween(a, b) > 3.0 * apart + 60.0) {
+                best = apart;
+                partner[a] = b;
+            }
+        }
+    }
+    return partner;
+}
+
+double RaceCourse::alongBetween(qsizetype a, qsizetype b) const
+{
+    const double apart = std::abs(m_points.at(a).distanceM - m_points.at(b).distanceM);
+    return m_loop ? std::min(apart, m_lapDistanceM - apart) : apart;
 }
 
 void RaceCourse::levelWhereRouteMeets()
@@ -159,33 +192,7 @@ void RaceCourse::levelWhereRouteMeets()
     const qsizetype count = m_points.size();
     if (count < 3)
         return;
-    const Point &origin = m_points.constFirst();
-    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
-    QVector<QPointF> map(count);
-    for (qsizetype index = 0; index < count; ++index)
-        map[index] = QPointF((m_points.at(index).longitude - origin.longitude) * lonScale,
-                             (m_points.at(index).latitude - origin.latitude) * 110540.0);
-    auto alongM = [&](qsizetype a, qsizetype b) {
-        const double apart = std::abs(m_points.at(a).distanceM - m_points.at(b).distanceM);
-        return m_loop ? std::min(apart, m_lapDistanceM - apart) : apart;
-    };
-    auto apartM = [&](qsizetype a, qsizetype b) {
-        const QPointF gap = map.at(a) - map.at(b);
-        return std::hypot(gap.x(), gap.y());
-    };
-    // Each point's nearest point on another pass: one further along the
-    // road than the straight line between them plus a bend allows.
-    QVector<qsizetype> partner(count, -1);
-    for (qsizetype a = 0; a < count; ++a) {
-        double best = kMeetM;
-        for (qsizetype b = 0; b < count; ++b) {
-            const double apart = apartM(a, b);
-            if (apart < best && alongM(a, b) > 3.0 * apart + 60.0) {
-                best = apart;
-                partner[a] = b;
-            }
-        }
-    }
+    const QVector<qsizetype> partner = otherPasses(kMeetM);
     if (std::all_of(partner.cbegin(), partner.cend(), [](qsizetype b) { return b < 0; }))
         return;
     for (int round = 0; round < kRounds; ++round) {
@@ -196,7 +203,7 @@ void RaceCourse::levelWhereRouteMeets()
                 continue;
             const double halfGap = 0.5 * (m_points.at(partner.at(a)).elevationM - m_points.at(a).elevationM);
             for (qsizetype c = 0; c < count; ++c) {
-                const double along = alongM(a, c);
+                const double along = alongBetween(a, c);
                 if (along >= kEaseM)
                     continue;
                 const double share = 0.5 + 0.5 * std::cos(M_PI * along / kEaseM);
@@ -210,6 +217,107 @@ void RaceCourse::levelWhereRouteMeets()
     }
     if (m_loop)
         m_points.last().elevationM = m_points.constFirst().elevationM;
+}
+
+void RaceCourse::layRoadSections()
+{
+    // The same on every computer: each roll from the course's name and what it is for.
+    auto roll = [this](quint32 index, quint32 salt) {
+        quint32 seed = 2166136261U;
+        for (const QChar letter : m_id)
+            seed = (seed ^ letter.unicode()) * 16777619U;
+        for (const quint32 part : {index, salt}) {
+            seed = (seed ^ part) * 16777619U;
+            seed ^= seed >> 15U;
+            seed *= 2246822519U;
+            seed ^= seed >> 13U;
+        }
+        return static_cast<double>(seed % 10000U) / 10000.0;
+    };
+    constexpr double kShortestM = 150.0;
+    constexpr double kLongestM = 1000.0;
+    constexpr double kLongestOldM = 700.0;
+    // Dealt four at a time in a shuffled order, so a short lap gets its share of each.
+    std::array<Wear, 4> hand{};
+    double from = 0.0;
+    for (quint32 index = 0; from < m_lapDistanceM; ++index) {
+        const quint32 card = index % 4;
+        if (card == 0) {
+            hand = {Wear::New, Wear::Good, Wear::Good, Wear::Old};
+            for (quint32 left = 3; left > 0; --left)
+                std::swap(hand.at(left), hand.at(static_cast<std::size_t>(roll(index + left, 1) * (left + 1))));
+        }
+        const Wear wear = hand.at(card);
+        double to = from + kShortestM + ((wear == Wear::Old ? kLongestOldM : kLongestM) - kShortestM) * std::pow(roll(index, 2), 1.7);
+        if (m_lapDistanceM - to < kShortestM)
+            to = m_lapDistanceM;
+        const double lightest = wear == Wear::New ? 0.72 : wear == Wear::Good ? 0.95 : 1.12;
+        m_roadSections.append({from, to, wear, lightest + 0.1 * roll(index, 3)});
+        from = to;
+    }
+    // Where the route crosses itself or takes a street twice both passes are
+    // drawn over each other: the same plain road there.
+    constexpr double kMeetM = 16.0;
+    const QVector<qsizetype> partner = otherPasses(kMeetM);
+    const RoadSection plain;
+    auto section = m_roadSections.begin();
+    for (qsizetype index = 0; index < m_points.size(); ++index) {
+        while (section + 1 != m_roadSections.end() && m_points.at(index).distanceM >= section->toM)
+            ++section;
+        if (partner.at(index) >= 0) {
+            section->wear = plain.wear;
+            section->shade = plain.shade;
+        }
+    }
+    // No joint at the start line: the lap ends on the section it starts on.
+    if (m_loop) {
+        RoadSection &last = m_roadSections.last();
+        last.wear = m_roadSections.constFirst().wear;
+        last.shade = m_roadSections.constFirst().shade;
+    }
+
+    quint32 repair = 0;
+    for (const RoadSection &laid : std::as_const(m_roadSections)) {
+        if (laid.wear == Wear::New || laid.sameAs(plain))
+            continue;
+        const double everyM = laid.wear == Wear::Old ? 45.0 : 260.0;
+        double at = laid.fromM + everyM * roll(repair, 4);
+        while (at < laid.toM) {
+            ++repair;
+            const double kind = roll(repair, 5);
+            RoadRepair cut;
+            cut.fromM = at;
+            if (kind < 0.2) {   // a trench along the road, for a pipe
+                cut.toM = at + 12.0 + 25.0 * roll(repair, 6);
+                cut.leftM = 0.9 + 1.4 * roll(repair, 7);
+                cut.rightM = cut.leftM + 0.6;
+            } else if (kind < 0.35) {   // one across half of it
+                cut.toM = at + 0.7;
+                cut.leftM = 0.12;
+                cut.rightM = 3.25;
+            } else {
+                cut.toM = at + 1.0 + 2.6 * roll(repair, 6);
+                cut.leftM = 0.2 + 1.8 * roll(repair, 7);
+                cut.rightM = cut.leftM + 0.7 + 0.6 * roll(repair, 8);
+            }
+            if (roll(repair, 9) < 0.5)
+                cut = {cut.fromM, cut.toM, -cut.rightM, -cut.leftM};
+            const bool onCobbles = std::any_of(m_surfaces.cbegin(), m_surfaces.cend(), [&](const SurfaceStretch &stretch) {
+                return cut.fromM < stretch.toM && cut.toM > stretch.fromM;
+            });
+            if (cut.toM < laid.toM && !onCobbles)
+                m_roadRepairs.append(cut);
+            at = cut.toM + everyM * (0.3 + 1.4 * roll(repair, 10));
+        }
+    }
+}
+
+const RaceCourse::RoadSection &RaceCourse::roadSectionAt(double raceDistanceM) const
+{
+    const double position = lapPosition(raceDistanceM);
+    const auto after = std::upper_bound(m_roadSections.cbegin() + 1, m_roadSections.cend(), position,
+                                        [](double atM, const RoadSection &section) { return atM < section.fromM; });
+    return *(after - 1);
 }
 
 std::optional<RaceCourse> RaceCourse::fromFile(const QString &path)
@@ -245,6 +353,10 @@ RaceCourse RaceCourse::endless(double minDistanceM) const
             const SurfaceStretch &stretch = m_surfaces.at(index);
             course.m_surfaces.append({stretch.surface, 2.0 * out - stretch.toM, 2.0 * out - stretch.fromM});
         }
+        for (auto section = m_roadSections.crbegin(); section != m_roadSections.crend(); ++section)
+            course.m_roadSections.append({2.0 * out - section->toM, 2.0 * out - section->fromM, section->wear, section->shade});
+        for (auto repair = m_roadRepairs.crbegin(); repair != m_roadRepairs.crend(); ++repair)
+            course.m_roadRepairs.append({2.0 * out - repair->toM, 2.0 * out - repair->fromM, -repair->rightM, -repair->leftM});
         course.m_loop = true;
         course.m_upAndBack = true;
         course.m_lapDistanceM = course.m_points.constLast().distanceM;

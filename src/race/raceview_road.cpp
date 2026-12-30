@@ -6195,6 +6195,82 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             for (const RaceCourse::SurfaceStretch &stretch : course.surfaces())
                 surfaceChanges << lap * lapM + stretch.fromM << lap * lapM + stretch.toM;
     }
+    // What the asphalt's sections and repairs in view look like (their joints
+    // in surfaceChanges too, so each starts at the same spot every frame).
+    auto sectionColour = [](const RaceCourse::RoadSection &section, double times = 1.0) {
+        const double shade = section.shade * times;
+        // Fresh bitumen is a cooler black; with the years the pale stones show through.
+        const double cool = section.wear == RaceCourse::Wear::New ? 1.04 : section.wear == RaceCourse::Wear::Old ? 0.98 : 1.0;
+        return QColor(std::min(255, qRound(kRoad.red() * shade)), std::min(255, qRound(kRoad.green() * shade)),
+                      std::min(255, qRound(kRoad.blue() * shade * cool)));
+    };
+    // A joint or a repair: a quad laid on the road, faded into it between two
+    // distances, before it gets too small to draw without flickering.
+    struct RoadCut {
+        double fromM, toM, leftM, rightM;
+        QColor road, colour;
+        double fullM, goneM;
+    };
+    constexpr double kCutsFullM = 60.0;
+    constexpr double kCutsGoneM = 140.0;
+    QVector<RoadCut> roadCuts;
+    if (!stations.isEmpty()) {
+        const double lapM = course.lapDistanceM();
+        const double nearestM = stations.constFirst().distance;
+        const double furthestM = stations.constLast().distance;
+        const auto lapAt = [&](double distanceM) { return course.isLoop() ? static_cast<int>(std::floor(distanceM / lapM)) : 0; };
+        const auto inReach = [&](double fromM, double toM) { return toM > nearestM && fromM < yourDistance + kCutsGoneM; };
+        const QVector<RaceCourse::RoadSection> &sections = course.roadSections();
+        for (int lap = lapAt(nearestM); lap <= lapAt(furthestM); ++lap) {
+            for (qsizetype index = 1; index < sections.size(); ++index) {
+                const RaceCourse::RoadSection &before = sections.at(index - 1);
+                const double atM = lap * lapM + sections.at(index).fromM;
+                if (atM < nearestM || atM > furthestM || sections.at(index).sameAs(before))
+                    continue;
+                surfaceChanges << atM;
+                if (!inReach(atM, atM) || course.surfaceAt(atM) == RaceCourse::Surface::Cobbles)
+                    continue;
+                // Sealed with tar: far off, where it is thinner than a pixel,
+                // drawn a pixel long and paler instead.
+                constexpr double kJointM = 0.07;
+                constexpr double kPixelPerM2 = 1.0 / 2600.0;   // a pixel's length up the road grows with the distance squared
+                constexpr double kClearOfDashM = 0.08;
+                const double awayM = std::abs(atM - yourDistance) + kCameraBackM;
+                const double longM = std::max(kJointM, awayM * awayM * kPixelPerM2);
+                const QColor road = sectionColour(before);
+                const QColor tar = fade(road, sectionColour(before, 0.62), kJointM / longM);
+                roadCuts.append({atM - longM, atM, -(kRoadHalfWidthM - kEdgeLineM), -kClearOfDashM, road, tar, kCutsFullM, kCutsGoneM});
+                roadCuts.append({atM - longM, atM, kClearOfDashM, kRoadHalfWidthM - kEdgeLineM, road, tar, kCutsFullM, kCutsGoneM});
+            }
+            for (const RaceCourse::RoadRepair &repair : course.roadRepairs()) {
+                const double fromM = lap * lapM + repair.fromM;
+                const double toM = lap * lapM + repair.toM;
+                if (!inReach(fromM, toM))
+                    continue;
+                const RaceCourse::RoadSection &section = course.roadSectionAt((fromM + toM) / 2.0);
+                const QColor road = sectionColour(section);
+                const QColor filled = sectionColour(section, 0.84);
+                const QColor sealed = sectionColour(section, 0.66);
+                constexpr double kSealM = 0.04;
+                constexpr double kSealFullM = 8.0;
+                constexpr double kSealGoneM = 32.0;
+                const double innerFromM = fromM + kSealM;
+                const double innerToM = toM - kSealM;
+                const double innerLeftM = repair.leftM + kSealM;
+                const double innerRightM = repair.rightM - kSealM;
+                roadCuts.append({innerFromM, innerToM, innerLeftM, innerRightM, road, filled, kCutsFullM, kCutsGoneM});
+                // Its sealed edge fades into the filling, close by already.
+                const auto seal = [&](double sealFromM, double sealToM, double leftM, double rightM) {
+                    roadCuts.append({sealFromM, sealToM, leftM, rightM, filled, sealed, kSealFullM, kSealGoneM});
+                };
+                seal(fromM, innerFromM, repair.leftM, repair.rightM);
+                seal(innerToM, toM, repair.leftM, repair.rightM);
+                seal(innerFromM, innerToM, repair.leftM, innerLeftM);
+                seal(innerFromM, innerToM, innerRightM, repair.rightM);
+            }
+        }
+        std::sort(surfaceChanges.begin(), surfaceChanges.end());
+    }
     for (qsizetype index = 1; index < stations.size(); ++index) {
         const Station &near = stations.at(index - 1);
         const Station &far = stations.at(index);
@@ -6234,8 +6310,11 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             return course.surfaceAt(std::max(0.0, distance)) == RaceCourse::Surface::Cobbles;
         };
         auto roadColour = [&](double distance) {
-            QColor colour = fade(cobbled(distance) ? kCobbles : kRoad, kHaze, haze * 0.6);
-            colour.setAlpha(cobbled(distance) ? 252 : 254);   // stones or grain in the shader
+            const RaceCourse::RoadSection &section = course.roadSectionAt(distance);
+            const bool stones = cobbled(distance);
+            QColor colour = fade(stones ? kCobbles : sectionColour(section), kHaze, haze * 0.6);
+            // Stones, cracks or only grain in the shader.
+            colour.setAlpha(stones ? 252 : section.wear == RaceCourse::Wear::Old ? 251 : 254);
             return colour;
         };
         // In strips: round a bend on a climb a slice twists, and across the
@@ -6345,6 +6424,19 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             if (to > from)
                 quad(between(from), between(to), left, right, 0.07, colour);
         };
+        for (const RoadCut &cut : std::as_const(roadCuts)) {
+            const double from = std::max(near.distance, cut.fromM);
+            const double to = std::min(far.distance, cut.toM);
+            if (to <= from)
+                continue;
+            const double awayM = std::max(std::abs(from - yourDistance), std::abs(to - yourDistance));
+            if (awayM >= cut.goneM)
+                continue;
+            const double shown = std::clamp((cut.goneM - awayM) / (cut.goneM - cut.fullM), 0.0, 1.0);
+            QColor colour = fade(fade(cut.road, cut.colour, shown), kHaze, haze * 0.6);
+            colour.setAlpha(254);
+            quad(between(from), between(to), cut.leftM, cut.rightM, 0.06, colour);
+        }
         // The start: a white line across the road, under the START banner.
         mark(-0.25, 0.25, -kRoadHalfWidthM, kRoadHalfWidthM, QColor(0xf2, 0xf2, 0xf2));
         if (!course.isLoop()) {
