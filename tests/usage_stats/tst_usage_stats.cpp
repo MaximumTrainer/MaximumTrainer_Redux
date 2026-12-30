@@ -117,6 +117,8 @@ private slots:
         AppSettings::write(SettingKeys::Usage::NotedToday, {QStringLiteral("2020-01-01"), QStringLiteral("page_courses")});
         UsageStats::noteDaily(UsageStats::Daily::PageCourses);
         QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).filter(QStringLiteral("page_courses")).size(), 2);
+        // Left open past midnight: a page opened today makes its rider one of today's people.
+        QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).filter(QStringLiteral("app_open")).size(), 2);
     }
 
     void aFailedSendIsKept()
