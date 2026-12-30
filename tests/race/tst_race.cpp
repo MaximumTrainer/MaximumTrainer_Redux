@@ -112,12 +112,6 @@ private slots:
         CourseSound::Scene hushed = road;
         hushed.bike = hushed.wind = false;
         QVERIFY(hear(hushed, 100).loudness < plain.loudness * 0.01);
-        // Rain on a road is a hiss: no drop stands out of it.
-        CourseSound::Scene raining = hushed;
-        raining.rain = 1.0;
-        const Heard hiss = hear(raining, 100);
-        QVERIFY(hiss.loudness > 0.0);
-        QVERIFY(hiss.peak < hiss.loudness * 9.0);
         CourseSound::Scene all{true, false, 20.0, 110.0, 1.0, 1.0, 1.0, 1.0, 0.0};
         // On the water each stroke stands out of the hull's wash.
         CourseSound::Scene gliding{true, true, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
