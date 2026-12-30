@@ -70,6 +70,8 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QFrame>
 #include <QScreen>
@@ -110,6 +112,7 @@
 #include "../../src/app/util.h"
 #include "../../src/model/account.h"
 #include "../../src/model/settings.h"
+#include "../../src/ui/aboutyoupage.h"
 #include "../../src/ui/dialoglogin.h"
 
 // ---------------------------------------------------------------------------
@@ -1065,8 +1068,26 @@ private slots:
         btnOffline->click();
         QCoreApplication::processEvents();
 
+        // The first time, weight and FTP are asked.
+        auto *aboutYou = dialog.findChild<AboutYouPage *>();
+        QVERIFY(aboutYou && aboutYou->isVisible());
+        QCOMPARE(acceptedSpy.count(), 0);
+        dialog.findChild<QComboBox *>(QStringLiteral("aboutYouUnit"))->setCurrentIndex(1);   // lb
+        dialog.findChild<QDoubleSpinBox *>(QStringLiteral("aboutYouWeight"))->setValue(176);
+        dialog.findChild<QComboBox *>(QStringLiteral("aboutYouRiding"))->setCurrentIndex(2);   // every week
+        QCOMPARE(aboutYou->ftpWatts(), AboutYouPage::guessedFtp(AboutYouPage::Riding::EveryWeek, 80.0));
+        dialog.findChild<QPushButton *>(QStringLiteral("aboutYouContinue"))->click();
+        QCOMPARE(m_account->FTP, 210);
+        QVERIFY(std::abs(m_account->weight_kg - 79.8) < 0.1);
+
         QVERIFY2(acceptedSpy.count() == 1,
-                 "DialogLogin must emit accepted() after clicking Continue offline");
+                 "DialogLogin must emit accepted() after the profile");
+
+        // Never again.
+        DialogLogin again(nullptr, /*testMode=*/true);
+        QSignalSpy againSpy(&again, &QDialog::accepted);
+        again.findChild<QPushButton *>("pushButton_startOffline")->click();
+        QCOMPARE(againSpy.count(), 1);
         QVERIFY2(m_account->isOffline,
                  "Account.isOffline must be true after offline login");
         QCOMPARE(m_account->id, 0);

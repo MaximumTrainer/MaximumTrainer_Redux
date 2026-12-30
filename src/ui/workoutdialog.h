@@ -7,6 +7,7 @@
 #include "racebot.h"
 #include "usage_stats.h"
 #include <QElapsedTimer>
+#include <array>
 #include <memory>
 #include <QTime>
 #include <QTimer>
@@ -150,7 +151,8 @@ public:
     static constexpr int kCompactGraphHeight = 50;
     bool m_showMetricStats = true;
     bool m_metricStatsShown = true;
-    void applyStartTrigger(int trigger, double value, double threshold);
+    /// "Pedalling": the first steady pedal strokes start the ride; nothing pauses it.
+    void startWhenPedalling(QElapsedTimer &since, bool pedalling);
 
     ///timers
     void showTimerIntervalRemaining(bool);
@@ -627,6 +629,7 @@ private:
     static constexpr double kRaceSlowPaintMs = 28.0;   // over this, 20 frames a second
     static constexpr double kRaceFastPaintMs = 22.0;   // back to 30 under this
     QElapsedTimer m_raceClock;
+    std::array<QElapsedTimer, 2> m_pedallingSince;   ///< before the start, by cadence and by power: valid while the rider pedals
     CourseSoundPlayer *m_courseSound = nullptr;   // made at the first metre with sounds on
     int m_racePowerW = 0;
     int m_raceCadence = 0;

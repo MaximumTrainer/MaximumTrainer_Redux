@@ -45,7 +45,7 @@ const QVector<Synced> &syncedSettings()
         list(A::NbSecShowInterval, A::NbSecShowIntervalBefore, A::ErgSmoothingDurationS, A::SensorDropoutEnabled, A::IntervalSummaryEnabled,
              A::IntervalsIcuAutoUpload,
              D::ShowHrWidget, D::ShowPowerWidget, D::ShowPowerBalanceWidget, D::ShowCadenceWidget, D::ShowCaloriesWidget, D::ShowOxygenWidget,
-             D::DisplayHr, D::DisplayPower, D::DisplayPowerBalance, D::DisplayCadence, D::StartTrigger, D::ValueCadenceStart, D::ValuePowerStart,
+             D::DisplayHr, D::DisplayPower, D::DisplayPowerBalance, D::DisplayCadence, D::StartTrigger,
              D::DistanceInKm, D::ShowIncludedWorkout, D::ShowIntervalRemaining, D::ShowWorkoutRemaining, D::ShowElapsed, D::ShowCurrentTarget,
              D::ShowSeperatorInterval, D::ShowGrid, D::ShowHrTarget, D::ShowPowerTarget, D::ShowCadenceTarget, D::ShowHrCurve, D::ShowPowerCurve,
              D::ShowCadenceCurve, D::EnableSound, D::SoundInterval, D::SoundPauseResumeWorkout, D::SoundAchievement, D::SoundEndWorkout,

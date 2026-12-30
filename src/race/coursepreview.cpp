@@ -19,7 +19,7 @@ CoursePreview::CoursePreview(QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("coursePreview"));
-    setMinimumHeight(180);
+    setMinimumHeight(130);
 }
 
 void CoursePreview::setCourse(const RaceCourse &course, const QHash<QString, double> &climbBestSec)

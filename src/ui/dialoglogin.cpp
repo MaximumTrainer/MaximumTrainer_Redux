@@ -1,4 +1,7 @@
 #include "dialoglogin.h"
+#include "aboutyoupage.h"
+#include "app_settings.h"
+#include "config_defaults.h"
 #include "account_profiles.h"
 #include "account_scope.h"
 #include "achievementsync.h"
@@ -470,7 +473,26 @@ void DialogLogin::loginOffline()
     XmlUtil::parseLocalSaveFile(account);
 
     LOG_INFO("DialogLogin", QStringLiteral("Offline login accepted – running as LocalUser"));
+    const bool untouched = account->FTP == ConfigDefaults::FTP && qFuzzyCompare(account->weight_kg, ConfigDefaults::WeightKg);
+    if (untouched && !AppSettings::read(QSettings(), SettingKeys::Account::ProfileAsked)) {
+        askAboutYou();
+        return;
+    }
     this->accept();
+}
+
+void DialogLogin::askAboutYou()
+{
+    if (!m_aboutYouPage) {
+        m_aboutYouPage = new AboutYouPage(this);
+        ui->stackedWidget_main->addWidget(m_aboutYouPage);
+        connect(m_aboutYouPage, &AboutYouPage::done, this, [this]() {
+            account->saveProfileFields(m_aboutYouPage->ftpWatts(), account->LTHR, m_aboutYouPage->weightKg());
+            AppSettings::write(SettingKeys::Account::ProfileAsked, true);
+            accept();
+        });
+    }
+    ui->stackedWidget_main->setCurrentWidget(m_aboutYouPage);
 }
 
 

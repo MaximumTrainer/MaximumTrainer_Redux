@@ -179,16 +179,14 @@ void Account::loadDisplayPrefs() {
     namespace Keys = SettingKeys::DisplayPrefs;
     QSettings settings;
 
-    // Riders from before virtual shifting and button start became the defaults
-    // keep the old ones. Written at once, so a new install stays new next launch.
+    // Riders from before virtual shifting became the default
+    // keep it off. Written at once, so a new install stays new next launch.
     // The window's size is the computer's: it says nothing of a rider added to it.
     const bool addedRider = !AccountScope::current().settingsPrefix.isEmpty();
     const bool existingInstall = (!addedRider && AppSettings::contains(settings, SettingKeys::MainWindow::Size))
                               || AppSettings::contains(settings, Keys::ShowHrWidget);
     if (!AppSettings::contains(settings, Keys::VirtualShifting))
         AppSettings::write(settings, Keys::VirtualShifting, existingInstall ? false : Keys::VirtualShifting.defaultValue);
-    if (!AppSettings::contains(settings, Keys::StartTrigger))
-        AppSettings::write(settings, Keys::StartTrigger, existingInstall ? 0 : Keys::StartTrigger.defaultValue);
 
     // Widget visibility
     show_hr_widget            = AppSettings::read(settings, Keys::ShowHrWidget);
@@ -218,12 +216,11 @@ void Account::loadDisplayPrefs() {
     display_video         = AppSettings::read(settings, Keys::DisplayVideo);
     AppSettings::remove(settings, Keys::OffsetPower);  // retired power offset
 
-    // Start-workout trigger and its per-mode threshold values.
-    start_trigger       = AppSettings::read(settings, Keys::StartTrigger);
-    if (start_trigger == 2)   // retired speed trigger: speed is derived from power
-        start_trigger = 1;
-    value_cadence_start = AppSettings::read(settings, Keys::ValueCadenceStart);
-    value_power_start   = AppSettings::read(settings, Keys::ValuePowerStart);
+    start_trigger = AppSettings::read(settings, Keys::StartTrigger);
+    if (start_trigger != StartByButton)   // cadence, power and speed over a value were retired
+        start_trigger = StartByPedalling;
+    AppSettings::remove(settings, Keys::ValueCadenceStart);
+    AppSettings::remove(settings, Keys::ValuePowerStart);
     AppSettings::remove(settings, Keys::ValueSpeedStart);
 
     // The last-selected config page.
@@ -301,8 +298,6 @@ void Account::saveDisplayPrefs() {
     // from the (now-defunct) server account endpoint; persisted locally so the
     // choice survives a restart.
     AppSettings::write(settings, Keys::StartTrigger, start_trigger);
-    AppSettings::write(settings, Keys::ValueCadenceStart, value_cadence_start);
-    AppSettings::write(settings, Keys::ValuePowerStart, value_power_start);
 
     // The last-selected config page.
     AppSettings::write(settings, Keys::LastIndexSelectedConfigWorkout, last_index_selected_config_workout);

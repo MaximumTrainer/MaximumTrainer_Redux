@@ -17,6 +17,8 @@ namespace Ui {
 class DialogLogin;
 }
 
+class AboutYouPage;
+
 class DialogLogin : public QDialog
 {
     Q_OBJECT
@@ -69,6 +71,8 @@ signals:
 
 private:
     void loginOffline();
+    /// First launch without an account: weight and FTP, then on into the app.
+    void askAboutYou();
 
     /// Fetch the athlete profile and training zones from Intervals.icu using
     /// the OAuth2 Bearer token. Switches to the loading page (index 2).
@@ -123,6 +127,7 @@ private:
     int  m_pendingIntervalsIcuReplies;
 
     bool m_loggingInViaIntervalsIcu = false;
+    AboutYouPage *m_aboutYouPage = nullptr;
     QWidget *m_pickerPage = nullptr;
     QWidget *m_pickerRows = nullptr;
     QString m_accountBeforeSignIn;

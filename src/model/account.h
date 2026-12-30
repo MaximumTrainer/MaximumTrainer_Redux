@@ -121,9 +121,9 @@ public:
 
 
 
-    int start_trigger;             ///< 0 cadence, 1 power, 3 button press (new installs)
-    int value_cadence_start;
-    int value_power_start;
+    /// What starts a ride. 0 to 2 were cadence, power and speed, retired.
+    enum StartTrigger { StartByButton = 3, StartByPedalling = 4 };
+    int start_trigger;
 
     bool show_hr_widget;
     bool show_power_widget;

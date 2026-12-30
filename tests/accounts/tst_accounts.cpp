@@ -190,7 +190,7 @@ private slots:
         AccountProfiles::activatePending();
         {
             Account account;
-            QCOMPARE(account.start_trigger, 3);   // a new rider on this computer gets today's defaults
+            QCOMPARE(account.start_trigger, 4);   // a new rider on this computer gets today's defaults
             QCOMPARE(account.virtual_shifting, true);
             account.intervals_icu_access_token = QStringLiteral("token-2002");
             account.intervals_icu_athlete_id = QStringLiteral("i2002");
@@ -250,7 +250,7 @@ private slots:
         AccountProfiles::activatePending();
         {
             Account account;
-            account.start_trigger = 0;
+            account.start_trigger = 4;
             account.saveDisplayPrefs();
             account.intervals_icu_auto_upload = !autoUpload;
             account.intervals_icu_access_token = QStringLiteral("token-new");
