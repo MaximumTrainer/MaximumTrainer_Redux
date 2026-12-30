@@ -2607,7 +2607,7 @@ private:
 };
 
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
-                    double timeSec, FanDetail detail, FanPart part)
+                    double timeSec, FanDetail detail, FanPart part, bool winter)
 {
     static const std::array<QColor, 10> kShirts{QColor(0xd6, 0x3a, 0x2f), QColor(0xf2, 0xc1, 0x2e), QColor(0x4a, 0x86, 0xe0),
                                                 QColor(0xf4, 0xf0, 0xe4), QColor(0x3e, 0x9a, 0x5c), QColor(0xe8, 0x7a, 0x2a),
@@ -2634,7 +2634,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const FanShape shape = fanShape(seed);
     const FanBuild build = shape.build;
     const bool child = build == FanBuild::Child;
-    const bool dress = !child && build != FanBuild::Thin && scatter(seed, 18) < 0.3;
+    const bool dress = !winter && !child && build != FanBuild::Thin && scatter(seed, 18) < 0.3;
     const auto tall = static_cast<float>(shape.tall);
     const QVector3D up(0, 1, 0);
     const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
@@ -2679,7 +2679,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         } else {
             for (const int leg : {-1, 1}) {
                 const double across = leg * shape.hipR * 0.5;
-                const bool shorts = child && scatter(seed, 19) < 0.6;
+                const bool shorts = !winter && child && scatter(seed, 19) < 0.6;
                 if (shorts) {
                     mesh.tube(at(0, across, 0.04), at(0, across, shape.hipUp * 0.55), shape.legR * 0.85, shape.legR * 0.9, skin, sides);
                     mesh.tube(at(0, across, shape.hipUp * 0.5), at(0, across, shape.hipUp + 0.02), shape.legR * 1.25, shape.legR * 1.3, trousers, sides);
@@ -2743,6 +2743,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
                       QColor(0x3a, 0x2a, 0x1e), sides + 2);
+        if (winter && !far)   // a woolly scarf round the neck
+            mesh.tube(at(0, 0, shape.shoulderUp - 0.03), at(0, 0, shape.shoulderUp + 0.06), shape.headR * 0.85, shape.headR * 0.7,
+                      kShirts.at((pick(1, kShirts.size()) + 4) % kShirts.size()), sides + 2);
     }
     if (body) {
         // The head: big, a touch egg-shaped. The hair or hat is a shell of
@@ -2758,8 +2761,8 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         // Hair, cap, beanie or headscarf at every distance, so a head never changes as it comes closer.
         const double hat = scatter(seed, 5);
         const bool scarf = dress && hat < 0.35;
-        const bool cap = !scarf && hat < 0.28;
-        const bool beanie = !scarf && !cap && hat < 0.42;
+        const bool cap = !winter && !scarf && hat < 0.28;
+        const bool beanie = !scarf && !cap && hat < (winter ? 0.8 : 0.42);
         const bool bald = !scarf && !cap && !beanie && !child && scatter(seed, 15) > 0.88;
         const auto headR = static_cast<float>(shape.headR);
         const QColor crown = cap || beanie || scarf ? kShirts.at(pick(6, kShirts.size())) : hair;
@@ -5393,9 +5396,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double distance = (static_cast<double>(slot) + 0.5) * kSlotM;
                 const double yaw = alongRoad(distance) + (side > 0 ? 0.0 : M_PI);
                 double shoreM = 0.0;
-                for (double outM = kRoadHalfWidthM + 6.0; outM < kLookM && shoreM <= 0.0; outM += 4.0)
+                for (int look = 0; look < static_cast<int>(kLookM / 4.0) && shoreM <= 0.0; ++look) {
+                    const double outM = kRoadHalfWidthM + 6.0 + 4.0 * look;
                     if (land->coverAt(mapPoint(distance, side * outM)) == Cover::Water)
                         shoreM = outM;
+                }
                 if (shoreM > 0.0) {
                     // Out on the ice, and back on the shore, where it can be seen from the road.
                     auto firstSpot = [&](std::initializer_list<double> outs, double reachM, bool onIce) {
@@ -7081,6 +7086,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // Each spot along the road always has the same fan (or none).
     {
         auto ramp = [](double value, double from, double to) { return std::clamp((value - from) / (to - from), 0.0, 1.0); };
+        const bool winter = land && land->underSnow();
         constexpr double kFanSpacingM = 1.1;
         constexpr double kCrowdAheadM = 220.0;   // far enough that the haze, not the eye, sees them arrive
         constexpr double kCheerRangeM = 30.0;
@@ -7112,7 +7118,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (m_fanSpots.size() > 20000)
                             m_fanSpots.clear();
                         FanSpot spot;
-                        const double outM = kRoadHalfWidthM + 0.7 + row * 0.9 + 0.3 * scatter(seed, 21);
+                        // Behind the ploughed bank where there is one.
+                        const double outM = kRoadHalfWidthM + (winter ? 2.4 : 0.7) + row * 0.9 + 0.3 * scatter(seed, 21);
                         spot.along = distance + (scatter(seed, 22) - 0.5) * 0.6;
                         const QPointF onMap = mapPoint(spot.along, side * outM);
                         // Not inside a guard rail or wall, nor on the drop behind it.
@@ -7237,7 +7244,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             bodyMesh.keepInkFaces(&built.ink);
                             // The smile is all of the body that cheering changes.
                             buildSpectator(bodyMesh, feet, facing, seed, cheer > 0.0 ? 1.0 : 0.0, 0.0, detail,
-                                           still ? FanPart::All : FanPart::Body);
+                                           still ? FanPart::All : FanPart::Body, winter);
                             movedToFixedSpot(built.vertices);
                             for (FanInkFace &face : built.ink) {
                                 for (QVector3D *corner : {&face.a, &face.b, &face.c, &face.inside})
@@ -7255,7 +7262,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         }
                         fans.inkFaces(inked);
                         if (!still)
-                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms);
+                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms, winter);
                     } else {
                         fans.ink(eye, 0.0f);
                         const qint64 key = seed * 4 + (detail == FanDetail::Far ? 1 : 0) + (still ? 2 : 0);
@@ -7265,13 +7272,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                 m_fanBodies.clear();
                             QVector<GpuVertex> built;
                             RiderMesh bodyMesh(built, 1.0);
-                            buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body);
+                            buildSpectator(bodyMesh, feet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body, winter);
                             movedToFixedSpot(built);
                             cached = m_fanBodies.insert(key, built);
                         }
                         copyMoved(*cached);
                         if (!still)
-                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms);
+                            buildSpectator(fans, feet, armsFacing, seed, cheer, fanSec, detail, FanPart::Arms, winter);
                     }
                 }
             }

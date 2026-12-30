@@ -72,6 +72,23 @@ void main()
     vec3 strokeColour = mix(frame.cloudTop.rgb, frame.sunColour.rgb, 0.3 + 0.4 * golden);
     colour = mix(colour, strokeColour, stroke * 0.22 * (0.6 + 0.4 * sunward));
 
+    // Northern lights over the snow on a clear night: slow green curtains, violet at their tops.
+    float aurora = frame.birds.w * (1.0 - sunUp) * frame.grade.y * (1.0 - frame.weather.w);
+    if (aurora > 0.01 && elevation > 0.0) {
+        float drift = frame.wind.x * 0.06;
+        for (int curtain = 0; curtain < 2; ++curtain) {
+            float side = float(curtain);
+            float sway = 3.5 * sin(radians(azimuth * 3.0) + drift + side * 2.1) + 2.5 * sin(radians(azimuth * 8.0) - drift * 1.7 + side);
+            float above = elevation - (9.0 + 7.0 * side + sway);
+            float tall = 13.0 + 5.0 * horizonNoise(azimuth, drift + side * 5.0, 24.0);
+            float body = smoothstep(-1.2, 0.6, above) * exp(-max(above, 0.0) / tall * 2.2);
+            float rays = 0.45 + 0.55 * horizonNoise(azimuth, drift * 2.0 + side * 9.0, 150.0);
+            float reach = smoothstep(0.3, 0.7, horizonNoise(azimuth, drift * 0.5 + side * 3.0, 9.0));
+            vec3 light = mix(vec3(0.16, 0.95, 0.55), vec3(0.55, 0.3, 0.9), smoothstep(0.25, 1.1, above / tall));
+            colour += light * body * rays * reach * (0.8 - 0.3 * side) * aurora;
+        }
+    }
+
     float apart = degrees(acos(clamp(dot(look, frame.sun.xyz), -1.0, 1.0)));
     if (sunUp > 0.5) {
         // A wide soft glow round the sun, a faint painted halo, the bright disc.
