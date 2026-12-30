@@ -138,7 +138,24 @@ private:
     quint32 m_gullVertexCount = 0;
     std::unique_ptr<QRhiGraphicsPipeline> m_treeOutlinePipeline;
     std::unique_ptr<QRhiBuffer> m_grassShape;
+    /// A patch of the map and what stands on it: the ground's lowest and
+    /// highest, how far its things reach sideways and up.
+    struct Patch {
+        float minEastM = 1e9f, maxEastM = -1e9f, minNorthM = 1e9f, maxNorthM = -1e9f;
+        float lowM = 1e9f, highM = -1e9f, sidewaysM = 0.0f, tallM = 0.0f;
+        void add(float eastM, float northM, float elevationM);
+    };
+    /// What a pass looks through: the view, or a square of the shadow atlas (cascade; the sun's height, 0 under a lamp).
+    struct Pass {
+        QMatrix4x4 viewProjection;
+        int cascade = 0;
+        float sunHeight = 0.0f;
+    };
     std::unique_ptr<QRhiBuffer> m_grassInstances;   // in order along the road
+    QVector<Patch> m_grassPatches;   // of each kGrassPatch tufts in the buffer, which run along the road
+    /// The parts of \a runs (tufts of the buffer) that \a pass sees.
+    QVector<QPair<quint32, quint32>> grassInSight(const RaceView::GpuFrame &frame, const Pass &pass,
+                                                  const QVector<QPair<quint32, quint32>> &runs) const;
     std::unique_ptr<QRhiBuffer> m_butterflyShape;
     std::unique_ptr<QRhiBuffer> m_butterflyInstances;
     quint32 m_butterflyVertexCount = 0;
@@ -241,12 +258,12 @@ private:
     struct PropCell {
         int kind = 0;
         std::pair<int, int> cell;
-        QPointF middle;   // map metres
+        Patch patch;
         quint32 first = 0, count = 0;
     };
     QVector<PropCell> m_propCells;   // by kind, then by square of the map: runs of the prop buffer
-    /// Draws the props near enough to \a eyeMap to show within \a rangeM (each kind its share of it).
-    void drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap, float rangeM) const;
+    /// Draws the props that \a pass sees within \a rangeM of the eye (each kind its share of it).
+    void drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const;
     std::array<TreeKindDraw, 75> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven (GpuShapes::prop)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
