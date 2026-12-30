@@ -2828,6 +2828,10 @@ void TstRace::riderShape_followsHeightAndWeight()
         const RiderShape seen = RiderShape::fromWire(QLatin1String(wire));
         QVERIFY(seen.size <= RiderShape::kMaxSize && seen.girth <= RiderShape::kMaxGirth);
     }
+    RiderShape bareheaded;
+    bareheaded.helmet = false;
+    QVERIFY(!RiderShape::fromWire(bareheaded.toWire()).helmet);
+    QVERIFY(RiderShape::fromWire(QStringLiteral("m32")).helmet);   // an app from before the pick
     // Bots come in all sizes, each the same every time.
     QSet<QString> shapes;
     const QVector<RaceBot> field = RaceBot::field({RaceBot::kMaxBots, 1.0, 3.0}, 4);

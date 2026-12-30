@@ -901,7 +901,11 @@ private slots:
             const QImage before = man->icon().pixmap(88, 88).toImage();
             box.findChild<QToolButton *>(QStringLiteral("skin_5"))->click();
             box.findChild<QToolButton *>(QStringLiteral("glasses_1"))->click();
-            QVERIFY(man->icon().pixmap(88, 88).toImage() != before);   // the pictures follow the picks
+            const QImage bareheaded = man->icon().pixmap(88, 88).toImage();
+            QVERIFY(bareheaded != before);   // the pictures follow the picks
+            QVERIFY(!RiderSettings::yourShape().helmet);
+            box.findChild<QToolButton *>(QStringLiteral("helmet_1"))->click();
+            QVERIFY(man->icon().pixmap(88, 88).toImage() != bareheaded);
             woman->click();
             QVERIFY(!man->isChecked());
             QCOMPARE(QSettings().value(QStringLiteral("courses/avatar")).toString(), QStringLiteral("woman"));
@@ -916,6 +920,7 @@ private slots:
             QCOMPARE(seen.skin, 5);
             QCOMPARE(seen.hairColour, RaceColours::kYourHair);
             QVERIFY(seen.glasses == RiderShape::Glasses::Dark);
+            QVERIFY(seen.helmet);
         }
         {
             // What Intervals.icu says goes first, and is changed there.
@@ -927,7 +932,7 @@ private slots:
             QVERIFY(!RiderSettings::yourShape().woman);
             AppSettings::remove(SettingKeys::Account::Sex);
         }
-        for (const char *key : {"courses/avatar", "courses/skin", "courses/glasses"})
+        for (const char *key : {"courses/avatar", "courses/skin", "courses/glasses", "courses/helmet"})
             QSettings().remove(QLatin1String(key));
     }
 
