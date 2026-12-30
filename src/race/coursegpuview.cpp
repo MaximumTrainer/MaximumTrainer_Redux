@@ -2254,8 +2254,13 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
     const ViewSides sides(viewProjection);
     const QPointF origin = frame.originMap;
     const QPointF eye = frame.eyeMap;
-    QVector<QPair<quint32, quint32>> ranges;
-    ranges.reserve(m_terrainTiles.size());
+    struct Seen {
+        double nearM;
+        quint32 first;
+        quint32 count;
+    };
+    QVector<Seen> seen;
+    seen.reserve(m_terrainTiles.size());
     for (const CourseTerrainMesh::Tile &tile : m_terrainTiles) {
         const double nearEast = std::clamp(eye.x(), static_cast<double>(tile.minEastM), static_cast<double>(tile.maxEastM));
         const double nearNorth = std::clamp(eye.y(), static_cast<double>(tile.minNorthM), static_cast<double>(tile.maxNorthM));
@@ -2276,16 +2281,18 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
         const int level = nearM < kHalfDetailM ? 0 : nearM < kQuarterDetailM ? 1 : 2;
         const auto at = static_cast<std::size_t>(level);
         if (tile.indexCount.at(at) > 0)
-            ranges.append({tile.firstIndex.at(at), tile.indexCount.at(at)});
+            seen.append({nearM, tile.firstIndex.at(at), tile.indexCount.at(at)});
     }
-    // Tiles next to each other in the index list go in one draw.
-    std::sort(ranges.begin(), ranges.end());
+    // Nearest first: what a hill hides is then never painted. Tiles next to
+    // each other in the index list go in one draw.
+    std::sort(seen.begin(), seen.end(),
+              [](const Seen &a, const Seen &b) { return a.nearM < b.nearM || (a.nearM == b.nearM && a.first < b.first); });
     QVector<QPair<quint32, quint32>> merged;
-    for (const auto &range : std::as_const(ranges)) {
-        if (!merged.isEmpty() && merged.last().first + merged.last().second == range.first)
-            merged.last().second += range.second;
+    for (const Seen &tile : std::as_const(seen)) {
+        if (!merged.isEmpty() && merged.last().first + merged.last().second == tile.first)
+            merged.last().second += tile.count;
         else
-            merged.append(range);
+            merged.append({tile.first, tile.count});
     }
     return merged;
 }
