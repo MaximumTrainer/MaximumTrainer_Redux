@@ -188,6 +188,29 @@ COURSES = {
         "router": "car",
         "waypoints": [(44.12380, 5.17970), (44.17410, 5.27880)],
     },
+    "lake-minnewanka": {
+        "name": "Lake Minnewanka loop",
+        "place": "Banff National Park, Canada",
+        "laps": 2,
+        "loop": True,
+        "router": "osm",
+        "regions": ["north-america/canada/alberta"],
+        "dem": "srtm30m",
+        # From the lake down the Minnewanka Loop Road past Bankhead, then back up
+        # past Johnson and Two Jack lakes. Waypoints are (street, lat, lon).
+        "waypoints": [
+            ("Minnewanka Loop Road", 51.24737, -115.50039),
+            ("Minnewanka Loop Road", 51.23957, -115.51417),
+            ("Minnewanka Loop Road", 51.22461, -115.53177),
+            ("Lake Minnewanka Road", 51.21581, -115.52619),
+            ("Lake Minnewanka Road", 51.20994, -115.51844),
+            ("Lake Minnewanka Road", 51.21094, -115.50498),
+            ("Lake Minnewanka Road", 51.22792, -115.50295),
+            ("Lake Minnewanka Road", 51.23380, -115.49049),
+            ("Lake Minnewanka Road", 51.24214, -115.49447),
+            ("Minnewanka Loop Road", 51.24737, -115.50039),
+        ],
+    },
     # A rowing course: the lane down the middle of the water, level.
     "montreal-olympic-basin": {
         "name": "Olympic Basin",

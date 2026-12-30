@@ -1678,6 +1678,81 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
     return shapes.vertices;
 }
 
+namespace {
+// A lodgepole pine: a tall bare reddish trunk, a few dead twigs, a small ragged crown at the top.
+void lodgepole(Builder &shapes)
+{
+    Dice dice(83);
+    const QColor bark(0x8a, 0x5c, 0x40);
+    const QColor needles(0x3f, 0x6a, 0x36);
+    shapes.tube({0, 0, 0}, {0.01f, 0.94f, 0}, 0.019f, 0.007f, bark, 5);
+    for (int twig = 0; twig < 3; ++twig) {
+        const float around = 2.4f * static_cast<float>(twig);
+        const float up = 0.28f + 0.09f * static_cast<float>(twig);
+        shapes.tube({0, up, 0}, {0.06f * std::cos(around), up - 0.01f, 0.06f * std::sin(around)}, 0.005f, 0.002f, bark.darker(125), 3);
+    }
+    constexpr int kClumps = 7;
+    for (int clump = 0; clump < kClumps; ++clump) {
+        const float share = static_cast<float>(clump) / static_cast<float>(kClumps - 1);
+        const float around = 2.4f * static_cast<float>(clump);
+        const float out = 0.075f * (1.0f - 0.85f * share);
+        const float wide = (0.095f - 0.05f * share) * dice.between(0.9f, 1.15f);
+        shapes.ball({std::cos(around) * out, 0.56f + 0.38f * share, std::sin(around) * out}, {wide, 0.062f, wide}, shade(needles, dice, 12), 3, 6);
+    }
+}
+
+// A trembling aspen in winter: a pale trunk scarred with dark marks, bare boughs reaching up.
+void bareAspen(Builder &shapes, bool near)
+{
+    Dice dice(97);
+    const QColor bark(0xd8, 0xd4, 0xc0);
+    const QColor mark(0x4a, 0x44, 0x3c);
+    const QColor bough(0xa8, 0x9c, 0x88);
+    auto trunkAt = [](float up) { return QVector3D(0.03f * up * up, up, 0.015f * std::sin(5.0f * up)); };
+    constexpr int kPieces = 6;
+    for (int piece = 0; piece < kPieces; ++piece) {
+        const float from = 0.15f * static_cast<float>(piece);
+        const float to = from + 0.15f;
+        const float band = to - dice.between(0.012f, 0.022f);
+        if (!near) {
+            shapes.tube(trunkAt(from), trunkAt(to), 0.021f - 0.018f * from, 0.021f - 0.018f * to, bark, 5);
+            continue;
+        }
+        shapes.tube(trunkAt(from), trunkAt(band), 0.021f - 0.018f * from, 0.021f - 0.018f * band, bark, 5);
+        shapes.tube(trunkAt(band), trunkAt(to), 0.021f - 0.018f * band, 0.021f - 0.018f * to, mark, 5);
+    }
+    constexpr int kBoughs = 9;
+    for (int each = 0; each < kBoughs; ++each) {
+        const float share = static_cast<float>(each) / static_cast<float>(kBoughs - 1);
+        const float around = 2.4f * static_cast<float>(each) + dice.between(-0.3f, 0.3f);
+        const float up = 0.36f + 0.46f * share;
+        const float reach = (0.19f - 0.11f * share) * dice.between(0.85f, 1.15f);
+        const QVector3D way(std::cos(around), 0, std::sin(around));
+        const QVector3D foot = trunkAt(up);
+        const QVector3D elbow = foot + way * (0.6f * reach) + QVector3D(0, 0.6f * reach, 0);
+        const QVector3D tip = foot + way * reach + QVector3D(0, 1.35f * reach, 0);
+        shapes.tube(foot, elbow, 0.0085f, 0.0055f, bark.darker(108), 3);
+        shapes.tube(elbow, tip, 0.0055f, 0.0025f, bough, 3);
+        const QVector3D aside(-way.z(), 0, way.x());
+        for (const float turn : {-1.0f, 1.0f})
+            shapes.tube(elbow, elbow + (way * 0.25f + aside * (0.4f * turn) + QVector3D(0, 0.55f, 0)) * reach, 0.0045f, 0.002f, bough, 3);
+    }
+}
+
+// A dead trunk left by an old fire: grey, its top broken off, a few stubs.
+void deadTrunk(Builder &shapes)
+{
+    const QColor wood(0x8c, 0x84, 0x7a);
+    shapes.tube({0, 0, 0}, {0.02f, 0.62f, 0.01f}, 0.03f, 0.017f, wood, 6);
+    shapes.tube({0.02f, 0.62f, 0.01f}, {0.045f, 0.72f, 0.01f}, 0.017f, 0.003f, wood.darker(115), 5);
+    for (int stub = 0; stub < 6; ++stub) {
+        const float around = 2.4f * static_cast<float>(stub);
+        const float up = 0.24f + 0.065f * static_cast<float>(stub);
+        shapes.tube({0.01f, up, 0}, {0.01f + 0.09f * std::cos(around), up + 0.03f, 0.09f * std::sin(around)}, 0.008f, 0.003f, wood.darker(108), 3);
+    }
+}
+} // namespace
+
 QVector<Vertex> tree(int kind, bool near)
 {
     Builder shapes;
@@ -1724,6 +1799,18 @@ QVector<Vertex> tree(int kind, bool near)
     case 13:
         poplar(shapes, near);
         break;
+    case 14:
+        lodgepole(shapes);
+        break;
+    case 15:
+        bareAspen(shapes, near);
+        break;
+    case 16:   // a mountain spruce: a dark narrow spire
+        conifer(shapes, QColor(0x24, 0x54, 0x4a), 0.5f, 31);
+        break;
+    case 17:
+        deadTrunk(shapes);
+        break;
     default:   // a lime: a dark trunk, a tall dense rounded crown
         broadleaf(shapes, near, QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0},
                   QVector3D(0.3f, 0.36f, 0.3f), 61);
@@ -1765,6 +1852,21 @@ QVector<Vertex> distantTree(int kind)
     case 10: cone(QColor(0x7d, 0x9c, 0x3e), 0.72f); break;
     case 12: roundCrown(QColor(0x6a, 0x5e, 0x4c), QColor(0x8f, 0xa8, 0x5c), 0.44f, {0, 0.71f, 0}, {0.34f, 0.31f, 0.34f}); break;
     case 13: roundCrown(QColor(0x8c, 0x86, 0x76), QColor(0x6c, 0x92, 0x42), 0.45f, {0, 0.66f, 0}, {0.128f, 0.36f, 0.128f}); break;
+    case 14:
+        trunk(0.62f, QColor(0x8a, 0x5c, 0x40));
+        shapes.ball({0, 0.75f, 0}, {0.115f, 0.225f, 0.115f}, QColor(0x3f, 0x6a, 0x36), 3, 4);
+        break;
+    case 15:
+        shapes.tube({0, 0, 0}, {0.02f, 0.92f, 0}, 0.021f, 0.004f, QColor(0xd8, 0xd4, 0xc0), 3);
+        for (int each = 0; each < 4; ++each) {
+            const float around = 2.4f * static_cast<float>(each);
+            const float up = 0.38f + 0.12f * static_cast<float>(each);
+            const float reach = 0.2f - 0.03f * static_cast<float>(each);
+            shapes.tube({0, up, 0}, {reach * std::cos(around), up + 1.35f * reach, reach * std::sin(around)}, 0.018f, 0.0095f, QColor(0xb4, 0xa9, 0x96), 3);
+        }
+        break;
+    case 16: cone(QColor(0x24, 0x54, 0x4a), 0.5f); break;
+    case 17: shapes.tube({0, 0, 0}, {0.04f, 0.72f, 0.01f}, 0.036f, 0.016f, QColor(0x8c, 0x84, 0x7a), 3); break;
     default: roundCrown(QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0}, {0.28f, 0.35f, 0.28f}); break;
     }
     for (Vertex &vertex : shapes.vertices)
@@ -2958,10 +3060,111 @@ void villageProp(Builder &shapes, int kind)
 
 } // namespace
 
+namespace {
+
+// Round a frozen lake: 78 three warming up at a fire, 79 skaters going round
+// (prop.vert turns them about the middle), 80 a log cabin, 81 someone fishing
+// through the ice by their hut. Hats and scarves on everyone.
+void frozenLake(Builder &shapes, int kind)
+{
+    const QColor bark(0x6e, 0x4c, 0x32);
+    const QColor log(0x9a, 0x6c, 0x44);
+    const QColor snow(0xf2, 0xf5, 0xfc);
+    const QColor trousers(0x34, 0x3c, 0x52);
+    const std::array<QColor, 4> skins{QColor(0xec, 0xc0, 0x9c), QColor(0x9a, 0x68, 0x48), QColor(0xe2, 0xb0, 0x8c), QColor(0x6a, 0x46, 0x30)};
+    auto dressedWarm = [&](const QVector3D &feet, float yaw, const QColor &coat, const QColor &hat, const QColor &skin, Doing doing) {
+        marketGoer(shapes, feet, yaw, coat, trousers, hat, skin, doing);
+        shapes.ball(feet + QVector3D(0, 1.76f, 0), {0.07f, 0.07f, 0.07f}, movingWith(coat, hat.lighter(135)), 3, 6);   // the hat's bobble
+        shapes.tube(feet + QVector3D(0, 1.27f, 0), feet + QVector3D(0, 1.36f, 0), 0.17f, 0.15f, movingWith(coat, hat), 8);   // a scarf
+    };
+    if (kind == 78) {
+        for (int piece = 0; piece < 7; ++piece) {
+            const float around = 0.9f * static_cast<float>(piece);
+            shapes.tube({0.6f * std::cos(around), 0.06f, 0.6f * std::sin(around)}, {0.06f * std::cos(around), 0.66f, 0.06f * std::sin(around)}, 0.085f, 0.06f, bark, 6);
+        }
+        // Its smoke, drawn up here and carried down over the fire, one puff after another (prop.vert).
+        for (int puff = 0; puff < 9; ++puff)
+            shapes.ball({0, 10.0f + static_cast<float>(puff), 0}, {0.3f, 0.3f, 0.3f}, QColor(0xc4, 0xc8, 0xd0), 4, 7);
+        for (int flame = 0; flame < 5; ++flame) {
+            const float around = 1.257f * static_cast<float>(flame);
+            const float out = flame == 0 ? 0.0f : 0.22f;
+            shapes.tube({out * std::cos(around), 0.12f, out * std::sin(around)}, {0.5f * out * std::cos(around), flame == 0 ? 1.75f : 1.0f + 0.1f * static_cast<float>(flame), 0.5f * out * std::sin(around)},
+                        flame == 0 ? 0.28f : 0.21f, 0.01f, flame % 2 == 0 ? QColor(0xff, 0xb0, 0x28) : QColor(0xff, 0x6a, 0x1c), 6);
+        }
+        shapes.tube({-1.9f, 0.2f, 0.5f}, {-1.3f, 0.2f, 1.6f}, 0.2f, 0.18f, log, 8);
+        dressedWarm({1.5f, 0, 0.35f}, 1.3f, QColor(0xc8, 0x3c, 0x34), QColor(0xf0, 0xe8, 0xd8), skins.at(0), Doing::Busy);
+        dressedWarm({0.35f, 0, 1.55f}, 0.1f, QColor(0x2f, 0x74, 0x9c), QColor(0xe0, 0x9a, 0x2c), skins.at(1), Doing::Busy);
+        dressedWarm({-1.1f, 0, 0.95f}, -0.9f, QColor(0x5c, 0x8a, 0x44), QColor(0xb8, 0x38, 0x4c), skins.at(2), Doing::Still);
+    } else if (kind == 79) {
+        struct Skater { float reach, around; QColor coat, hat; int skin; };
+        const std::array<Skater, 4> skaters{{{7.0f, 0.0f, QColor(0xd0, 0x40, 0x38), QColor(0xf2, 0xec, 0xe0), 0}, {6.1f, 0.35f, QColor(0x3a, 0x7c, 0xb8), QColor(0xd8, 0x48, 0x60), 1},
+                                             {5.2f, 2.6f, QColor(0xe2, 0xa8, 0x30), QColor(0x3c, 0x5c, 0x8c), 2}, {7.3f, 4.2f, QColor(0x7a, 0x4c, 0x90), QColor(0xec, 0xc0, 0x48), 3}}};
+        for (const Skater &skater : skaters) {
+            // Facing the way prop.vert turns them.
+            const QVector3D feet(skater.reach * std::cos(skater.around), 0.06f, skater.reach * std::sin(skater.around));
+            const float yaw = static_cast<float>(M_PI) - skater.around;
+            dressedWarm(feet, yaw, skater.coat, skater.hat, skins.at(static_cast<std::size_t>(skater.skin)), Doing::Still);
+        }
+    } else if (kind == 80) {
+        constexpr float kLogM = 0.13f;
+        for (int course = 0; course < 10; ++course) {
+            const float up = kLogM + 0.24f * static_cast<float>(course);
+            const QColor shade = course % 2 == 0 ? log : log.darker(110);
+            for (const float z : {-1.9f, 1.9f})
+                shapes.tube({-2.9f, up, z}, {2.9f, up, z}, kLogM, kLogM, shade, 8);
+            for (const float x : {-2.6f, 2.6f})
+                shapes.tube({x, up, -2.2f}, {x, up, 2.2f}, kLogM, kLogM, shade, 8);
+        }
+        shapes.box({0, 0, 0}, {5.1f, 2.4f, 3.7f}, log.darker(125));
+        for (const float x : {-2.6f, 2.6f})   // the gables
+            for (int step = 0; step < 6; ++step)
+                shapes.box({x, 2.4f + 0.25f * static_cast<float>(step), 0}, {0.2f, 0.25f, 3.9f - 0.62f * static_cast<float>(step)}, log.darker(104));
+        // The roof, deep in snow.
+        for (const float side : {-1.0f, 1.0f}) {
+            shapes.quad({-3.2f, 2.3f, side * 2.6f}, {3.2f, 2.3f, side * 2.6f}, {3.2f, 4.05f, 0}, {-3.2f, 4.05f, 0}, bark);
+            shapes.quad({-3.3f, 2.62f, side * 2.7f}, {3.3f, 2.62f, side * 2.7f}, {3.3f, 4.4f, 0}, {-3.3f, 4.4f, 0}, snow);
+            shapes.quad({-3.3f, 2.3f, side * 2.7f}, {3.3f, 2.3f, side * 2.7f}, {3.3f, 2.62f, side * 2.7f}, {-3.3f, 2.62f, side * 2.7f}, snow);
+            for (const float x : {-3.3f, 3.3f})
+                shapes.quad({x, 2.3f, side * 2.7f}, {x, 2.62f, side * 2.7f}, {x, 4.4f, 0}, {x, 4.05f, 0}, snow);
+        }
+        shapes.box({1.7f, 3.0f, 0.7f}, {0.6f, 1.9f, 0.6f}, QColor(0x84, 0x80, 0x7a));
+        shapes.box({1.7f, 4.9f, 0.7f}, {0.72f, 0.14f, 0.72f}, snow);
+        shapes.box({-0.9f, 0, -2.02f}, {0.95f, 1.95f, 0.16f}, QColor(0x8c, 0x34, 0x2c));
+        for (const float x : {0.8f, 2.0f}) {
+            shapes.box({x, 0.95f, -2.02f}, {0.86f, 0.86f, 0.12f}, QColor(0xf0, 0xea, 0xdc));
+            shapes.box({x, 1.02f, -2.06f}, {0.7f, 0.72f, 0.12f}, QColor(0xff, 0xc8, 0x5c));
+            shapes.box({x, 1.02f, -2.1f}, {0.06f, 0.72f, 0.1f}, QColor(0xf0, 0xea, 0xdc));
+        }
+        for (int row = 0; row < 3; ++row)   // firewood
+            for (int piece = 0; piece < 5 - row; ++piece)
+                shapes.tube({-2.5f + 0.13f * static_cast<float>(row) + 0.26f * static_cast<float>(piece), 0.13f + 0.23f * static_cast<float>(row), -2.75f},
+                            {-2.5f + 0.13f * static_cast<float>(row) + 0.26f * static_cast<float>(piece), 0.13f + 0.23f * static_cast<float>(row), -2.2f}, 0.125f, 0.125f, bark.lighter(118), 7);
+    } else {
+        const QColor paint(0xb8, 0x3a, 0x30);
+        shapes.box({0.9f, 0.12f, 0.9f}, {1.7f, 1.85f, 1.7f}, paint);
+        shapes.box({0.9f, 0, 0.9f}, {1.9f, 0.12f, 2.1f}, bark);
+        shapes.box({0.9f, 1.97f, 0.9f}, {2.0f, 0.2f, 2.0f}, snow);
+        shapes.box({0.9f, 0.14f, 0.03f}, {0.75f, 1.6f, 0.06f}, QColor(0xf0, 0xea, 0xdc));
+        shapes.box({0.9f, 0.2f, 0.0f}, {0.62f, 1.48f, 0.06f}, paint.darker(118));
+        shapes.tube({1.4f, 2.1f, 1.4f}, {1.4f, 2.75f, 1.4f}, 0.07f, 0.07f, QColor(0x44, 0x46, 0x4a), 7);
+        // The hole, a bucket, and who waits by it on a box, a line in the water.
+        shapes.tube({-1.5f, 0.005f, -0.9f}, {-1.5f, 0.02f, -0.9f}, 0.3f, 0.3f, QColor(0x1e, 0x4a, 0x66), 12);
+        shapes.box({-1.5f, 0, 0.2f}, {0.5f, 0.4f, 0.4f}, log);
+        sitter(shapes, {-1.5f, 0, 0.2f}, 0.4f, 0.0f, QColor(0xe0, 0x8a, 0x2c), trousers, QColor(0x3c, 0x6c, 0x9c), skins.at(0));
+        shapes.tube({-1.35f, 0.62f, -0.15f}, {-1.48f, 0.95f, -0.85f}, 0.014f, 0.008f, bark, 4);
+        shapes.tube({-1.48f, 0.95f, -0.85f}, {-1.5f, 0.02f, -0.9f}, 0.005f, 0.005f, QColor(0xe8, 0xe8, 0xe8), 3);
+        shapes.tube({-2.2f, 0, -0.1f}, {-2.2f, 0.36f, -0.1f}, 0.15f, 0.19f, QColor(0x4c, 0x7c, 0x9c), 9);
+    }
+}
+
+} // namespace
+
 QVector<Vertex> prop(int kind)
 {
     Builder shapes;
-    if (kind == 0) {
+    if (kind >= 78 && kind <= 81) {
+        frozenLake(shapes, kind);
+    } else if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
     } else if (kind == 15) {

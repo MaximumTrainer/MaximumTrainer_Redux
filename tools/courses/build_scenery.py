@@ -63,6 +63,9 @@ CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 USER_AGENT = "MaximumTrainer-course-builder"
 TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 TERRAIN_ZOOM = 12
+# One degree square of 30 m heights, named by its south-west corner ("N51_00_W116_00").
+COPERNICUS = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{square}_DEM/"
+              "Copernicus_DSM_COG_10_{square}_DEM.tif")
 ROADSIDE_ZOOM = 13   # ~13 m pixels for the fine ground beside the road
 
 M_PER_DEG_LAT = 110540.0
@@ -88,6 +91,15 @@ def alpine_rule(elevation, slope):
     if slope < 0.06 and elevation < 1100:
         return FARMLAND
     return CONIFER if elevation > 1300 else FOREST
+
+
+def rockies_rule(elevation, slope):
+    # The front ranges in winter: spruce and pine up to about 2200 m, snow above, bare rock on the walls.
+    if slope > 1.0:
+        return ROCK
+    if elevation > 2200:
+        return SNOW
+    return CONIFER
 
 
 def ventoux_rule(elevation, slope):
@@ -276,6 +288,15 @@ COURSES = {
             {"kind": "racetent", "atM": 6860, "rightM": -30.0, "height": 8, "replaces": 14},
         ],
     },
+    "lake-minnewanka": {
+        "regions": ["north-america/canada/alberta"],   # Geofabrik extracts
+        "rule": rockies_rule, "winter": True,
+        "copernicus": "N51_00_W116_00",   # the terrain tiles have the lake 48 m too high
+        "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2500,
+        "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "alpine", "place_signs": True, "guard_rails": True,
+        "landmarks": [],
+    },
     "alpe-dhuez": {
         "regions": ["europe/france/rhone-alpes"],   # Geofabrik extracts
         "rule": alpine_rule,
@@ -341,6 +362,7 @@ COURSES = {
 
 TERRAIN_ATTRIBUTION = ("Terrain: AWS Terrain Tiles (SRTM by NASA, EU-DEM by Copernicus, USGS 3DEP, "
                        "and others).")
+COPERNICUS_ATTRIBUTION = " Copernicus DEM © DLR e.V. and Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA."
 
 
 def cached(key, fetch):
@@ -435,6 +457,32 @@ def terrain_heights(proj, x0, y0, step, cols, rows, zoom=TERRAIN_ZOOM):
     return top * (1 - fy) + bottom * fy
 
 
+def copernicus_heights(proj, x0, y0, step, cols, rows, square):
+    """Heights from one Copernicus square, where the terrain tiles are wrong."""
+    image = np.asarray(Image.open(io.BytesIO(http_get(COPERNICUS.format(square=square)))), dtype=np.float64)
+    south = float(square[1:3]) * (1 if square[0] == "N" else -1)
+    west = float(square[8:11]) * (1 if square[7] == "E" else -1)
+    gx, gy = np.meshgrid(x0 + step * (np.arange(cols) + 0.5), y0 + step * (np.arange(rows) + 0.5))
+    px = (proj.lon0 + gx / proj.lon_scale - west) * image.shape[1] - 0.5
+    py = (south + 1.0 - proj.lat0 - gy / M_PER_DEG_LAT) * image.shape[0] - 0.5
+    if px.min() < -1 or py.min() < -1 or px.max() > image.shape[1] or py.max() > image.shape[0]:
+        raise SystemExit(f"the course's surroundings reach out of {square}")
+    # It has the treetops in it: a narrow stand beside a clearing reads as a
+    # spike. The lowest of each cell's neighbours, then the highest of those,
+    # takes off what is narrower than three cells and leaves the hills.
+    def nearby(grid, pick):
+        padded = np.pad(grid, 1, mode="edge")
+        rows_in, cols_in = grid.shape
+        return pick([padded[1 + dy:1 + dy + rows_in, 1 + dx:1 + dx + cols_in] for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
+    image = nearby(nearby(image, np.min), np.max)
+    ix = np.clip(np.floor(px).astype(int), 0, image.shape[1] - 2)
+    iy = np.clip(np.floor(py).astype(int), 0, image.shape[0] - 2)
+    fx, fy = np.clip(px - ix, 0, 1), np.clip(py - iy, 0, 1)
+    top = image[iy, ix] * (1 - fx) + image[iy, ix + 1] * fx
+    bottom = image[iy + 1, ix] * (1 - fx) + image[iy + 1, ix + 1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
 def distance_to_route(gx, gy, route_xy):
     """Distance from each grid point to the road, and the road index nearest."""
     best = np.full(gx.shape, np.inf)
@@ -475,6 +523,12 @@ def lowest_road_within(gx, gy, route_xy, elevations, alongs, nearest_along, reac
 
 
 # ---- land cover from OSM -------------------------------------------------
+
+def under_snow(cover):
+    """Winter: open ground lies under snow, a wood here is spruce and pine, and water is drawn as ice."""
+    cover = np.where(np.isin(cover, (MEADOW, PARK, FARMLAND, SCRUB)), SNOW, cover)
+    return np.where(cover == FOREST, CONIFER, cover).astype(np.uint8)
+
 
 def cover_class(tags):
     landuse, natural, leisure = tags.get("landuse"), tags.get("natural"), tags.get("leisure")
@@ -1241,7 +1295,9 @@ def build(course_id, spec):
     cols = int(math.ceil((max(xs) + margin - x0) / step))
     rows = int(math.ceil((max(ys) + margin - y0) / step))
     print(f"[{course_id}] terrain {cols}x{rows} at {step} m")
-    heights = terrain_heights(proj, x0, y0, step, cols, rows)
+    square = spec.get("copernicus")
+    ground = (lambda *grid, **_: copernicus_heights(proj, *grid, square)) if square else (lambda *grid, **zoom: terrain_heights(proj, *grid, **zoom))
+    heights = ground(x0, y0, step, cols, rows)
     gx, gy = np.meshgrid(x0 + step * (np.arange(cols) + 0.5), y0 + step * (np.arange(rows) + 0.5))
     road_distance, road_index = distance_to_route(gx, gy, route_xy)
     road_height = np.asarray([p[3] for p in points])[road_index]
@@ -1286,9 +1342,11 @@ def build(course_id, spec):
     cj = np.clip(((fgy - y0) / step).astype(int), 0, rows - 1)
     rule_fine = rule(heights[cj, ci], slope[cj, ci])
     fine = np.where(fine > 0, fine, rule_fine).astype(np.uint8)
+    if spec.get("winter"):
+        coarse, fine = under_snow(coarse), under_snow(fine)
 
     print(f"[{course_id}] roadside ground")
-    fine_heights = np.maximum(terrain_heights(proj, fx0, fy0, fine_step, fcols, frows, ROADSIDE_ZOOM), 0.0)
+    fine_heights = np.maximum(ground(fx0, fy0, fine_step, fcols, frows, zoom=ROADSIDE_ZOOM), 0.0)
     fine_distance, fine_index = distance_to_route(fgx, fgy, route_xy)
     nearest_road = np.asarray([p[3] for p in points])[fine_index]
     alongs = np.asarray([p[0] for p in points])
@@ -1301,6 +1359,11 @@ def build(course_id, spec):
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
+
+    if square:
+        # A lake drawn a little up its bank is shore there: the app would raise a dam to hold it.
+        bank = np.hypot(*np.gradient(fine_heights, fine_step))
+        fine = np.where((fine == WATER) & (bank > 0.2), rule_fine, fine).astype(np.uint8)
 
     lat_box = (lat_s, lon_w, lat_n, lon_e)
     print(f"[{course_id}] buildings")
@@ -1389,10 +1452,11 @@ def build(course_id, spec):
         "trees": trees,
         "shops": shops,
         "style": spec["style"],
+        **({"winter": True} if spec.get("winter") else {}),
         "horizon": horizon(spec, proj, xs, ys),
     }
     base = course["attribution"].split(" Terrain:")[0]
-    course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}"
+    course["attribution"] = f"{base} {TERRAIN_ATTRIBUTION}{COPERNICUS_ATTRIBUTION if square else ''}"
     path.write_text(json.dumps(course, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     sizes = {k: len(json.dumps(v)) // 1024 for k, v in course["scenery"].items()}
     print(f"[{course_id}] wrote {path.name}: {path.stat().st_size // 1024} KiB {sizes}")

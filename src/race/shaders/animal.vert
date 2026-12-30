@@ -11,12 +11,12 @@ layout(location = 2) out vec4 vSunMap;
 #include "frame.glsl"
 #include "shadowspace.glsl"
 #include "toon.glsl"
-// Cows, sheep and goats out in the fields: wandering a few metres about
+// Cows, sheep, goats and elk out in the fields: wandering a few metres about
 // their spot, heads down grazing most of the time, now and then looking up,
 // tails swishing.
 const float kShownM = 260.0;
-const vec3 kNecks[3] = vec3[3](vec3(0.0, 1.15, 0.72), vec3(0.0, 0.78, 0.45), vec3(0.0, 0.74, 0.4));
-const vec3 kTails[3] = vec3[3](vec3(0.0, 1.22, -0.74), vec3(0.0, 0.8, -0.5), vec3(0.0, 0.78, -0.44));
+const vec3 kNecks[4] = vec3[4](vec3(0.0, 1.15, 0.72), vec3(0.0, 0.78, 0.45), vec3(0.0, 0.74, 0.4), vec3(0.0, 1.38, 0.62));
+const vec3 kTails[4] = vec3[4](vec3(0.0, 1.22, -0.74), vec3(0.0, 0.8, -0.5), vec3(0.0, 0.78, -0.44), vec3(0.0, 1.4, -0.72));
 
 void hide()
 {

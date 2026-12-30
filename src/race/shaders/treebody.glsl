@@ -80,6 +80,24 @@ void main()
     float hue = hash(tree.xy + 13.1) * 2.0 - 1.0;
     vec3 shifted = hue < 0.0 ? mix(leaf, leaf * vec3(0.84, 0.98, 1.16), -hue) : mix(leaf, leaf * vec3(1.18, 1.08, 0.72), hue);
     leaf = mix(leaf, shifted, green);
+    if (frame.birds.w > 0.5) {
+        // Winter: every fir the same deep green, snow on what faces the sky.
+        // (pines a warmer one, the spires a darker).
+        vec3 deep = abs(picture - 14.0) < 0.5 ? vec3(0.27, 0.42, 0.22) : abs(picture - 16.0) < 0.5 ? vec3(0.11, 0.27, 0.26) : vec3(0.15, 0.35, 0.27);
+        leaf = mix(leaf, mix(leaf * vec3(0.8, 0.88, 1.0), deep, 0.7), green);
+#ifndef SNOW_BY_PIXEL
+        leaf = mix(leaf, vec3(0.93, 0.95, 0.99), 0.6 * smoothstep(0.1, 0.5, turned.y));
+#endif
+    }
     vColour = toonColour(leaf) * light * tone * (0.9 + 0.2 * crownTop);
+#ifdef SNOW_BY_PIXEL
+    // GpuShapes' conifer: a skirt of branches every 0.14 of its height from 0.12 up.
+    float hem = 1.0 - smoothstep(0.004, 0.01, abs(fract((position.y - 0.12) / 0.14 + 0.5) - 0.5) * 0.14);
+    hem *= step(position.y, 0.8);
+    if (abs(picture - 14.0) < 0.5)   // a pine's tufts have no hem: snow on their tops
+        hem = 1.0 - smoothstep(0.1, 0.8, turned.y);
+    vSnowOn = vec4(across.x * tree.w + tree.x, position.y * tree.w, across.y * tree.w + tree.y, frame.birds.w > 0.5 && turned.y > 0.05 && green > 0.0 ? hem : 2.0);
+    vSnowLight = light * tone;
+#endif
     vDistance = distance;
 }

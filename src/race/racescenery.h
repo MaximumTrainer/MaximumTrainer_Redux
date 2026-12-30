@@ -204,6 +204,8 @@ public:
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
     /// How the local houses look: riviera, provence, alpine, paris, newyork, montreal.
     const QString &houseStyle() const { return m_houseStyle; }
+    /// Snow lies on the ground, the trees and the roofs, and the water is frozen.
+    bool underSnow() const { return m_underSnow; }
     /// Whether a point is inside a building or within \a marginM of its walls.
     bool nearBuilding(const QPointF &mapMetres, double marginM) const;
     /// Whether a landmark's own model stands in this building's place (the
@@ -264,6 +266,7 @@ private:
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;
     QString m_houseStyle;
+    bool m_underSnow = false;
     QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
     QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point

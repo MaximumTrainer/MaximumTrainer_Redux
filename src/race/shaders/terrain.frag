@@ -22,7 +22,8 @@ layout(binding = 3) uniform sampler2D coverNormals;
 // Forest seen from afar: a canopy of crowns, each lit on the sun's side
 // with dark gaps between, blending into a mottled tone where they shrink
 // below a pixel. Close by, where the real trees stand, the ground is left be.
-vec3 forestCanopy(vec3 colour, vec2 map, float pixelM, float distanceM, float conifer)
+// \a ground shows until the canopy takes over.
+vec3 forestCanopy(vec3 colour, vec3 ground, vec2 map, float pixelM, float distanceM, float conifer)
 {
     float crownM = mix(8.0, 5.0, conifer);
     vec2 at = map / crownM;
@@ -49,7 +50,9 @@ vec3 forestCanopy(vec3 colour, vec2 map, float pixelM, float distanceM, float co
     float average = 0.86 + 0.14 * valueNoise(map / 60.0 + 4.0);
     vec3 far = colour * average * mix(vec3(1.0), vec3(0.94, 1.0, 1.06), valueNoise(map / 23.0 + 9.0));
     vec3 canopy = mix(crowns, far, smoothstep(0.25, 0.6, pixelM / crownM));
-    return mix(colour, canopy, smoothstep(150.0, 400.0, distanceM));
+    if (frame.birds.w > 0.5)   // snow on the crowns, most on the sunny side of each
+        canopy = mix(canopy, kSnow * 0.93, mix(0.28 + 0.2 * sunSide * crown, 0.32, smoothstep(0.25, 0.6, pixelM / crownM)));
+    return mix(ground, canopy, smoothstep(150.0, 400.0, distanceM));
 }
 
 // Bare rock where the hillside is too steep to hold soil: pale limestone
@@ -72,7 +75,12 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
     rock = mix(rock, rock * vec3(0.92, 0.94, 1.0), mix(0.38, paintedStep(0.62, valueNoise(patchAt)), patchShown));
     float crack = paintedStep(0.86, valueNoise(vec2(alongM / 2.2, up / 14.0) + 19.0)) * (1.0 - smoothstep(0.3, 1.5, pixelM))
         * (1.0 - smoothstep(0.15, 0.4, fwidth(alongM / 2.2)));
-    return mix(rock, rock * 0.62, crack);
+    rock = mix(rock, rock * 0.62, crack);
+    if (frame.birds.w > 0.5) {   // snow on its ledges
+        float ledge = mix(0.4, paintedStep(0.6, valueNoise(vec2(alongM / 26.0, up / 3.4) + 41.0)), strataShown);
+        rock = mix(rock * vec3(0.86, 0.88, 0.94), kSnow, ledge * smoothstep(0.15, 0.4, normal.y));
+    }
+    return rock;
 }
 
 void main()
@@ -106,24 +114,29 @@ void main()
         float snowLine = 2850.0 + 160.0 * (valueNoise(vMap / 300.0 + 7.0) - 0.5) + 60.0 * ragged;
         snow = paintedStep(snowLine, realM) * smoothstep(0.42, 0.55, normal.y);
     }
+    bool winter = frame.birds.w > 0.5;
+    vec3 crowns = colour;
+    if (winter)
+        colour = winterGround(vMap, pixelM, waterHere);
     if (cliff > 0.0)
         colour = mix(colour, rockFace(normal, vMap, vUp, pixelM), cliff);
     if (snow > 0.0)
         colour = mix(colour, vec3(0.92, 0.94, 0.98), snow);
     forest *= (1.0 - cliff) * (1.0 - snow);
-    colour *= groundLight(normal);
+    vec3 light = groundLight(normal);
+    colour *= light;
     float sunny = groundTakesShadow(normal);
     // The ground's painted strokes and patches are for the ground seen from
     // above; laid on a steep face they draw out into streaks down it (rock
     // and walls carry their own).
     float steepFace = smoothstep(0.6, 0.4, normal.y);
-    if (steepFace < 1.0)
+    if (steepFace < 1.0 && !winter)
         colour = mix(groundDetail(colour, vMap, pixelM), colour, steepFace);
     colour *= 1.0 - 0.12 * frame.weather.x;
-    if (frame.weather.y > 0.0)
+    if (frame.weather.y > 0.0 && !winter)
         colour = mix(colour, colour * 0.7 + frame.skyHorizon.rgb * 0.35, 0.4 * frame.weather.y * rainHits(vMap, 0.35, pixelM, frame.wind.x * 1.2));
     if (forest > 0.0)
-        colour = mix(colour, forestCanopy(colour, vMap, pixelM, vDistance, conifer), forest);
+        colour = mix(colour, forestCanopy(winter ? crowns * light : colour, colour, vMap, pixelM, vDistance, conifer), forest);
     // Along the road (alpha: metres over the road beneath, 128 level, four
     // steps a metre), what is too steep to stand is cut rock for its first
     // few metres up or down; higher, a grassy bank, or bare rock where too
@@ -179,7 +192,7 @@ void main()
         float facing = clamp(dot(-view, surface), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
         vec3 mirrored = mirrorTraceSteps(world + vec3(0.0, 0.02, 0.0), bounce, 0.15, 2.5, 0.4, 2500.0);
-        float foam = smoothstep(0.82, 0.95, min(colour.r, min(colour.g, colour.b)));
+        float foam = winter ? 0.75 : smoothstep(0.82, 0.95, min(colour.r, min(colour.g, colour.b)));
         // Painted water keeps its own blue under the mirror image, which takes its tint.
         float reflectance = clamp(0.1 + 0.9 * fresnel, 0.0, 0.6) * (1.0 - 0.45 * smoothstep(150.0, 1200.0, vDistance))
             * waterHere * (1.0 - foam);

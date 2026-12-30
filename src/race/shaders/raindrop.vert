@@ -22,10 +22,14 @@ void main()
     vec3 eye = vec3(eyeMap.x - frame.originEye.x, frame.birds.z, -(eyeMap.y - frame.originEye.y));
     // Falling about 8.5 m/s, blown along the wind, each drop at its own pace.
     float pace = 0.85 + 0.3 * fract(drop.x * 37.1 + drop.z * 11.3);
-    vec2 blown = vec2(frame.wind.y, frame.wind.z) * 3.0 * frame.wind.w;
-    vec3 fall = vec3(blown.x, -8.5, blown.y) * pace;
+    // Under winter's snow it falls as flakes: slowly, drifting about.
+    bool snow = frame.birds.w > 0.5;
+    vec2 blown = vec2(frame.wind.y, frame.wind.z) * (snow ? 1.4 : 3.0) * frame.wind.w;
+    vec3 fall = vec3(blown.x, snow ? -1.3 : -8.5, blown.y) * pace;
     // Where it is: its place in the box, carried down and along, wrapped round the eye.
     vec3 travelled = fall * seconds;
+    if (snow)
+        travelled.xz += 0.35 * vec2(sin(seconds * 0.9 + drop.x * 91.0), cos(seconds * 0.7 + drop.z * 73.0));
     vec2 onMap = drop.xz * size.xz + vec2(travelled.x, -travelled.z);
     vec2 ahead = normalize(vec2(frame.cameraForward.x, -frame.cameraForward.z) + vec2(1e-5, 0.0));
     vec2 middle = 0.32 * size.xz * ahead;
@@ -43,6 +47,10 @@ void main()
     float pixelM = max(distanceM, 0.5) * frame.props.y;
     float widthM = max(0.004, 0.9 * pixelM);
     vec3 world = mix(head, tail, corner.y) + across * (corner.x * widthM);
+    if (snow) {
+        widthM = max(0.022, 1.3 * pixelM);
+        world = head + frame.cameraRight.xyz * (corner.x * widthM) + frame.cameraUp.xyz * ((corner.y * 2.0 - 1.0) * widthM);
+    }
     gl_Position = frame.viewProjection * vec4(world, 1.0);
     // Thinner than a pixel shows as fainter; faded out at the box's edge so
     // nothing pops as the boxes follow you, and into the haze far off.
@@ -51,5 +59,9 @@ void main()
     float haze = 1.0 - exp(-max(0.0, distanceM - 60.0) / frame.params.w);
     vAlpha = kStrength[box] * frame.weather.y * edge * near * (1.0 - 0.6 * haze) * min(1.0, 0.004 / widthM + 0.55);
     vColour = mix(vec3(0.8, 0.84, 0.9), frame.hazeColour.rgb * 1.15, 0.5 * haze);
+    if (snow) {
+        vAlpha = min(1.0, vAlpha * 3.0);
+        vColour = mix(vec3(0.97, 0.98, 1.0), frame.hazeColour.rgb * 1.15, 0.4 * haze);
+    }
     vCorner = corner;
 }
