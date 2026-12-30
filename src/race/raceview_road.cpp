@@ -1667,9 +1667,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     constexpr float kRoadSurfaceM = 0.05f;
     const QVector3D ground = groundUnderRoad + QVector3D(0, kRoadSurfaceM, 0);
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
-    if (!look.ghost && opacity >= 1.0)
+    if (!look.ghost && opacity >= 1.0) {
         mesh.ink(eye, inkM);
         mesh.inkSmallShapes(look.handsOnly);   // this near, the road shows between a part line and its shape
+    }
     const double sprintShare = look.sprintShare;
     const double climbShare = look.climbShare;
     const double seatedShare = std::max(0.0, 1.0 - sprintShare - climbShare);
