@@ -178,16 +178,20 @@ void noteDaily(const char *event)
     const QString name = QLatin1String(event);
     if (noted.contains(name))
         return;
-    noted.append(name);
-    AppSettings::write(SettingKeys::Usage::NotedToday, noted);
-    queue(name);
+    // Left open since yesterday: whoever uses a page today is also one of today's people.
+    QStringList fresh{name};
+    if (const QString open = QLatin1String(Daily::AppOpen); !noted.contains(open) && name != open)
+        fresh.prepend(open);
+    AppSettings::write(SettingKeys::Usage::NotedToday, noted + fresh);
+    for (const QString &each : std::as_const(fresh))
+        queue(each);
 }
 
 void note(const char *event)
 {
     if (!counting())
         return;
-    noteDaily(Daily::AppOpen);   // left open since yesterday
+    noteDaily(Daily::AppOpen);
     queue(QLatin1String(event));
 }
 
