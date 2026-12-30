@@ -6434,6 +6434,8 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
 void RaceView::buildGpuScene(const QSizeF &areaPx) const
 {
     m_gpuRiders.clear();
+    for (Speech &speech : m_speeches)
+        speech.inSight = false;   // until their rider is placed below
     m_gpuRidersSeeThrough.clear();
     m_gpuSeeThroughCasters = 0;
     m_gpuShadows.clear();
@@ -7127,7 +7129,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         RiderLook look;
         double opacity = 1.0;
         double pxPerM = 0.0;
+        double aheadM = 0.0;
         bool tagged = false;
+        bool hiddenByYou = false;
         QString name;
         QVector<GpuVertex> body, shadows;
         RiderMarks marks;
@@ -7228,6 +7232,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             constexpr double kBoatNameRangeM = 80.0;
             if (!rider.isYou && std::abs(gapM(index)) <= kBoatNameRangeM && pxPerM >= 4.0)
                 tagPanel(marks.headTop, pxPerM, rider.name, false);
+            if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
+                placeSpeaker(index, head->first, pxPerM, oncoming ? onRoadM - yourDistance : gapM(index), opacity > 0.5);
             continue;
         }
         RiderLook look;
@@ -7393,7 +7399,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         build.look = look;
         build.opacity = opacity;
         build.pxPerM = pxPerM;
+        build.aheadM = aheadM;
         build.tagged = tagged;
+        build.hiddenByYou = hiddenByYou;
         build.name = rider.name;
         if (m_riderBodyRooms.size() <= riderBuilds.size())
             m_riderBodyRooms.append(QVector<GpuVertex>());
@@ -7453,6 +7461,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
         if (tagged && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name, false);
+        if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
+            placeSpeaker(look.rider, head->first, pxPerM, build.aheadM, !build.hiddenByYou && opacity > 0.5);
     }
     for (qsizetype index = 0; index < riderBuilds.size(); ++index)
         m_riderBodyRooms[index] = std::move(riderBuilds[index].body);
