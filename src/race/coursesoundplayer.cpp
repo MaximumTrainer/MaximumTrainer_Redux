@@ -29,7 +29,7 @@ std::shared_ptr<const CourseSound::Clips> animalClips()
 {
     using CourseSound::Animal;
     static constexpr std::array<std::tuple<Animal, const char *, int>, CourseSound::kAnimals> kRecorded{{
-        {Animal::Cow, "cow", 4},   {Animal::Sheep, "sheep", 3},     {Animal::Goat, "goat", 3},          {Animal::Dog, "dog", 2},
+        {Animal::Cow, "cow", 3},   {Animal::Sheep, "sheep", 3},     {Animal::Goat, "goat", 3},          {Animal::Dog, "dog", 2},
         {Animal::Goose, "goose", 3}, {Animal::CowBell, "cowbell", 2}, {Animal::SheepBell, "sheepbell", 2},
     }};
     constexpr qsizetype kHeaderBytes = 44;

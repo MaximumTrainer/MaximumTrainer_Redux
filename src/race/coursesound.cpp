@@ -271,9 +271,9 @@ void Mixer::render(float *stereo, std::size_t frames)
     const float pace = share(speed, 0.5, 13.0);
     // Where each steady sound is heading; they glide there, so nothing clicks on or off.
     Levels to;
-    to.tyres = 0.18f * std::pow(pace, 0.7f);
+    to.tyres = 0.1f * std::pow(pace, 0.7f);
     to.wind = m_scene.wind ? 0.45f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.06f : 0.0f;
-    to.chain = pedalling ? 0.05f + 0.05f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
+    to.chain = pedalling ? 0.025f + 0.025f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
     to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
     to.murmur = 0.1f * std::pow(static_cast<float>(std::clamp(m_scene.crowd, 0.0, 1.0)), 0.8f);
