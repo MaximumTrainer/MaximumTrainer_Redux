@@ -141,7 +141,7 @@ void GroupCourseRide::placeRiders()
             shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
             break;
         case RowState::Finished:   // across a course's line: riding on, for as long as they are heard from
-            shown = !rider.isYou && hasFinished(*rider.telemetry)
+            shown = !rider.isYou && rider.telemetry && hasFinished(*rider.telemetry)
                 && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kPausedStaleAfterMs;
             break;
         case RowState::Connecting:
