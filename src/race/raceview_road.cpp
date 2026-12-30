@@ -4823,7 +4823,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double roll = scatter(key, 181);
                 // Runs of lively lawn, quiet woods between.
                 const bool lively = scatter(slot / 8 * 2 + (side > 0 ? 1 : 0), 182) < 0.45;
-                const int kind = lively && slot % 24 == 9 ? 52
+                const int kind = lively && slot % 48 == (side > 0 ? 9 : 33) ? 52
                     : lively && slot % 24 == 17           ? 53
                     : lively && slot % 24 == 3            ? 51
                     : roll < (lively ? 0.16 : 0.06)       ? 47
