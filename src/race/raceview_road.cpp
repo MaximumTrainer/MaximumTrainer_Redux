@@ -4811,6 +4811,55 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         }
     }
+    // A city's park on a fine day, set back from the road: benches, picnics,
+    // squirrels; on Mont-Royal the Sunday drummers, a dock of bikes, a food truck.
+    if (country == HouseStyle::Montreal) {
+        constexpr double kParkSlotM = 19.0;
+        const auto lastPark = static_cast<qint64>(std::min(toDistance, lapLength) / kParkSlotM);
+        QVector<std::pair<QPointF, double>> set;
+        for (qint64 slot = 0; slot <= lastPark; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                const double roll = scatter(key, 181);
+                // Runs of lively lawn, quiet woods between.
+                const bool lively = scatter(slot / 8 * 2 + (side > 0 ? 1 : 0), 182) < 0.45;
+                const int kind = lively && slot % 24 == 9 ? 52
+                    : lively && slot % 24 == 17           ? 53
+                    : lively && slot % 24 == 3            ? 51
+                    : roll < (lively ? 0.16 : 0.06)       ? 47
+                    : roll < (lively ? 0.32 : 0.1)        ? 48
+                    : lively && roll < 0.44               ? 49
+                    : lively && roll < 0.56               ? 50
+                    : roll > 0.78                         ? 54
+                                                          : -1;
+                if (kind < 0)
+                    continue;
+                const double reachM = kind == 54 ? 0.3 : kind < 49 ? 1.1 : kind < 51 ? 1.6 : kind == 51 ? 2.7 : kind == 52 ? 1.9 : 3.0;
+                const double outM = kind == 54 ? 2.4 + 4.0 * scatter(key, 183) : kind == 49 || kind == 50 ? 7.0 + 9.0 * scatter(key, 183) : 5.4 + 0.6 * reachM;
+                const double distance = (static_cast<double>(slot) + 0.2 + 0.6 * scatter(key, 184)) * kParkSlotM;
+                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                const QPointF along = mapPoint(distance + 0.5, 0.0) - mapPoint(distance - 0.5, 0.0);
+                const QPointF across(along.y(), -along.x());
+                const Cover under = land->coverAt(at);
+                const bool wooded = under == Cover::Forest || under == Cover::Conifer;
+                const double middleM = land->heightAt(at);
+                constexpr double kLevelShare = 0.11;
+                const bool level = std::all_of(std::cbegin(kAround), std::cend(kAround), [&](const QPointF &step) {
+                    return std::abs(land->heightAt(at + (along * step.x() + across * step.y()) * reachM) - middleM) < 0.03 + kLevelShare * reachM;
+                });
+                if ((under != Cover::Park && under != Cover::Meadow && !(wooded && (kind == 54 || kind == 47 || kind == 48))) || !level
+                    || pavementWidthBeside(distance, side) > 0.0 || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, reachM + 1.5)
+                    || crowded(at, reachM) || nearSignPosts(at) || inTheRows(at)
+                    || std::any_of(set.cbegin(), set.cend(), [&](const auto &other) { return QLineF(other.first, at).length() < other.second + reachM; }))
+                    continue;
+                set.append({at, reachM});
+                const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
+                const double turn = kind == 54 ? scatter(key, 185) * 2.0 * M_PI : kind == 49 || kind == 50 ? (scatter(key, 185) - 0.5) * 2.0 : 0.0;
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()),
+                                   static_cast<float>(onVerge ? drawnBeside(distance, side, outM) : middleM),
+                                   facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI) + turn)});
+            }
+    }
     // Out in Flanders' fields: beers behind the fans on the cobbled climbs,
     // and now and then a heap of sugar beet waiting for its lorry.
     if (flanders) {
