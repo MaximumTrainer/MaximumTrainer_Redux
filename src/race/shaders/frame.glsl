@@ -32,6 +32,9 @@ layout(std140, binding = 0) uniform Frame {
     vec4 weather;          // the road wet (x), rain falling (y), morning mist (z), a grey sky (w), 0..1
     vec4 mirror;           // the wet road's reflections drawn (x), near and far planes (y, z), a projected y to a texture's v (w)
     vec4 eyeWorld;         // the eye (xyz), world metres from you
+    mat4 mirrorView;       // world to clip space as the reflections' picture was drawn: this frame's, or on a dry day the last one's
+    vec4 mirrorEye;        // its eye (xyz)
+    vec4 mirrorForward;    // where it looked (xyz)
     vec4 lamps[12];        // after dark, the lamps nearest the eye: map metres east, north, ground elevation, how lit (w, 0 unused)
 } frame;
 

@@ -96,44 +96,50 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
 {
     vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
     float big = 0.65 * valueNoise((map + warp * 14.0) / 34.0) + 0.35 * valueNoise((map + warp * 6.0) / 11.0 + 5.3);
-    float small = 0.6 * valueNoise((map + warp * 5.0) / 7.5 + 21.0) + 0.4 * valueNoise(map / 2.9 + 1.7);
     float sunny = paintedStep(0.56, big);
-    float shady = paintedStep(0.66, 1.0 - small) * (1.0 - sunny) * (1.0 - smoothstep(1.5, 5.0, pixelM));
+    float shady = 0.0;
+    if (pixelM < 5.0) {
+        float small = 0.6 * valueNoise((map + warp * 5.0) / 7.5 + 21.0) + 0.4 * valueNoise(map / 2.9 + 1.7);
+        shady = paintedStep(0.66, 1.0 - small) * (1.0 - sunny) * (1.0 - smoothstep(1.5, 5.0, pixelM));
+    }
     vec3 warm = colour * vec3(1.13, 1.1, 0.88);
     vec3 cool = colour * vec3(0.84, 0.88, 0.94);
     float greenness = clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
     vec3 painted = mix(colour, mix(colour * 1.08, warm, greenness), sunny);
     painted = mix(painted, cool, shady);
     // Grass strokes: short dashes leaning one way, lighter than the ground, only close by.
-    vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
-    float stroke = valueNoise(strokeSpace + 13.0);
     float strokeShown = (1.0 - smoothstep(0.05, 0.2, pixelM)) * greenness;
-    painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, stroke) * strokeShown * 0.8);
+    if (strokeShown > 0.0) {
+        vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
+        painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, valueNoise(strokeSpace + 13.0)) * strokeShown * 0.8);
+    }
     // A faint broad swell under it all, so a field is never one flat colour.
     painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
     // Fields of colour, as a painter blocks them in: grass turns warm
     // meadow, dry ochre or deep cool green over wide wandering patches
     // with soft edges, so no two slopes are the same lime.
-    vec2 fieldWarp = vec2(valueNoise(map / 60.0 + 11.0), valueNoise(map / 60.0 + 29.0)) - 0.5;
-    vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
-    float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
-    float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
-    // Mown lawns (greener than a meadow) hardly dry out: there it read as mustard.
-    ochre *= mix(0.25, 1.0, smoothstep(0.71, 0.76, colour.r / max(colour.g, 1e-3)));
-    float deep = smoothstep(0.55, 0.65, valueNoise(fieldAt * 1.3 + 71.0)) * (1.0 - meadow);
-    // Tinted from a softened colour, so a bright green never turns neon.
-    vec3 soft = mix(vec3(dot(painted, vec3(0.3, 0.55, 0.15))), painted, 0.7);
-    vec3 fields = painted;
-    fields = mix(fields, soft * vec3(1.12, 1.06, 0.66), meadow);
-    fields = mix(fields, soft * vec3(1.3, 1.02, 0.58), ochre);
-    fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
-    painted = mix(painted, fields, greenness);
-    // Far off, past the tufts, a wildflower drift shows as a soft wash of its colour.
-    float drift = smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
-    if (drift > 0.0) {
-        float kind = hash12(floor(map / 40.0) + 7.0);
-        vec3 petal = kind < 0.4 ? vec3(0.97, 0.95, 0.88) : kind < 0.75 ? vec3(0.98, 0.84, 0.25) : vec3(0.74, 0.62, 0.96);
-        painted = mix(painted, petal * max(colour.g, max(colour.r, colour.b)) * 1.6, drift * 0.3 * smoothstep(0.08, 0.2, pixelM));
+    if (greenness > 0.0) {
+        vec2 fieldWarp = vec2(valueNoise(map / 60.0 + 11.0), valueNoise(map / 60.0 + 29.0)) - 0.5;
+        vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
+        float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
+        float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
+        // Mown lawns (greener than a meadow) hardly dry out: there it read as mustard.
+        ochre *= mix(0.25, 1.0, smoothstep(0.71, 0.76, colour.r / max(colour.g, 1e-3)));
+        float deep = smoothstep(0.55, 0.65, valueNoise(fieldAt * 1.3 + 71.0)) * (1.0 - meadow);
+        // Tinted from a softened colour, so a bright green never turns neon.
+        vec3 soft = mix(vec3(dot(painted, vec3(0.3, 0.55, 0.15))), painted, 0.7);
+        vec3 fields = painted;
+        fields = mix(fields, soft * vec3(1.12, 1.06, 0.66), meadow);
+        fields = mix(fields, soft * vec3(1.3, 1.02, 0.58), ochre);
+        fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
+        painted = mix(painted, fields, greenness);
+        // Far off, past the tufts, a wildflower drift shows as a soft wash of its colour.
+        float drift = smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
+        if (drift > 0.0) {
+            float kind = hash12(floor(map / 40.0) + 7.0);
+            vec3 petal = kind < 0.4 ? vec3(0.97, 0.95, 0.88) : kind < 0.75 ? vec3(0.98, 0.84, 0.25) : vec3(0.74, 0.62, 0.96);
+            painted = mix(painted, petal * max(colour.g, max(colour.r, colour.b)) * 1.6, drift * 0.3 * smoothstep(0.08, 0.2, pixelM));
+        }
     }
     // Bare rock and limestone (pale, a touch redder than green, unlike town
     // grey; snow is bluish): broken scree, cool rubble patches, grass tufts.
