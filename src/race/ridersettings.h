@@ -26,7 +26,7 @@ public:
 
 private:
     void drawPortraits();
-    QWidget *picks(const QString &name, const SettingKey<int> &key, const QStringList &labels, const QVector<QColor> &colours, int shown);
+    QWidget *picks(const QString &name, const SettingKey<int> &key, const QStringList &labels, const QVector<QColor> &colours, int current);
 
     QButtonGroup *m_bodies = nullptr;
 };

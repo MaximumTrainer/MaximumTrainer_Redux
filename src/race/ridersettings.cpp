@@ -68,25 +68,25 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
 
     namespace Keys = SettingKeys::Courses;
     using namespace RaceColours;
+    const RiderShape now = yourShape();
     auto *form = new QFormLayout();
-    form->addRow(tr("Skin:"), picks(QStringLiteral("skin"), Keys::Skin, {}, {kSkins.cbegin(), kSkins.cend()}, kYourSkin));
-    form->addRow(tr("Hair:"), picks(QStringLiteral("hairColour"), Keys::HairColour, {}, {kHairs.cbegin(), kHairs.cend()}, kYourHair));
+    form->addRow(tr("Skin:"), picks(QStringLiteral("skin"), Keys::Skin, {}, {kSkins.cbegin(), kSkins.cend()}, now.skin));
+    form->addRow(tr("Hair:"), picks(QStringLiteral("hairColour"), Keys::HairColour, {}, {kHairs.cbegin(), kHairs.cend()}, now.hairColour));
     // Numbered as RiderShape::Hair, whose Auto shows as what it gives.
-    form->addRow(QString(), picks(QStringLiteral("hair"), Keys::Hair, {QString(), tr("Short"), tr("Ponytail")}, {}, 0));
-    form->addRow(tr("Glasses:"), picks(QStringLiteral("glasses"), Keys::Glasses, {tr("None"), tr("Dark"), tr("Red"), tr("Blue")}, {}, 0));
+    const int hair = static_cast<int>(now.ponytail() ? RiderShape::Hair::Ponytail : RiderShape::Hair::Short);
+    form->addRow(QString(), picks(QStringLiteral("hair"), Keys::Hair, {QString(), tr("Short"), tr("Ponytail")}, {}, hair));
+    form->addRow(tr("Glasses:"), picks(QStringLiteral("glasses"), Keys::Glasses, {tr("None"), tr("Dark"), tr("Red"), tr("Blue")}, {}, static_cast<int>(now.glasses)));
     layout->addLayout(form);
     drawPortraits();
 }
 
 // A row of buttons, one of them down: colours, or words (an empty one is not offered).
-QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, const QStringList &labels, const QVector<QColor> &colours, int shown)
+QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, const QStringList &labels, const QVector<QColor> &colours, int current)
 {
     auto *row = new QWidget(this);
     auto *layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
-    auto *group = new QButtonGroup(row);
-    const int saved = AppSettings::read(key);
     const int choices = static_cast<int>(std::max(labels.size(), colours.size()));
     for (int choice = 0; choice < choices; ++choice) {
         if (colours.isEmpty() && labels.at(choice).isEmpty())
@@ -107,8 +107,8 @@ QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, c
                                                  "QToolButton:hover { border-color: palette(mid); }"
                                                  "QToolButton:checked { border-color: palette(highlight); }").arg(colours.at(choice).name()));
         }
-        button->setChecked(choice == (saved >= 0 ? saved : shown));
-        group->addButton(button, choice);
+        button->setAutoExclusive(true);
+        button->setChecked(choice == current);
         layout->addWidget(button);
         connect(button, &QToolButton::clicked, this, [this, key, choice]() {
             AppSettings::write(key, choice);
@@ -117,8 +117,6 @@ QWidget *RiderSettings::picks(const QString &name, const SettingKey<int> &key, c
         });
     }
     layout->addStretch(1);
-    if (name == QLatin1String("hair") && saved == 0)
-        group->button(static_cast<int>(isWoman() ? RiderShape::Hair::Ponytail : RiderShape::Hair::Short))->setChecked(true);
     return row;
 }
 
