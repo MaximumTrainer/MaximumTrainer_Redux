@@ -1232,12 +1232,10 @@ struct RiderMarks {
 // Skin from light to deep, one per rider for good; yours a warm mid tone.
 QColor riderSkin(const RiderLook &look)
 {
-    static const std::array<QColor, 7> kSkins{QColor(0xf0, 0xc8, 0xa4), QColor(0xe2, 0xb0, 0x88), QColor(0xcf, 0x9a, 0x70),
-                                              QColor(0xb7, 0x80, 0x58), QColor(0x9a, 0x66, 0x42), QColor(0x7a, 0x4c, 0x30),
-                                              QColor(0x5c, 0x38, 0x24)};
-    if (look.you)
-        return {0xc9, 0x94, 0x6c};
-    return kSkins.at(static_cast<std::size_t>(scatter(look.rider, 41) * static_cast<double>(kSkins.size())) % kSkins.size());
+    using RaceColours::kSkins;
+    const int picked = look.shape.skin >= 0 ? look.shape.skin : look.you ? RaceColours::kYourSkin
+                                                                        : static_cast<int>(scatter(look.rider, 41) * static_cast<double>(kSkins.size()));
+    return kSkins.at(static_cast<std::size_t>(picked) % kSkins.size());
 }
 
 // A rider's build, seen most from behind: how wide the hips, the waist and
@@ -1271,14 +1269,13 @@ RiderBuild riderBuild(const RiderLook &look)
     return build;
 }
 
-// The hair under the helmet: one per rider for good, yours a chestnut.
+// The hair under the helmet: as picked, or one per rider for good.
 QColor riderHair(const RiderLook &look)
 {
-    static const std::array<QColor, 6> kHairs{QColor(0x2a, 0x1e, 0x18), QColor(0x5a, 0x38, 0x20), QColor(0xd8, 0xa8, 0x54),
-                                              QColor(0x1c, 0x1a, 0x1c), QColor(0xa0, 0x4a, 0x24), QColor(0x7a, 0x54, 0x34)};
-    if (look.you)
-        return {0x6e, 0x40, 0x22};
-    return kHairs.at(static_cast<std::size_t>(scatter(look.rider, 57) * static_cast<double>(kHairs.size())) % kHairs.size());
+    using RaceColours::kHairs;
+    const int picked = look.shape.hairColour >= 0 ? look.shape.hairColour : look.you ? RaceColours::kYourHair
+                                                                                    : static_cast<int>(scatter(look.rider, 57) * static_cast<double>(kHairs.size()));
+    return kHairs.at(static_cast<std::size_t>(picked) % kHairs.size());
 }
 
 // A ponytail out from under a helmet or a cap and lying along the back
@@ -1495,6 +1492,36 @@ void buildSkull(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing,
                {head + facing * 0.104f - up * 0.034f, 0.011, 0.01, skin}}, side, 6);
     for (const float sideSign : {-1.0f, 1.0f})
         mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - up * 0.022f, 0.022, skin.darker(108), up, 1.25, false);
+}
+
+// Short hair below the helmet or cap: over the back and the sides of the head.
+void buildHair(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, const QColor &hair)
+{
+    mesh.ball(head - facing * 0.018f + up * 0.012f, 0.1085, hair, up, 1.0, true, true);
+}
+
+// Sports glasses: one lens before each eye, joined over the nose, the arms back to the ears.
+void buildGlasses(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, const QVector3D &up, RiderShape::Glasses glasses)
+{
+    if (glasses == RiderShape::Glasses::None)
+        return;
+    const QColor lens = RaceColours::kGlasses.at(static_cast<std::size_t>(glasses));
+    const QColor frame(0x1c, 0x1d, 0x22);
+    const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
+    const float inkM = mesh.inkWidth();
+    mesh.setInkWidth(inkM * 0.6f);
+    for (const float eye : {-1.0f, 1.0f}) {
+        const QVector3D normal = (facing * 0.1f + side * (eye * 0.056f) - up * 0.026f).normalized();
+        const QVector3D across = QVector3D::crossProduct(up, normal).normalized();
+        const QVector3D at = head + normal * 0.121f;
+        mesh.lens(at, normal, across, 0.037, 0.026, 0.008, lens);
+        mesh.setInkWidth(0.0f);
+        mesh.lens(at + normal * 0.005f + up * 0.009f - side * (eye * 0.008f), normal, across, 0.012, 0.005, 0.0045, lens.lighter(190), 8);   // a glint
+        mesh.tube(head + facing * 0.121f - up * 0.02f, at + up * 0.012f, 0.005, 0.005, frame, 5);
+        mesh.tube(at + side * (eye * 0.028f) + up * 0.008f, head + side * (eye * 0.112f) - up * 0.004f, 0.0045, 0.0045, frame, 5);
+        mesh.setInkWidth(inkM * 0.6f);
+    }
+    mesh.setInkWidth(inkM);
 }
 
 // A rider's face in the fans' cartoon style: round eyes looking up the road
@@ -2038,6 +2065,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const QVector3D neckLow = shoulderCentre + (shoulderCentre - hipCentre) * 0.1f;
         mesh.loft({{neckLow, 0.062, 0.062, skin}, {(neckLow + head) / 2.0f, 0.054, 0.056, skin}, {head, 0.056, 0.058, skin}}, bodyAcross, 10);
         buildSkull(mesh, head, facing, headUp, skin);
+        buildHair(mesh, head, facing, headUp, riderHair(look));
     } else {
         mesh.tube(shoulderCentre, head, 0.05, 0.05, skin, 4);   // the neck
         mesh.ball(head, 0.11, skin, bodyUp, 1.0, false);
@@ -2045,12 +2073,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     const QColor helmet = kit.helmet;
     if (near) {
         buildHelmet(mesh, head, facing, headUp, helmet, look.jersey);
-        if (QVector3D::dotProduct(facing, (eye - head).normalized()) > -0.35f)   // seen from behind there is no face
+        if (QVector3D::dotProduct(facing, (eye - head).normalized()) > -0.35f) {   // seen from behind there is no face
             buildFace(mesh, head, facing, headUp, skin, riderHair(look).darker(130), look.effort);
+            buildGlasses(mesh, head, facing, headUp, look.shape.glasses);
+        }
     } else {
         mesh.ball(head + bodyUp * 0.03f - forward * 0.02f, 0.135, helmet, bodyUp, 0.8, false);
     }
-    if (look.shape.woman && !far) {
+    if (look.shape.ponytail() && !far) {
         // Swaying once a turn of the pedals, more out of the saddle.
         const double swing = (0.006 + 0.016 * standingShare) * std::cos(look.pedalPhase);
         buildPonytail(mesh, head, -facing, headUp, (hipCentre - shoulderCentre).normalized(), bodyAcross, swing, riderHair(look), near);
@@ -2261,9 +2291,10 @@ RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, 
     if (kit.band)
         mesh.ovalTube(hips + trunkUp * 0.2f, hips + trunkUp * 0.3f, widthAt(0.38) - 0.003, widthAt(0.58) - 0.001, right, 0.66, *kit.band, near ? 10 : 6);
     const QVector3D rowerFacing = (backward - trunkUp * QVector3D::dotProduct(backward, trunkUp)).normalized();
-    if (near)
+    if (near) {
         buildSkull(mesh, head, rowerFacing, trunkUp, skin);
-    else
+        buildHair(mesh, head, rowerFacing, trunkUp, riderHair(look));
+    } else
         mesh.ball(head, 0.105, skin, trunkUp, 1.1, false);
     // A cap on the head, not a helmet: in the kit's second colour, or white.
     const QColor cap = kit.band.value_or(kit.helmet);
@@ -2275,9 +2306,11 @@ RiderMarks buildBoat(QVector<RaceView::GpuVertex> &out, const QVector3D &water, 
     } else {
         mesh.ball(head + trunkUp * 0.04f, 0.1, cap, trunkUp, 0.75, false);
     }
-    if (near && QVector3D::dotProduct(rowerFacing, (eye - head).normalized()) > -0.35f)
+    if (near && QVector3D::dotProduct(rowerFacing, (eye - head).normalized()) > -0.35f) {
         buildFace(mesh, head, rowerFacing, trunkUp, skin, riderHair(look).darker(130), look.effort);
-    if (look.shape.woman)
+        buildGlasses(mesh, head, rowerFacing, trunkUp, look.shape.glasses);
+    }
+    if (look.shape.ponytail())
         buildPonytail(mesh, head, forward, trunkUp, -trunkUp, right, 0.012 * std::sin(pose.leanRad * 2.0), riderHair(look), near);
     for (int limb = 0; limb < 2; ++limb) {
         const double sideSign = limb == 0 ? -1.0 : 1.0;

@@ -244,6 +244,11 @@ inline constexpr SettingKey<bool> SoundWeather {"courses/sound_weather", true};
 inline constexpr SettingKey<bool> SoundNature  {"courses/sound_nature",  true};
 /// Your rider's body on a course: man or woman.
 inline const SettingKey<QString> Avatar {"courses/avatar", QStringLiteral("man")};
+/// Your rider's looks (RiderShape), by number; -1: not picked.
+inline constexpr SettingKey<int> Skin       {"courses/skin",        -1};
+inline constexpr SettingKey<int> HairColour {"courses/hair_colour", -1};
+inline constexpr SettingKey<int> Hair       {"courses/hair",        0};
+inline constexpr SettingKey<int> Glasses    {"courses/glasses",     0};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses
