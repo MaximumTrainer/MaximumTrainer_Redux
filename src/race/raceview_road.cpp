@@ -4454,9 +4454,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double grade = (course.elevationAt(std::min(distance + 60.0, lastDistance)) - course.elevationAt(std::max(distance - 60.0, 0.0))) / 120.0;
                 const double roll = scatter(key, 174);
                 int kind = -1;
-                if (grade > 0.055 && roll < 0.34)
+                if (grade > 0.055 && roll < 0.12)
                     kind = scatter(key, 175) < 0.5 ? 42 : 43;
-                else if (bare && roll > 0.55)
+                else if (bare && roll > 0.8)
                     kind = 45;
                 else if (country == HouseStyle::Provence && (under == Cover::Farmland || under == Cover::Meadow || under == Cover::Scrub) && roll > 0.8)
                     kind = 46;
@@ -4489,7 +4489,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kPeopleOutM = kVanOutM - 1.7;
                 for (const int who : {-1, 1}) {
                     const qint64 person = key * 4 + who;
-                    if (scatter(person, 176) > 0.65)
+                    if (scatter(person, 176) > 0.5)
                         continue;
                     // Either side of the table under the awning.
                     const double alongM = distance + side * (who < 0 ? -2.1 : 0.3 + 0.4 * scatter(person, 177));
@@ -4747,11 +4747,18 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         auto beforeShop = [&](const QPointF &at, double clearM) {
             return std::any_of(shopDoors.cbegin(), shopDoors.cend(), [&](const QPointF &door) { return QLineF(door, at).length() < clearM; });
         };
-        // Now and then in a Flemish village, never two in sight of each other: a chip stand, beers by a café.
+        // Now and then in a village, never two in sight of each other: in Flanders a chip stand, beers by a café.
         constexpr double kChipStandEveryM = 2500.0;
         constexpr double kBeersEveryM = 700.0;
         double nextChipStandM = 0.0;
         double nextBeersM = 0.0;
+        // Up a pass a market is a morning's event; along the Riviera an ice cream cart is a treat.
+        constexpr double kMarketEveryM = 2500.0;
+        constexpr double kIceCreamEveryM = 6000.0;
+        double nextMarketM = 0.0;
+        double nextIceCreamM = 1500.0;
+        constexpr double kPetanqueEveryM = 1200.0;
+        double nextPetanqueM = 0.0;
         constexpr double kStreetSlotM = 11.0;
         constexpr double kBehindFansM = 2.9;   // past the pavement and the two rows of fans on it
         const auto lastStreet = static_cast<qint64>(std::min(toDistance, lapLength) / kStreetSlotM);
@@ -4783,7 +4790,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
                 // Few enough to be an event, on one side of the street.
                 constexpr qint64 kVillageMarketEvery = 18;
-                if (!flanders && !riviera && slot % kVillageMarketEvery == 4
+                if (!flanders && !riviera && slot % kVillageMarketEvery == 4 && distance >= nextMarketM
                     && ((scatter(slot, 134) < 0.5) == (side > 0) || pavementWidthBeside(distance, -side) <= 0.0)) {
                     constexpr double kStallBackM = 1.6;
                     constexpr double kStallEveryM = 3.5;
@@ -4798,6 +4805,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         if ((stall != 0 && scatter(slot * 4 + stall, 136) < 0.3) || !fits(at, 1.7, 1.2) || beforeShop(at, kClearOfShopM))
                             continue;
                         put(at, 20 + static_cast<int>(scatter(key * 4 + stall, 132) * 2.0), yaw);
+                        nextMarketM = distance + kMarketEveryM;
                         placed.append({at, 1.5});
                         for (const int shopper : {-1, 0, 1}) {
                             const qint64 who = (slot * 4 + stall) * 4 + shopper;
@@ -4813,10 +4821,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 constexpr double kByCafeM = 25.0;
                 const bool beers = flanders && distance >= nextBeersM && beforeShop(spot, kByCafeM);
                 const int kind = beers ? 26
-                    : flanders    ? (roll < 0.2 ? 16 : roll < 0.4 ? 17 : roll < 0.47 ? 28 : roll < 0.65 ? 22 : -1)
-                    : provence    ? (roll < 0.2 ? 16 : roll < 0.46 ? 17 : roll < 0.62 ? 44 : roll < 0.68 ? 18 : roll < 0.76 ? 22 : -1)
-                    : riviera     ? (roll < 0.2 ? 33 : roll < 0.42 ? 34 : roll < 0.54 ? 16 : roll < 0.6 ? 22 : roll < 0.72 && slot % 5 == 2 && side > 0 ? 35 : -1)
-                                          : (roll < 0.24 ? 16 : roll < 0.5 ? 17 : roll < 0.58 ? 18 : roll < 0.7 ? 22 : -1);
+                    : flanders    ? (roll < 0.08 ? 16 : roll < 0.24 ? 17 : roll < 0.27 ? 28 : roll < 0.36 ? 22 : -1)
+                    : provence    ? (roll < 0.2 ? 16 : roll < 0.46 ? 17 : roll < 0.52 && distance >= nextPetanqueM ? 44 : roll < 0.58 ? 18 : roll < 0.66 ? 22 : -1)
+                    : riviera     ? (distance >= nextIceCreamM && side > 0 ? 35 : roll < 0.07 ? 33 : roll < 0.2 ? 34 : roll < 0.25 ? 16 : roll < 0.28 ? 22 : -1)
+                                          : (roll < 0.11 ? 16 : roll < 0.36 ? 17 : roll < 0.41 ? 18 : roll < 0.47 ? 22 : -1);
                 constexpr double kBenchAndTubM = 2.2;
                 const double reachM = kind == 16 || kind == 44 ? kBenchAndTubM : 1.1;
                 const bool roomy = kind == 35 || kind == 44;   // with people round it
@@ -4828,6 +4836,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     nextBeersM = distance + kBeersEveryM;
                 } else {
                     put(stand, kind, yaw);
+                    if (kind == 35)
+                        nextIceCreamM = distance + kIceCreamEveryM;
+                    if (kind == 44)
+                        nextPetanqueM = distance + kPetanqueEveryM;
                 }
                 placed.append({stand, reachM});
                 if (kind == 16)   // a tub at one end of the bench
@@ -4916,8 +4928,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const int kind = walkers           ? (company < 0.35 ? 72 : company < 0.75 ? 73 : company < 0.93 ? 74 : 59)
                     : special                      ? specials.at(due).kind
                     : roll < (lively ? 0.09 : 0.03) ? kBench
-                    : lively && roll < 0.14        ? 49
-                    : lively && roll < 0.19        ? 50
+                    : lively && roll < 0.115       ? 49
+                    : lively && roll < 0.14        ? 50
                     : roll > 0.86                  ? 54
                                                    : -1;
                 if (kind < 0)
@@ -5012,9 +5024,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
                 const double roll = scatter(key, 191);
                 const double distance = (static_cast<double>(slot) + 0.5) * kBankSlotM;
-                const bool finish = distance > lapLength - 420.0;
+                const bool finish = distance > lapLength - 260.0;
                 const std::array<int, 3> stands{64, 68, 69};
-                const int kind = finish ? (roll < 0.35 ? -1 : stands.at(static_cast<std::size_t>(slot + (side > 0 ? 1 : 0)) % stands.size())) : roll < 0.09 ? 63 : roll < 0.14 ? 65 : roll < 0.19 ? 70 : roll < 0.21 ? 47 : roll < 0.25 ? 50 : -1;
+                const int kind = finish ? (roll < 0.5 ? -1 : stands.at(static_cast<std::size_t>(slot + (side > 0 ? 1 : 0)) % stands.size())) : roll < 0.04 ? 63 : roll < 0.05 ? 65 : roll < 0.1 ? 70 : roll < 0.115 ? 47 : roll < 0.135 ? 50 : -1;
                 if (kind < 0)
                     continue;
                 const double reachM = finish ? 3.4 : kind == 63 ? 4.0 : 1.4;
@@ -5048,8 +5060,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         const auto lastAfloat = static_cast<qint64>(std::min(toDistance, lapLength) / kAfloatSlotM);
         for (qint64 slot = 0; slot <= lastAfloat; ++slot) {
             const int side = slot % 2 == 0 ? 1 : -1;
-            const bool launch = slot % 4 == 1;
-            if (!launch && scatter(slot, 193) > 0.7)
+            const bool launch = slot % 14 == 1;
+            if (!launch && scatter(slot, 193) > 0.25)
                 continue;
             const double distance = (static_cast<double>(slot) + 0.2 + 0.6 * scatter(slot, 192)) * kAfloatSlotM;
             // Between the outer lane and the bank, where there is room.
