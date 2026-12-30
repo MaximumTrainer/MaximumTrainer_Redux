@@ -103,7 +103,9 @@ constexpr float kLampShadowHalfDeg = 70.0f;
 constexpr float kLowestShadowSunDeg = 12.0f;
 constexpr float kPropRangeM = 600.0f;
 // The squares of the map props are drawn by: only those near enough to show.
-constexpr double kPropCellM = 100.0;
+constexpr double kPropCellM = 50.0;
+// Grass is told in or out of sight by this many tufts at a time.
+constexpr quint32 kGrassPatch = 128;
 // How far each kind of prop shows, as a share of the pass's range (prop.vert).
 float propReach(int kind)
 {
@@ -223,28 +225,97 @@ CourseGpuView::~CourseGpuView()
         m_prepared.waitForFinished();
 }
 
-void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap, float rangeM) const
+void CourseGpuView::Patch::add(float eastM, float northM, float elevationM)
 {
-    // A cell is drawn if any of it may be in reach: its middle within reach and half its diagonal.
-    const double halfDiagonalM = kPropCellM * M_SQRT1_2;
-    qsizetype cell = 0;
-    while (cell < m_propCells.size()) {
-        const PropCell &first = m_propCells.at(cell);
-        const double reachM = rangeM * propReach(first.kind) + halfDiagonalM;
-        auto inReach = [&](const PropCell &each) {
-            const QPointF away = each.middle - eyeMap;
-            return QPointF::dotProduct(away, away) <= reachM * reachM;
-        };
-        if (!inReach(first)) {
-            ++cell;
+    minEastM = std::min(minEastM, eastM);
+    maxEastM = std::max(maxEastM, eastM);
+    minNorthM = std::min(minNorthM, northM);
+    maxNorthM = std::max(maxNorthM, northM);
+    lowM = std::min(lowM, elevationM);
+    highM = std::max(highM, elevationM);
+}
+
+// Whether any of a patch shows in a pass: near enough, inside its sides and,
+// in a shadow map, casting past what the cascade before it lights (as pickTrees()).
+static bool inSight(const auto &patch, const RaceView::GpuFrame &frame, const ViewSides &sides, const auto &pass, double reachM)
+{
+    const QPointF eye = frame.eyeMap;
+    const double west = patch.minEastM - patch.sidewaysM;
+    const double east = patch.maxEastM + patch.sidewaysM;
+    const double south = patch.minNorthM - patch.sidewaysM;
+    const double north = patch.maxNorthM + patch.sidewaysM;
+    const double nearM = std::hypot(std::max({west - eye.x(), eye.x() - east, 0.0}), std::max({south - eye.y(), eye.y() - north, 0.0}));
+    if (nearM > reachM)
+        return false;
+    const double farM = std::hypot(std::max(std::abs(west - eye.x()), std::abs(east - eye.x())),
+                                   std::max(std::abs(south - eye.y()), std::abs(north - eye.y())));
+    if (pass.cascade > 0 && pass.sunHeight > 0.0f) {
+        constexpr double kDownhillM = 40.0;   // how far below its foot a shadow may land
+        const double shadowEndsM = farM + (patch.tallM + kDownhillM) / pass.sunHeight;
+        if (shadowEndsM < 0.9 * kCascadeFarM.at(static_cast<std::size_t>(pass.cascade - 1)))
+            return false;
+    }
+    auto up = [&](double groundM, double overM, double distanceM) {
+        return static_cast<float>((groundM - frame.originElevationM) * kElevationScale + overM - distanceM * distanceM / (2.0 * kEarthRadiusM));
+    };
+    constexpr double kSunkM = 1.5;   // feet go into the ground
+    const QPointF origin = frame.originMap;
+    return sides.sees({static_cast<float>(west - origin.x()), up(patch.lowM, -kSunkM, farM), static_cast<float>(origin.y() - north)},
+                      {static_cast<float>(east - origin.x()), up(patch.highM, patch.tallM, nearM), static_cast<float>(origin.y() - south)});
+}
+
+QVector<QPair<quint32, quint32>> CourseGpuView::grassInSight(const RaceView::GpuFrame &frame, const Pass &pass,
+                                                             const QVector<QPair<quint32, quint32>> &runs) const
+{
+    constexpr double kGrassFarM = 140.0;   // grass.vert
+    const ViewSides sides(pass.viewProjection);
+    QVector<QPair<quint32, quint32>> seen;
+    for (const auto &[first, count] : runs)
+        for (quint32 at = first; at < first + count;) {
+            const quint32 patch = at / kGrassPatch;
+            const quint32 end = std::min(first + count, (patch + 1) * kGrassPatch);
+            if (inSight(m_grassPatches.at(patch), frame, sides, pass, kGrassFarM)) {
+                if (!seen.isEmpty() && seen.last().first + seen.last().second == at)
+                    seen.last().second += end - at;
+                else
+                    seen.append({at, end - at});
+            }
+            at = end;
+        }
+    return seen;
+}
+
+void CourseGpuView::findNearProps(const QPointF &eyeMap)
+{
+    m_nearPropCells.clear();
+    for (qsizetype index = 0; index < m_propCells.size(); ++index) {
+        const PropCell &cell = m_propCells.at(index);
+        const float reachM = kPropRangeM * propReach(cell.kind) + cell.patch.sidewaysM;
+        const auto east = static_cast<float>(eyeMap.x());
+        const auto north = static_cast<float>(eyeMap.y());
+        if (east > cell.patch.minEastM - reachM && east < cell.patch.maxEastM + reachM && north > cell.patch.minNorthM - reachM
+            && north < cell.patch.maxNorthM + reachM)
+            m_nearPropCells.append(index);
+    }
+}
+
+void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const
+{
+    const ViewSides sides(pass.viewProjection);
+    for (qsizetype at = 0; at < m_nearPropCells.size();) {
+        const PropCell &first = m_propCells.at(m_nearPropCells.at(at));
+        const double reachM = rangeM * propReach(first.kind);
+        if (!inSight(first.patch, frame, sides, pass, reachM)) {
+            ++at;
             continue;
         }
-        // Neighbouring cells in the buffer that are also in reach: one draw.
+        // Neighbouring cells in the buffer that also show: one draw.
         quint32 count = first.count;
-        qsizetype next = cell + 1;
-        while (next < m_propCells.size() && m_propCells.at(next).kind == first.kind && inReach(m_propCells.at(next))) {
-            count += m_propCells.at(next).count;
-            ++next;
+        for (++at; at < m_nearPropCells.size(); ++at) {
+            const PropCell &next = m_propCells.at(m_nearPropCells.at(at));
+            if (next.kind != first.kind || next.first != first.first + count || !inSight(next.patch, frame, sides, pass, reachM))
+                break;
+            count += next.count;
         }
         const TreeKindDraw &draw = m_propKinds.at(static_cast<std::size_t>(first.kind));
         const QRhiCommandBuffer::VertexInput props[] = {
@@ -252,7 +323,6 @@ void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const QPointF &eyeMap
             {m_propInstances.get(), first.first * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
         commands->setVertexInput(0, 2, props);
         commands->draw(draw.vertexCount, count);
-        cell = next;
     }
 }
 
@@ -478,6 +548,7 @@ void CourseGpuView::releaseResources()
     m_waterCells.clear();
     m_coverTexture.reset();
     m_coverNormals.reset();
+    m_noiseTable.reset();
     m_coverSampler.reset();
     m_frameUniforms.reset();
     m_skyVertices.reset();
@@ -899,6 +970,14 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_grassInstances->create();
     if (!grass.isEmpty())
         uploads->uploadStaticBuffer(m_grassInstances.get(), grass.constData());
+    m_grassPatches.fill({}, (grass.size() + kGrassPatch - 1) / kGrassPatch);
+    for (qsizetype index = 0; index < grass.size(); ++index) {
+        const RaceView::GpuGrass &tuft = grass.at(index);
+        Patch &patch = m_grassPatches[index / kGrassPatch];
+        patch.add(tuft.eastM, tuft.northM, tuft.elevationM);
+        patch.sidewaysM = 2.0f;   // blown and widened by grass.vert
+        patch.tallM = std::max(patch.tallM, tuft.heightM + 0.5f);
+    }
 
     // A butterfly: a thin dark body, a fore and a hind wing each side
     // (butterfly.vert beats them about the body).
@@ -1186,9 +1265,10 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         const int kind = static_cast<int>(prop.kind);
         const auto cell = cellOf(prop);
         if (m_propCells.isEmpty() || m_propCells.constLast().kind != kind || m_propCells.constLast().cell != cell)
-            m_propCells.append({kind, cell, QPointF((cell.first + 0.5) * kPropCellM, (cell.second + 0.5) * kPropCellM),
-                                static_cast<quint32>(index), 0});
-        ++m_propCells.last().count;
+            m_propCells.append({kind, cell, {}, static_cast<quint32>(index), 0});
+        PropCell &standsIn = m_propCells.last();
+        standsIn.patch.add(prop.eastM, prop.northM, prop.elevationM);
+        ++standsIn.count;
     }
     m_propCount = static_cast<quint32>(props.size());
     m_lamps.clear();
@@ -1201,6 +1281,22 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         draw.firstVertex = static_cast<quint32>(propShapes.size());
         propShapes += GpuShapes::prop(kind);
         draw.vertexCount = static_cast<quint32>(propShapes.size()) - draw.firstVertex;
+        // How far it reaches, walked and widened by prop.vert and leaning with the ground.
+        constexpr float kStirsM = 2.0f;
+        constexpr float kWalkM = 8.0f;
+        const bool walks = kind == 59 || (kind > 71 && kind < 75);
+        float sidewaysM = 0.0f;
+        float tallM = 0.0f;
+        for (quint32 at = draw.firstVertex; at < static_cast<quint32>(propShapes.size()); ++at) {
+            sidewaysM = std::max(sidewaysM, std::hypot(propShapes.at(at).x, propShapes.at(at).z));
+            tallM = std::max(tallM, propShapes.at(at).y);
+        }
+        sidewaysM += kStirsM + (walks ? kWalkM : 0.0f);
+        for (PropCell &cell : m_propCells)
+            if (cell.kind == kind) {
+                cell.patch.sidewaysM = sidewaysM;
+                cell.patch.tallM = tallM + 0.5f * sidewaysM;
+            }
         const auto first = std::find_if(props.cbegin(), props.cend(),
                                         [&](const RaceView::GpuProp &prop) { return static_cast<int>(prop.kind) >= kind; });
         const auto last = std::find_if(first, props.cend(),
@@ -1352,6 +1448,29 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_coverSampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     m_coverSampler->create();
+    // noise.glsl's table of hashes.
+    constexpr int kNoiseCells = 256;
+    auto hashed = [](int column, int row) {
+        auto fraction = [](float value) { return value - std::floor(value); };
+        const auto x = static_cast<float>(column % kNoiseCells);
+        const auto y = static_cast<float>(row % kNoiseCells);
+        QVector3D p(fraction(x * 0.1031f), fraction(y * 0.1031f), fraction(x * 0.1031f));
+        const float mixed = QVector3D::dotProduct(p, QVector3D(p.y(), p.z(), p.x()) + QVector3D(33.33f, 33.33f, 33.33f));
+        p += QVector3D(mixed, mixed, mixed);
+        return static_cast<int>(std::lround(fraction((p.x() + p.y()) * p.z()) * 255.0f));
+    };
+    QImage noise(kNoiseCells, kNoiseCells, QImage::Format_RGBA8888);
+    for (int row = 0; row < kNoiseCells; ++row)
+        for (int column = 0; column < kNoiseCells; ++column) {
+            uchar *const texel = noise.scanLine(row) + static_cast<qsizetype>(column) * 4;
+            for (int corner = 0; corner < 4; ++corner)
+                texel[corner] = static_cast<uchar>(hashed(column + corner % 2, row + corner / 2));
+        }
+    m_noiseTable.reset(m_rhi->newTexture(QRhiTexture::RGBA8, noise.size()));
+    m_noiseTable->create();
+    uploads->uploadTexture(m_noiseTable.get(), noise);
+    const QRhiShaderResourceBinding noiseTable = QRhiShaderResourceBinding::sampledTexture(
+        6, QRhiShaderResourceBinding::FragmentStage, m_noiseTable.get(), m_coverSampler.get());
     m_terrainBindings.reset(m_rhi->newShaderResourceBindings());
     m_terrainBindings->setBindings(
         {QRhiShaderResourceBinding::uniformBuffer(
@@ -1360,7 +1479,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                                    m_coverSampler.get()),
          sunDepth,
          QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_coverNormals.get(),
-                                                   m_coverSampler.get())});
+                                                   m_coverSampler.get()),
+         noiseTable});
     m_terrainBindings->create();
     // The wet road's reflections (sized when first drawn, render()).
     m_mirrorColour.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(16, 16), 1, QRhiTexture::RenderTarget));
@@ -1391,6 +1511,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
          sunDepth,
          QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_coverNormals.get(),
                                                    m_coverSampler.get()),
+         noiseTable,
          QRhiShaderResourceBinding::sampledTexture(4, QRhiShaderResourceBinding::FragmentStage, m_mirrorColour.get(),
                                                    m_mirrorSampler.get()),
          QRhiShaderResourceBinding::sampledTexture(5, QRhiShaderResourceBinding::FragmentStage, m_mirrorDepth.get(),
@@ -2133,8 +2254,13 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
     const ViewSides sides(viewProjection);
     const QPointF origin = frame.originMap;
     const QPointF eye = frame.eyeMap;
-    QVector<QPair<quint32, quint32>> ranges;
-    ranges.reserve(m_terrainTiles.size());
+    struct Seen {
+        double nearM;
+        quint32 first;
+        quint32 count;
+    };
+    QVector<Seen> seen;
+    seen.reserve(m_terrainTiles.size());
     for (const CourseTerrainMesh::Tile &tile : m_terrainTiles) {
         const double nearEast = std::clamp(eye.x(), static_cast<double>(tile.minEastM), static_cast<double>(tile.maxEastM));
         const double nearNorth = std::clamp(eye.y(), static_cast<double>(tile.minNorthM), static_cast<double>(tile.maxNorthM));
@@ -2155,16 +2281,18 @@ QVector<QPair<quint32, quint32>> CourseGpuView::visibleTerrain(const RaceView::G
         const int level = nearM < kHalfDetailM ? 0 : nearM < kQuarterDetailM ? 1 : 2;
         const auto at = static_cast<std::size_t>(level);
         if (tile.indexCount.at(at) > 0)
-            ranges.append({tile.firstIndex.at(at), tile.indexCount.at(at)});
+            seen.append({nearM, tile.firstIndex.at(at), tile.indexCount.at(at)});
     }
-    // Tiles next to each other in the index list go in one draw.
-    std::sort(ranges.begin(), ranges.end());
+    // Nearest first: what a hill hides is then never painted. Tiles next to
+    // each other in the index list go in one draw.
+    std::sort(seen.begin(), seen.end(),
+              [](const Seen &a, const Seen &b) { return a.nearM < b.nearM || (a.nearM == b.nearM && a.first < b.first); });
     QVector<QPair<quint32, quint32>> merged;
-    for (const auto &range : std::as_const(ranges)) {
-        if (!merged.isEmpty() && merged.last().first + merged.last().second == range.first)
-            merged.last().second += range.second;
+    for (const Seen &tile : std::as_const(seen)) {
+        if (!merged.isEmpty() && merged.last().first + merged.last().second == tile.first)
+            merged.last().second += tile.count;
         else
-            merged.append(range);
+            merged.append({tile.first, tile.count});
     }
     return merged;
 }
@@ -2569,8 +2697,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const QVector<QPair<quint32, quint32>> grassRuns = m_grassVertexCount > 0
         ? m_view->gpuGrassRuns(you - kGrassBehindM, you + kGrassAheadM)
         : QVector<QPair<quint32, quint32>>();
-    auto drawGrass = [&]() {
-        for (const auto &[first, count] : grassRuns) {
+    const Pass viewPass{projection * frame.view};
+    findNearProps(frame.eyeMap);
+    auto drawGrass = [&](const Pass &pass) {
+        for (const auto &[first, count] : grassInSight(frame, pass, grassRuns)) {
             const QRhiCommandBuffer::VertexInput grassInput[] = {
                 {m_grassShape.get(), 0}, {m_grassInstances.get(), first * static_cast<quint32>(sizeof(RaceView::GpuGrass))}};
             commands->setVertexInput(0, 2, grassInput);
@@ -2585,6 +2715,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         for (int cascade = 0; cascade < shadowMaps; ++cascade) {
             const auto at = static_cast<std::size_t>(cascade);
             const QMatrix4x4 &fromSun = sunViewProjections.at(at);
+            const Pass sunPass{fromSun, cascade, sunShadows ? toSun.y() : 0.0f};
             auto use = [&](const SunPipeline &sun) {
                 commands->setGraphicsPipeline(sun.pipeline.get());
                 commands->setShaderResources(sun.bindings.at(at));
@@ -2615,7 +2746,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             }
             if (m_propCount > 0) {
                 use(m_sunProps);
-                drawProps(commands, frame.eyeMap, sunUniforms.at(at).props[0]);
+                drawProps(commands, frame, sunPass, sunUniforms.at(at).props[0]);
             }
             if (anyTrees) {
                 use(m_sunTrees);
@@ -2623,7 +2754,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             }
             if (sunShadows && cascade < m_budget.grassShadowCascades && !grassRuns.isEmpty()) {
                 use(m_sunGrass);
-                drawGrass();
+                drawGrass(sunPass);
             }
             if (panelCasterCount > 0) {
                 use(m_sunPanels);
@@ -2731,7 +2862,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         if (m_propCount > 0) {
             commands->setGraphicsPipeline(m_mirrorPropPipeline.get());
             commands->setShaderResources();
-            drawProps(commands, frame.eyeMap, kPropRangeM);
+            drawProps(commands, frame, viewPass, kPropRangeM);
         }
         if (anyTrees) {
             commands->setGraphicsPipeline(m_mirrorTreePipeline.get());
@@ -2800,7 +2931,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (m_propCount > 0) {
         commands->setGraphicsPipeline(m_propPipeline.get());
         commands->setShaderResources();
-        drawProps(commands, frame.eyeMap, kPropRangeM);
+        drawProps(commands, frame, viewPass, kPropRangeM);
     }
     if (anyTrees) {
         commands->setGraphicsPipeline(m_treePipeline.get());
@@ -2837,7 +2968,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (!grassRuns.isEmpty()) {
         commands->setGraphicsPipeline(m_grassPipeline.get());
         commands->setShaderResources();
-        drawGrass();
+        drawGrass(viewPass);
     }
     // Each shader hides what is past its kShownM; these reach a little further, as they wander.
     auto drawNear = [&](const QVector<NearCell> &cells, QRhiBuffer *shape, quint32 shapeVertices, QRhiBuffer *instances, double reachM) {

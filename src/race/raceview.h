@@ -80,6 +80,8 @@ public:
     void setFtpWattsPerKg(double wattsPerKg);
     /// Fair, grey, rain or random, as on the Courses page; switched live.
     void setWeatherChoice(const QString &choice) { m_weatherChoice = choice; }
+    /// Ride at this hour (0-24) instead of the time it is.
+    void setHour(double hour) { m_hour = hour; }
     /// Your first name, painted on the road up the climbs ("ALLEZ MAX").
     void setRiderName(const QString &name) { m_riderName = name.trimmed().toUpper(); }
 
@@ -628,12 +630,14 @@ private:
     mutable CardCache m_standingsCard;
     mutable CardCache m_nowCard;
     mutable CardCache m_overviewCard;
+    mutable CardCache m_climbCard;
     void paintProfile(QPainter &painter, const QRectF &area) const;
     void paintFinish(QPainter &painter, const QRectF &area) const;
     void paintMessage(QPainter &painter, const QRectF &area) const;
     void paintClimbCard(QPainter &painter, const QRectF &mapArea) const;
     /// The climb's kilometres, \a rows of them, under the climb card's time.
     void paintClimbSplits(QPainter &painter, const QRectF &table, int rows) const;
+    void paintClimbFace(QPainter &painter, const QRectF &card) const;
     /// The workout card under the map (or its one-line pill when hidden); its
     /// bottom, for the climb card under it.
     double paintWorkoutCard(QPainter &painter, const QRectF &mapArea) const;
@@ -689,6 +693,7 @@ private:
         bool drops = false;
     };
     mutable QVector<RiderMotion> m_riderMotions;
+    mutable QVector<QVector<GpuVertex>> m_riderBodyRooms;   // the riders' bodies, their room kept from frame to frame
     mutable QVector<double> m_footDownShares;   // per rider, eased: stopped with a foot on the road
     mutable QVector<QPointF> m_poseShares;   // per rider, eased: x out of the saddle climbing, y sprinting
     mutable QVector<double> m_shownLateralM;   // per rider, eased: the race nudges them a few cm step to step
@@ -730,6 +735,7 @@ private:
     mutable QString m_weatherLoggedFor;            // the course whose weather the log has
     mutable double m_weatherGrey = 0.0;           // the last frame's cloud cover, 0..1, for what is lit on the CPU
     bool m_avatarWoman = false;                  // your rider's body, as picked in Settings > Courses
+    std::optional<double> m_hour;
     QString m_weatherChoice;                     // as picked on the Courses page: random, fair, grey or rain
     mutable QPixmap m_overviewRidden;            // the base with the line ridden so far on it
     mutable QPointF m_overviewRiddenEnd;         // where that line stops on the overview
