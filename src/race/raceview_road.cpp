@@ -3488,7 +3488,7 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
             onMap.append(project(std::min(point.distanceM, roadM)));
         const auto samples = static_cast<qsizetype>(roadM / kStepM) + 2;
         m_vergeRoom.resize(samples * 2);
-        m_edgeOnOtherRoad.fill(false, samples * 2);
+        m_edgeOnOtherRoad.fill(kNoOtherRoad, samples * 2);
         QVector<qsizetype> nearby;
         QVector<qsizetype> close;   // every piece within reach, this stretch's own too
         for (qsizetype sample = 0; sample < samples; ++sample) {
@@ -3534,7 +3534,7 @@ double RaceView::vergeRoomM(double fromM, double toM, int side) const
                     const double share = std::clamp(QPointF::dotProduct(lineAt - from, segment) / lengthSq, 0.0, 1.0);
                     const QPointF gap = lineAt - (from + segment * share);
                     if (gap.x() * gap.x() + gap.y() * gap.y() < kInsideItM * kInsideItM) {
-                        m_edgeOnOtherRoad[sample * 2 + sideIndex] = true;
+                        m_edgeOnOtherRoad[sample * 2 + sideIndex] = static_cast<float>(points.at(index).distanceM);
                         break;
                     }
                 }
@@ -3680,7 +3680,7 @@ void RaceView::layVergesBackDown()
     if (!course.isUpAndBack() || m_vergeRoom.isEmpty())
         return;
     const QVector<float> roomUp = m_vergeRoom;
-    const QVector<bool> onOtherUp = m_edgeOnOtherRoad;
+    const QVector<float> onOtherUp = m_edgeOnOtherRoad;
     const double roadM = course.lapDistanceM();
     const auto samples = static_cast<qsizetype>(roadM / kVergeTableStepM) + 2;
     m_vergeRoom.resize(samples * 2);
@@ -3720,11 +3720,24 @@ void RaceView::forVergeSamples(double fromM, double toM, int side, Visit visit) 
     }
 }
 
-bool RaceView::edgeLineOnOtherRoad(double fromM, double toM, int side) const
+bool RaceView::edgeLineOnOtherRoad(double fromM, double toM, int side, double drawnFromM, double drawnToM) const
 {
     vergeRoomM(fromM, side);
+    const RaceCourse &course = m_race->course();
+    const double lapM = course.lapDistanceM();
+    auto drawn = [&](double otherM) {
+        const double lapStartM = course.isLoop() ? std::floor(drawnFromM / lapM) * lapM : 0.0;
+        for (const double atM : {otherM, course.isUpAndBack() ? lapM - otherM : otherM})
+            for (const double lapAtM : {lapStartM + atM, lapStartM + lapM + atM})
+                if (lapAtM >= drawnFromM && lapAtM <= drawnToM)
+                    return true;
+        return false;
+    };
     bool onOther = false;
-    forVergeSamples(fromM, toM, side, [&](qsizetype at) { onOther = onOther || m_edgeOnOtherRoad.at(at); });
+    forVergeSamples(fromM, toM, side, [&](qsizetype at) {
+        const float otherM = m_edgeOnOtherRoad.at(at);
+        onOther = onOther || (otherM >= 0.0f && (drawnFromM < -1e11 || drawn(static_cast<double>(otherM))));
+    });
     return onOther;
 }
 
@@ -7589,7 +7602,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const double vergeNearM = vergeReach.at((index - 1) * 2 + (side > 0 ? 1 : 0));
             const double vergeFarM = vergeReach.at(index * 2 + (side > 0 ? 1 : 0));
             // At a junction no edge line across the other stretch's asphalt.
-            const bool merged = !far.onward && !near.onward && edgeLineOnOtherRoad(near.distance, far.distance, side);
+            const bool merged = !far.onward && !near.onward
+                && edgeLineOnOtherRoad(near.distance, far.distance, side, stations.constFirst().distance, stations.constLast().distance);
             auto barrierBeside = [&](double distance) {
                 const double lapPosition = course.isLoop() ? std::fmod(std::max(0.0, distance), course.lapDistanceM()) : std::max(0.0, distance);
                 return land && land->barrierAt(lapPosition, side > 0) != RaceScenery::Surroundings::Barrier::None;
@@ -7828,6 +7842,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 for (const int side : {-1, 1}) {
                     const Barrier barrier = from.onward ? Barrier::None : land->barrierAt(lapPosition, side > 0);
                     if (barrier == Barrier::None || barrier == Barrier::RockCutting)   // rock: one of gpuProps()
+                        continue;
+                    if (barrier != Barrier::Battlement && pavementWidthBeside(middle, side) > 0.0)   // not in front of people's doors
                         continue;
                     const double edge = side * (kRoadHalfWidthM + 0.7);
                     const double out = side;   // away from the road

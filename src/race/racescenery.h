@@ -283,8 +283,9 @@ private:
     void lowerShores();
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
     void bakeColours();
-    /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.
-    void settleOnGround();
+    /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it;
+    /// \a outOfTheHill: a house deep in a slope is raised out of it.
+    void settleOnGround(bool outOfTheHill = false);
     void terraceUnderHouses(const QVector<QPointF> &road);
     std::optional<double> benchHeightAt(const QPointF &mapMetres) const;
     std::optional<double> sampledBench(const QHash<qint64, QVector<float>> &tiles, const QPointF &mapMetres) const;

@@ -30,16 +30,18 @@ float horizonNoise(float azimuth, float y, float cells)
 
 void main()
 {
-    // Sky down to the horizon, the haze of the land beyond the map below it.
-    if (vScreenY >= frame.skyBand.x) {
-        fragColour = vec4(frame.hazeColour.rgb, 1.0);
-        return;
-    }
     vec2 ndc = vec2(2.0 * vScreen.x - 1.0, 1.0 - 2.0 * vScreen.y);
     vec3 right = normalize(cross(frame.cameraForward.xyz, frame.cameraUp.xyz));
     vec3 look = normalize(frame.cameraForward.xyz + right * (ndc.x * frame.cameraUp.w * frame.cameraForward.w)
                           + frame.cameraUp.xyz * (ndc.y * frame.cameraUp.w));
     float elevation = degrees(asin(clamp(look.y, -1.0, 1.0)));
+    // Below the horizon, the haze of the land beyond the map: the sky fades
+    // into it, or from a mountain top it began at a line, like a sea.
+    const float kIntoHazeDeg = 2.5;
+    if (elevation < -kIntoHazeDeg) {
+        fragColour = vec4(frame.hazeColour.rgb, 1.0);
+        return;
+    }
     float azimuth = degrees(atan(look.x, -look.z));
     float pixelDeg = max(fwidth(elevation), 0.0005);
     float golden = frame.grade.x;
@@ -139,5 +141,6 @@ void main()
         vec3 cloudColour = mix(shaded, litTop, lit) + frame.sunColour.rgb * 0.25 * nearSun;
         colour = mix(colour, cloudColour, 0.92 * puff);
     }
+    colour = mix(colour, frame.hazeColour.rgb, smoothstep(0.0, kIntoHazeDeg, -elevation));
     fragColour = vec4(colour, 1.0);
 }

@@ -864,9 +864,11 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
     QVector<double> lowerWeight(m_roadsideHeights.size());
     QVector<double> raise(m_roadsideHeights.size());
     QVector<double> raiseWeight(m_roadsideHeights.size());
+    QVector<double> raiseTopM(m_roadsideHeights.size());
     for (int pass = 0; pass < kPasses; ++pass) {
         for (QVector<double> *values : {&lower, &lowerWeight, &raise, &raiseWeight})
             std::fill(values->begin(), values->end(), 0.0);
+        std::fill(raiseTopM.begin(), raiseTopM.end(), -std::numeric_limits<double>::infinity());
         for (qsizetype index = 0; index < road.size(); ++index) {
             const QPointF &point = road.at(index);
             if (!grid.contains(point))
@@ -891,13 +893,17 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
             for (const auto &[at, w] : corners) {
                 push[at] -= error * w;
                 weight[at] += w;
+                if (error < 0.0)
+                    raiseTopM[at] = std::max(raiseTopM.at(at), roadHeightsM.at(index));
             }
         }
         for (qsizetype at = 0; at < lower.size(); ++at) {
             if (lowerWeight.at(at) > 1e-6) {
                 m_roadsideHeights[at] = static_cast<float>(m_roadsideHeights.at(at) + lower.at(at) / lowerWeight.at(at));
             } else if (raiseWeight.at(at) > 1e-6) {
-                const double raised = std::min(m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at), cap.at(at));
+                // Never over the road it is raised to: a corner that hardly
+                // counts under the road rose pass after pass, into a peak.
+                const double raised = std::min({m_roadsideHeights.at(at) + raise.at(at) / raiseWeight.at(at), cap.at(at), raiseTopM.at(at)});
                 m_roadsideHeights[at] = static_cast<float>(std::max<double>(m_roadsideHeights.at(at), raised));
             }
         }
@@ -920,7 +926,7 @@ double Surroundings::Building::areaM2() const
     return std::abs(twiceM2) / 2.0;
 }
 
-void Surroundings::settleOnGround()
+void Surroundings::settleOnGround(bool outOfTheHill)
 {
     // A landmark is drawn flat across its width: it stands on the highest
     // ground there, or the ground in front of it hid its walls.
@@ -948,9 +954,18 @@ void Surroundings::settleOnGround()
             part.heightM -= part.cellarM * CourseTerrainMesh::kElevationScale;
             part.cellarM = 0.0;
             double lowestM = std::numeric_limits<double>::max();
-            for (const QPointF &corner : part.footprint)
-                lowestM = std::min(lowestM, heightAt(corner));
+            double highestM = -std::numeric_limits<double>::max();
+            for (const QPointF &corner : part.footprint) {
+                const double cornerM = heightAt(corner);
+                lowestM = std::min(lowestM, cornerM);
+                highestM = std::max(highestM, cornerM);
+            }
             baseM = std::max({baseM, part.baseM, lowestM});
+            // Built up out of a steep slope, not swallowed by it.
+            constexpr double kMostInTheHill = 0.35;
+            constexpr double kMostRaisedM = 15.0;
+            if (outOfTheHill && !part.footprint.isEmpty())
+                baseM = std::max(baseM, std::min(part.baseM + kMostRaisedM, highestM - kMostInTheHill * part.heightM / CourseTerrainMesh::kElevationScale));
             footM = std::min(footM, lowestM);
         }
         footM = std::min(footM, baseM);
@@ -1326,7 +1341,7 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
     }
     settleOnGround();
     terraceUnderHouses(road);
-    settleOnGround();
+    settleOnGround(true);
 }
 
 void Surroundings::terraceUnderHouses(const QVector<QPointF> &road)

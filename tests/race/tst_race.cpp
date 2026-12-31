@@ -491,6 +491,8 @@ private slots:
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
     void course_hairpinsRoundedForTheRoadsWidth();
+    void surroundings_roadRaisesNoPeaks();
+    void surroundings_housesStandOutOfTheHill();
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_hillGoesOnFromTheTopOfACutting();
@@ -2075,6 +2077,51 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
             }
         }
         QVERIFY2(worstM < 0.2, qPrintable(QStringLiteral("%1: ground %2 m over the road at %3 m").arg(id).arg(worstM).arg(worstAtM)));
+    }
+}
+
+void TstRace::surroundings_roadRaisesNoPeaks()
+{
+    // Raising the ground to a road above it pushed a grid corner that hardly
+    // counted under the road up pass after pass: a lone pyramid 16 m tall
+    // stood beside the Cipressa.
+    constexpr double kRingM = 30.0;
+    constexpr double kTallestM = 3.0;
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("milan-sanremo"), QStringLiteral("flanders"), QStringLiteral("longchamp"), QStringLiteral("central-park")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings *land = course.surroundings();
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        for (double distanceM = 0.0; distanceM < course.lapDistanceM(); distanceM += 20.0) {
+            const RaceCourse::Point point = course.pointAt(distanceM);
+            const QPointF road((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+            for (int east = -8; east <= 8; ++east)
+                for (int north = -8; north <= 8; ++north) {
+                    const QPointF at = road + QPointF(east, north) * 5.0;
+                    const double hereM = land->heightAt(at);
+                    double overM = std::numeric_limits<double>::max();
+                    for (int way = 0; way < 12 && overM > kTallestM; ++way)
+                        overM = std::min(overM, hereM - land->heightAt(at + QPointF(std::cos(way * M_PI / 6.0), std::sin(way * M_PI / 6.0)) * kRingM));
+                    QVERIFY2(overM <= kTallestM, qPrintable(QStringLiteral("%1: a peak %2 m over all the ground round it by %3 m").arg(id).arg(overM).arg(distanceM)));
+                }
+        }
+    }
+}
+
+void TstRace::surroundings_housesStandOutOfTheHill()
+{
+    for (const QString id : {QStringLiteral("milan-sanremo"), QStringLiteral("alpe-dhuez"), QStringLiteral("flanders")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings *land = course.surroundings();
+        for (const auto &building : land->buildings()) {
+            if (land->replacedByLandmark(building) || building.footprint.isEmpty())
+                continue;
+            double highestM = -std::numeric_limits<double>::max();
+            for (const QPointF &corner : building.footprint)
+                highestM = std::max(highestM, land->heightAt(corner));
+            const double topM = building.baseM + building.heightM / CourseTerrainMesh::kElevationScale;
+            QVERIFY2(topM > highestM, qPrintable(QStringLiteral("%1: a house at %2, %3 is under the hill by %4 m").arg(id).arg(building.centre.x()).arg(building.centre.y()).arg(highestM - topM)));
+        }
     }
 }
 

@@ -406,6 +406,46 @@ private slots:
         QVERIFY2(onTheRoad.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(onTheRoad.size()) + onTheRoad.mid(0, 6).join(QStringLiteral("; "))));
     }
 
+    // The road's edge line runs on past a junction with a stretch of the
+    // course too far along it to be drawn, and no fence stands on a pavement.
+    void roadsideLinesAndFences() {
+        struct Beside {
+            int line = 0;
+            int rails = 0;
+        };
+        auto beside = [](const char *courseId, double atM, int side) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QString::fromLatin1(courseId)));
+            Beside found;
+            if (!course)
+                return found;
+            RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+            RaceView view(&race);
+            while (race.you().distanceM < atM - 15.0) {
+                race.setYourPower(400.0);
+                race.step(0.25);
+            }
+            const RaceView::GpuFrame frame = view.gpuFrame(QSizeF(1280, 720));
+            const QPointF middle = view.drawnRoadAt(atM);
+            const QLineF ahead(middle, view.drawnRoadAt(atM + 1.0));
+            const QPointF right = QPointF(ahead.dy(), -ahead.dx()) / ahead.length();
+            constexpr double kEdgeM = 3.6;
+            constexpr double kFenceM = 4.2;
+            for (const RaceView::GpuVertex &corner : frame.road) {
+                const QPointF at(static_cast<double>(corner.x) + frame.originMap.x(), -static_cast<double>(corner.z) + frame.originMap.y());
+                const int red = static_cast<int>(corner.rgba & 0xffU), green = static_cast<int>((corner.rgba >> 8U) & 0xffU), kind = static_cast<int>(corner.rgba >> 24U);
+                if (kind > 250 && green > red + 40 && QLineF(at, middle + right * (side * kEdgeM)).length() < 2.0)
+                    ++found.line;
+                if (kind == 128 && QLineF(at, middle + right * (side * kFenceM)).length() < 2.0)
+                    ++found.rails;
+            }
+            return found;
+        };
+        QVERIFY(beside("flanders", 9750.0, 1).line > 0);
+        QVERIFY2(beside("flanders", 9750.0, -1).line > 0, "the edge line stops for a road that is not drawn");
+        QVERIFY2(beside("milan-sanremo", 520.0, 1).rails == 0, "a fence in front of the houses' doors");
+        QVERIFY2(beside("milan-sanremo", 4420.0, -1).rails > 0, "no fence along the sea");
+    }
+
     void streetsAreClear_data() { nothingStandsOnTheRoad_data(); }
 
     // Along the whole course as drawn: no house, tree trunk or lamp on the
