@@ -1744,6 +1744,8 @@ private slots:
         auto *view = dialog->findChild<RaceView *>();
         QVERIFY(view);
         QCOMPARE(view->message(), start);
+        dialog->rideWithoutSensors();   // nobody can see the rider pedal
+        QCOMPARE(view->message(), QStringLiteral("To start the course, press Space or the start button"));
 
         dialog->start_or_pause_workout();   // start
         QVERIFY(view->message().isEmpty());

@@ -118,7 +118,7 @@ void TstSensorsWidget::cyclingMode_savedRowerOnly_leavesSlotsScannable()
 
     SensorsWidget widget;
     for (BtleSensorRole role : {BtleSensorRole::Power, BtleSensorRole::CadenceSpeed}) {
-        QCOMPARE(deviceLabel(widget, role)->text(), QStringLiteral("(none saved)"));
+        QVERIFY(!deviceLabel(widget, role)->text().contains(QStringLiteral("rovided by")));
         QVERIFY(button(widget, "scanButton", role)->isEnabled());
     }
 }
@@ -140,7 +140,7 @@ void TstSensorsWidget::rowingMode_savedTrainerOnly_leavesSlotsScannable()
     saveDevice(BtleSensorRole::Trainer, QStringLiteral("KICKR"), QStringLiteral("AA:BB:CC:DD:EE:03"));
 
     SensorsWidget widget;
-    QCOMPARE(deviceLabel(widget, BtleSensorRole::Power)->text(), QStringLiteral("(none saved)"));
+    QVERIFY(!deviceLabel(widget, BtleSensorRole::Power)->text().contains(QStringLiteral("rovided by")));
     QVERIFY(button(widget, "scanButton", BtleSensorRole::Power)->isEnabled());
 }
 
@@ -150,7 +150,7 @@ void TstSensorsWidget::rowingMode_heartRate_annotatedOnlyWhenRowerBridgesHr()
     saveDevice(BtleSensorRole::Rower, QStringLiteral("PM5"), QStringLiteral("AA:BB:CC:DD:EE:01"));
     {
         SensorsWidget widget;
-        QCOMPARE(deviceLabel(widget, BtleSensorRole::HeartRate)->text(), QStringLiteral("(none saved)"));
+        QVERIFY(!deviceLabel(widget, BtleSensorRole::HeartRate)->text().contains(QStringLiteral("rovided by")));
     }
     BtleSensorStore::setTrainerProvidesHr(true);
     SensorsWidget widget;
@@ -164,7 +164,7 @@ void TstSensorsWidget::toggleRowingModeLive_updatesCaptions()
     saveDevice(BtleSensorRole::Rower, QStringLiteral("PM5"), QStringLiteral("AA:BB:CC:DD:EE:01"));
 
     SensorsWidget widget;
-    QCOMPARE(deviceLabel(widget, BtleSensorRole::Power)->text(), QStringLiteral("(none saved)"));
+    QVERIFY(!deviceLabel(widget, BtleSensorRole::Power)->text().contains(QStringLiteral("rovided by")));
 
     m_account->rowing_mode = true;
     widget.refreshRowingMode();
@@ -173,7 +173,7 @@ void TstSensorsWidget::toggleRowingModeLive_updatesCaptions()
 
     m_account->rowing_mode = false;
     widget.refreshRowingMode();
-    QCOMPARE(deviceLabel(widget, BtleSensorRole::Power)->text(), QStringLiteral("(none saved)"));
+    QVERIFY(!deviceLabel(widget, BtleSensorRole::Power)->text().contains(QStringLiteral("rovided by")));
     QVERIFY(button(widget, "scanButton", BtleSensorRole::Power)->isEnabled());
 }
 

@@ -2136,6 +2136,12 @@ void WorkoutDialog::trainerConnected()
     targetPowerChanged_f(m_lastPowerTargetPct, m_lastPowerTargetRange);
 }
 
+void WorkoutDialog::rideWithoutSensors()
+{
+    m_withoutSensors = true;
+    setMessagePlot();
+}
+
 void WorkoutDialog::showSimulatedDataNotice(bool thisRideOnly)
 {
     m_simulatedDataNotice = true;
@@ -2882,7 +2888,7 @@ void WorkoutDialog::setMessagePlot() {
     const bool course = isCourseRide();
     if (!isWorkoutStarted) {
         showMessage = true;
-        if (account->start_trigger == Account::StartByPedalling)
+        if (account->start_trigger == Account::StartByPedalling && !m_withoutSensors)
             toShow = tr("Start pedalling to begin");
         else
             toShow = course ? tr("To start the course, press Space or the start button")

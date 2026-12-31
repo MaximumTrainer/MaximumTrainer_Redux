@@ -1004,32 +1004,22 @@ void MainWindow::executeWorkout(Workout workout) {
         startDevices();
     m_devices->reconfigure();   // e.g. sensors re-paired since the last check
 
-    // Saved sensors connect inside the workout window. With none paired, point
-    // the rider to the Devices page (or ride on without sensors).
+    // Saved sensors connect inside the workout window. With none paired, ask.
     const QMap<BtleSensorRole, BtleSavedSensor> savedSensors = BtleSensorStore::loadAll();
     if (SensorConnector::slotsFor(savedSensors, account->rowing_mode).isEmpty() && !account->use_zwift_click) {
-        QMessageBox box(QMessageBox::Information, tr("No sensors paired"),
-                        tr("Pair your trainer and sensors on the Devices page once; after that they "
-                           "connect by themselves when the app starts."),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(tr("No hardware? Ride on simulated sensors: they stay on until you turn them off at the "
-                                  "bottom of the Devices page."));
-        QPushButton *goToDevices = box.addButton(tr("Go to Devices"), QMessageBox::AcceptRole);
-        QPushButton *simulate = box.addButton(tr("Use simulated sensors"), QMessageBox::ActionRole);
-        box.addButton(tr("Continue without sensors"), QMessageBox::RejectRole);
-        box.setDefaultButton(goToDevices);
-        box.exec();
-        if (box.clickedButton() == goToDevices) {
+        switch (NoSensorsDialog(account->rowing_mode, this).exec()) {
+        case NoSensorsDialog::Pair:
             ftb->setCurrentIndex(m_tabs.devices);
             return;
-        }
-        if (box.clickedButton() == simulate) {
-            account->use_simulated_sensors = true;
-            account->saveDisplayPrefs();
-            if (auto *sensors = qobject_cast<SensorsWidget *>(ui->sensorsWidget))
-                sensors->reload();
-            m_devices->reconfigure();
+        case NoSensorsDialog::TryWithout: {
+            m_simulateNextRide = true;
+            const auto justThisRide = qScopeGuard([this]() { m_simulateNextRide = false; });
             startSimulatedWorkout(workout);
+            return;
+        }
+        case NoSensorsDialog::StartAnyway:
+            break;
+        default:
             return;
         }
     }
@@ -1258,6 +1248,8 @@ void MainWindow::startWorkoutOnLiveDevices(const Workout &workout)
     // Dual recording: a saved 2nd power meter gets its own .fit file, and both
     // files are named after the device that measured their power.
     const QMap<BtleSensorRole, BtleSavedSensor> saved = BtleSensorStore::loadAll();
+    if (SensorConnector::slotsFor(saved, account->rowing_mode).isEmpty())
+        w->rideWithoutSensors();
     const BtleSavedSensor secondary = saved.value(BtleSensorRole::SecondaryPower);
     if (secondary.isValid() && secondary.enabled && !account->rowing_mode) {
         const BtleSavedSensor trainer = saved.value(BtleSensorRole::Trainer);

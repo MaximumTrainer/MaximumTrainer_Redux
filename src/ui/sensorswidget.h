@@ -68,6 +68,8 @@ public:
     void refreshRowingMode();
 private:
     void refreshRow(int rowIndex);
+    /// What a sensor is for, in place of its name while none is paired.
+    static QString notPairedText(BtleSensorRole role, bool rowing);
     bool rowingMode() const;
     /// True if the FTMS slot of the active mode (Rower when rowing, Trainer
     /// otherwise) holds a valid saved device.
@@ -76,7 +78,6 @@ private:
     QVector<SlotRow> m_rows;
     QGroupBox *m_machineGroup = nullptr;   // the trainer or rower
     QLabel    *m_machineHint = nullptr;
-    QLabel    *m_optionalHint = nullptr;
     QGroupBox *m_trainerGroup = nullptr;
     QWidget   *m_cyclingOnlyBox = nullptr;
     QCheckBox *m_controlResistanceCheck = nullptr;
