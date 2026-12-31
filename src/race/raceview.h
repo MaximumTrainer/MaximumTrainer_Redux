@@ -218,6 +218,17 @@ public:
     std::optional<int> startCountdown() const { return m_startCountdownSec; }
     const QVector<GroupMessage> &groupMessages() const { return m_groupMessages; }
     /// The messages' clock, for a video stepped frame by frame.
+    /// The world's own time, in seconds: what the wind, the animals and the crowd move by.
+    double sceneSec() const
+    {
+        if (m_previewSceneSec)
+            return *m_previewSceneSec;
+        if (!m_sceneClock.isValid())
+            m_sceneClock.start();
+        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
+    }
+    /// A video is drawn slower than it plays: its frames say what time it is.
+    void setSceneClockForPreview(double nowSec) { m_previewSceneSec = nowSec; }
     void setMessageClockForPreview(qint64 nowMs) { m_previewMessageMs = nowMs; }
     QRectF groupCodeRect() const { return m_groupCodeRect; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
@@ -602,12 +613,7 @@ private:
     void paintLoadingCard(QPainter &painter, const QRectF &area) const;
     // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
     mutable QElapsedTimer m_sceneClock;
-    double sceneSec() const
-    {
-        if (!m_sceneClock.isValid())
-            m_sceneClock.start();
-        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
-    }
+    std::optional<double> m_previewSceneSec;
     QTimer *m_loadingTicks = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;

@@ -1,7 +1,6 @@
 #ifndef COURSEGPUVIEW_H
 #define COURSEGPUVIEW_H
 
-#include <QElapsedTimer>
 #include <QFuture>
 #include <QHash>
 #include <QImage>
@@ -212,7 +211,6 @@ private:
     std::array<QVector<NearCell>, 4> m_animalCells;
     std::unique_ptr<QRhiGraphicsPipeline> m_animalPipeline;
     quint32 m_grassVertexCount = 0;
-    QElapsedTimer m_windClock;
     std::array<float, 4> m_birds{};   // frame.glsl birds
     std::unique_ptr<QRhiBuffer> m_treeShapes;      // each kind's near and far shape
     std::unique_ptr<QRhiBuffer> m_treeShapeIndices;

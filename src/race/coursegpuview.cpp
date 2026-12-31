@@ -632,8 +632,6 @@ void CourseGpuView::releaseResources()
 
 void CourseGpuView::initialize(QRhiCommandBuffer *)
 {
-    if (!m_windClock.isValid())
-        m_windClock.start();
     if (m_rhi != rhi()) {
         releaseResources();
         m_rhi = rhi();
@@ -2595,7 +2593,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (const RaceScenery::Surroundings *land = m_view->race()->course().surroundings())
         uniforms.birds[3] = land->underSnow() ? 1.0f : 0.0f;
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
-    uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(),
+    uniforms.wind = {static_cast<float>(std::fmod(m_view->sceneSec(), 3600.0)), windWay.x(), windWay.y(),
                      static_cast<float>(frame.windStrength)};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);
