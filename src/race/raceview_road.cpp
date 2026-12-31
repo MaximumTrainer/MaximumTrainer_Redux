@@ -5953,7 +5953,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     const bool herdsHere = herdStyle != HouseStyle::Paris && herdStyle != HouseStyle::NewYork && herdStyle != HouseStyle::Montreal;
     const bool mediterranean = herdStyle == HouseStyle::Riviera || herdStyle == HouseStyle::Provence;
     // A village's town ground is its gardens and verges (bakeColours()): grass there too, shorter.
-    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine || herdStyle == HouseStyle::Montreal;
+    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine || herdStyle == HouseStyle::Flemish
+        || herdStyle == HouseStyle::Montreal;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
     // Set out a stretch at a time on every core, each into its own lists,

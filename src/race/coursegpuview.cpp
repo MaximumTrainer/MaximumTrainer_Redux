@@ -808,6 +808,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         shapes.distantFirst = static_cast<quint32>(treeIndices.size());
         GpuShapes::appendIndexed(GpuShapes::distantTree(kind), treeShapes, treeIndices);
         shapes.distantCount = static_cast<quint32>(treeIndices.size()) - shapes.distantFirst;
+        shapes.horizonFirst = static_cast<quint32>(treeIndices.size());
+        GpuShapes::appendIndexed(GpuShapes::horizonTree(kind), treeShapes, treeIndices);
+        shapes.horizonCount = static_cast<quint32>(treeIndices.size()) - shapes.horizonFirst;
         const auto first = std::find_if(trees.cbegin(), trees.cend(), [&](const RaceView::GpuTree &tree) {
             return static_cast<int>(std::lround(tree.picture)) >= kind;
         });
@@ -2231,11 +2234,16 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
                 shapes |= NearShape;
             if (farM >= detailM && (nearM < distantM || keepsFar))
                 shapes |= FarShape;
-            if (farM >= distantM && !keepsFar)
+            if (farM >= distantM && nearM < GpuShapes::kHorizonTreeM && !keepsFar)
                 shapes |= DistantShape;
+            if (farM >= GpuShapes::kHorizonTreeM && !keepsFar)
+                shapes |= HorizonShape;
             return shapes;
         };
         const quint8 shape = shapesShown(m_budget.detailTreeM, m_budget.distantTreeM);
+        // Where the detail changes across a block, each of its trees would be sent in both shapes.
+        if (whole && block.cellCount > 1 && (shape & (shape - 1)) != 0)
+            return false;
         const quint8 plainShape = shapesShown(0.0, m_budget.distantTreeM);
         const quint8 simplestShape = shapesShown(0.0, 0.0);
         // Each cascade lights only what is past the one before (shadow.glsl blends
@@ -2798,8 +2806,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 used = wantedPipeline;
             }
             const TreeShapes &shapes = m_treeShapeRanges.at(run.kind);
-            const quint32 firstIndex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst : shapes.distantFirst;
-            const quint32 endIndex = (wanted & DistantShape) ? shapes.distantFirst + shapes.distantCount
+            const quint32 firstIndex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst
+                : (wanted & DistantShape) ? shapes.distantFirst : shapes.horizonFirst;
+            const quint32 endIndex = (wanted & HorizonShape) ? shapes.horizonFirst + shapes.horizonCount
+                : (wanted & DistantShape)                     ? shapes.distantFirst + shapes.distantCount
                 : (wanted & FarShape)                         ? shapes.farFirst + shapes.farCount
                                                               : shapes.nearFirst + shapes.nearCount;
             const QRhiCommandBuffer::VertexInput trees[] = {

@@ -1,3 +1,5 @@
+const float kHorizonTreeM = 1200.0;   // gpushapes.h
+
 float hash(vec2 point)
 {
     return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
@@ -7,20 +9,20 @@ void main()
 {
     vec2 fromEye = tree.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    // Alpha 1 the near shape, 0 the far one, a half the distant one (palms
-    // keep their far shape all the way).
+    // Alpha 1 the near shape, 0 the far one, a half the distant one, a quarter
+    // the horizon's (palms keep their far shape all the way).
     bool nearShape = colour.a > 0.75;
 #ifdef OUTLINE
     if (!nearShape || distance > kOutlineM) {
 #else
-    int shape = nearShape ? 0 : colour.a > 0.25 ? 2 : 1;
+    int shape = nearShape ? 0 : colour.a > 0.375 ? 2 : colour.a > 0.125 ? 3 : 1;
     bool keepsFar = abs(picture - 8.0) < 0.5;
 #ifdef DISTANT_FROM_M
     int wanted = (distance < DISTANT_FROM_M || keepsFar) ? 1 : 2;
 #elif defined(MIRROR_LOD)
     int wanted = (distance < frame.props.w || keepsFar) ? 1 : 2;
 #else
-    int wanted = distance < frame.props.z ? 0 : (distance < frame.props.w || keepsFar) ? 1 : 2;
+    int wanted = distance < frame.props.z ? 0 : (distance < frame.props.w || keepsFar) ? 1 : distance < kHorizonTreeM ? 2 : 3;
 #endif
     if (distance > frame.cameraRight.w || shape != wanted) {
 #endif

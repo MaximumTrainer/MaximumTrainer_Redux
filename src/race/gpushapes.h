@@ -64,6 +64,9 @@ QVector<Vertex> tree(int kind, bool near);
 /// The same tree seen from far off (GraphicsQuality::Budget::distantTreeM): one simple crown
 /// in its colours and proportions; empty for a kind that keeps its far shape.
 QVector<Vertex> distantTree(int kind);
+/// And from past kHorizonTreeM, where it is a few pixels tall: the same outline in the fewest triangles.
+QVector<Vertex> horizonTree(int kind);
+constexpr double kHorizonTreeM = 1200.0;   // treebody.glsl
 
 /// A landmark of \a kind (RaceScenery's: steeple, eiffel, mast, ...) \a heightM
 /// tall where it has a height of its own, in its own metres: its foot at the

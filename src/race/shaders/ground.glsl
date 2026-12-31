@@ -121,9 +121,11 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
         painted = mix(painted, painted * vec3(0.8, 0.86, 0.84), paintedStep(0.6, clump) * turfShown * lush);
         painted = mix(painted, painted * vec3(1.15, 1.12, 0.94), paintedStep(0.64, 1.0 - clump) * turfShown * lush);
         vec2 cloverCell = floor(map / 0.5);
-        vec2 off = map / 0.5 - cloverCell - 0.3 - 0.4 * vec2(hash12(cloverCell + 3.0), hash12(cloverCell + 8.0));
-        float clover = step(0.93, hash12(cloverCell + 13.0)) * smoothstep(0.5, 0.6, valueNoise(map / 7.0 + 63.0));
-        painted = mix(painted, vec3(0.95, 0.95, 0.88), clover * (1.0 - smoothstep(0.08, 0.12, length(off))) * (1.0 - smoothstep(0.03, 0.1, pixelM)));
+        if (pixelM < 0.1 && hash12(cloverCell + 13.0) >= 0.93) {
+            vec2 off = map / 0.5 - cloverCell - 0.3 - 0.4 * vec2(hash12(cloverCell + 3.0), hash12(cloverCell + 8.0));
+            float clover = smoothstep(0.5, 0.6, valueNoise(map / 7.0 + 63.0));
+            painted = mix(painted, vec3(0.95, 0.95, 0.88), clover * (1.0 - smoothstep(0.08, 0.12, length(off))) * (1.0 - smoothstep(0.03, 0.1, pixelM)));
+        }
     }
     // A faint broad swell under it all, so a field is never one flat colour.
     painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
@@ -146,7 +148,7 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
         fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
         painted = mix(painted, fields, greenness);
         // Far off, past the tufts, a wildflower drift shows as a soft wash of its colour.
-        float drift = smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
+        float drift = pixelM <= 0.08 ? 0.0 : smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
         if (drift > 0.0) {
             float kind = hash12(floor(map / 40.0) + 7.0);
             vec3 petal = kind < 0.4 ? vec3(0.97, 0.95, 0.88) : kind < 0.75 ? vec3(0.98, 0.84, 0.25) : vec3(0.74, 0.62, 0.96);

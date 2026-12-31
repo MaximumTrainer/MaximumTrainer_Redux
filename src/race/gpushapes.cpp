@@ -2144,17 +2144,22 @@ QVector<Vertex> tree(int kind, bool near)
     return shapes.vertices;
 }
 
-QVector<Vertex> distantTree(int kind)
+namespace {
+
+// \a fewest: for the horizon, a spike for a trunk and a side less to a crown.
+QVector<Vertex> simpleTree(int kind, bool fewest)
 {
     Builder shapes;
-    auto trunk = [&](float topM, const QColor &bark) { shapes.tube({0, 0, 0}, {0, topM, 0}, 0.03f, 0.022f, bark, 3); };
+    auto trunk = [&](float topM, const QColor &bark) {
+        shapes.tube({0, 0, 0}, {0, fewest ? topM + 0.15f : topM, 0}, 0.03f, fewest ? 0.0f : 0.022f, bark, 3);
+    };
     auto roundCrown = [&](const QColor &bark, const QColor &leaves, float trunkTop, const QVector3D &centre, const QVector3D &radii) {
         trunk(trunkTop, bark);
-        shapes.ball(centre, radii, leaves, 3, 5);
+        shapes.ball(centre, fewest ? radii * QVector3D(1.05f, 1.0f, 1.05f) : radii, leaves, 3, fewest ? 4 : 5);
     };
     auto cone = [&](const QColor &needles, float slim) {
         trunk(0.2f, QColor(0x5b, 0x40, 0x2c));
-        shapes.tube({0, 0.12f, 0}, {0, 0.98f, 0}, slim * 0.31f, 0.004f, needles, 5);
+        shapes.tube({0, 0.12f, 0}, {0, 0.98f, 0}, slim * 0.31f, fewest ? 0.0f : 0.004f, needles, 5);
     };
     switch (kind) {
     case 0: roundCrown(QColor(0x5a, 0x45, 0x33), QColor(0x3d, 0x7a, 0x2a), 0.42f, {0, 0.64f, 0}, {0.305f, 0.3f, 0.305f}); break;
@@ -2191,8 +2196,30 @@ QVector<Vertex> distantTree(int kind)
     default: roundCrown(QColor(0x45, 0x3a, 0x30), QColor(0x4b, 0x7f, 0x2e), 0.36f, {0, 0.6f, 0}, {0.28f, 0.35f, 0.28f}); break;
     }
     for (Vertex &vertex : shapes.vertices)
-        vertex.rgba = (vertex.rgba & 0x00ffffffu) | 0x80000000u;
+        vertex.rgba = (vertex.rgba & 0x00ffffffu) | (fewest ? 0x40000000u : 0x80000000u);
     return shapes.vertices;
+}
+
+} // namespace
+
+QVector<Vertex> distantTree(int kind)
+{
+    return simpleTree(kind, false);
+}
+
+QVector<Vertex> horizonTree(int kind)
+{
+    // Without the undersides, nor the triangles with no width at a tip.
+    const QVector<Vertex> shape = simpleTree(kind, true);
+    QVector<Vertex> kept;
+    for (qsizetype at = 0; at + 2 < shape.size(); at += 3) {
+        const auto corner = [&](qsizetype index) { return QVector3D(shape.at(at + index).x, shape.at(at + index).y, shape.at(at + index).z); };
+        const QVector3D across = QVector3D::crossProduct(corner(1) - corner(0), corner(2) - corner(0));
+        const bool underside = shape.at(at).ny < -0.99f;
+        if (across.lengthSquared() > 1e-12f && !underside)
+            kept << shape.at(at) << shape.at(at + 1) << shape.at(at + 2);
+    }
+    return kept;
 }
 
 // A boulder: a ball of facets, each corner pushed in or out a little,
