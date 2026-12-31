@@ -1,6 +1,7 @@
 #ifndef RACEVIEW_H
 #define RACEVIEW_H
 
+#include "rockfaces.h"
 #include "speechbubble.h"
 #include "gearshifts.h"
 #include "coursesound.h"
@@ -375,6 +376,8 @@ public:
     };
     /// Every landmark along the course, as solid shapes facing the road, worked out once.
     const QVector<GpuShapeVertex> &gpuLandmarks() const;
+    /// The rock the road is cut into, and round its tunnels' mouths.
+    const RockFaces &gpuRock() const;
     void hangBunting(double roadM) const;
     void setRacecourseAndMill() const;
     void layTrail() const;
@@ -597,6 +600,7 @@ private:
     mutable QVector<GpuProp> m_windowBoxes;   // their riseM the petals' colour (prop.vert)
     mutable bool m_gpuBuildingsBuilt = false;
     mutable QVector<GpuShapeVertex> m_gpuLandmarks;
+    mutable RockFaces m_rock;   // with m_gpuTrees
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is

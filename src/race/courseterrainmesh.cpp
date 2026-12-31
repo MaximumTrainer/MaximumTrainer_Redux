@@ -354,9 +354,65 @@ CourseTerrainMesh CourseTerrainMesh::build(const RaceScenery::Surroundings &land
                 mesh.tiles.append(tile);
             }
     };
+    auto addStrip = [&](const QRectF &strip) {
+        if (strip.width() <= 1.5 && strip.height() <= 1.5)
+            return;
+        const auto cols = std::max(1, static_cast<int>(std::ceil(strip.width() / fine.step)));
+        const auto rows = std::max(1, static_cast<int>(std::ceil(strip.height() / fine.step)));
+        const auto first = static_cast<quint32>(mesh.vertices.size());
+        Tile tile;
+        tile.minEastM = static_cast<float>(strip.left());
+        tile.maxEastM = static_cast<float>(strip.right());
+        tile.minNorthM = static_cast<float>(strip.top());
+        tile.maxNorthM = static_cast<float>(strip.bottom());
+        tile.minElevationM = std::numeric_limits<float>::max();
+        tile.maxElevationM = std::numeric_limits<float>::lowest();
+        for (int row = 0; row <= rows; ++row)
+            for (int col = 0; col <= cols; ++col) {
+                const QPointF map(strip.left() + strip.width() * col / cols, strip.top() + strip.height() * row / rows);
+                const auto heightM = static_cast<float>(land.heightAt(map));
+                tile.minElevationM = std::min(tile.minElevationM, heightM);
+                tile.maxElevationM = std::max(tile.maxElevationM, heightM);
+                mesh.vertices.append({static_cast<float>(map.x()), static_cast<float>(map.y()), heightM,
+                                      packRgb(land.unlitColourAt(map)) & 0x00ffffffU, normalAt(land, map, fine.step)});
+            }
+        QVector<quint32> indices;
+        for (int row = 0; row < rows; ++row)
+            for (int col = 0; col < cols; ++col) {
+                const quint32 corner = first + static_cast<quint32>(row * (cols + 1) + col);
+                const quint32 above = corner + static_cast<quint32>(cols) + 1;
+                indices.append({corner, corner + 1, above + 1, corner, above + 1, above});
+            }
+        for (std::size_t level = 0; level < levelIndices.size(); ++level) {
+            tile.firstIndex.at(level) = static_cast<quint32>(levelIndices.at(level).size());
+            tile.indexCount.at(level) = static_cast<quint32>(indices.size());
+            levelIndices.at(level) += indices;
+        }
+        mesh.tiles.append(tile);
+    };
     addGrid(land.horizonGrid(), false, false, false, true);
     addGrid(coarse, false, false);
     addGrid(fine, true, true);
+    // The coarse cells whose middle lies in the fine grid are left out whole:
+    // where one of them reaches past the fine grid's edge, ground to join the two.
+    if (!fineArea.isNull()) {
+        auto droppedOver = [](double from, double to, double first, double step, int cells) {
+            const double lowest = std::ceil((from - first) / step - 0.5);
+            const double highest = std::floor((to - first) / step - 0.5);
+            return std::pair{first + std::max(0.0, lowest) * step, first + std::min(static_cast<double>(cells) - 1.0, highest + 1.0) * step};
+        };
+        const QPointF firstSample = sampleAt(coarse, 0, 0);
+        const auto [holeWestM, holeEastM] = droppedOver(fineArea.left(), fineArea.right(), firstSample.x(), coarse.step, coarse.cols);
+        const auto [holeSouthM, holeNorthM] = droppedOver(fineArea.top(), fineArea.bottom(), firstSample.y(), coarse.step, coarse.rows);
+        const double westM = std::min(holeWestM, fineArea.left()), eastM = std::max(holeEastM, fineArea.right());
+        const double southM = std::min(holeSouthM, fineArea.top()), northM = std::max(holeNorthM, fineArea.bottom());
+        // Under the fine grid's own edge by a little, so the two meet closed.
+        constexpr double kTuckM = 1.0;
+        for (const QRectF &strip : {QRectF(QPointF(westM, southM), QPointF(fineArea.left() + kTuckM, northM)), QRectF(QPointF(fineArea.right() - kTuckM, southM), QPointF(eastM, northM)),
+                                    QRectF(QPointF(fineArea.left(), southM), QPointF(fineArea.right(), fineArea.top() + kTuckM)),
+                                    QRectF(QPointF(fineArea.left(), fineArea.bottom() - kTuckM), QPointF(fineArea.right(), northM))})
+            addStrip(strip);
+    }
     // Along the road, the bench grid's tiles in the fine one's place.
     const Grid bench = land.benchGrid();
     for (const QPoint &tile : land.benchTiles())

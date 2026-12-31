@@ -6,6 +6,8 @@
 #include <QTemporaryDir>
 
 #include "graphicsquality.h"
+#include "courseterrainmesh.h"
+#include "rockfaces.h"
 #include "racebot.h"
 #include "coursesound.h"
 #include "racecamera.h"
@@ -492,6 +494,8 @@ private slots:
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_hillGoesOnFromTheTopOfACutting();
+    void rock_runsFromTheRoadsEdgeUnderTheHill();
+    void ground_hasNoGapRoundTheDetailedPart();
     void surroundings_lakeStaysLevelUpToItsShore();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_vinesGrowInWineCountryOnly();
@@ -2192,6 +2196,88 @@ void TstRace::surroundings_hillGoesOnFromTheTopOfACutting()
             }
         QVERIFY(cut > 40);
         QVERIFY2(hills > 0.95 * cut, qPrintable(QStringLiteral("%1: a hill behind %2 of %3").arg(id).arg(hills).arg(cut)));
+    }
+}
+
+void TstRace::rock_runsFromTheRoadsEdgeUnderTheHill()
+{
+    // A straight road, a hill to its right behind the rock, open ground to its left.
+    RockFaces::Site site;
+    site.lengthM = 200.0;
+    site.mapPoint = [](double distanceM, double lateralM) { return QPointF(lateralM, distanceM); };
+    site.roadLevelM = [](double) { return 50.0; };
+    site.topM = [](double distanceM, bool right) { return right && distanceM > 40.0 && distanceM < 160.0 ? 2.5 : 0.0; };
+    site.clearOfRoad = [](const QPointF &map, double clearanceM) { return std::abs(map.x()) >= clearanceM; };
+    site.open = [](const QPointF &) { return true; };
+    site.groundM = [](const QPointF &map) { return 50.0 + std::clamp(map.x() - 11.0, 0.0, 4.0); };
+    site.groundColour = [](const QPointF &) { return qRgb(90, 120, 60); };
+    site.mountainM = site.groundM;
+    RockFaces rock;
+    rock.build(site);
+    QVERIFY(!rock.vertices().isEmpty());
+    for (const RockFaces::Vertex &vertex : rock.vertices())
+        QVERIFY2(vertex.eastM > 4.0f && vertex.northM > 38.0f && vertex.northM < 162.0f, qPrintable(QStringLiteral("%1, %2").arg(vertex.eastM).arg(vertex.northM)));
+    QVERIFY(!rock.heightAt(100.0, false, 6.0));
+    QVERIFY(!rock.heightAt(20.0, true, 6.0));
+    // Never one even wall, and its back is under the hill.
+    double lowestM = 1e9, highestM = 0.0;
+    for (double distanceM = 60.0; distanceM < 140.0; distanceM += 2.0) {
+        const std::optional<double> top = rock.heightAt(distanceM, true, 8.0);
+        QVERIFY(top.has_value());
+        lowestM = std::min(lowestM, top.value_or(0.0));
+        highestM = std::max(highestM, top.value_or(0.0));
+        for (double outM = 13.0; outM < 20.0; outM += 0.5)
+            if (const std::optional<double> back = rock.heightAt(distanceM, true, outM); back && !rock.heightAt(distanceM, true, outM + 0.5))
+                QVERIFY(*back < site.groundM(QPointF(outM, distanceM)) + 0.6);
+    }
+    QVERIFY(lowestM > 51.0);
+    QVERIFY(highestM - lowestM > 0.4);
+    // Where it stops it is down in the ground, so nobody sees behind it.
+    for (const double distanceM : {41.4, 158.4})
+        for (double outM = 6.0; outM < 10.0; outM += 1.0)
+            if (const std::optional<double> end = rock.heightAt(distanceM, true, outM))
+                QVERIFY2(*end < 50.6, qPrintable(QStringLiteral("%1 at %2 out").arg(*end).arg(outM)));
+}
+
+void TstRace::ground_hasNoGapRoundTheDetailedPart()
+{
+    // The sky showed through as a white line on the sea off Cap de Formentor, where the fine ground stops short of the coarse.
+    for (const QString &id : {QStringLiteral("cap-de-formentor"), QStringLiteral("milan-sanremo")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings &land = *course.surroundings();
+        const CourseTerrainMesh mesh = CourseTerrainMesh::build(land);
+        const RaceScenery::Surroundings::GridExtent fine = land.roadsideGrid();
+        const double westM = fine.x0 + 0.5 * fine.step, southM = fine.y0 + 0.5 * fine.step;
+        const double eastM = westM + (fine.cols - 1) * fine.step, northM = southM + (fine.rows - 1) * fine.step;
+        QVector<QPointF> wanted;
+        for (const double outM : {-3.0, 3.0, 20.0, 45.0})
+            for (double share = 0.013; share < 1.0; share += 0.031) {
+                wanted.append({westM - outM, southM + (northM - southM) * share});
+                wanted.append({eastM + outM, southM + (northM - southM) * share});
+                wanted.append({westM + (eastM - westM) * share, southM - outM});
+                wanted.append({westM + (eastM - westM) * share, northM + outM});
+            }
+        QVector<bool> covered(wanted.size(), false);
+        for (const CourseTerrainMesh::Tile &tile : mesh.tiles)
+            for (qsizetype spot = 0; spot < wanted.size(); ++spot) {
+                const QPointF at = wanted.at(spot);
+                if (covered.at(spot) || at.x() < tile.minEastM || at.x() > tile.maxEastM || at.y() < tile.minNorthM || at.y() > tile.maxNorthM)
+                    continue;
+                for (quint32 index = tile.firstIndex.front(); index < tile.firstIndex.front() + tile.indexCount.front() && !covered.at(spot); index += 3) {
+                    auto corner = [&](quint32 which) { const auto &vertex = mesh.vertices.at(mesh.indices.at(index + which)); return QPointF(vertex.eastM, vertex.northM); };
+                    auto turn = [&](const QPointF &a, const QPointF &b) { return (b.x() - a.x()) * (at.y() - a.y()) - (b.y() - a.y()) * (at.x() - a.x()); };
+                    const double one = turn(corner(0), corner(1)), two = turn(corner(1), corner(2)), three = turn(corner(2), corner(0));
+                    covered[spot] = (one >= -1e-3 && two >= -1e-3 && three >= -1e-3) || (one <= 1e-3 && two <= 1e-3 && three <= 1e-3);
+                }
+            }
+        // The coarse ground itself may end near the fine part: only what lies within it counts.
+        const RaceScenery::Surroundings::GridExtent coarse = land.terrainGrid();
+        for (qsizetype spot = 0; spot < wanted.size(); ++spot) {
+            const QPointF at = wanted.at(spot);
+            if (at.x() < coarse.x0 + coarse.step || at.y() < coarse.y0 + coarse.step || at.x() > coarse.x0 + (coarse.cols - 1) * coarse.step || at.y() > coarse.y0 + (coarse.rows - 1) * coarse.step)
+                continue;
+            QVERIFY2(covered.at(spot), qPrintable(QStringLiteral("%1: a hole at %2, %3").arg(id).arg(at.x()).arg(at.y())));
+        }
     }
 }
 

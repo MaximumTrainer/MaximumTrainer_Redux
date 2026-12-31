@@ -1012,11 +1012,15 @@ void fillFromNeighbours(QVector<float> &values, int side)
     }
 }
 
-// The hill over a rock cutting: the top of the rock (gpushapes.cpp) over the
-// road, then the slope up from it, in real metres.
-constexpr double kRockTopM = 2.1;
+// The hill over a rock cutting: the slope up from the rock's top, in real metres.
 constexpr double kHillSlope = 0.4;
 constexpr double kHillRunM = 15.0;
+// The rock over the road \a alongM along it: high and low by turns, never one even wall.
+double rockTopM(double alongM, int side)
+{
+    auto wave = [&](double lengthM, double turn) { return std::sin(2.0 * M_PI * alongM / lengthM + turn + 2.1 * side); };
+    return 2.1 + 0.6 * wave(83.0, 0.4) + 0.45 * wave(37.0, 1.9) + 0.25 * wave(19.0, 4.0);
+}
 // Which side of the road's point \a index \a at is on: 0 left, 1 right.
 int sideOfRoad(const QVector<QPointF> &road, qsizetype index, const QPointF &at)
 {
@@ -1033,17 +1037,22 @@ void Surroundings::raiseHillsOverCuttings(const QVector<QPointF> &road, const QV
     constexpr double kReachM = 110.0;                // the ground as it was from here on
     constexpr double kEndM = 14.0;                   // a cutting's hill comes down over its last metres
     m_cutShares.clear();
+    m_cutTopsM.clear();
+    m_cutStart = lapStart;
+    m_cutStepM = sampleM;
     if (road.size() != roadHeightsM.size() || road.isEmpty() || m_roadsideHeights.isEmpty()
         || !m_barriers.contains(static_cast<quint8>(Barrier::RockCutting)))
         return;
     const auto endSamples = static_cast<qsizetype>(kEndM / sampleM);
     m_cutShares = QVector<float>(road.size() * 2, 0.0f);
+    m_cutTopsM = QVector<float>(road.size() * 2, 0.0f);
     for (qsizetype index = 0; index < road.size(); ++index)
         for (const int side : {0, 1}) {
             int cut = 0;
             for (qsizetype near = index - endSamples; near <= index + endSamples; ++near)
                 cut += barrierAt(static_cast<double>(near - lapStart) * sampleM, side == 1) == Barrier::RockCutting ? 1 : 0;
             m_cutShares[index * 2 + side] = static_cast<float>(cut) / static_cast<float>(2 * endSamples + 1);
+            m_cutTopsM[index * 2 + side] = static_cast<float>(rockTopM(static_cast<double>(index - lapStart) * sampleM, side));
         }
     struct Nearest {
         double awayM = std::numeric_limits<double>::infinity();
@@ -1074,10 +1083,18 @@ void Surroundings::raiseHillsOverCuttings(const QVector<QPointF> &road, const QV
         if (share <= 0.0 || awayM >= kReachM || awayM < kHillTopM - kHillRunM || coverAt(at) == Cover::Water)
             continue;
         float &heightM = m_roadsideHeights[cell.key()];
-        const double hillM = roadHeightsM.at(index) + kRockTopM + kHillSlope * (std::min(awayM, kHillTopM) - (kHillTopM - kHillRunM));
+        const double hillM = roadHeightsM.at(index) + m_cutTopsM.at(index * 2 + sideOfRoad(road, index, at)) + kHillSlope * (std::min(awayM, kHillTopM) - (kHillTopM - kHillRunM));
         const double fade = std::clamp((awayM - kHillTopM) / (kReachM - kHillTopM), 0.0, 1.0);
         heightM += static_cast<float>(std::max(0.0, hillM - heightM) * share * (1.0 - fade * fade * (3.0 - 2.0 * fade)));
     }
+}
+
+double Surroundings::cutTopAt(double lapDistanceM, bool right) const
+{
+    if (m_cutTopsM.isEmpty() || barrierAt(lapDistanceM, right) != Barrier::RockCutting)
+        return 0.0;
+    const qsizetype index = std::clamp<qsizetype>(m_cutStart + std::lround(lapDistanceM / m_cutStepM), 0, m_cutTopsM.size() / 2 - 1);
+    return m_cutTopsM.at(index * 2 + (right ? 1 : 0));
 }
 
 void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
@@ -1222,8 +1239,9 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
             legs.append({closestM, roadM});
             // The hill over a rock cutting starts at the rock's top.
             const double cutShare = m_cutShares.isEmpty() || riseOutM <= 0.0 ? 0.0 : m_cutShares.at(pass.index * 2 + sideOfRoad(road, pass.index, at));
-            const double leastM = cutShare > 0.0 ? levelM + cutShare * (kRockTopM + kHillSlope * std::min(riseOutM, kHillRunM)) : levelM - kFillSlope * fallOutM;
-            const double mostM = levelM + cutShare * kRockTopM + kCutSlope * riseOutM;
+            const double cutTopM = cutShare > 0.0 ? m_cutTopsM.at(pass.index * 2 + sideOfRoad(road, pass.index, at)) : 0.0;
+            const double leastM = cutShare > 0.0 ? levelM + cutShare * (cutTopM + kHillSlope * std::min(riseOutM, kHillRunM)) : levelM - kFillSlope * fallOutM;
+            const double mostM = levelM + cutShare * cutTopM + kCutSlope * riseOutM;
             if (closestM < nearestM) {
                 nearestM = closestM;
                 nearestIndex = pass.index;

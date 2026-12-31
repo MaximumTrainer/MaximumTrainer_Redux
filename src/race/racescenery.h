@@ -207,6 +207,8 @@ public:
     /// What lines the road \a lapDistanceM along one lap, on the left
     /// (\a right false) or the right.
     Barrier barrierAt(double lapDistanceM, bool right) const;
+    /// How high the rock beside the road stands over it, in real metres; 0 where there is none.
+    double cutTopAt(double lapDistanceM, bool right) const;
     const QVector<Lamp> &lamps() const { return m_lamps; }
     /// Where along the course snow poles line the road (from, to); none if from > to.
     std::pair<double, double> snowPolesM() const { return m_snowPolesM; }
@@ -312,6 +314,9 @@ private:
     QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
     QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point
+    QVector<float> m_cutTopsM;    // the same way, the rock's top over the road
+    qsizetype m_cutStart = 0;     // the lap's first point, and how far apart they are
+    double m_cutStepM = 1.0;
     QVector<float> m_cutShares;   // left, right per point of benchRoad()'s road: 1 in a rock cutting, less towards its ends
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;

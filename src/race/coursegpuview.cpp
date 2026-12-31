@@ -571,9 +571,11 @@ void CourseGpuView::releaseResources()
     m_landmarkPipeline.reset();
     m_landmarkVertices.reset();
     m_landmarkVertexCount = 0;
+    m_rockVertices.reset();
     m_panelPipeline.reset();
     m_fadedPanelPipeline.reset();
     m_panelBindings.reset();
+    m_fadedPanelBindings.reset();
     m_faceTexture.reset();
     m_faceSampler.reset();
     m_panelVertices.reset();
@@ -1363,6 +1365,13 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_landmarkVertices->create();
     if (!landmarks.isEmpty())
         uploads->uploadStaticBuffer(m_landmarkVertices.get(), landmarks.constData());
+    static_assert(sizeof(RockFaces::Vertex) == sizeof(RaceView::GpuShapeVertex));
+    if (const QVector<RockFaces::Vertex> &rock = m_view->gpuRock().vertices(); !rock.isEmpty()) {
+        m_rockVertices.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+                                              static_cast<quint32>(rock.size() * static_cast<qsizetype>(sizeof(RockFaces::Vertex)))));
+        m_rockVertices->create();
+        uploads->uploadStaticBuffer(m_rockVertices.get(), rock.constData());
+    }
 
     QVector<RaceView::GpuProp> props = m_view->gpuProps();
     // By kind, then by the square of the map each stands in, so each frame
@@ -1806,14 +1815,14 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_faceSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear,
                                           QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     m_faceSampler->create();
-    m_panelBindings.reset(m_rhi->newShaderResourceBindings());
-    m_panelBindings->setBindings(
-        {QRhiShaderResourceBinding::uniformBuffer(
-             0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
-         QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_faceTexture.get(),
-                                                   m_faceSampler.get()),
-         sunDepth});
-    m_panelBindings->create();
+    // One for each of its pipelines (see m_pipelineBindings).
+    for (auto *each : {&m_panelBindings, &m_fadedPanelBindings}) {
+        each->reset(m_rhi->newShaderResourceBindings());
+        (*each)->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, m_frameUniforms.get()),
+                              QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_faceTexture.get(), m_faceSampler.get()),
+                              sunDepth});
+        (*each)->create();
+    }
     QRhiVertexInputLayout panelLayout;
     panelLayout.setBindings({{kPanelFloats * sizeof(float)}});
     panelLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
@@ -1837,7 +1846,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_fadedPanelPipeline.reset(m_rhi->newGraphicsPipeline());
     m_fadedPanelPipeline->setShaderStages(m_panelPipeline->cbeginShaderStages(), m_panelPipeline->cendShaderStages());
     m_fadedPanelPipeline->setVertexInputLayout(panelLayout);
-    m_fadedPanelPipeline->setShaderResourceBindings(m_panelBindings.get());
+    m_fadedPanelPipeline->setShaderResourceBindings(m_fadedPanelBindings.get());
     m_fadedPanelPipeline->setRenderPassDescriptor(scenePass());
     m_fadedPanelPipeline->setSampleCount(sceneSampleCount());
     m_fadedPanelPipeline->setDepthTest(true);
@@ -1957,7 +1966,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_palmPipeline.reset(m_rhi->newGraphicsPipeline());
     m_palmPipeline->setShaderStages(m_treePipeline->cbeginShaderStages(), m_treePipeline->cendShaderStages());
     m_palmPipeline->setVertexInputLayout(m_treePipeline->vertexInputLayout());
-    m_palmPipeline->setShaderResourceBindings(m_treePipeline->shaderResourceBindings());
+    m_palmPipeline->setShaderResourceBindings(ownBindings());
     m_palmPipeline->setRenderPassDescriptor(scenePass());
     m_palmPipeline->setSampleCount(sceneSampleCount());
     m_palmPipeline->setDepthTest(true);
@@ -2340,6 +2349,34 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
                 pick(m_treeCells.at(block.firstCell + cell), false);
     // The nearest first: in the woods they hide most of those behind, which then cost no shading.
     std::sort(m_viewTreeRuns.begin(), m_viewTreeRuns.end(), [](const TreeRun &a, const TreeRun &b) { return a.nearM < b.nearM; });
+}
+
+void CourseGpuView::drawRock(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const QMatrix4x4 &viewProjection, double reachM) const
+{
+    const QRhiCommandBuffer::VertexInput rock(m_rockVertices.get(), 0);
+    commands->setVertexInput(0, 1, &rock);
+    const ViewSides sides(viewProjection);
+    const QPointF eye = frame.eyeMap;
+    quint32 first = 0, count = 0;
+    for (const RockFaces::Chunk &chunk : m_view->gpuRock().chunks()) {
+        const double nearM = std::hypot(std::clamp(eye.x(), static_cast<double>(chunk.low.x()), static_cast<double>(chunk.high.x())) - eye.x(),
+                                        std::clamp(eye.y(), static_cast<double>(chunk.low.y()), static_cast<double>(chunk.high.y())) - eye.y());
+        auto up = [&](float elevationM, double curveM) { return static_cast<float>((elevationM - frame.originElevationM) * kElevationScale - curveM); };
+        const double curveM = (nearM + 100.0) * (nearM + 100.0) / (2.0 * kEarthRadiusM);
+        const QVector3D low(static_cast<float>(chunk.low.x() - frame.originMap.x()), up(chunk.low.z(), curveM), static_cast<float>(-(chunk.high.y() - frame.originMap.y())));
+        const QVector3D high(static_cast<float>(chunk.high.x() - frame.originMap.x()), up(chunk.high.z(), 0.0), static_cast<float>(-(chunk.low.y() - frame.originMap.y())));
+        if (nearM > reachM || !sides.sees(low, high))
+            continue;
+        if (count > 0 && first + count != chunk.first) {
+            commands->draw(count, 1, first);
+            count = 0;
+        }
+        if (count == 0)
+            first = chunk.first;
+        count += chunk.count;
+    }
+    if (count > 0)
+        commands->draw(count, 1, first);
 }
 
 QVector<QPair<quint32, quint32>> CourseGpuView::pickBuildings(const RaceView::GpuFrame &frame,
@@ -2846,7 +2883,8 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     // its back never drawn, but the palm's fronds are single sheets: with
     // \a palms given, those are drawn both sides.
     auto drawTrees = [&](QRhiCommandBuffer *on, const QVector<TreeRun> &runs, QRhiGraphicsPipeline *closed = nullptr,
-                         QRhiGraphicsPipeline *palms = nullptr, QRhiShaderResourceBindings *bindings = nullptr) {
+                         QRhiGraphicsPipeline *palms = nullptr, QRhiShaderResourceBindings *bindings = nullptr,
+                         QRhiShaderResourceBindings *palmBindings = nullptr) {
         const QRhiGraphicsPipeline *used = nullptr;
         for (const TreeRun &run : runs) {
             const quint8 wanted = run.shapes;
@@ -2855,7 +2893,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             QRhiGraphicsPipeline *const wantedPipeline = run.kind == kPalm ? palms : closed;
             if (wantedPipeline != used) {
                 on->setGraphicsPipeline(wantedPipeline);
-                on->setShaderResources(bindings);
+                on->setShaderResources(run.kind == kPalm ? palmBindings : bindings);
                 used = wantedPipeline;
             }
             const TreeShapes &shapes = m_treeShapeRanges.at(run.kind);
@@ -3027,12 +3065,17 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 commands->setVertexInput(0, 1, &landmarkInput);
                 commands->draw(m_landmarkVertexCount);
             }
+            if (m_rockVertices) {
+                use(m_sunLandmarks);
+                constexpr double kRockShadowM = 700.0;
+                drawRock(commands, frame, fromSun, kRockShadowM);
+            }
             if (m_propCount > 0) {
                 use(m_sunProps);
                 drawProps(commands, frame, sunPass, sunUniforms.at(at).props[0]);
             }
             if (anyTrees) {
-                drawTrees(commands, m_sunTreeRuns.at(at), m_sunTrees.pipeline.get(), m_sunPalms.pipeline.get(), m_sunTrees.bindings.at(at));
+                drawTrees(commands, m_sunTreeRuns.at(at), m_sunTrees.pipeline.get(), m_sunPalms.pipeline.get(), m_sunTrees.bindings.at(at), m_sunPalms.bindings.at(at));
             }
             if (sunShadows && cascade < m_budget.grassShadowCascades && !grassRuns.isEmpty()) {
                 use(m_sunGrass);
@@ -3331,6 +3374,12 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &landmarkInput);
         commands->draw(m_landmarkVertexCount);
     }
+    if (m_rockVertices) {
+        commands->setGraphicsPipeline(m_landmarkPipeline.get());
+        commands->setShaderResources();
+        constexpr double kRockRangeM = 2500.0;
+        drawRock(commands, frame, projection * frame.view, kRockRangeM);
+    }
     if (solidPanelCount > 0) {
         commands->setGraphicsPipeline(m_panelPipeline.get());
         commands->setShaderResources(m_panelBindings.get());
@@ -3348,7 +3397,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     }
     if (panelCount > solidPanelCount) {
         commands->setGraphicsPipeline(m_fadedPanelPipeline.get());
-        commands->setShaderResources(m_panelBindings.get());
+        commands->setShaderResources(m_fadedPanelBindings.get());
         const QRhiCommandBuffer::VertexInput panelInput(m_panelVertices.get(), 0);
         commands->setVertexInput(0, 1, &panelInput);
         commands->draw(panelCount - solidPanelCount, 1, solidPanelCount);

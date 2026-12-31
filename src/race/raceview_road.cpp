@@ -40,6 +40,7 @@
 #include <vector>
 #include <functional>
 #include <optional>
+#include <tuple>
 
 namespace {
 
@@ -4910,6 +4911,37 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         return true;
     };
+    // Where the road is cut into the mountain, its rock face, and the cliffs a tunnel goes through.
+    {
+        RockFaces::Site site;
+        site.lengthM = std::min(lapLength, course.totalDistanceM());
+        site.brown = houseStyle == HouseStyle::Alpine;
+        site.mapPoint = mapPoint;
+        site.roadLevelM = [&](double distance) { return course.elevationAt(std::clamp(distance, firstDistance, lastDistance)); };
+        site.topM = [&](double distance, bool right) { return land->cutTopAt(distance, right); };
+        site.clearOfRoad = clearOfRoad;
+        site.open = [&](const QPointF &map) { return !land->nearBuilding(map, 4.0); };
+        site.groundM = [&](const QPointF &map) { return land->heightAt(map); };
+        site.groundColour = [&](const QPointF &map) { return static_cast<QRgb>(land->unlitColourAt(map)); };
+        site.mountainM = [&](const QPointF &map) { return land->unbenchedHeightAt(map); };
+        for (const RaceScenery::Surroundings::Tunnel &tunnel : land->tunnels()) {
+            if (tunnel.line.size() < 3)
+                continue;
+            for (const bool wayIn : {true, false}) {
+                // On the road as drawn, like the arch: its bends are rounded.
+                const double mouthM = tunnel.fromM + (wayIn ? 0.0 : 2.0 * static_cast<double>(tunnel.line.size() - 1));
+                const QPointF mouth = site.mapPoint(mouthM, 0.0);
+                const QPointF inwards = wayIn ? tunnel.line.at(2) - tunnel.line.constFirst() : tunnel.line.at(tunnel.line.size() - 3) - tunnel.line.constLast();
+                site.mouths.append({mouth, inwards / std::hypot(inwards.x(), inwards.y()), wayIn ? tunnel.levelM.constFirst() : tunnel.levelM.constLast()});
+            }
+        }
+        m_rock.build(site);
+    }
+    // The ground there, or the rock over it.
+    auto rockOrGround = [&](double distance, int side, double outM, const QPointF &map) {
+        const double groundM = land->heightAt(map);
+        return std::max(groundM, m_rock.heightAt(std::fmod(std::max(0.0, distance), lapLength), side > 0, kRoadHalfWidthM + outM).value_or(groundM));
+    };
     // Another leg of the road (not the stretch either side of \a lapDistance)
     // within \a reachM of \a point and over half a metre above or below \a roadM:
     // inside a hairpin, where one leg's bank falls to the other and neither
@@ -5307,6 +5339,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         }
     }
+    // Where the rock was laid over the ground, on the rock.
+    for (GpuTree &tree : m_gpuTrees)
+        tree.elevationM = std::max(tree.elevationM, static_cast<float>(m_rock.topOver({tree.eastM, tree.northM}).value_or(-1e6)));
     noteLoaded(kLoadedWoodsPercent);
     // The lie of the ground round each tree, for the shade under it to follow.
     for (GpuTree &tree : m_gpuTrees) {
@@ -6433,31 +6468,23 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
             }
     }
-    // Where the road is cut into the mountain, its rock face, piece by piece.
+    // Bushes and dry grass rooted in the rock's ledges.
     {
-        constexpr double kPieceM = 5.0;
-        constexpr double kFaceOutM = 1.7;
-        const auto lastPiece = static_cast<qint64>(std::min(toDistance, lapLength) / kPieceM);
-        for (qint64 slot = 0; slot <= lastPiece; ++slot)
+        constexpr double kLedgeSlotM = 2.6;
+        const auto lastLedge = static_cast<qint64>(std::min(toDistance, lapLength) / kLedgeSlotM);
+        for (qint64 slot = 0; slot <= lastLedge; ++slot)
             for (const int side : {-1, 1}) {
-                auto pieceAt = [&](qint64 piece) {
-                    const double along = (static_cast<double>(piece) + 0.5) * kPieceM;
-                    if (along < 0.0 || along > lapLength || land->barrierAt(along, side > 0) != RaceScenery::Surroundings::Barrier::RockCutting)
-                        return false;
-                    const QPointF spot = mapPoint(along, side * (kRoadHalfWidthM + kFaceOutM));
-                    return clearOfRoad(onFirstLap(along, spot), kRoadHalfWidthM + kFaceOutM - 0.5) && !land->nearBuilding(spot, 5.0);
-                };
-                if (!pieceAt(slot))
-                    continue;
-                const double distance = (static_cast<double>(slot) + 0.5) * kPieceM;
                 const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
-                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + kFaceOutM));
-                // Low and rounded where it starts and stops.
-                const bool ends = !pieceAt(slot - 1) || !pieceAt(slot + 1);
-                const int kind = (ends ? 106 : scatter(key, 191) < 0.5 ? 104 : 105) + (country == HouseStyle::Alpine ? 4 : 0);
-                const double alongUp = course.elevationAt(std::min(distance + 2.0, lastDistance)) - course.elevationAt(std::max(distance - 2.0, 0.0));
-                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(drawnBeside(distance, side, kFaceOutM)),
-                                   facing(kind, alongRoad(distance) + (side > 0 ? 0.0 : M_PI)), static_cast<float>(side * alongUp / 4.0)});
+                if (scatter(key, 221) > 0.55)
+                    continue;
+                const double distance = (static_cast<double>(slot) + scatter(key, 222)) * kLedgeSlotM;
+                const double outM = 2.4 + 4.5 * scatter(key, 223);
+                const std::optional<double> rockM = m_rock.heightAt(distance, side > 0, kRoadHalfWidthM + outM);
+                if (!rockM || *rockM < course.elevationAt(std::min(distance, lastDistance)) + 0.7)
+                    continue;
+                const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(*rockM - 0.12),
+                                   facing(country == HouseStyle::Mallorca && scatter(key, 224) < 0.6 ? 98 : 99, scatter(key, 225) * 2.0 * M_PI)});
             }
     }
     // More of the same rock out of the hill above it, and bushes among it, so face and hill are one.
@@ -6484,7 +6511,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         continue;
                     const bool boulder = scatter(key, 214) < 0.4;
                     const int kind = (boulder ? 7 : 9) + (white ? 0 : 1);
-                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(land->heightAt(at) - (boulder ? 0.05 : 0.25)),
+                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(rockOrGround(distance, side, outM, at) - (boulder ? 0.05 : 0.25)),
                                        steepness < 0.03 ? static_cast<float>(kind) : facing(kind, std::atan2(-slope.y(), slope.x())), static_cast<float>(steepness)});
                 }
     }
@@ -6518,7 +6545,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     if (steepestNear(*land, at) > kSteepestScree)
                         continue;
                     const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
-                    const double groundM = onVerge ? drawnBeside(distance, side, outM) : land->heightAt(at);
+                    const double groundM = onVerge ? drawnBeside(distance, side, outM) : rockOrGround(distance, side, outM, at);
                     if (onVerge && std::abs(groundM - land->heightAt(at)) > 0.4)
                         continue;
                     const int kind = scatter(key, 175) < (mallorcan ? 0.66 : riviera ? 0.2 : 0.0) ? 98 : 99;
@@ -6658,28 +6685,6 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
                            static_cast<float>(lamp.baseM), 1.0f});
     // As the tunnel's lamps are set (buildGpuScene()): one every 8 m, 2 m a sample.
-    // Round each mouth of a tunnel, the mountain's face in broken rock.
-    for (const RaceScenery::Surroundings::Tunnel &tunnel : land->tunnels()) {
-        if (tunnel.line.size() < 3)
-            continue;
-        constexpr double kPieceWideM = 5.2;
-        constexpr double kBesideArchM = 3.6;
-        constexpr double kStepsWideM = 1.6;   // left of the way in
-        for (const bool wayIn : {true, false}) {
-            const QPointF mouth = wayIn ? tunnel.line.constFirst() : tunnel.line.constLast();
-            QPointF inwards = wayIn ? tunnel.line.at(2) - mouth : tunnel.line.at(tunnel.line.size() - 3) - mouth;
-            inwards /= std::hypot(inwards.x(), inwards.y());
-            const QPointF left(-inwards.y(), inwards.x());
-            const double levelM = wayIn ? tunnel.levelM.constFirst() : tunnel.levelM.constLast();
-            for (const int side : {-1, 1})
-                for (int column = 0; column < 2; ++column) {
-                    const double outM = RaceScenery::Surroundings::kTunnelHalfWidthM + kBesideArchM + (wayIn && side > 0 ? kStepsWideM : 0.0) + column * kPieceWideM;
-                    const QPointF at = mouth + left * (side * outM) + inwards * (0.9 * column - 0.3);
-                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(levelM - 0.8 * column),
-                                       facing(107, std::atan2(-left.y(), left.x())), 0.0f});
-                }
-        }
-    }
     for (const RaceScenery::Surroundings::Tunnel &tunnel : land->tunnels())
         for (qsizetype index = 2; index < tunnel.line.size(); index += 4)
             m_gpuProps.append({static_cast<float>(tunnel.line.at(index).x()), static_cast<float>(tunnel.line.at(index).y()),
@@ -7118,6 +7123,12 @@ double RaceView::townStretchRoomM(qint64 stretch, int side) const
         m_pavementStretches.clear();
     m_pavementStretches.insert(key, roomM);
     return roomM;
+}
+
+const RockFaces &RaceView::gpuRock() const
+{
+    gpuTrees();
+    return m_rock;
 }
 
 const QVector<RaceView::GpuProp> &RaceView::gpuProps() const
@@ -7858,30 +7869,62 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                             const double lengthM = battled ? 2.4 : 10.0;
                             const double gapM = battled ? 0.6 : 0.5;
                             const double thickM = 0.45;
-                            constexpr double kPieceM = 2.5;   // round a bend
+                            constexpr double kCapM = 1.1;   // a capstone's length
                             constexpr double kLowM = 0.36;
                             const QColor limestone(0xcc, 0xc4, 0xb2, kStoneAlpha);
+                            // Built by hand and seventy years out in the weather: it sinks and rises, leans in and
+                            // out, and every capstone lies its own way.
+                            auto worn = [side](double alongM, int salt) {
+                                const double cell = std::floor(alongM);
+                                const double share = alongM - cell;
+                                const auto key = static_cast<qint64>(cell) * 2 + (side > 0 ? 1 : 0);
+                                return scatter(key, salt) * (1.0 - share) + scatter(key + 2, salt) * share - 0.5;
+                            };
                             auto wall = [&](double startM, double endM, double highM, bool capped) {
-                                const double outer = edge + out * thickM;
-                                const double faceM = capped ? highM - 0.1 : highM;
-                                const int pieces = static_cast<int>(std::ceil((endM - startM) / kPieceM - 1e-6));
-                                for (int piece = 0; piece < pieces; ++piece) {
-                                    const Station a = between(startM + piece * kPieceM), b = between(std::min(endM, startM + (piece + 1) * kPieceM));
-                                    face(a, b, edge, footM, faceM, limestone);
-                                    face(a, b, outer, footM, faceM, limestone.darker(106));
-                                    if (capped) {
-                                        // Its coping, a hand wider than the wall.
-                                        face(a, b, edge - out * 0.05, faceM, highM, QColor(0xd6, 0xd0, 0xc2, kRailAlpha));
-                                        face(a, b, outer + out * 0.05, faceM, highM, QColor(0xc8, 0xc1, 0xb2, kRailAlpha));
+                                auto topAt = [&](double alongM) { return highM + 0.16 * worn(alongM / 7.0, 194) + 0.07 * worn(alongM / 1.7, 195); };
+                                auto inAt = [&](double alongM) { return edge + out * 0.12 * worn(alongM / 5.0, 196); };
+                                auto upright = [&](const Station &a, const Station &b, double fromOut, double toOut, double fromLow, double toLow, double fromHigh, double toHigh, const QColor &colour) {
+                                    const quint32 rgba = packColour(colour);
+                                    const QVector3D corners[4] = {toWorld(a, fromOut, fromLow), toWorld(b, toOut, toLow), toWorld(b, toOut, toHigh), toWorld(a, fromOut, fromHigh)};
+                                    for (const int corner : {0, 1, 2, 0, 2, 3})
+                                        frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+                                };
+                                auto level = [&](const Station &a, const Station &b, double fromIn, double toIn, double fromOuter, double toOuter, double fromUp, double toUp, const QColor &colour) {
+                                    const quint32 rgba = packColour(colour);
+                                    const QVector3D corners[4] = {toWorld(a, fromIn, fromUp), toWorld(a, fromOuter, fromUp), toWorld(b, toOuter, toUp), toWorld(b, toIn, toUp)};
+                                    for (const int corner : {0, 1, 2, 0, 2, 3})
+                                        frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+                                };
+                                for (auto each = static_cast<qint64>(std::floor(startM / kCapM + 1e-6)); static_cast<double>(each) * kCapM < endM - 1e-6; ++each) {
+                                    const double fromM = std::max(startM, static_cast<double>(each) * kCapM), toM = std::min(endM, static_cast<double>(each + 1) * kCapM);
+                                    if (toM - fromM < 0.02)
+                                        continue;
+                                    const qint64 key = each * 2 + (side > 0 ? 1 : 0);
+                                    const double sits = 0.03 * (scatter(key, 198) - 0.5);
+                                    const Station a = between(fromM), b = between(toM);
+                                    const double inA = inAt(fromM), inB = inAt(toM), topA = topAt(fromM) + sits, topB = topAt(toM) + sits;
+                                    const double bodyA = capped ? topA - 0.1 : topA, bodyB = capped ? topB - 0.1 : topB;
+                                    const double outA = inA + out * thickM, outB = inB + out * thickM;
+                                    upright(a, b, inA, inB, footM, footM, bodyA, bodyB, limestone);
+                                    upright(a, b, outA, outB, footM, footM, bodyA, bodyB, limestone.darker(106));
+                                    if (!capped) {
+                                        level(a, b, inA, inB, outA, outB, bodyA, bodyB, limestone.lighter(108));
+                                        continue;
                                     }
-                                    flat(a, b, edge - (capped ? out * 0.05 : 0.0), outer + (capped ? out * 0.05 : 0.0), highM, limestone.lighter(108));
+                                    const double wide = out * (0.03 + 0.05 * scatter(key, 199));
+                                    const double tone = 0.93 + 0.13 * scatter(key, 200);
+                                    const QColor cap = QColor::fromRgb(static_cast<int>(0xd6 * tone), static_cast<int>(0xd0 * tone), static_cast<int>(0xc2 * tone), kRailAlpha);
+                                    upright(a, b, inA - wide, inB - wide, bodyA, bodyB, topA, topB, cap);
+                                    upright(a, b, outA + wide, outB + wide, bodyA, bodyB, topA, topB, cap.darker(108));
+                                    level(a, b, inA - wide, inB - wide, outA + wide, outB + wide, topA, topB, cap.lighter(106));
+                                    // The joint with the next one, which lies a little higher or lower.
+                                    for (const auto &[at, inner, outer, low, high] : {std::tuple{&a, inA, outA, bodyA, topA}, std::tuple{&b, inB, outB, bodyB, topB}})
+                                        upright(*at, *at, inner - wide, outer + wide, low, low, high, high, cap);
                                 }
                                 for (const double cutM : {startM, endM}) {
                                     const Station cut = between(cutM);
-                                    const quint32 rgba = packColour(limestone.darker(112));
-                                    const QVector3D corners[4] = {toWorld(cut, edge, footM), toWorld(cut, outer, footM), toWorld(cut, outer, highM), toWorld(cut, edge, highM)};
-                                    for (const int corner : {0, 1, 2, 0, 2, 3})
-                                        frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+                                    const double inner = inAt(cutM);
+                                    upright(cut, cut, inner, inner + out * thickM, footM, footM, topAt(cutM) - (capped ? 0.1 : 0.0), topAt(cutM) - (capped ? 0.1 : 0.0), limestone.darker(112));
                                 }
                             };
                             if (battled)
@@ -8067,6 +8110,38 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const bool sign = landmark.kind == QLatin1String("hairpin") || landmark.kind == QLatin1String("placesign");
             if ((sign && distance > kHairpinSignRangeM) || !inView(landmark.position, 200.0))
                 continue;
+            // The words cut into the road builder's monument, as they stand there.
+            constexpr double kInscriptionRangeM = 90.0;
+            if (landmark.kind == QLatin1String("parietti") && distance < kInscriptionRangeM && markIndex < m_landmarkFront.size()) {
+                const QPointF front = m_landmarkFront.at(markIndex);
+                const QPointF across(-front.y(), front.x());
+                constexpr double kProudM = 0.785;   // of GpuShapes' roadBuilderMonument()
+                constexpr double kWideM = 1.3, kHighM = 0.92, kLowM = 0.65;
+                auto on = [&](double acrossM, double upM) {
+                    return toWorld(landmark.position + across * acrossM + front * kProudM, (landmark.baseM - originElevation) * kElevationScale + upM);
+                };
+                m_gpuPanels.append({{on(-kWideM / 2.0, kLowM), on(kWideM / 2.0, kLowM), on(kWideM / 2.0, kLowM + kHighM), on(-kWideM / 2.0, kLowM + kHighM)},
+                                    QStringLiteral("parietti"), QSizeF(kWideM, kHighM), [carved = font()](QPainter &face, const QRectF &box) {
+                                        face.fillRect(box, QColor(0xcf, 0xca, 0xbe));
+                                        static const std::array<const char *, 6> kLines{"AL INGENIERO", "ANTONIO PARIETTI COLL", "POR SU CAPACIDAD CREADORA", "INICIADA CON ESTA CARRETERA", "A FORMENTOR", "A\u00d1O 1968"};
+                                        const double lineM = box.height() * 0.88 / static_cast<double>(kLines.size());
+                                        for (std::size_t line = 0; line < kLines.size(); ++line) {
+                                            QFont letters = carved;
+                                            letters.setPixelSize(std::max(1, static_cast<int>(lineM * 0.62)));
+                                            letters.setWeight(QFont::Medium);
+                                            const QString words = QString::fromUtf8(kLines.at(line));
+                                            const double wide = QFontMetricsF(letters).horizontalAdvance(words);
+                                            face.save();
+                                            face.translate(box.center().x(), box.top() + box.height() * 0.06 + lineM * (static_cast<double>(line) + 0.72));
+                                            face.scale(std::min(1.0, box.width() * 0.92 / std::max(1.0, wide)), 1.0);
+                                            face.setFont(letters);
+                                            face.setPen(QColor(0x5e, 0x5a, 0x52));
+                                            face.drawText(QPointF(-wide / 2.0, 0.0), words);
+                                            face.restore();
+                                        }
+                                    }, false});
+                continue;
+            }
             // A sign: posts and a panel facing the riders coming up the road.
             if (!sign || markIndex >= m_landmarkRoadAhead.size())
                 continue;
@@ -8323,8 +8398,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     }
 
     // A tunnel hewn through the rock, its walls left rough: a line of small lamps
-    // along the roof, loose stones at the foot of the walls, and by the way in
-    // the stone steps the road's builders left (the Fumat tunnel, Mallorca).
+    // along the roof and loose stones at the foot of the walls (the Fumat tunnel, Mallorca).
     if (const RaceScenery::Surroundings *land = course.surroundings()) {
         using Land = RaceScenery::Surroundings;
         constexpr double kSeenM = 500.0;
@@ -8406,13 +8480,15 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             for (const bool start : {true, false}) {
                 const qsizetype index = start ? 0 : last;
                 const double out = start ? -1.0 : 1.0;
-                std::array<Ring, 3> edge;   // in the arch, proud of the face, back in the face
+                std::array<Ring, 4> edge;   // in the arch, proud of the face, across it and back into the rock
                 for (int step = 0; step < kPoints; ++step) {
                     const auto at = static_cast<std::size_t>(step);
                     const qint64 seed = step + (start ? 500 : 900);
                     edge.at(0).at(at) = archAt(index, 0.0, step, 0.05 + kRoughM * scatter(index * kPoints + step, 181));
-                    edge.at(1).at(at) = archAt(index, out * (0.05 + 0.4 * scatter(seed, 185)), step, 0.2 + 0.7 * scatter(seed, 186));
-                    edge.at(2).at(at) = archAt(index, -out * 0.9, step, 1.3 + 1.2 * scatter(seed, 187));
+                    edge.at(1).at(at) = archAt(index, out * (0.4 + 0.4 * scatter(seed, 185)), step, 0.2 + 0.7 * scatter(seed, 186));
+                    const double wideM = 2.0 + 1.6 * scatter(seed, 187);
+                    edge.at(2).at(at) = archAt(index, out * (0.1 + 0.5 * scatter(seed, 188)), step, wideM);
+                    edge.at(3).at(at) = archAt(index, -out * 2.5, step, wideM + 0.8);
                 }
                 for (std::size_t band = 0; band + 1 < edge.size(); ++band)
                     for (std::size_t step = 0; step + 1 < edge.at(band).size(); ++step) {
@@ -8421,27 +8497,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         lining.flat(inner.at(step), outer.at(step), outer.at(step + 1), rock(band == 0 ? 0.7 : 0.84, 0.5, seed * 2));
                         lining.flat(inner.at(step), outer.at(step + 1), inner.at(step + 1), rock(band == 0 ? 0.66 : 0.8, 0.5, seed * 2 + 1));
                     }
-            }
-            // The steps, on the sea side of the way in.
-            constexpr int kSteps = 17;
-            constexpr double kRiseM = 0.27;
-            constexpr double kTreadM = 0.36;
-            constexpr double kNearM = Land::kTunnelHalfWidthM + 1.0;
-            constexpr double kWideM = 1.15;
-            for (int step = 0; step < kSteps; ++step) {
-                const double fromM = -5.0 + step * kTreadM;
-                const double toM = fromM + kTreadM;
-                const double topM = (step + 1) * kRiseM;
-                const double nearM = -(kNearM + 0.03 * step), farM = nearM - kWideM;
-                auto corner = [&](double aheadM, double outM, double upM) { return spot(0, aheadM, outM, upM); };
-                auto face = [&](const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, double light, int which) {
-                    lining.flat(a, b, c, rock(light, 0.5, which == 0 ? 9000 + step * 9 : 9900));
-                    lining.flat(a, c, d, rock(light, 0.5, which == 0 ? 9000 + step * 9 : 9900));
-                };
-                face(corner(fromM, nearM, topM), corner(toM, nearM, topM), corner(toM, farM, topM), corner(fromM, farM, topM), 1.02, 0);
-                face(corner(fromM, nearM, topM - kRiseM), corner(fromM, nearM, topM), corner(fromM, farM, topM), corner(fromM, farM, topM - kRiseM), 0.74, 1);
-                face(corner(fromM, nearM, -0.6), corner(toM, nearM, -0.6), corner(toM, nearM, topM), corner(fromM, nearM, topM), 0.86, 2);
-                face(corner(fromM, farM, -3.0), corner(toM, farM, -3.0), corner(toM, farM, topM), corner(fromM, farM, topM), 0.8, 3);
             }
         }
     }
@@ -8884,8 +8939,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (jumps && std::abs(along - yourDistance) < kCheerRangeM)
                             moved.setY(moved.y() + static_cast<float>(0.13 * std::abs(std::sin(fanSec * (5.0 + scatter(seed, 64)) + 6.0 * scatter(seed, 65)))));
                         drawFan(seed, spot, moved, does);
+                        // Counted whether drawn or not: each keeps its words as others pass out of sight.
+                        const int signNumber = does.sign ? signs++ : 0;
                         if (does.sign && along - yourDistance > -4.0 && along - yourDistance < 90.0)
-                            holdUpSign(seed, spot, moved, homeMadeSign(seed, signs++));
+                            holdUpSign(seed, spot, moved, homeMadeSign(seed, signNumber));
                     }
                 }
                 // The runner sets off as you come up, keeps just ahead of you, and stops when out of breath.

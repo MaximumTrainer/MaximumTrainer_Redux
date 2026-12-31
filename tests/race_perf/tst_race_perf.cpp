@@ -573,6 +573,31 @@ private slots:
         QHash<qint64, float> roadTop;
         auto key = [](qint64 x, qint64 y) { return (x << 32) ^ (y & 0xffffffff); };
         const double endM = course->isLoop() ? course->lapDistanceM() : course->totalDistanceM();
+        auto lay = [&](const std::array<QVector3D, 3> &corner) {
+            const QPointF a(corner[0].x(), corner[0].y()), b(corner[1].x(), corner[1].y()), c(corner[2].x(), corner[2].y());
+            const double area = (b.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (b.y() - a.y());
+            if (std::abs(area) < 1e-4)
+                return;
+            const auto x0 = static_cast<qint64>(std::floor(std::min({a.x(), b.x(), c.x()}) / kGridM));
+            const auto x1 = static_cast<qint64>(std::ceil(std::max({a.x(), b.x(), c.x()}) / kGridM));
+            const auto y0 = static_cast<qint64>(std::floor(std::min({a.y(), b.y(), c.y()}) / kGridM));
+            const auto y1 = static_cast<qint64>(std::ceil(std::max({a.y(), b.y(), c.y()}) / kGridM));
+            for (qint64 x = x0; x <= x1; ++x)
+                for (qint64 y = y0; y <= y1; ++y) {
+                    const QPointF p(x * kGridM, y * kGridM);
+                    const double wb = ((p.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (p.y() - a.y())) / area;
+                    const double wc = ((b.x() - a.x()) * (p.y() - a.y()) - (p.x() - a.x()) * (b.y() - a.y())) / area;
+                    const double wa = 1.0 - wb - wc;
+                    if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6)
+                        continue;
+                    const auto heightM = static_cast<float>(wa * corner[0].z() + wb * corner[1].z() + wc * corner[2].z());
+                    auto found = roadTop.find(key(x, y));
+                    if (found == roadTop.end())
+                        roadTop.insert(key(x, y), heightM);
+                    else
+                        *found = std::max(*found, heightM);
+                }
+        };
         double nextFrameM = 0.0;
         while (race.you().distanceM < endM) {
             race.setYourPower(250.0);
@@ -589,32 +614,20 @@ private slots:
                     corner.at(c) = QVector3D(static_cast<float>(v.x + frame.originMap.x()), static_cast<float>(-v.z + frame.originMap.y()),
                                              static_cast<float>(v.y / kElevationScale + frame.originElevationM));
                 }
-                const QPointF a(corner[0].x(), corner[0].y()), b(corner[1].x(), corner[1].y()), c(corner[2].x(), corner[2].y());
-                if (QLineF(a, frame.originMap).length() > kNearM)
-                    continue;
-                const double area = (b.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (b.y() - a.y());
-                if (std::abs(area) < 1e-4)
-                    continue;
-                const auto x0 = static_cast<qint64>(std::floor(std::min({a.x(), b.x(), c.x()}) / kGridM));
-                const auto x1 = static_cast<qint64>(std::ceil(std::max({a.x(), b.x(), c.x()}) / kGridM));
-                const auto y0 = static_cast<qint64>(std::floor(std::min({a.y(), b.y(), c.y()}) / kGridM));
-                const auto y1 = static_cast<qint64>(std::ceil(std::max({a.y(), b.y(), c.y()}) / kGridM));
-                for (qint64 x = x0; x <= x1; ++x)
-                    for (qint64 y = y0; y <= y1; ++y) {
-                        const QPointF p(x * kGridM, y * kGridM);
-                        const double wb = ((p.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (p.y() - a.y())) / area;
-                        const double wc = ((b.x() - a.x()) * (p.y() - a.y()) - (p.x() - a.x()) * (b.y() - a.y())) / area;
-                        const double wa = 1.0 - wb - wc;
-                        if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6)
-                            continue;
-                        const auto heightM = static_cast<float>(wa * corner[0].z() + wb * corner[1].z() + wc * corner[2].z());
-                        auto found = roadTop.find(key(x, y));
-                        if (found == roadTop.end())
-                            roadTop.insert(key(x, y), heightM);
-                        else
-                            *found = std::max(*found, heightM);
-                    }
+                if (QLineF(QPointF(corner[0].x(), corner[0].y()), frame.originMap).length() <= kNearM)
+                    lay(corner);
             }
+        }
+        view.gpuTrees();   // builds the rock
+        // The rock faces beside the road, which bushes and grass grow on.
+        const QVector<RockFaces::Vertex> &rock = view.gpuRock().vertices();
+        for (qsizetype index = 0; index + 2 < rock.size(); index += 3) {
+            std::array<QVector3D, 3> corner;
+            for (int c = 0; c < 3; ++c) {
+                const RockFaces::Vertex &v = rock.at(index + c);
+                corner.at(c) = QVector3D(v.eastM, v.northM, v.baseM + v.upM / static_cast<float>(kElevationScale));
+            }
+            lay(corner);
         }
         // Only what was drawn near you is judged: further off the road is
         // drawn coarser, and nothing small shows there.
