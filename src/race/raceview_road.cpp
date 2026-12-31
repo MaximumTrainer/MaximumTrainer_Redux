@@ -2845,6 +2845,8 @@ struct HomeMadeSign {
     QColor paint;
 };
 
+constexpr double kStanceShare = 0.38;    // of a runner's stride, each foot on the ground
+constexpr double kStrideM = 2.1;
 constexpr double kYellBeat = 14.0;       // rad/s, a yelling fan's arm
 
 // What a fan on the road does more than one beside it.
@@ -2861,7 +2863,8 @@ struct FanDoes {
     enum class Cheers { AsEver, Fist, BothFists, Claps, ArmsUp } cheers = Cheers::AsEver;
     double lean = 0.0;     // towards the riders, metres for each metre up
     double runs = 0.0;     // 0 standing to 1 at a full run
-    double stride = 0.0;   // rad, how far through a pair of running steps
+    double stride = 0.0;   // pairs of running steps taken
+    QVector3D uphill;      // up the road, as long as it climbs in a metre
 };
 
 void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &facing, qint64 seed, double cheer,
@@ -2906,6 +2909,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     // Down in a crouch, with a little give at every pump of the arm.
     const auto crouchM = static_cast<float>(does.crouch * (0.3 + 0.02 * std::sin(timeSec * kYellBeat)));
     const double bendRad = does.crouch * 0.7;
+    // A runner is lowest over the foot on the ground, highest between two steps.
+    const auto bobM = static_cast<float>(does.runs * (-0.035 - 0.035 * std::cos(4.0 * M_PI * (does.stride - kStanceShare / 2.0))));
+    const auto onSlope = [&](const QVector3D &offset) { return offset + up * QVector3D::dotProduct(offset, does.uphill); };
     auto at = [&](double alongM, double acrossM, double upM) {
         if (bendRad > 0.0 && upM > shape.hipUp) {   // bent at the hips
             const double overHip = upM - shape.hipUp;
@@ -2913,7 +2919,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             upM = shape.hipUp + overHip * std::cos(bendRad) - alongM * std::sin(bendRad) / tall;
             alongM = ahead;
         }
-        return feet + facing * static_cast<float>(alongM + (0.14 * does.runs + does.lean * tall) * upM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM) - crouchM);
+        return feet + facing * static_cast<float>(alongM + (0.14 * does.runs + does.lean * tall) * upM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM) - crouchM + bobM);
     };
     const double headUp = shape.shoulderUp + shape.headR * 0.95;
     const QVector3D head = at(0.01, 0, headUp);
@@ -2951,7 +2957,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                     const std::size_t foot = leg > 0 ? 1 : 0;
                     const QVector3D hip = at(0, across, shape.hipUp);
                     const QVector3D stepSide = QVector3D::crossProduct(does.stepsTo, up).normalized();
-                    const QVector3D ankle = feet + does.stepsTo * static_cast<float>(does.footM.at(foot)) + stepSide * static_cast<float>(across * (1.0 + 0.8 * does.crouch))
+                    const QVector3D ankle = feet + onSlope(does.stepsTo * static_cast<float>(does.footM.at(foot))) + stepSide * static_cast<float>(across * (1.0 + 0.8 * does.crouch))
                         + up * static_cast<float>(0.05 + does.footLiftM.at(foot));
                     const double boneM = tall * shape.hipUp * 0.51;
                     const QVector3D knee = limbJoint(hip, ankle, boneM, boneM, does.stepsTo + up * 0.3f);
@@ -2962,16 +2968,37 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                     continue;
                 }
                 if (does.runs > 0.0) {
-                    const double swing = does.stride + (leg > 0 ? M_PI : 0.0);
-                    const QVector3D hip = at(0, across, shape.hipUp + 0.02);
-                    const QVector3D ankle = feet + side * static_cast<float>(across) + facing * static_cast<float>(does.runs * shape.hipUp * 0.58 * std::sin(swing))
-                        + up * static_cast<float>(0.05 + does.runs * shape.hipUp * 0.42 * std::max(0.0, std::cos(swing - 0.5)));
+                    double phase = does.stride + (leg > 0 ? 0.5 : 0.0);
+                    phase -= std::floor(phase);
+                    // On the ground the foot stays put as the body passes over it; then the heel
+                    // kicks up behind and the knee drives it forward again.
+                    constexpr double kReachM = kStanceShare * kStrideM / 2.0;
+                    double alongM = 0.0;
+                    double liftM = 0.0;
+                    double toesDownRad = 0.0;
+                    if (phase < kStanceShare) {
+                        const double share = phase / kStanceShare;
+                        const double rolling = std::max(0.0, (share - 0.6) / 0.4);
+                        alongM = kReachM * (1.0 - 2.0 * share);
+                        toesDownRad = 0.7 * rolling * rolling;
+                        liftM = 0.07 * rolling * rolling;
+                    } else {
+                        const double share = (phase - kStanceShare) / (1.0 - kStanceShare);
+                        const double kick = std::sin(M_PI * std::pow(share, 0.75));
+                        alongM = -kReachM * std::cos(M_PI * share) - 0.1 * std::sin(2.0 * M_PI * share);
+                        liftM = 0.07 * (1.0 - share) * (1.0 - share) + 0.36 * kick;
+                        toesDownRad = 0.7 * (1.0 - share) + 0.5 * kick;
+                    }
+                    const QVector3D hip = at(0, across, shape.hipUp);
+                    const QVector3D ankle = feet + onSlope(facing * static_cast<float>(does.runs * alongM)) + side * static_cast<float>(across * 0.7)
+                        + up * static_cast<float>(0.05 + does.runs * liftM);
                     const double boneM = tall * shape.hipUp * 0.51;
                     const QVector3D knee = limbJoint(hip, ankle, boneM, boneM, facing);
+                    const QVector3D toes = (onSlope(facing) * static_cast<float>(std::cos(does.runs * toesDownRad)) - up * static_cast<float>(std::sin(does.runs * toesDownRad))).normalized();
                     const QColor &cloth = dress ? skin : trousers;
                     mesh.loft({{hip, shape.legR * 1.25, shape.legR * 1.3, cloth}, {knee, shape.legR, shape.legR, cloth},
                                {ankle, shape.legR * 0.86, shape.legR * 0.86, cloth}}, side, near ? 9 : 5);
-                    mesh.tube(ankle - facing * 0.03f, ankle + facing * 0.11f, shape.legR * 1.4, shape.legR * 1.2, shoes, 5);
+                    mesh.tube(ankle - toes * 0.03f, ankle + toes * 0.11f, shape.legR * 1.4, shape.legR * 1.2, shoes, 5);
                     continue;
                 }
                 const bool shorts = !winter && child && scatter(seed, 19) < 0.6;
@@ -3155,7 +3182,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const double sweep = timeSec * (2.2 + 0.6 * scatter(seed, 53)) + 6.0 * scatter(seed, 54);
     const auto standing = static_cast<float>(1.0 - does.runs);
     const QVector3D pole = (up + side * (standing * 0.55f * static_cast<float>(std::sin(sweep))) + facing * (0.12f * standing)).normalized();
-    const QVector3D poleFoot = at(shape.chestR + 0.12, 0.04, shape.hipUp + 0.2);
+    const QVector3D poleFoot = at(shape.chestR + 0.12, 0.04 + 0.16 * does.runs, shape.hipUp + 0.2);
     if (does.bigFlag) {
         const QVector3D trails = side * (-standing * static_cast<float>(std::cos(sweep))) - facing * (0.45f + 0.55f * static_cast<float>(does.runs));
         buildBigFlag(mesh, poleFoot, pole, (trails - pole * QVector3D::dotProduct(trails, pole)).normalized(), timeSec, seed, !smallArms);
@@ -3170,11 +3197,20 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         bool akimbo = false;
         // Which way the fingers point and the thumb; without them the hand is closed.
         std::optional<std::pair<QVector3D, QVector3D>> open;
-        const bool holdsFlag = does.bigFlag || (flag && arm > 0);
+        const bool holdsFlag = (does.bigFlag && (arm > 0 || does.runs < 0.5)) || (flag && arm > 0);
         std::optional<QVector3D> bentElbow;
         const double keen = scatter(seed, 11);
         if (does.bigFlag) {
             hand = poleFoot + pole * (arm > 0 ? 0.4f : 0.03f);
+            if (does.runs > 0.0 && arm < 0) {   // running, the free arm swings against the leg on its side
+                const double swing = -std::cos(2.0 * M_PI * does.stride);
+                const double raisedRad = 0.35 + 0.55 * swing;
+                const auto running = static_cast<float>(does.runs);
+                const QVector3D elbow = at(-0.08 + 0.2 * swing, arm * (shoulderAcross + 0.06), shape.shoulderUp - 0.27);
+                const QVector3D swung = elbow + facing * static_cast<float>(0.25 * std::cos(raisedRad)) + up * static_cast<float>(0.25 * std::sin(raisedRad)) - outward * 0.05f;
+                bentElbow = limbJoint(shoulder, hand, 0.3 * tall, 0.29 * tall, outward * 0.5f - up) * (1.0f - running) + elbow * running;
+                hand += (swung - hand) * running;
+            }
         } else if (does.sign) {
             hand = at(0.1, arm * 0.3, headUp + shape.headR + 0.1 + 0.03 * wave);
         } else if (does.yells) {
@@ -8119,7 +8155,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             if ((feet - eye).length() < 60.0f) {   // the shade where a fan stands; too small to see further off
                 RiderMesh shade(m_gpuShadows, 1.0);
                 const QVector3D facingFlat = QVector3D(facing.x(), 0.0f, facing.z()).normalized();
-                contactShade(shade, QVector3D(feet.x(), restFeet.y() + 0.03f, feet.z()), facingFlat,
+                contactShade(shade, QVector3D(feet.x(), (does.yells || does.runs > 0.0 ? feet.y() : restFeet.y()) + 0.03f, feet.z()), facingFlat,
                              QVector3D::crossProduct(facingFlat, QVector3D(0, 1, 0)), 0.3, 0.36, qRound(105.0 - 50.0 * sunShare));
             }
             const double fromYouM = along - yourDistance;
@@ -8345,6 +8381,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 seed += 1000003;
             return seed;
         };
+        auto uphillAt = [&](double along) {
+            const QVector3D onward = world(along + 1.0, 0.0) - world(along - 1.0, 0.0);
+            const QVector3D level(onward.x(), 0.0f, onward.z());
+            return level.normalized() * (onward.y() / std::max(0.1f, level.length()));
+        };
         auto spotOnRoad = [&](double along, int side) {
             FanSpot spot;
             spot.there = true;
@@ -8489,7 +8530,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                             does.footLiftM = {0.12 * std::sin(M_PI * step[1]), 0.12 * (std::sin(M_PI * step[0]) + std::sin(M_PI * step[2]))};
                             FanSpot spot = spotOnRoad(along, side);
                             does.stepsTo = QVector3D(spot.facing.x(), 0.0f, spot.facing.z()).normalized();
-                            const QVector3D root = world(along, side * kStandsM, 0.02) + does.stepsTo * static_cast<float>(bodyM);
+                            does.uphill = uphillAt(along);
+                            const QVector3D root = world(along, side * kStandsM, 0.02)
+                                + (does.stepsTo + QVector3D(0.0f, QVector3D::dotProduct(does.stepsTo, does.uphill), 0.0f)) * static_cast<float>(bodyM);
                             const QVector3D towardsYou = QVector3D(-root.x(), 0.0f, -root.z()).normalized();
                             spot.facing = (does.stepsTo + towardsYou * static_cast<float>(1.5 * does.crouch)).normalized();
                             drawFan(seed, spot, root - (spot.feet - fixedSpot), does);
@@ -8511,7 +8554,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 // The runner sets off as you come up, keeps just ahead of you, and stops when out of breath.
                 constexpr double kSetsOffM = 5.0;
                 constexpr double kEaseM = 4.0;
-                constexpr double kStrideM = 1.7;   // twice the swing of the legs, so that no foot slides
                 const double youCameM = std::max(0.0, yourDistance + kSetsOffM - runnerFromM);
                 const auto [ranM, pace] = besideYou(youCameM, kRunM, kEaseM);
                 const qint64 seed = youngSeed(partySeed + 63);
@@ -8519,8 +8561,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 does.bigFlag = true;
                 does.dots = true;
                 // Never quite still: a standing fan's body is kept where it was first built.
-                does.runs = std::max(0.001, pace);
-                does.stride = 2.0 * M_PI * ranM / kStrideM;
+                does.runs = std::max(0.001, smooth(pace, 0.0, 0.4));
+                does.stride = ranM / kStrideM;
+                does.uphill = uphillAt(runnerFromM + ranM);
                 const double along = runnerFromM + ranM;
                 FanSpot spot = spotOnRoad(along, runnerSide);
                 const QVector3D onward = (world(along + 2.0, 0.0) - world(along - 2.0, 0.0)).normalized();
