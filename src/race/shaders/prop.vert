@@ -34,12 +34,13 @@ void main()
     // 63 to 67 a rowing basin (racked shells, a stand, a coach on land and in a launch, geese,
     // two more stands), 70 to 74 more of the park (a bench, a reader on it, walkers: two together, with
     // a dog, with two), 75 to 77 more of 11's vines, 78 to 81 round a frozen lake (a fire by the road, its smoke, skaters, a log cabin, a fishing hut), 82 to
-    // 86 racehorses with their jockeys, their rail, a rowing boat, swans, a windmill's sails. Its fraction, if any, the way it faces.
+    // 86 racehorses with their jockeys, their rail, a rowing boat, swans, a windmill's sails,
+    // 87 a chimney's smoke, 88 cross-country skiers, 89 a snowplough, 90 a lodge's lit windows. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
     bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;
@@ -61,22 +62,35 @@ void main()
     bool walks = kind == 59.0 || (kind > 71.5 && kind < 74.5);
     const float kWalkM = 8.0;   // either way from where they are set out (raceview_road.cpp's kWalkM)
     float walked = walks ? fract(frame.wind.x * 1.15 / (4.0 * kWalkM) + hash(prop.xy)) * 4.0 * kWalkM : 0.0;
-    if (kind == 82.0) {
+    if (kind == 82.0 || kind == 88.0) {
         // Racehorses at the gallop: which one, and what of it moves, in the paint's alpha (GpuShapes' raceHorses).
-        const float kHalfStraightM = 75.0, kBendM = 20.0, kGallopMps = 13.0;   // racescenery.h's kTrack...
+        bool skis = kind == 88.0;
+        float kHalfStraightM = skis ? 20.0 : 75.0, kBendM = skis ? 5.0 : 20.0, kGallopMps = skis ? 3.4 : 13.0;   // racescenery.h's kTrack...
         float code = floor(colour.a * 255.0 + 0.5);
         float horse = floor(code / 8.0);
         float leg = code - 8.0 * horse;
         float middle = horse < 0.5 ? 6.0 : horse < 1.5 ? 4.6 : horse < 2.5 ? 1.8 : horse < 3.5 ? 0.4 : horse < 4.5 ? -3.4 : horse < 5.5 ? -4.8 : horse < 6.5 ? -6.6 : -9.6;
         float stride = frame.wind.x * 14.0 + horse * 2.1;
-        if (leg > 0.5) {
+        if (skis) {
+            // One leg and the other arm forward, a push and a glide.
+            stride = frame.wind.x * 4.4 + horse * 1.7;
+            float side = leg == 1.0 || leg == 4.0 ? 1.0 : -1.0;
+            float push = side * sin(stride);
+            if (leg > 2.5)
+                at.x += (0.35 * push - 0.18) * clamp((1.34 - at.y) / 0.3, 0.0, 1.0);
+            else if (leg > 0.5)
+                at.x += 0.36 * push * max(0.84 - at.y, 0.0) / 0.84;
+            else
+                at.y += 0.02 * sin(2.0 * stride);
+        } else if (leg > 0.5) {
             // The hind pair, then the front pair, each a little apart.
             float swing = stride + (leg > 2.5 ? 2.6 : 0.0) + (mod(leg, 2.0) < 0.5 ? 0.6 : 0.0);
             float below = max(1.15 - at.y, 0.0);
             at.x += below * 0.72 * sin(swing);
             at.y += below * 0.34 * max(cos(swing), 0.0);
         }
-        at.y += 0.07 * sin(stride + 0.8) + (position.x - middle) * 0.05 * cos(stride);
+        if (!skis)
+            at.y += 0.07 * sin(stride + 0.8) + (position.x - middle) * 0.05 * cos(stride);
         // Round the oval: the near straight, the bend, the far straight, the other bend.
         float lap = 4.0 * kHalfStraightM + 6.2832 * kBendM;
         float gap = 1.1 * sin(frame.wind.x * 0.21 + 2.4 * horse);   // they change places
@@ -106,7 +120,7 @@ void main()
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }
-    bool smoke = kind == 78.0 && position.y > 9.0;
+    bool smoke = kind == 87.0 || (kind == 78.0 && position.y > 9.0);
     float risen = 0.0;
     if (smoke) {
         // The fire's smoke: puffs rising one after another, growing, leaning with the wind, then gone.
@@ -144,7 +158,9 @@ void main()
         at.xz = going * at.xz;
         normal2 = going * normal2;
     }
-    float slopeAt = kind == 82.0 ? 0.0 : position.x;
+    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : position.x;
+    if (kind == 87.0)   // from the top of its chimney
+        at.y += rise - 1.2;
     if (walks) {
         // Out along the road, round, and back.
         const float kTurnM = 0.7;
@@ -175,8 +191,11 @@ void main()
     // A street lamp's glass glows after dark.
     if (kind == 1.0 && position.y > 4.3 && colour.r > 0.9)
         vColour = mix(vColour, vec3(1.7, 1.4, 0.8), frame.grade.y);
+    // A snowplough's beacon, turning.
+    if (kind == 89.0 && colour.r > 0.99 && colour.b < 0.1)
+        vColour = mix(vec3(0.75, 0.32, 0.04), vec3(2.2, 1.2, 0.25), smoothstep(0.2, 0.9, sin(frame.wind.x * 7.0)));
     // The fire, and the cabin's lamplit window.
-    if ((kind == 78.0 || kind == 80.0) && colour.r > 0.95 && colour.b < 0.5)
-        vColour = colour.rgb * (kind == 78.0 ? 1.15 + 0.15 * sin(frame.wind.x * 11.0 + 9.0 * position.y) : 1.0 + 0.6 * frame.grade.y);
+    if ((kind == 78.0 || kind == 80.0 || kind == 90.0) && colour.r > 0.95 && colour.b < 0.5)
+        vColour = colour.rgb * (kind == 90.0 ? 1.35 + 0.6 * frame.grade.y : kind == 78.0 ? 1.15 + 0.15 * sin(frame.wind.x * 11.0 + 9.0 * position.y) : 1.0 + 0.6 * frame.grade.y);
     vDistance = distance;
 }

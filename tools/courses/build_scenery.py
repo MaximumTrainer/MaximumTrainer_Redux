@@ -299,7 +299,13 @@ COURSES = {
         "margin_m": 15000, "terrain_step_m": 100, "cover_margin_m": 2500,
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "alpine", "place_signs": True, "guard_rails": True,
-        "landmarks": [],
+        "landmarks": [
+            # A lodge where the road bends, and level clearings by the road for cross-country skiers.
+            {"kind": "lodge", "lat": 51.226407, "lon": -115.504838, "height": 13},
+            {"kind": "skitrail", "lat": 51.234595, "lon": -115.518247, "height": 2},
+            {"kind": "skitrail", "lat": 51.210247, "lon": -115.519500, "height": 2},
+            {"kind": "skitrail", "lat": 51.227781, "lon": -115.503602, "height": 2},
+        ],
     },
     "alpe-dhuez": {
         "regions": ["europe/france/rhone-alpes"],   # Geofabrik extracts

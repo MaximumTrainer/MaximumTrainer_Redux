@@ -116,7 +116,7 @@ float propReach(int kind)
 {
     if (kind == 54)
         return 0.15f;
-    if (kind == 82 || kind == 83)
+    if (kind == 82 || kind == 83 || kind == 87 || kind == 90)
         return 1.0f;
     if (kind == 86)
         return 2.0f;
@@ -1360,6 +1360,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         draw.vertexCount = static_cast<quint32>(propShapes.size()) - draw.firstVertex;
         // How far it reaches, walked and widened by prop.vert and leaning with the ground.
         constexpr float kStirsM = 2.0f;
+        constexpr float kTallestChimneyM = 13.0f;
         constexpr float kWalkM = 8.0f;
         const bool walks = kind == 59 || (kind > 71 && kind < 75);
         float sidewaysM = 0.0f;
@@ -1370,11 +1371,12 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         }
         constexpr auto kRoundTheTrackM = static_cast<float>(RaceScenery::Surroundings::kTrackHalfStraightM + RaceScenery::Surroundings::kTrackBendM);
         constexpr float kAfloatM = 4.0f;
-        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
+        constexpr float kRoundTheIceM = 26.0f;   // prop.vert's trail
+        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 88 ? kRoundTheIceM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
         for (PropCell &cell : m_propCells)
             if (cell.kind == kind) {
                 cell.patch.sidewaysM = sidewaysM;
-                cell.patch.tallM = tallM + 0.5f * sidewaysM;
+                cell.patch.tallM = tallM + (kind == 87 ? kTallestChimneyM : 0.0f) + 0.5f * sidewaysM;
             }
         const auto first = std::find_if(props.cbegin(), props.cend(),
                                         [&](const RaceView::GpuProp &prop) { return static_cast<int>(prop.kind) >= kind; });
