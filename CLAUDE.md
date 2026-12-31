@@ -96,9 +96,7 @@ gh pr create --repo MaximumTrainer/MaximumTrainer_Redux \
   API — `gh api -X PATCH repos/OWNER/REPO/pulls/N --input payload.json` (build
   payload with `jq -Rs '{body: .}' body.md`). `gh pr create` via `--body-file`
   usually still works; verify with `gh pr view N --json body`.
-- **Commit trailer:** end commit messages with
-  `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` (no real email).
-  PR bodies end with the Claude Code generated-with line.
+- **No attribution lines:** no `Co-Authored-By` trailer in commits, no generated-with line in PR bodies.
 - **Stacked PRs:** if branch B depends on branch A's commits, prefer keeping them
   as **independent branches off master when they touch disjoint files** (they
   merge in any order, no conflict). Only stack when files genuinely overlap.
