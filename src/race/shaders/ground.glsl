@@ -107,19 +107,51 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
     float greenness = clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
     vec3 painted = mix(colour, mix(colour * 1.08, warm, greenness), sunny);
     painted = mix(painted, cool, shady);
-    // Grass strokes: short dashes leaning one way, lighter than the ground, only close by.
-    float strokeShown = (1.0 - smoothstep(0.05, 0.2, pixelM)) * greenness;
+    // Grass strokes: short dashes leaning one way, lighter than the ground.
+    // Turf: clumps of blades, dark at the root and light at the tip, clover here and there.
+    // As the cobbles, seen a long way up the road: a pixel there covers many
+    // clumps along the way but few across it, so four looks along its length.
+    // A clump too small for its pixel gives way to a wider one rather than to
+    // plain green, and those far off to their average: no edge rides ahead of you.
+    float strokeShown = (1.0 - smoothstep(0.08, 0.5, pixelM)) * greenness;
     if (strokeShown > 0.0) {
         vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
         painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, valueNoise(strokeSpace + 13.0)) * strokeShown * 0.8);
     }
-    // Close by, turf: clumps of blades, dark at the root and light at the tip, clover here and there.
-    float turfShown = (1.0 - smoothstep(0.06, 0.3, pixelM)) * greenness;
-    if (turfShown > 0.0) {
-        float clump = 0.6 * valueNoise(map / 0.62 + 33.0) + 0.4 * valueNoise(map / 0.23 + 57.0);
-        float lush = 0.55 + 0.45 * smoothstep(0.35, 0.65, valueNoise(map / 5.3 + 77.0));
-        painted = mix(painted, painted * vec3(0.8, 0.86, 0.84), paintedStep(0.6, clump) * turfShown * lush);
-        painted = mix(painted, painted * vec3(1.15, 1.12, 0.94), paintedStep(0.64, 1.0 - clump) * turfShown * lush);
+    if (greenness > 0.0) {
+        const vec2 kAverage = vec2(0.27, 0.19);   // how much of the turf is dark, and light
+        vec2 tone = kAverage;
+        float lush = 0.775;
+        float turfShown = 1.0 - smoothstep(1.5, 6.0, pixelM);
+        if (turfShown > 0.0) {
+            float broad = valueNoise(map / 5.3 + 77.0);
+            float bladesShown = 1.0 - smoothstep(0.06, 0.3, pixelM);
+            float clumpsShown = 1.0 - smoothstep(0.5, 1.6, pixelM);
+            float blades = bladesShown > 0.0 ? valueNoise(map / 0.23 + 57.0) : 0.0;
+            if (bladesShown < 1.0)
+                blades = mix(valueNoise(map / 1.9 + 11.0), blades, bladesShown);
+            float clumps = broad;
+            if (clumpsShown > 0.0) {
+                float close = 0.0;
+                if (pixelM > 0.15) {
+                    vec2 pixelX = dFdx(map), pixelY = dFdy(map);
+                    vec2 pixelLong = dot(pixelX, pixelX) > dot(pixelY, pixelY) ? pixelX : pixelY;
+                    for (int look = 0; look < 4; ++look)
+                        close += 0.25 * valueNoise((map + pixelLong * ((float(look) + 0.5) / 4.0 - 0.5)) / 0.62 + 33.0);
+                    // Averaged clumps lose their contrast: some back.
+                    close = 0.5 + (close - 0.5) * (1.0 + 0.6 * smoothstep(0.15, 0.6, pixelM));
+                } else {
+                    close = valueNoise(map / 0.62 + 33.0);
+                }
+                clumps = mix(broad, close, clumpsShown);
+            }
+            float clump = 0.6 * clumps + 0.4 * blades;
+            tone = mix(kAverage, vec2(paintedStep(0.6, clump), paintedStep(0.64, 1.0 - clump)), turfShown);
+            lush = mix(0.775, 0.55 + 0.45 * smoothstep(0.35, 0.65, broad), turfShown);
+        }
+        tone *= lush * greenness;
+        painted = mix(painted, painted * vec3(0.8, 0.86, 0.84), tone.x);
+        painted = mix(painted, painted * vec3(1.15, 1.12, 0.94), tone.y);
         vec2 cloverCell = floor(map / 0.5);
         if (pixelM < 0.1 && hash12(cloverCell + 13.0) >= 0.93) {
             vec2 off = map / 0.5 - cloverCell - 0.3 - 0.4 * vec2(hash12(cloverCell + 3.0), hash12(cloverCell + 8.0));
