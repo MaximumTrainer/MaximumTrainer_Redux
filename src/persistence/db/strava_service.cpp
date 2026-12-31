@@ -58,7 +58,7 @@ QNetworkReply* StravaService::uploadActivity(const QString &filePath,
     // "Workout logged with ..." or "Course logged with ...".
     const QString attribution = kind + QStringLiteral(
         " logged with MaximumTrainer - a free and open source cycling app: "
-        "https://github.com/MaximumTrainer/MaximumTrainer_Redux");
+        "https://maximumtrainer.github.io/MaximumTrainer_Redux/");
     const QString fullDescription = description.isEmpty()
         ? attribution
         : description + QStringLiteral("\n\n") + attribution;

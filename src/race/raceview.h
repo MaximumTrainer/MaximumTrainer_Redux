@@ -739,6 +739,11 @@ private:
         QVector3D forward, up;
         double overRoadM = 0.0;
         double lateralM = 0.0;
+        // Where your posture puts your eyes, from seated on the hoods.
+        double eyeAheadM = 0.0;
+        double eyeUpM = 0.0;
+        double eyeAcrossM = 0.0;
+        double looksDownRad = 0.0;
     };
     mutable std::optional<YourBike> m_yourBike;
     mutable double m_cameraFovDeg = 60.0;   // widens with your speed, eased
