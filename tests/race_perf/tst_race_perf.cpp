@@ -406,6 +406,41 @@ private slots:
         QVERIFY2(onTheRoad.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(onTheRoad.size()) + onTheRoad.mid(0, 6).join(QStringLiteral("; "))));
     }
 
+    // From your own eyes: up as you stand on a climb, down as you tuck to
+    // coast a descent.
+    void eyesFollowYourPosture() {
+        qputenv("MT_PREVIEW_CAMERA", "first_person");
+        auto eyeOverRoadM = [](const char *courseId, double atM, int cadenceRpm, double powerW) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QString::fromLatin1(courseId)));
+            RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+            RaceView view(&race);
+            while (race.you().distanceM < atM) {
+                race.setYourPower(250.0);
+                race.step(0.25);
+            }
+            double sumM = 0.0;
+            constexpr int kFrames = 90, kCounted = 30;
+            for (int frame = 0; frame < kFrames; ++frame) {
+                race.setYourPower(powerW);
+                race.step(1.0 / 30.0);
+                view.setLiveMetrics(cadenceRpm, 140);
+                view.noteCadenceReading();
+                view.buildGpuScene(QSizeF(1280, 720));
+                const RaceView::GpuFrame scene = view.gpuFrame(QSizeF(1280, 720));
+                if (frame >= kFrames - kCounted)
+                    sumM += static_cast<double>(scene.view.inverted().map(QVector3D()).y());
+            }
+            return sumM / kCounted;
+        };
+        const double seatedM = eyeOverRoadM("alpe-dhuez", 2000.0, 88, 250.0);
+        const double standingM = eyeOverRoadM("alpe-dhuez", 2000.0, 58, 250.0);
+        const double pedallingM = eyeOverRoadM("milan-sanremo", 28400.0, 88, 100.0);
+        const double tuckedM = eyeOverRoadM("milan-sanremo", 28400.0, 0, 0.0);
+        qunsetenv("MT_PREVIEW_CAMERA");
+        QVERIFY2(standingM > seatedM + 0.05, qPrintable(QStringLiteral("%1 m standing, %2 m seated").arg(standingM).arg(seatedM)));
+        QVERIFY2(tuckedM < pedallingM - 0.07, qPrintable(QStringLiteral("%1 m tucked, %2 m pedalling").arg(tuckedM).arg(pedallingM)));
+    }
+
     // The road's edge line runs on past a junction with a stretch of the
     // course too far along it to be drawn, and no fence stands on a pavement.
     void roadsideLinesAndFences() {

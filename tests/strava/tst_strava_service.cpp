@@ -90,7 +90,7 @@ protected:
     {
         const bool isForm = request.header(QNetworkRequest::ContentTypeHeader).toString()
                             == QLatin1String("application/x-www-form-urlencoded");
-        lastBody = (isForm && outgoingData) ? outgoingData->peek(1 << 16) : QByteArray();
+        lastBody = !outgoingData ? QByteArray() : isForm ? outgoingData->peek(1 << 16) : outgoingData->readAll();
         lastRequest = request;
         lastOp      = op;
         ++callCount;
@@ -178,6 +178,8 @@ void TstStravaService::testUpload_bearerHeader()
     reply->deleteLater();
     QFile::remove(tmp);
     QFile::remove(tmp + ".gz"); // in case the service adds .gz
+
+    QVERIFY2(m_manager->lastBody.contains("https://maximumtrainer.github.io/MaximumTrainer_Redux/"), "the description links to the website");
 
     const QByteArray auth = m_manager->lastRequest.rawHeader("Authorization");
     QVERIFY2(auth.startsWith("Bearer "), "Authorization header should start with 'Bearer '");
