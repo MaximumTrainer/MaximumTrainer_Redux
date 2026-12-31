@@ -213,7 +213,12 @@ void main()
         float facing = smoothstep(0.02, 0.16, dot(normal, frame.toonSun.xyz));
         sunny = mix(1.0, facing, frame.shadow.x) * sunLit(sunMapPoint(vWorld + normal * clearM, 0.0));
     } else {
-        sunny = mix(1.0, sunLit(vSunMap), shadowed);
+        // The road casts nothing and the ground lies under it, so near you it needs
+        // none of the map's bias, which leaves a gap between a tyre and its shadow.
+        float close = vSunMap.w == 0.0 ? 1.0 - smoothstep(0.6, 0.85, 1.0 / (gl_FragCoord.w * frame.cascadeFar.x)) : 0.0;
+        vec4 sunMap = vSunMap;
+        sunMap.w -= close * clamp(frame.cascadeBias.x / max(frame.cascadeDepth.x, 1e-6) - 0.01, 0.0, 0.45);
+        sunny = mix(1.0, sunLit(sunMap), shadowed);
     }
     vec3 lit = sunShaded(colour, sunny);
     if (frame.grade.y > 0.01)

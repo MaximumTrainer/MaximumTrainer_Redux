@@ -673,9 +673,15 @@ private slots:
         // A glasshouse stands level on a terrace, its walls reaching 2.6 m down the slope.
         constexpr int kGlasshouse = 38;
         constexpr double kTerraceM = 2.3;
-        constexpr int kFirstAloft = 95;   // balloons and paragliders
+        static constexpr int kFirstAloft = 95;   // balloons and paragliders
+        auto offTheGround = [](const RaceView::GpuProp &prop) {
+            constexpr int kWindowBox = 27;
+            constexpr int kChimneySmoke = 87;
+            const int kind = static_cast<int>(prop.kind);
+            return kind >= kFirstAloft || kind == kWindowBox || kind == kChimneySmoke;
+        };
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            if (static_cast<int>(prop.kind) < kFirstAloft)
+            if (!offTheGround(prop))
                 check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2,
                       static_cast<int>(prop.kind) == kGlasshouse ? kTerraceM : 0.25, kHiddenIsFine);
         // A fan's feet within a shoe's sole of the ground under them.
@@ -736,7 +742,7 @@ private slots:
         for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
             road.insert(squareOf(view.drawnRoadAt(alongM)), view.drawnRoadAt(alongM));
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            if (static_cast<int>(prop.kind) >= kFirstVillageKind && static_cast<int>(prop.kind) < kFirstAloft)
+            if (static_cast<int>(prop.kind) >= kFirstVillageKind && !offTheGround(prop))
                 for (int square = 0; square < 9; ++square) {
                     const auto [column, row] = squareOf({prop.eastM, prop.northM});
                     for (const QPointF &at : road.values({column + square % 3 - 1, row + square / 3 - 1}))

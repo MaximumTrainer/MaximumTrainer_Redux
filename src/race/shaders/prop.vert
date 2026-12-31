@@ -16,6 +16,13 @@ float hash(vec2 point)
     return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
+// \a yz turned about \a pivot (height, z): what hangs from it swings forward, towards -z.
+vec2 swung(vec2 yz, vec2 pivot, float angle)
+{
+    vec2 from = yz - pivot;
+    return pivot + vec2(from.x * cos(angle) - from.y * sin(angle), from.x * sin(angle) + from.y * cos(angle));
+}
+
 void main()
 {
     // The whole number is the kind: 0 a post, 1 a lamp, 2 a fence, 3 a hay
@@ -25,7 +32,7 @@ void main()
     // 14 a fallen log by its stump, 15 a snow pole, 16 to 23 a
     // mountain village (bench, flower tub, trough, firewood, market stalls (two),
     // bikes, a length of stone wall), 24 to 29 Flanders (a length of hedge, a chip
-    // stand, a beer table, 27 free, a post box, another beer table), 30 to 32 shoppers,
+    // stand, a beer table, a window box of geraniums, a post box, another beer table), 30 to 32 shoppers,
     // 33 to 40 the Riviera (scooters, a potted lemon tree, an ice cream cart, an
     // agave, bougainvillea, a glasshouse, oleanders (two)), 41 to 46 the
     // Ventoux (lavender, camper vans (two), pétanque, a cairn, beehives), 47 to 62 a park (who sits on a bench (two),
@@ -42,11 +49,14 @@ void main()
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 94.5 ? 3.0 : kind > 92.5 ? 0.35 : kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 94.5 ? 3.0 : kind > 92.5 ? 0.35 : kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
     bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0 || kind > 94.5;
-    if (distance > reach * frame.props.x || (fairWeather && frame.weather.y > 0.1 + 0.4 * hash(prop.xy + 3.0))) {
+    // The sun's cascades end nearer than the view: each kind shows as far in them, or its shadow came up as you did.
+    const float kPropRangeM = 600.0;
+    float shownM = frame.shadow.z > 0.5 ? min(reach * kPropRangeM, frame.props.x) : reach * frame.props.x;
+    if (distance > shownM || (fairWeather && frame.weather.y > 0.1 + 0.4 * hash(prop.xy + 3.0))) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
         vDistance = 0.0;
@@ -63,6 +73,7 @@ void main()
     vec2 normal2 = normal.xz;
     bool walks = kind == 59.0 || (kind > 71.5 && kind < 74.5);
     const float kWalkM = 8.0;   // either way from where they are set out (raceview_road.cpp's kWalkM)
+    bool sits = (kind > 46.5 && kind < 50.5) || kind == 58.0 || kind == 71.0;
     float walked = walks ? fract(frame.wind.x * 1.15 / (4.0 * kWalkM) + hash(prop.xy)) * 4.0 * kWalkM : 0.0;
     if (kind == 88.0) {
         // Skiers in file: one leg and the other arm forward, a push and a glide. RaceView moves them along their trail.
@@ -132,22 +143,151 @@ void main()
         // Drifting along, up a little, down a little.
         at.x += 40.0 * sin(0.013 * frame.wind.x + 6.0 * hash(prop.xy));
         at.y += 5.0 * sin(0.05 * frame.wind.x + 9.0 * hash(prop.yx));
-    } else if (kind == 91.0 && colour.a < 0.7) {
-        // The horse nods.
-        float nod = 0.09 * sin(frame.wind.x * 0.9 + 9.0 * hash(prop.xy)) * smoothstep(-0.2, 0.6, sin(frame.wind.x * 0.23 + 5.0 * hash(prop.xy)));
-        at.y += nod * (1.0 + 1.6 * (position.x - 3.2));
-    } else if (colour.a < 0.45) {
-        // A leg: 40 and 60 a person's, 80 and 100 a dog's, swinging from the hip.
-        float leg = colour.a * 255.0;
-        bool dog = leg > 70.0;
-        float side = leg < 50.0 || (dog && leg < 90.0) ? 1.0 : -1.0;
-        if (walks)
-            at.z -= side * sin(walked * (dog ? 11.0 : 4.6)) * max((dog ? 0.36 : 0.75) - position.y, 0.0) * (dog ? 0.5 : 0.42);
+    } else if (kind == 91.0 && colour.a < 0.05) {
+        // A horse and carriage at the trot (GpuShapes' horseCarriage), as fast as RaceView moves them: diagonal legs together.
+        const float kTrotMps = 3.2, kHorseX = 2.2;
+        float part = floor(colour.a * 255.0 + 0.5);
+        float gone = kTrotMps * frame.wind.x + 5.0 * floor(prop.z);
+        float stride = 2.86 * gone;
+        float bob = 0.028 * sin(2.0 * stride);
+        if (part < 4.5) {
+            bool hind = part > 2.5;
+            float own = stride + (part == 1.0 || part == 4.0 ? 0.0 : 3.14159);
+            float knee = (hind ? 0.8 : 1.25) * pow(max(cos(own + 0.5), 0.0), 2.0);
+            float legX = kHorseX + (hind ? -0.66 : 0.5);
+            vec2 leg = vec2(at.y, -at.x);   // swung() forwards is towards -y
+            leg = swung(leg, vec2(0.6, -legX - (hind ? -0.1 : 0.0)), -knee * smoothstep(0.68, 0.54, position.y));
+            leg = swung(leg, vec2(1.15, -legX), 0.46 * sin(own));
+            at.xy = vec2(-leg.y, leg.x + 0.5 * bob);
+        } else if (part < 7.5) {
+            at.y += bob;
+            if (part == 6.0) {
+                vec2 neck = swung(vec2(at.y, -at.x), vec2(1.45, -kHorseX - 0.5), 0.05 * sin(2.0 * stride + 0.9) + 0.07 * sin(frame.wind.x * 0.7));
+                at.xy = vec2(-neck.y, neck.x);
+            } else if (part == 7.0) {
+                at.z += 0.13 * sin(stride) * max(1.45 - position.y, 0.0);
+                at.x -= 0.1 * max(1.4 - position.y, 0.0);
+            }
+        } else {
+            vec2 hub = part < 8.5 ? vec2(-0.35, 0.42) : vec2(-2.15, 0.56);
+            float rolled = -gone / hub.y;
+            at.xy = hub + mat2(cos(rolled), sin(rolled), -sin(rolled), cos(rolled)) * (at.xy - hub);
+        }
+    } else if (walks) {
+        // Out walking (GpuShapes' marketGoer and dog): what moves is in the paint's alpha.
+        float code = floor(colour.a * 255.0 + 0.5);
+        if (code < 16.0) {
+            float who = floor(code / 8.0);
+            float part = code - 8.0 * who;
+            vec2 middle = kind != 72.0 ? vec2(0.0, 0.5) : who < 0.5 ? vec2(-0.35, 0.5) : vec2(0.35, 0.42);   // where they stand
+            const float kHipM = 0.82, kSwing = 0.42;   // 4.6: two steps of that swing, so no foot slides
+            float stride = walked * 4.6 + 1.1 * who;
+            float own = stride + (part == 1.0 || part == 4.0 ? 0.0 : 3.14159);   // each leg with the other arm
+            if (part < 2.5) {
+                float knee = 0.07 + 0.95 * pow(max(cos(own + 0.45), 0.0), 2.0);
+                at.yz = swung(at.yz, vec2(0.43, middle.y), -knee * smoothstep(0.5, 0.36, position.y));
+                at.yz = swung(at.yz, vec2(kHipM, middle.y), kSwing * sin(own));
+            } else if (part < 4.5) {
+                at.yz = swung(at.yz, vec2(1.0, middle.y), (0.3 + 0.25 * sin(own)) * smoothstep(1.06, 0.94, position.y));
+                at.yz = swung(at.yz, vec2(1.26, middle.y), 0.4 * sin(own));
+            } else {
+                // The shoulders turn against the hips; now and then a look aside.
+                float look = 0.6 * smoothstep(0.3, 0.8, abs(sin(frame.wind.x * 0.31 + 9.0 * hash(prop.xy) + 1.4 * who))) * (who < 0.5 ? -1.0 : 1.0);
+                float about = 0.09 * sin(stride) * smoothstep(0.85, 1.2, position.y) + look * smoothstep(1.36, 1.46, position.y);
+                at.xz = middle + mat2(cos(about), sin(about), -sin(about), cos(about)) * (at.xz - middle);
+            }
+            at.y -= kHipM * (1.0 - cos(kSwing * sin(stride)));
+            at.x += 0.02 * cos(stride) * smoothstep(0.0, 0.8, position.y);
+        } else if (code < 20.0) {
+            float own = walked * 11.0 + (code < 18.5 ? 0.0 : 3.14159);
+            float below = max(0.36 - position.y, 0.0);
+            at.z -= sin(own) * below * 0.6;
+            at.y += max(cos(own), 0.0) * below * 0.25;
+        } else if (code < 30.0) {
+            at.x += 0.45 * sin(frame.wind.x * 13.0 + 9.0 * hash(prop.xy) + code) * max(position.y - 0.5 * (0.6 + (code - 20.0) / 20.0), 0.0);
+        }
+    } else if (kind == 27.0) {
+        at.x += 0.012 * sin(frame.wind.x * 1.7 + 6.0 * hash(prop.xy) + 9.0 * position.x) * smoothstep(0.2, 0.4, position.y);
+    } else if (sits && colour.a < 0.95) {
+        // Sitting (GpuShapes' sitter) at a picnic, on a bench, over a book or at chess: a bite, a sip, a page, a move now
+        // and then, a chat between.
+        float code = floor(colour.a * 255.0 + 0.5);
+        float who = floor(code / 8.0);
+        float part = code - 8.0 * who;
+        bool picnic = kind < 50.5 && kind > 48.5, reads = kind == 71.0, chess = kind == 58.0;
+        // Where, which way they face, how high.
+        vec4 seat = picnic ? (who < 0.5 ? vec4(-0.85, 0.3, -1.0, 0.03) : vec4(0.9, 0.35, 0.9, 0.03))
+            : chess ? (who < 0.5 ? vec4(-0.85, 0.0, -1.5708, 0.44) : vec4(0.85, 0.0, 1.5708, 0.44))
+            : reads ? vec4(-0.4, 0.0, -0.05, 0.46)
+            : kind == 48.0 ? vec4(0.3, 0.0, 0.1, 0.46) : who < 0.5 ? vec4(-0.35, 0.0, 0.15, 0.46) : vec4(0.35, 0.0, -0.15, 0.46);
+        mat2 own = mat2(cos(seat.z), sin(seat.z), -sin(seat.z), cos(seat.z));
+        vec3 from = vec3(at.x - seat.x, at.y - seat.w, at.z - seat.y);
+        from.xz = own * from.xz;
+        float seconds = frame.wind.x + 40.0 * hash(prop.xy) + 4.3 * who;
+        float meal = fract(seconds / (8.5 + 1.7 * who));
+        float lift = 0.0, reaches = 0.0, sweeps = 0.0;
+        float talks = 0.0;
+        if (reads) {
+            float leafed = fract(seconds / 6.5);
+            sweeps = smoothstep(0.0, 0.08, leafed) - smoothstep(0.2, 0.32, leafed);
+            if (part == 7.0) {
+                float over = 3.0 * smoothstep(0.07, 0.19, leafed);
+                from.xz = vec2(0.0, from.z) + from.x * vec2(cos(over), sin(over));
+            }
+        } else if (chess) {
+            const float kMoveSec = 11.0;
+            float moves = (frame.wind.x + 40.0 * hash(prop.xy)) / kMoveSec + 0.5 * who;
+            float move = fract(moves);
+            reaches = smoothstep(0.0, 0.1, move) - smoothstep(0.22, 0.33, move);
+            if (part == 7.0) {
+                float done = smoothstep(0.1, 0.21, move);
+                bool back = mod(floor(moves), 2.0) > 0.5;
+                from.z -= 0.1 * (back ? 1.0 - done : done);
+                from.y += 0.05 * sin(3.14159 * done);
+                reaches = 0.0;
+            }
+        } else {
+            bool holds = picnic || kind == 48.0 || who > 0.5;
+            lift = holds ? smoothstep(0.0, 0.1, meal) - smoothstep(0.2 + 0.06 * who, 0.33 + 0.06 * who, meal) : 0.0;
+            talks = kind == 48.0 ? 0.0 : smoothstep(0.6, 0.66, meal) * (1.0 - smoothstep(0.92, 1.0, meal));
+        }
+        const vec2 kShoulder = vec2(0.53, 0.05), kElbow = vec2(0.3, -0.04);
+        bool right = part < 2.5;
+        if (part < 4.5) {
+            // Up to the mouth, or a hand held up in talk; at chess a chin on the left one; out over the board.
+            float wave = right ? lift : chess ? 0.93 * (1.0 - reaches) * (1.0 - 0.7 * who) : 0.35 * talks * (0.6 + 0.4 * sin(seconds * 4.7));
+            float out_ = right ? reaches : 0.0;
+            if (part == 2.0 || part == 4.0) {
+                float along = clamp((-0.04 - from.z) / 0.23, 0.0, 1.3);
+                from.x -= (right ? 0.1 : -0.1) * wave * along + (right ? 0.2 * sweeps * along : 0.0);
+                from.y += right ? 0.09 * sweeps * along : 0.0;
+                from.yz = swung(from.yz, kElbow, 1.24 * wave - 0.7 * out_);
+            }
+            from.yz = swung(from.yz, kShoulder, 0.91 * wave + 1.03 * out_);
+        }
+        if (part == 6.0) {
+            // Turned to the other one, or down to the food, the page, the board; tipped back for a sip.
+            float glance = smoothstep(-0.2, 0.5, sin(seconds * 0.43)) * (1.0 - lift);
+            float look = picnic ? (who < 0.5 ? 1.0 : -1.0) * (0.15 + 0.65 * glance)
+                : kind == 47.0 ? (who < 0.5 ? -0.75 : 0.75) * glance
+                : kind == 48.0 ? 0.7 * sin(seconds * 0.31) * (1.0 - lift) : reads ? 0.5 * smoothstep(0.6, 0.9, sin(seconds * 0.37)) : 0.0;
+            float down = reads ? 0.3 - 0.3 * smoothstep(0.6, 0.9, sin(seconds * 0.37)) : chess ? 0.3 - 0.25 * smoothstep(0.5, 0.9, sin(seconds * 0.4)) : 0.0;
+            float chews = picnic ? smoothstep(0.2, 0.3, meal) * (1.0 - smoothstep(0.5, 0.6, meal)) : 0.0;
+            mat2 about = mat2(cos(look), sin(look), -sin(look), cos(look));
+            from.xz = about * (from.xz - vec2(0.0, 0.04)) + vec2(0.0, 0.04);
+            from.yz = swung(from.yz, vec2(0.61, 0.05), 0.22 * lift * (picnic ? who : 1.0) - down - 0.05 * talks * sin(seconds * 5.1));
+            from.y += 0.006 * chews * sin(seconds * 9.0);
+        }
+        if (part < 6.5)
+            from.z -= (0.04 * lift + 0.2 * reaches + (chess ? 0.06 : 0.0)) * clamp(from.y / 0.6, 0.0, 1.2);
+        from.y += seat.w;
+        at = vec3(0.0, from.y, 0.0);
+        at.xz = transpose(own) * from.xz + seat.xy;
     } else if (colour.a < 0.95) {
         // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
         bool arm = colour.a < 0.7;
         float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
-        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind == 68.0 || kind == 69.0 ? 0.02 : 0.045 * position.y);
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind == 68.0 || kind == 69.0 || kind == 91.0 ? 0.02 : 0.045 * position.y);
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }
@@ -189,7 +329,7 @@ void main()
         at.xz = going * at.xz;
         normal2 = going * normal2;
     }
-    float slopeAt = kind == 82.0 || kind == 87.0 ? 0.0 : kind == 92.0 || kind == 88.0 ? at.x : kind > 94.5 ? 0.0 : position.x;
+    float slopeAt = kind == 27.0 || kind == 82.0 || kind == 87.0 ? 0.0 : kind == 92.0 || kind == 88.0 || kind == 91.0 ? at.x : kind > 94.5 ? 0.0 : position.x;
     if (kind == 87.0)   // from the top of its chimney
         at.y += rise - 1.2;
     if (walks) {
@@ -216,6 +356,9 @@ void main()
     vec3 light = toonLight(turned);
     // Posts and lamps are painted, bright even in shade; the rest is wood, straw and cloth.
     vColour = colour.rgb * (kind < 1.5 ? 0.25 + light : 0.08 + light);
+    // Geraniums: red, pink, vermilion or white, each house its own.
+    if (kind == 27.0 && colour.a < 0.1)
+        vColour *= rise < 0.5 ? vec3(0.86, 0.13, 0.17) : rise < 1.5 ? vec3(0.9, 0.3, 0.53) : rise < 2.5 ? vec3(0.9, 0.23, 0.12) : vec3(0.95, 0.92, 0.9);
     // Snow on what faces the sky and stands still.
     if (frame.birds.w > 0.5 && colour.a > 0.95 && kind > 1.5 && !smoke)
         vColour = mix(vColour, vec3(0.93, 0.95, 0.99) * (0.08 + light), smoothstep(0.45, 0.75, normal.y));

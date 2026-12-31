@@ -100,7 +100,6 @@ constexpr std::size_t kFirstSharedCascade = 2;   // from this one on a square is
 constexpr std::size_t kPlainTreeCascade = 1;
 constexpr double kDetailCasterM = 40.0;   // and in the first one, past this far from the eye
 constexpr std::size_t kSimplestTreeCascade = 2;
-constexpr int kSkiers = 88;    // of GpuShapes::prop()
 constexpr quint32 kPalm = 8;   // of GpuShapes::tree()
 // A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
 constexpr float kLampHeadM = 4.55f;
@@ -125,7 +124,7 @@ float propReach(int kind)
         return 0.35f;
     if (kind > 94)
         return 3.0f;
-    if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 27 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))
+    if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))
         return 0.35f;
     return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind > 1 && kind != 15 && kind != 38 ? 0.5f : 1.0f;
 }
@@ -318,7 +317,7 @@ void CourseGpuView::drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFr
     const ViewSides sides(pass.viewProjection);
     for (qsizetype at = 0; at < m_nearPropCells.size();) {
         const PropCell &first = m_propCells.at(m_nearPropCells.at(at));
-        const double reachM = rangeM * propReach(first.kind);
+        const double reachM = rangeM < kPropRangeM ? std::min(rangeM, kPropRangeM * propReach(first.kind)) : rangeM * propReach(first.kind);   // prop.vert
         if (!inSight(first.patch, frame, sides, pass, reachM)) {
             ++at;
             continue;
@@ -1394,10 +1393,10 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         draw.firstInstance = static_cast<quint32>(first - props.cbegin());
         draw.instanceCount = static_cast<quint32>(last - first);
     }
-    // The skiers go round: told in or out of sight by their whole trail.
+    // Skiers and carriages go round: told in or out of sight by their whole trail.
     for (PropCell &cell : m_propCells)
-        if (cell.kind == kSkiers)
-            for (const QPointF &at : m_view->skiTrail())
+        if (cell.kind == m_view->trailPartyKind())
+            for (const QPointF &at : m_view->trail())
                 cell.patch.add(static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(m_view->race()->course().surroundings()->heightAt(at)));
     m_propShapes.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                         static_cast<quint32>(propShapes.size() * sizeof(GpuShapes::Vertex))));
@@ -2777,12 +2776,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const int shadowMaps = sunShadows ? kSunCascades : lampShadows;
 
     QRhiResourceUpdateBatch *updates = m_pendingUploads ? m_pendingUploads : m_rhi->nextResourceUpdateBatch();
-    const TreeKindDraw &skiers = m_propKinds.at(kSkiers);
-    if (skiers.instanceCount > 0 && std::any_of(m_nearPropCells.cbegin(), m_nearPropCells.cend(), [this](qsizetype at) { return m_propCells.at(at).kind == kSkiers; })) {
-        const QVector<RaceView::GpuProp> now = m_view->skiersNow();
-        if (now.size() == static_cast<qsizetype>(skiers.instanceCount)) {
+    const int partyKind = m_view->trailPartyKind();
+    const TreeKindDraw &parties = m_propKinds.at(partyKind);
+    if (parties.instanceCount > 0 && std::any_of(m_nearPropCells.cbegin(), m_nearPropCells.cend(), [&](qsizetype at) { return m_propCells.at(at).kind == partyKind; })) {
+        const QVector<RaceView::GpuProp> now = m_view->trailPartiesNow();
+        if (now.size() == static_cast<qsizetype>(parties.instanceCount)) {
             constexpr auto kBytes = static_cast<quint32>(sizeof(RaceView::GpuProp));
-            updates->uploadStaticBuffer(m_propInstances.get(), skiers.firstInstance * kBytes, skiers.instanceCount * kBytes, now.constData());
+            updates->uploadStaticBuffer(m_propInstances.get(), parties.firstInstance * kBytes, parties.instanceCount * kBytes, now.constData());
         }
     }
     uploadOverlay(updates);

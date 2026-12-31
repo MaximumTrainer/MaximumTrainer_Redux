@@ -265,7 +265,9 @@ void Mixer::render(float *stereo, std::size_t frames)
     to.tyres = 0.1f * std::pow(pace, 0.7f);
     to.wind = m_scene.wind ? 0.45f * std::pow(share(m_scene.speedMps, 3.0, 19.0), 1.7f) + 0.06f : 0.0f;
     to.chain = pedalling ? 0.025f + 0.025f * share(m_scene.cadenceRpm, 60.0, 110.0) : 0.0f;
-    to.wet = 0.07f * static_cast<float>(m_scene.wet) * pace;
+    // Tyres hiss on standing water; on its own that is the sound of rain, so once the shower is over it goes well before the road is dry.
+    const float standing = share(m_scene.wet, 0.5, 1.0);
+    to.wet = 0.07f * standing * standing * (0.35f + 0.65f * static_cast<float>(m_scene.rain)) * pace;
     to.rain = 0.06f * static_cast<float>(m_scene.rain);
     to.stones = speed > 0.8 && m_scene.bike ? 0.5f * static_cast<float>(m_scene.cobbles) * (0.3f + 0.7f * pace) : 0.0f;
     to.lapping = m_scene.onWater && m_scene.bike ? 0.12f + 0.13f * share(m_scene.speedMps, 0.5, 5.0) : 0.0f;

@@ -468,7 +468,9 @@ private slots:
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
     void course_hairpinsRoundedForTheRoadsWidth();
+    void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
+    void surroundings_lakeStaysLevelUpToItsShore();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_vinesGrowInWineCountryOnly();
     void surroundings_ventouxSummitIsBareLimestone();
@@ -2055,6 +2057,28 @@ void TstRace::course_hairpinsRoundedForTheRoadsWidth()
     }
 }
 
+void TstRace::course_cornersBesideAHouseRoundedToo()
+{
+    // Milan-San Remo at 7.1 km: a 113 degree corner by a house, its next point only 6 m on. Bent at 3 m, the verge lay over the road.
+    const RaceCourse course = loadCourse(QStringLiteral("milan-sanremo"));
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    double tightestM = std::numeric_limits<double>::infinity();
+    for (double distanceM = 7070.0; distanceM <= 7130.0; distanceM += 1.0) {
+        const QPointF a = mapAt(distanceM - 3.0);
+        const QPointF b = mapAt(distanceM);
+        const QPointF c = mapAt(distanceM + 3.0);
+        const double twiceArea = std::abs((b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x()));
+        if (twiceArea > 1e-9)
+            tightestM = std::min(tightestM, QLineF(b, c).length() * QLineF(a, c).length() * QLineF(a, b).length() / (2.0 * twiceArea));
+    }
+    QVERIFY2(tightestM > 8.0, qPrintable(QStringLiteral("bends at %1 m").arg(tightestM)));
+}
+
 void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
 {
     // Between two legs of an Alpe d'Huez hairpin the bank rises from the
@@ -2087,6 +2111,35 @@ void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
         }
     }
     QVERIFY(highCorners > 10);
+}
+
+void TstRace::surroundings_lakeStaysLevelUpToItsShore()
+{
+    // Central Park's reservoir beside the drive at 2.5 km: the bank the road stands on drew the water's edge up it.
+    const RaceCourse course = loadCourse(QStringLiteral("central-park"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    int shores = 0;
+    for (double distanceM = 2500.0; distanceM <= 2640.0; distanceM += 5.0) {
+        const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+        const QPointF left = QPointF(-way.y(), way.x()) / std::hypot(way.x(), way.y());
+        const double lakeM = land->heightAt(mapAt(distanceM) + left * 70.0);
+        for (double outM = 10.0; outM < 70.0; outM += 1.0) {
+            const QPointF map = mapAt(distanceM) + left * outM;
+            if (land->coverAt(map) != RaceScenery::Cover::Water)
+                continue;
+            ++shores;
+            QVERIFY2(land->heightAt(map) - lakeM < 0.4,
+                     qPrintable(QStringLiteral("water %1 m over the lake at %2 m, %3 m out").arg(land->heightAt(map) - lakeM).arg(distanceM).arg(outM)));
+            break;
+        }
+    }
+    QVERIFY(shores > 20);
 }
 
 void TstRace::surroundings_alpeSeesTheEcrinsOnItsHorizon()

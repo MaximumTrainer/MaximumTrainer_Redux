@@ -729,6 +729,30 @@ void Surroundings::keepRoadDry(const QVector<QPointF> &road)
     });
 }
 
+void Surroundings::lowerShores()
+{
+    constexpr float kLipM = 0.2f;   // as levelWater() left it, before the ground was fitted to the road
+    const Grid &grid = m_roadside;
+    if (m_roadsideCover.isEmpty() || grid.cols < 1)
+        return;
+    const auto water = static_cast<quint8>(Cover::Water);
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
+            if (m_roadsideCover.at(cell) == water)
+                continue;
+            float besideM = -std::numeric_limits<float>::infinity();
+            for (int nearRow = std::max(0, row - 1); nearRow <= std::min(grid.rows - 1, row + 1); ++nearRow)
+                for (int nearCol = std::max(0, col - 1); nearCol <= std::min(grid.cols - 1, col + 1); ++nearCol) {
+                    const qsizetype near = static_cast<qsizetype>(nearRow) * grid.cols + nearCol;
+                    if (m_roadsideCover.at(near) == water)
+                        besideM = std::max(besideM, m_roadsideHeights.at(near));
+                }
+            if (std::isfinite(besideM))
+                m_roadsideHeights[cell] = std::min(m_roadsideHeights.at(cell), besideM + kLipM);
+        }
+}
+
 void Surroundings::stillWater(const QVector<QPointF> &route, double levelM)
 {
     const Grid &grid = m_roadside;
@@ -877,6 +901,7 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
             }
         }
     }
+    lowerShores();
     layAvenues();
     m_roadsideLight = lightOf(m_roadsideHeights, grid);
     bakeColours();

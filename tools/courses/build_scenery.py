@@ -253,6 +253,8 @@ COURSES = {
             {"kind": "avenue", "lat": 40.776960, "lon": -73.975330, "height": 2, "bearing": 28.9},
             {"kind": "avenue", "lat": 40.794781, "lon": -73.962245, "height": 2, "bearing": 28.9},
             {"kind": "avenue", "lat": 40.796197, "lon": -73.961213, "height": 2, "bearing": 28.9},
+            # A level lawn by the drive for the horse carriages' loop.
+            {"kind": "carriagepath", "lat": 40.783089, "lon": -73.969361, "height": 2},
         ],
     },
     "longchamp": {

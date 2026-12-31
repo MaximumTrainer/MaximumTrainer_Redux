@@ -253,6 +253,8 @@ private:
     /// elevation data smears across it. What lies far off that level is a
     /// hillside no water could hold: dry ground. The bank starts just over
     /// the water.
+    /// The land's first cell beside water back down to just over it: higher, the water's painted edge climbs the bank.
+    void lowerShores();
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
     void bakeColours();
     /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it.
