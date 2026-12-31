@@ -3659,6 +3659,92 @@ void avenueTraffic(Builder &shapes)
     }
 }
 
+// A length of the barriers in front of the crowd, along x: steel bars, or dressed in a race's cloth.
+void crowdBarrier(Builder &shapes, bool dressed)
+{
+    const QColor steel(0xb8, 0xbe, 0xc6);
+    constexpr float kHalfM = 1.16f;
+    constexpr float kTopM = 1.05f;
+    for (const float x : {-kHalfM, kHalfM}) {
+        shapes.box({x, 0.0f, 0}, {0.05f, kTopM, 0.05f}, steel);
+        shapes.box({0.82f * x, -0.03f, 0}, {0.06f, 0.06f, 0.62f}, steel.darker(115));
+    }
+    for (const float y : {0.16f, kTopM - 0.05f})
+        shapes.box({0, y, 0}, {2.0f * kHalfM, 0.05f, 0.05f}, steel);
+    if (dressed) {
+        const QColor cloth(0xe8, 0x7a, 0x1e);
+        shapes.box({0, 0.2f, 0}, {2.0f * kHalfM - 0.06f, 0.78f, 0.03f}, cloth);
+        shapes.box({0, 0.5f, 0}, {2.0f * kHalfM - 0.06f, 0.16f, 0.036f}, QColor(0xfa, 0xf6, 0xec));
+        return;
+    }
+    constexpr int kBars = 9;
+    for (int bar = 1; bar <= kBars; ++bar)
+        shapes.box({-kHalfM + 2.0f * kHalfM * static_cast<float>(bar) / (kBars + 1), 0.2f, 0}, {0.025f, kTopM - 0.25f, 0.025f}, steel);
+}
+
+// A hot-air balloon, its basket's floor at 0: gores of colour by turns, a band round its middle.
+void hotAirBalloon(Builder &shapes, bool blue)
+{
+    const std::array<QColor, 3> gores = blue ? std::array<QColor, 3>{QColor(0x2c, 0x6c, 0xc0), QColor(0xf8, 0xf4, 0xea), QColor(0x3c, 0xa8, 0xc8)}
+                                             : std::array<QColor, 3>{QColor(0xe0, 0x3c, 0x34), QColor(0xf6, 0xc0, 0x34), QColor(0xf0, 0x7c, 0x28)};
+    const QColor band = blue ? QColor(0xf2, 0xb8, 0x34) : QColor(0xfa, 0xf6, 0xec);
+    // Its outline from the mouth up: height and radius.
+    constexpr std::array<std::array<float, 2>, 10> kOutline{{{5.0f, 1.5f}, {7.5f, 3.4f}, {10.5f, 5.7f}, {13.5f, 7.5f}, {16.5f, 8.6f},
+                                                             {19.0f, 8.8f}, {21.5f, 8.1f}, {23.5f, 6.4f}, {25.0f, 3.8f}, {25.8f, 0.05f}}};
+    constexpr int kGores = 18;
+    constexpr int kBandAt = 4;
+    for (int gore = 0; gore < kGores; ++gore) {
+        const float from = 2.0f * static_cast<float>(M_PI) * static_cast<float>(gore) / kGores;
+        const float to = 2.0f * static_cast<float>(M_PI) * static_cast<float>(gore + 1) / kGores;
+        for (std::size_t ring = 0; ring + 1 < kOutline.size(); ++ring) {
+            auto at = [&](std::size_t which, float turn) {
+                const auto &[height, radius] = kOutline.at(which);
+                return QVector3D(radius * std::cos(turn), height, radius * std::sin(turn));
+            };
+            shapes.quad(at(ring, to), at(ring, from), at(ring + 1, from), at(ring + 1, to),
+                        ring == kBandAt ? band : gores.at(static_cast<std::size_t>(gore) % gores.size()));
+        }
+    }
+    const QColor wicker(0x9a, 0x6c, 0x3c), rope(0x4a, 0x42, 0x3a);
+    shapes.box({0, 0, 0}, {1.7f, 1.2f, 1.7f}, wicker);
+    shapes.box({0, 1.2f, 0}, {1.9f, 0.14f, 1.9f}, wicker.darker(130));
+    for (const float x : {-0.8f, 0.8f})
+        for (const float z : {-0.8f, 0.8f})
+            shapes.tube({x, 1.2f, z}, {x * 1.35f, 5.1f, z * 1.35f}, 0.06f, 0.05f, rope, 4);
+    shapes.box({-0.35f, 1.2f, 0.1f}, {0.42f, 0.75f, 0.35f}, QColor(0xd8, 0x4c, 0x3c));
+    shapes.box({0.4f, 1.2f, -0.15f}, {0.42f, 0.7f, 0.35f}, QColor(0x3c, 0x6c, 0x9c));
+}
+
+// Two paragliders in the lift off a mountainside, flying along +x: a paint's alpha is 8 times the pilot (prop.vert circles them).
+void paragliders(Builder &shapes)
+{
+    const std::array<std::array<QColor, 2>, 2> wings{{{QColor(0xe8, 0x3c, 0x5c), QColor(0xfa, 0xf4, 0xe6)}, {QColor(0x34, 0xa8, 0xd8), QColor(0xf4, 0xc0, 0x34)}}};
+    for (std::size_t which = 0; which < wings.size(); ++which) {
+        auto paint = [&](QColor colour) {
+            colour.setAlpha(8 * static_cast<int>(which));
+            return colour;
+        };
+        constexpr int kCells = 10;
+        constexpr float kSpanAngle = 1.05f;
+        constexpr float kLinesM = 7.0f;
+        auto edge = [&](int cell, float x) {
+            const float angle = kSpanAngle * (2.0f * static_cast<float>(cell) / kCells - 1.0f);
+            const float taper = 1.0f - 0.45f * std::abs(angle) / kSpanAngle;
+            return QVector3D(x * taper, 1.0f + kLinesM * std::cos(angle), kLinesM * std::sin(angle));
+        };
+        for (int cell = 0; cell < kCells; ++cell) {
+            const QColor colour = paint(cell == 0 || cell == kCells - 1 || cell == 4 || cell == 5 ? wings.at(which)[1] : wings.at(which)[0]);
+            shapes.leaf(edge(cell, -1.5f), edge(cell + 1, -1.5f), edge(cell + 1, 1.3f), edge(cell, 1.3f), colour);
+            shapes.leaf(edge(cell, 1.3f), edge(cell + 1, 1.3f), edge(cell + 1, 1.0f) - QVector3D(0, 0.35f, 0), edge(cell, 1.0f) - QVector3D(0, 0.35f, 0), colour);
+        }
+        for (const int cell : {1, 3, 7, 9})
+            shapes.tube(edge(cell, 0.4f), {0.0f, 1.2f, cell < 5 ? -0.2f : 0.2f}, 0.02f, 0.02f, paint(QColor(0x50, 0x54, 0x5c)), 3);
+        shapes.tube({-0.3f, 0.5f, 0}, {0.05f, 1.1f, 0}, 0.3f, 0.24f, paint(QColor(0x38, 0x3c, 0x48)), 7);
+        shapes.tube({-0.1f, 0.5f, 0}, {0.8f, 0.45f, 0}, 0.2f, 0.14f, paint(QColor(0x38, 0x3c, 0x48)), 6);
+        shapes.ball({0.08f, 1.35f, 0}, {0.2f, 0.21f, 0.19f}, paint(wings.at(which)[0]), 5, 8);
+    }
+}
+
 // Two out on the lake in a hired boat, heading for +x; the one rowing faces back.
 void rowingBoat(Builder &shapes)
 {
@@ -3842,6 +3928,12 @@ QVector<Vertex> prop(int kind)
         horseCarriage(shapes);
     } else if (kind == 92) {
         avenueTraffic(shapes);
+    } else if (kind == 93 || kind == 94) {
+        crowdBarrier(shapes, kind == 94);
+    } else if (kind == 95 || kind == 96) {
+        hotAirBalloon(shapes, kind == 96);
+    } else if (kind == 97) {
+        paragliders(shapes);
     } else if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
