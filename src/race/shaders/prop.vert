@@ -283,11 +283,23 @@ void main()
         from.y += seat.w;
         at = vec3(0.0, from.y, 0.0);
         at.xz = transpose(own) * from.xz + seat.xy;
+    } else if (kind == 91.0 && colour.a < 0.95) {
+        // Riding in the carriage: jogged a little by the trot, swaying from the seat, now and then a look around.
+        bool coachman = position.x > -1.2;
+        float who = coachman ? 0.0 : position.z < 0.0 ? 1.0 : 2.0;
+        float seat = coachman ? 1.39 : 1.2;
+        float gone = 3.2 * frame.wind.x + 5.0 * floor(prop.z);
+        float upM = max(position.y - seat, 0.0);
+        vec2 neck = coachman ? vec2(-0.52, 0.0) : vec2(-2.09, who < 1.5 ? -0.26 : 0.26);
+        float looks = 0.6 * smoothstep(0.35, 0.8, abs(sin(frame.wind.x * 0.23 + 2.1 * who))) * (who == 1.0 ? -1.0 : 1.0) * smoothstep(0.58, 0.64, upM);
+        at.xz = neck + mat2(cos(looks), sin(looks), -sin(looks), cos(looks)) * (at.xz - neck);
+        at.y += 0.005 * sin(5.72 * gone + who) * smoothstep(0.0, 0.2, upM);
+        at.z += 0.016 * upM * sin(frame.wind.x * 0.9 + 1.7 * who);
     } else if (colour.a < 0.95) {
         // Body and arms in step: each paint's alpha is 200 or 130 and the person's own rhythm.
         bool arm = colour.a < 0.7;
         float rhythm = (colour.a * 255.0 - (arm ? 130.0 : 200.0)) * 0.38 + hash(prop.xy) * 6.2832;
-        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind == 68.0 || kind == 69.0 || kind == 91.0 ? 0.02 : 0.045 * position.y);
+        at.xz += vec2(sin(frame.wind.x * 1.3 + rhythm), 0.6 * sin(frame.wind.x * 0.9 + 2.0 * rhythm)) * (kind == 64.0 || kind == 68.0 || kind == 69.0 ? 0.02 : 0.045 * position.y);
         if (arm)
             at.y += clamp((1.22 - position.y) / 0.27, 0.0, 1.2) * 0.2 * (0.5 + 0.5 * sin(frame.wind.x * 2.6 + rhythm + 3.0 * position.x));
     }

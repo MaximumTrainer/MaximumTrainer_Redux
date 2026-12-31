@@ -474,6 +474,45 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
             m_climbs.append(climb);
         }
     }
+    findClimbParties();
+}
+
+void RaceCourse::findClimbParties()
+{
+    // Two up a mountain; else one, on the last real climb. Only the first lap's.
+    constexpr double kMountainM = 300.0;
+    constexpr double kRealClimbM = 100.0;
+    constexpr double kLongM = 100.0;
+    constexpr double kStepM = 20.0;
+    // Clear of the barriers at the start and up to the finish.
+    constexpr double kAfterStartM = 60.0;
+    constexpr double kBeforeLineM = 160.0;
+    m_climbParties.clear();
+    auto gainM = [](const NamedClimb &climb) { return climb.lengthM * climb.grade; };
+    const NamedClimb *chosen = nullptr;
+    for (const NamedClimb &climb : std::as_const(m_climbs))
+        if (climb.lap == 1 && gainM(climb) >= kRealClimbM && (!chosen || gainM(climb) >= kMountainM || gainM(*chosen) < kMountainM))
+            chosen = &climb;
+    if (!chosen)
+        return;
+    const int count = gainM(*chosen) >= kMountainM ? 2 : 1;
+    const double shareM = chosen->lengthM / count;
+    for (int part = 0; part < count; ++part) {
+        const double from = std::max(chosen->startM + (part + 0.2) * shareM, kAfterStartM);   // well apart
+        const double to = std::min(chosen->startM + (part + 0.95) * shareM, (m_loop ? m_lapDistanceM : totalDistanceM()) - kBeforeLineM) - kLongM;
+        double steepest = 0.0;
+        double best = from;
+        for (int step = 0; from + step * kStepM <= to; ++step) {
+            const double at = from + step * kStepM;
+            const double grade = (elevationAt(at + kLongM) - elevationAt(at)) / kLongM;
+            if (grade > steepest) {
+                steepest = grade;
+                best = at;
+            }
+        }
+        if (steepest > 0.0)
+            m_climbParties.append({best, best + kLongM});
+    }
 }
 
 double RaceCourse::lapPosition(double raceDistanceM) const
@@ -755,6 +794,9 @@ double RaceCourse::crowdAt(double raceDistanceM) const
         if (raceDistanceM > climb.startM && raceDistanceM < top && gradeAt(raceDistanceM) >= 0.07)
             density = std::max(density, 0.08);
     }
+    for (const ClimbParty &party : m_climbParties)
+        if (raceDistanceM > party.fromM && raceDistanceM < party.toM)
+            density = std::max(density, 0.7);
     return density;
 }
 

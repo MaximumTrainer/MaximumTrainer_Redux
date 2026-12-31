@@ -122,6 +122,12 @@ public:
     /// up a steep climb. On a loop, a crowd at the lap line every lap; a park
     /// loop with no climb has a couple of small groups out on it.
     double crowdAt(double raceDistanceM) const;
+    /// A stretch of a climb, away from any barrier, where the fans come onto the road.
+    struct ClimbParty {
+        double fromM = 0.0;
+        double toM = 0.0;
+    };
+    const QVector<ClimbParty> &climbParties() const { return m_climbParties; }
     /// Every climb of the race, in order (each lap's on a loop).
     const QVector<NamedClimb> &climbs() const { return m_climbs; }
 
@@ -159,6 +165,7 @@ private:
         double fromM = 0.0;
         double toM = 0.0;
     };
+    void findClimbParties();
     void findClimbs(const QVector<ClimbName> &names);
     /// Where the route meets itself (a crossing, or a street ridden twice),
     /// eases each pass to one shared height.
@@ -187,6 +194,7 @@ private:
     QVector<RoadSection> m_roadSections;
     QVector<RoadRepair> m_roadRepairs;    // in order
     QVector<NamedClimb> m_climbs;
+    QVector<ClimbParty> m_climbParties;
     QVector<ClimbName> m_climbNames;
     std::shared_ptr<const RaceScenery::Surroundings> m_surroundings;
 };
