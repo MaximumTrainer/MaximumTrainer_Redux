@@ -164,6 +164,8 @@ public:
 
 
 signals:
+    /// After a trial ride on simulated sensors: open the Devices page once the window closes.
+    void pairTrainerRequested();
     ///Clock
     void startClock();
     void pauseClock();
@@ -292,6 +294,7 @@ private slots:
 
 private:
     bool m_simulatedDataNotice = false;
+    bool m_trialRide = false;   // simulated for this ride only
     bool m_withoutSensors = false;
     bool m_pm5AdvisoryNoticeShown = false;
     /// Cycling workout in Rowing mode (rpm targets dropped), or a rowing

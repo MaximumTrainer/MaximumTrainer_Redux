@@ -441,7 +441,7 @@ QPushButton#pushButton_loginIntervalsIcu:pressed {
           <item>
            <widget class="QPushButton" name="pushButton_startOffline">
             <property name="text">
-             <string>Continue offline</string>
+             <string>Continue without an account</string>
             </property>
             <property name="minimumSize">
              <size>

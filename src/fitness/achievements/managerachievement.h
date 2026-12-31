@@ -32,6 +32,9 @@ public:
     /// (startup catch-up) nothing is announced, they are just saved.
     void evaluateHistory(bool announce = true);
 
+    /// The ride under way is on simulated sensors: it earns nothing. A new ride starts as a real one.
+    void setSimulatedRide(bool simulated) { m_simulatedRide = simulated; }
+
     /// Awards an event achievement (AchievementCatalog::Events).
     void recordEvent(const QString &key);
 
@@ -88,6 +91,7 @@ private:
     AchievementCatalog::HistoryStats m_stats;
     QList<WorkoutHistorySummary> m_history;
     AchievementLiveTracker m_liveTracker;
+    bool m_simulatedRide = false;
     PersonalBestTracker m_bestTracker;
     int m_bestLoadGeneration = 0;
     QVector<PersonalRecord> m_personalRecords;

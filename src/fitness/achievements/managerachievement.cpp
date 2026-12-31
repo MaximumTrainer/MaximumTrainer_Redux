@@ -37,9 +37,16 @@ QList<WorkoutHistorySummary> readHistory()
     return history;
 }
 
+// Rides on simulated sensors earn nothing.
+QList<WorkoutHistorySummary> onlyRidden(QList<WorkoutHistorySummary> history)
+{
+    history.removeIf([](const WorkoutHistorySummary &ride) { return ride.simulated; });
+    return history;
+}
+
 QList<PowerBests::Ride> loadPowerRides()
 {
-    return PowerBests::loadRides(readHistory());
+    return PowerBests::loadRides(onlyRidden(readHistory()));
 }
 
 QVector<ManagerAchievement::PersonalRecord> personalRecordsOf(const QList<PowerBests::Ride> &rides)
@@ -58,7 +65,7 @@ QVector<ManagerAchievement::PersonalRecord> personalRecordsOf(const QList<PowerB
 
 QVector<PersonalBestTracker::Record> loadBestRecords()
 {
-    const QList<PowerBests::Ride> rides = PowerBests::loadRides(readHistory());
+    const QList<PowerBests::Ride> rides = loadPowerRides();
     const QVector<PowerBests::Effort> allTime = PowerBests::bestEfforts(rides);
     const QVector<PowerBests::Effort> recent = PowerBests::bestEfforts(
         rides, QDateTime::currentDateTime().addDays(-PersonalBestTracker::kRecentDays));
@@ -103,7 +110,7 @@ ManagerAchievement::ManagerAchievement(QObject *parent) : QObject(parent)
 void ManagerAchievement::award(const QString &key, bool announce)
 {
     const Definition *definition = find(key);
-    if (!definition || !AchievementStore::unlock(key))
+    if (m_simulatedRide || !definition || !AchievementStore::unlock(key))
         return;
     LOG_INFO("Achievements", QStringLiteral("earned: ") + key);
     if (announce)
@@ -114,8 +121,9 @@ void ManagerAchievement::award(const QString &key, bool announce)
 void ManagerAchievement::evaluateHistory(bool announce)
 {
     m_history = readHistory();
-    m_stats = statsFrom(m_history);
-    m_stats.bestGoalWeeks = goalStreakWeeks(m_history, weeklyGoalHours());
+    const QList<WorkoutHistorySummary> ridden = onlyRidden(m_history);
+    m_stats = statsFrom(ridden);
+    m_stats.bestGoalWeeks = goalStreakWeeks(ridden, weeklyGoalHours());
     if (const Account *account = qApp->property("Account").value<Account*>();
         account && account->weight_kg > 0 && account->FTP > 0)
         m_stats.ftpWattsPerKg = account->FTP / account->weight_kg;
@@ -191,6 +199,7 @@ void ManagerAchievement::checkLiveDistance(double meters)
 
 void ManagerAchievement::startLiveRide()
 {
+    m_simulatedRide = false;
     m_liveTracker.reset();
     m_bestTracker.stop();
     const int generation = ++m_bestLoadGeneration;
@@ -236,6 +245,8 @@ void ManagerAchievement::finishLiveRide()
 
 void ManagerAchievement::announceBests(const QVector<PersonalBestTracker::Event> &events)
 {
+    if (m_simulatedRide)
+        return;
     for (const PersonalBestTracker::Event &event : events) {
         const QString duration = PersonalBestTracker::durationLabel(event.seconds);
         const int watts = qRound(event.watts);

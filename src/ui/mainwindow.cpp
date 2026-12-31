@@ -3,6 +3,7 @@
 #include "setting_keys.h"
 #include "ui_mainwindow.h"
 
+#include <utility>
 #include <QDebug>
 #include <QSettings>
 #include <QSet>
@@ -1070,10 +1071,15 @@ void MainWindow::startSimulatedWorkout(const Workout &workout)
 
     connect(w, &WorkoutDialog::ftp_lthr_changed, ui->tab_workout1, &Main_WorkoutPage::updateTableViewMetrics);
     
+    connect(w, &WorkoutDialog::pairTrainerRequested, this, [this]() { m_pairAfterRide = true; });
     connect(w, &QDialog::finished, this, [this, simHub]() {
         workoutOver();
         simHub->stopDecodingMsg();
         delete simHub;
+        if (auto *achievements = ManagerAchievement::current())
+            achievements->setSimulatedRide(false);
+        if (std::exchange(m_pairAfterRide, false))
+            ftb->setCurrentIndex(m_tabs.devices);
     });
 
     simHub->start();

@@ -85,3 +85,18 @@ NoSensorsDialog::NoSensorsDialog(bool rowing, QWidget *parent) : QDialog(parent)
     connect(tryRide, &QPushButton::clicked, this, [this]() { done(TryWithout); });
     connect(start, &QPushButton::clicked, this, [this]() { done(StartAnyway); });
 }
+
+TrialOverDialog::TrialOverDialog(bool rowing, QWidget *parent) : QDialog(parent)
+{
+    setObjectName(QStringLiteral("trialOverDialog"));
+    setWindowTitle(tr("Leave the ride"));
+    questionLayout(this, rowing ? tr("Ready to row it yourself?") : tr("Ready to ride it yourself?"));
+    auto *pair = addChoice(this, "trialOverPair", SidebarIcons::devices(), rowing ? tr("Pair my rower") : tr("Pair my trainer"),
+                           tr("On the Devices page. You only do it once."));
+    auto *keep = addChoice(this, "trialOverKeep", QIcon(QStringLiteral(":/image/icon/play")), tr("Keep watching"), tr("Back to the ride."));
+    auto *leave = addChoice(this, "trialOverLeave", SidebarIcons::workout(), tr("Leave"), tr("This ride isn't saved."));
+    pair->setDefault(true);
+    connect(pair, &QPushButton::clicked, this, [this]() { done(Pair); });
+    connect(keep, &QPushButton::clicked, this, [this]() { done(KeepWatching); });
+    connect(leave, &QPushButton::clicked, this, [this]() { done(Leave); });
+}

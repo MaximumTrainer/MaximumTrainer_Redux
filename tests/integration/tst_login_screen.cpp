@@ -1109,7 +1109,7 @@ private slots:
         // Spy on accepted() so we can confirm the dialog accepted.
         QSignalSpy acceptedSpy(&dialog, &QDialog::accepted);
 
-        // Click "Continue offline".
+        // Click "Continue without an account".
         btnOffline->click();
         QCoreApplication::processEvents();
 

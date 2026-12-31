@@ -36,4 +36,15 @@ public:
     explicit NoSensorsDialog(bool rowing, QWidget *parent = nullptr);
 };
 
+/// Leaving a trial ride (the app pedalled it): the way on to riding it yourself.
+class TrialOverDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    enum Answer { KeepWatching = QDialog::Rejected, Pair = QDialog::Accepted, Leave };
+
+    explicit TrialOverDialog(bool rowing, QWidget *parent = nullptr);
+};
+
 #endif // FIRSTRIDEDIALOG_H

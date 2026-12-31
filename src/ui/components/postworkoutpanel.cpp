@@ -370,6 +370,7 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     layout->addLayout(body);
 
     auto *buttons = new QHBoxLayout;
+    m_buttons = buttons;
     buttons->setSpacing(12);
     buttons->addStretch();
     if (isPendingSave()) {
@@ -399,6 +400,19 @@ PostWorkoutPanel::PostWorkoutPanel(Account *account, const QList<Achievement> &e
     if (!wide || !hasSide)
         setMinimumWidth(520);
 
+    fitToContents();
+}
+
+void PostWorkoutPanel::offerPairing()
+{
+    if (isPendingSave())   // once the ride is saved
+        return;
+    auto *pair = new QPushButton(account->rowing_mode ? tr("Pair my rower") : tr("Pair my trainer"), this);
+    pair->setObjectName(QStringLiteral("btnPairTrainer"));
+    pair->setStyleSheet("QPushButton { background-color: #2f8f5b; } QPushButton:hover { background-color: #37a86b; }");
+    connect(pair, &QPushButton::clicked, this, &PostWorkoutPanel::pairTrainerRequested);
+    constexpr int kAfterStretch = 1;
+    m_buttons->insertWidget(kAfterStretch, pair);
     fitToContents();
 }
 
