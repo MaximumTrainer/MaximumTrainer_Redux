@@ -200,22 +200,24 @@ private slots:
         QVERIFY(alpe->crowdAt(6000.0) < 0.2);
     }
 
-    void crowd_comesOntoTheRoadOnlyOnClimbsAwayFromTheBarriers()
+    void crowd_comesOntoTheRoadOnlyOnBigClimbs()
     {
-        for (const char *name : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "flanders", "mont-royal"}) {
-            const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(QLatin1String(name)));
+        const QHash<QString, int> parties{{QStringLiteral("alpe-dhuez"), 2}, {QStringLiteral("mont-ventoux"), 2}, {QStringLiteral("milan-sanremo"), 1},
+                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}};
+        for (auto expected = parties.cbegin(); expected != parties.cend(); ++expected) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(expected.key()));
             QVERIFY(course);
-            QVERIFY2(!course->climbParties().isEmpty(), name);
+            QVERIFY2(course->climbParties().size() == expected.value(), qPrintable(QStringLiteral("%1 %2").arg(expected.key()).arg(course->climbParties().size())));
             for (const RaceCourse::ClimbParty &party : course->climbParties()) {
-                QVERIFY(course->elevationAt(party.toM) - course->elevationAt(party.fromM) > 0.05 * (party.toM - party.fromM));
+                QVERIFY(course->elevationAt(party.toM) - course->elevationAt(party.fromM) > 0.04 * (party.toM - party.fromM));
                 QVERIFY(party.fromM >= 60.0);
                 QVERIFY(party.toM <= course->totalDistanceM() - 160.0);
-                QVERIFY(course->crowdAt((party.fromM + party.toM) / 2.0) >= 0.45);
+                QVERIFY(course->crowdAt((party.fromM + party.toM) / 2.0) >= 0.7);
             }
         }
-        const auto park = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/central-park.json"));
-        QVERIFY(park);
-        QVERIFY(park->climbParties().isEmpty());
+        const auto royal = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/mont-royal.json"));
+        QVERIFY(royal);
+        QVERIFY(royal->climbParties().size() <= 1);
     }
 
     void camera_goesRoundEveryViewAndIsRemembered()

@@ -142,6 +142,7 @@ struct Drink {
     double toMouth = 0.0;   // on from the cage to the mouth, 0..1
     double tipBack = 0.0;   // head and bottle tipped back, 0..1
     bool holding = false;   // the bottle is in the hand, not in its cage
+    double splashSec = -1.0;   // since the last drops flew off, or none
 };
 
 inline Drink drinkAt(double sec)
@@ -155,6 +156,9 @@ inline Drink drinkAt(double sec)
     drink.toMouth = rise(0.8, 1.6) - rise(3.5, 4.3);
     drink.tipBack = rise(1.5, 1.9) - rise(3.1, 3.5);
     drink.holding = sec > 0.75 && sec < 4.35;
+    constexpr double kSplashFromSec = 3.1, kSplashSec = 0.75;
+    if (sec >= kSplashFromSec && sec < kSplashFromSec + kSplashSec)
+        drink.splashSec = sec - kSplashFromSec;
     return drink;
 }
 

@@ -2134,6 +2134,22 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                 const float bottleInkM = mesh.inkWidth();
                 mesh.setInkWidth(look.handsOnly ? bottleInkM * 0.45f : bottleInkM);   // this near, a full line cuts across the nozzle
                 buildBottle(mesh, hand - along * (0.24f - kHandToNozzleM), along * 0.24f);
+                if (look.drink.splashSec >= 0.0) {   // the last squeeze: a few drops as the bottle leaves the mouth
+                    mesh.setInkWidth(0.0f);
+                    const QVector3D lips = (look.handsOnly ? shown : atMouth) + toMouth.normalized() * kHandToNozzleM;
+                    constexpr int kDrops = 32;
+                    for (int drop = 0; drop < kDrops; ++drop) {
+                        const auto flown = static_cast<float>(look.drink.splashSec - 0.12 * scatter(drop, 81));
+                        const auto lasts = static_cast<float>(0.3 + 0.3 * scatter(drop, 82));
+                        if (flown <= 0.0f || flown >= lasts)
+                            continue;
+                        const QVector3D leaves = forward * static_cast<float>(0.5 + 0.9 * scatter(drop, 83))
+                            + bikeUp * static_cast<float>(0.5 + 1.1 * scatter(drop, 84)) + bodyAcross * static_cast<float>(1.5 * (scatter(drop, 85) - 0.5));
+                        const QVector3D at = lips + leaves * flown - bikeUp * (4.9f * flown * flown) - forward * (0.8f * flown * flown);
+                        mesh.ball(at, (0.0016 + 0.003 * scatter(drop, 86)) * static_cast<double>(1.0f - 0.5f * flown / lasts),
+                                  drop % 3 == 0 ? QColor(0xf2, 0xfa, 0xff) : QColor(0xb4, 0xdc, 0xf2), bikeUp, 1.35, true, true);
+                    }
+                }
                 mesh.setInkWidth(bottleInkM);
             }
         }
@@ -2233,10 +2249,14 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             if (look.handsOnly) {
                 // Seen from the saddle: the palm over the hood, four fingers round its outside, the thumb round its inside.
                 // Every so often a hand opens a little, finger after finger, and takes hold again.
-                constexpr double kGripEverySec = 9.0;
-                const double turn = look.gripSec / kGripEverySec + (side > 0 ? 0.0 : 0.38);
-                const double sinceSec = (turn - std::floor(turn)) * kGripEverySec;
-                const double opens = std::fmod(std::floor(turn), 3.0) < 0.5 ? 1.0 : 0.45;   // one time in three a stretch
+                // In about half of these spells, at any moment of it, each hand on its own.
+                constexpr double kSpellSec = 16.0;
+                constexpr double kNewGripSec = 1.6;
+                const double spells = look.gripSec / kSpellSec + (side > 0 ? 0.0 : 0.5);
+                const auto spell = static_cast<qint64>(std::floor(spells)) * 2 + (side > 0 ? 1 : 0);
+                const double startsSec = scatter(spell, 71) * (kSpellSec - kNewGripSec);
+                const double sinceSec = scatter(spell, 72) < 0.5 ? (spells - std::floor(spells)) * kSpellSec - startsSec : -1.0;
+                const double opens = scatter(spell, 73) < 0.33 ? 1.0 : 0.45;   // one time in three a stretch
                 auto smoothStep = [](double share) {
                     const double at = std::clamp(share, 0.0, 1.0);
                     return at * at * (3.0 - 2.0 * at);
@@ -2741,56 +2761,98 @@ private:
     Turn m_head{1.0f, 0.0f};
 };
 
-// The cloth of a big flag on its pole, rippling out along \a out and folding as it goes.
+// The cloth of a big flag on its pole, rippling out along \a out and folding as it goes:
+// polka dots, club colours, somebody's own design, now and then a country's.
 void buildBigFlag(RiderMesh &mesh, const QVector3D &foot, const QVector3D &pole, const QVector3D &out, double timeSec, qint64 seed,
-                  HouseStyle country)
+                  bool fine)
 {
-    struct Stripes {
-        std::array<QColor, 3> colours;
-        bool upright;
+    static const QColor kWhite(0xf4, 0xf0, 0xe4), kRed(0xd4, 0x38, 0x30), kBlue(0x2c, 0x52, 0xa6), kYellow(0xf6, 0xc7, 0x2c),
+        kGreen(0x2f, 0x93, 0x55), kBlack(0x2a, 0x28, 0x2a), kOrange(0xee, 0x7c, 0x24), kPurple(0x7a, 0x4a, 0xb0), kPink(0xea, 0x6a, 0x9c);
+    static const std::array<std::array<QColor, 2>, 7> kPairs{{{kYellow, kBlack}, {kOrange, kWhite}, {kGreen, kWhite}, {kPurple, kYellow},
+                                                              {kPink, kWhite}, {kBlue, kYellow}, {kRed, kWhite}}};
+    static const std::array<std::array<QColor, 3>, 4> kCountries{{{kBlue, kWhite, kRed}, {kGreen, kWhite, kRed}, {kBlack, kYellow, kRed}, {kYellow, kBlue, kRed}}};
+    enum class Design { Dots, Halves, Cross, Checks, Disc, Country };
+    static constexpr std::array<Design, 8> kDesigns{Design::Dots, Design::Dots, Design::Halves, Design::Cross, Design::Checks,
+                                                    Design::Disc, Design::Disc, Design::Country};
+    const auto pick = [&](int salt, std::size_t count) {
+        return static_cast<std::size_t>(scatter(seed, salt) * static_cast<double>(count)) % count;
     };
-    static const Stripes kFrench{{QColor(0x2a, 0x4a, 0x9c), QColor(0xf4, 0xf0, 0xe4), QColor(0xd6, 0x3a, 0x2f)}, true};
-    static const Stripes kItalian{{QColor(0x2f, 0x93, 0x55), QColor(0xf4, 0xf0, 0xe4), QColor(0xd2, 0x3b, 0x38)}, true};
-    static const Stripes kBelgian{{QColor(0x26, 0x24, 0x24), QColor(0xf4, 0xc9, 0x30), QColor(0xd9, 0x3a, 0x38)}, true};
-    static const Stripes kDutch{{QColor(0xc8, 0x36, 0x36), QColor(0xf4, 0xf0, 0xe4), QColor(0x2e, 0x50, 0xa0)}, false};
-    static const Stripes kSpanish{{QColor(0xcc, 0x30, 0x2c), QColor(0xf6, 0xc7, 0x2c), QColor(0xcc, 0x30, 0x2c)}, false};
-    static const std::array<const Stripes *, 5> kVisitors{&kFrench, &kItalian, &kBelgian, &kDutch, &kSpanish};
-    const Stripes &home = country == HouseStyle::Riviera ? kItalian : country == HouseStyle::Flemish ? kBelgian : kFrench;
-    const Stripes &stripes = scatter(seed, 51) < 0.5
-        ? home : *kVisitors.at(static_cast<std::size_t>(scatter(seed, 52) * static_cast<double>(kVisitors.size())) % kVisitors.size());
-    constexpr float kPoleM = 2.3f;
-    constexpr float kHighM = 1.0f;
-    constexpr float kLongM = 1.5f;
+    const Design design = kDesigns.at(pick(51, kDesigns.size()));
+    const std::array<QColor, 2> &pair = kPairs.at(pick(52, kPairs.size()));
+    const std::array<QColor, 3> &country = kCountries.at(pick(52, kCountries.size()));
+    constexpr double kPoleM = 2.3;
+    constexpr double kHighM = 1.0;
+    constexpr double kLongM = 1.5;
     constexpr int kStrips = 6;
-    const QVector3D top = foot + pole * kPoleM;
+    constexpr int kRows = 4;
+    const QVector3D top = foot + pole * static_cast<float>(kPoleM);
     mesh.tube(foot - pole * 0.12f, top, 0.018, 0.014, QColor(0xc9, 0xc2, 0xb4), 5);
     const QVector3D fold = QVector3D::crossProduct(out, pole).normalized();
-    auto corner = [&](int strip, float down) {
-        const float share = static_cast<float>(strip) / kStrips;
-        const auto wave = static_cast<float>(std::sin(timeSec * 8.0 + static_cast<double>(seed % 7) - 5.5 * static_cast<double>(share)));
-        return top - pole * (0.04f + down * kHighM) + out * (share * kLongM * 0.95f) + fold * (0.17f * share * wave)
-            - QVector3D(0.0f, 0.2f * share * share, 0.0f);
+    const double phase = timeSec * 8.0 + static_cast<double>(seed % 7);
+    auto cloth = [&](double share, double down) {
+        return top - pole * static_cast<float>(0.04 + down * kHighM) + out * static_cast<float>(share * kLongM * 0.95)
+            + fold * static_cast<float>(0.17 * share * std::sin(phase - 5.5 * share)) - QVector3D(0.0f, static_cast<float>(0.2 * share * share), 0.0f);
+    };
+    auto lit = [&](const QColor &colour, double share) { return colour.darker(qRound(108.0 + 10.0 * std::cos(phase - 5.5 * share))); };
+    auto bothSides = [&](const QVector3D &a, const QVector3D &b, const QVector3D &c, const QColor &colour) {
+        mesh.flat(a, b, c, colour);
+        mesh.flat(a, c, b, colour);
     };
     for (int strip = 0; strip < kStrips; ++strip) {
-        const double slope = std::cos(timeSec * 8.0 + static_cast<double>(seed % 7) - 5.5 * (strip + 0.5) / kStrips);
-        for (int row = 0; row < (stripes.upright ? 1 : 3); ++row) {
-            const float from = stripes.upright ? 0.0f : static_cast<float>(row) / 3.0f;
-            const float to = stripes.upright ? 1.0f : static_cast<float>(row + 1) / 3.0f;
-            const QColor cloth = stripes.colours.at(static_cast<std::size_t>(stripes.upright ? strip * 3 / kStrips : row)).darker(qRound(108.0 + 10.0 * slope));
-            const QVector3D a = corner(strip, from), b = corner(strip + 1, from), c = corner(strip + 1, to), d = corner(strip, to);
-            mesh.flat(a, b, c, cloth);
-            mesh.flat(a, c, d, cloth);
-            mesh.flat(a, c, b, cloth);
-            mesh.flat(a, d, c, cloth);
+        const double from = static_cast<double>(strip) / kStrips, to = static_cast<double>(strip + 1) / kStrips;
+        for (int row = 0; row < kRows; ++row) {
+            QColor colour = pair[0];
+            switch (design) {
+            case Design::Dots: colour = kWhite; break;
+            case Design::Halves: colour = pair.at(row < kRows / 2 ? 0 : 1); break;
+            case Design::Cross: colour = pair.at(strip == 2 || row == 1 ? 1 : 0); break;
+            case Design::Checks: colour = pair.at(static_cast<std::size_t>((strip + row) % 2)); break;
+            case Design::Disc: break;
+            case Design::Country: colour = country.at(static_cast<std::size_t>(strip / 2)); break;
+            }
+            const double high = static_cast<double>(row) / kRows, low = static_cast<double>(row + 1) / kRows;
+            const QVector3D a = cloth(from, high), b = cloth(to, high), c = cloth(to, low), d = cloth(from, low);
+            bothSides(a, b, c, lit(colour, (from + to) / 2.0));
+            bothSides(a, c, d, lit(colour, (from + to) / 2.0));
         }
     }
+    // Round marks sewn on both faces, just off the cloth.
+    auto disc = [&](double share, double down, double radiusM, const QColor &colour) {
+        const int sides = fine ? 10 : 5;
+        for (const float face : {-1.0f, 1.0f}) {
+            auto rim = [&](int corner) {
+                const double angle = 2.0 * M_PI * corner / sides;
+                return cloth(share + std::cos(angle) * radiusM / kLongM, down + std::sin(angle) * radiusM / kHighM) + fold * (0.012f * face);
+            };
+            const QVector3D middle = cloth(share, down) + fold * (0.012f * face);
+            for (int corner = 0; corner < sides; ++corner)
+                bothSides(middle, rim(corner), rim(corner + 1), lit(colour, share));
+        }
+    };
+    if (design == Design::Dots) {
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < (column % 2 == 0 ? 3 : 2); ++row)
+                disc(0.13 + 0.245 * column, (column % 2 == 0 ? 0.19 : 0.345) + 0.31 * row, 0.105, kRed);
+    } else if (design == Design::Disc) {
+        disc(0.5, 0.5, 0.3, pair[1]);
+    }
 }
+
+// Something painted at home: a sheet of cardboard or cloth with a few words by hand.
+struct HomeMadeSign {
+    QString text;
+    QColor sheet;
+    QColor paint;
+};
 
 // What a fan on the road does more than one beside it.
 struct FanDoes {
     bool smallArms = false;
     bool bigFlag = false;
-    HouseStyle country = HouseStyle::Plain;
+    bool sign = false;     // held up over the head in both hands
+    bool dots = false;     // a polka-dot shirt
+    enum class Cheers { AsEver, Fist, BothFists, Claps, ArmsUp } cheers = Cheers::AsEver;
+    double lean = 0.0;     // towards the riders, metres for each metre up
     double runs = 0.0;     // 0 standing to 1 at a full run
     double stride = 0.0;   // rad, how far through a pair of running steps
 };
@@ -2814,7 +2876,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const auto pick = [&](int salt, std::size_t count) {
         return static_cast<std::size_t>(scatter(seed, salt) * static_cast<double>(count)) % count;
     };
-    const QColor shirt = kShirts.at(pick(1, kShirts.size()));
+    const QColor shirt = does.dots ? QColor(0xf6, 0xf3, 0xea) : kShirts.at(pick(1, kShirts.size()));
     const QColor skin = kSkins.at(pick(2, kSkins.size()));
     const QColor trousers = kTrousers.at(pick(3, kTrousers.size()));
     const QColor hair = kHair.at(pick(16, kHair.size()));
@@ -2835,7 +2897,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const bool shown = !far;
     const int sides = near ? 6 : far ? 3 : 4;
     auto at = [&](double alongM, double acrossM, double upM) {
-        return feet + facing * static_cast<float>(alongM + 0.14 * does.runs * upM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM));
+        return feet + facing * static_cast<float>(alongM + (0.14 * does.runs + does.lean * tall) * upM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM));
     };
     const double headUp = shape.shoulderUp + shape.headR * 0.95;
     const QVector3D head = at(0.01, 0, headUp);
@@ -2917,8 +2979,8 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         }
         // A vest open over the shirt, or braces, and a belt.
         const double outfit = scatter(seed, 23);
-        const bool vest = !far && !dress && outfit < 0.4;
-        const bool braces = !far && !dress && !vest && outfit < 0.6;
+        const bool vest = !far && !dress && !does.dots && outfit < 0.4;
+        const bool braces = !far && !dress && !does.dots && !vest && outfit < 0.6;
         if (vest) {
             const QColor vestColour = kVests.at(pick(24, kVests.size()));
             // A shell round the body, open down the front to show the shirt.
@@ -2948,6 +3010,21 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                 mesh.tube(at(reach * 0.92, half * shape.chestR * 0.38, shape.hipUp + 0.04),
                           at(shape.chestR * 0.7, half * shape.chestR * 0.42, shape.shoulderUp - 0.02), 0.014, 0.014, ink, 3);
             }
+        }
+        if (does.dots && !far) {
+            const float inkM = mesh.inkWidth();
+            mesh.setInkWidth(0.0f);
+            const double highM = shape.shoulderUp - 0.14 - (shape.hipUp + 0.1);
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 7; ++column) {
+                    const double angle = 2.0 * M_PI * (column + 0.5 * (row % 2)) / 7.0;
+                    const double dotUp = shape.hipUp + 0.1 + highM * row / 2.0;
+                    const double wide = shape.chestR * (row == 1 ? belly : 1.0);
+                    const QVector3D normal = facing * static_cast<float>(std::cos(angle)) + side * static_cast<float>(std::sin(angle));
+                    mesh.lens(at(0, 0, dotUp) + normal * static_cast<float>(wide - 0.004), normal, QVector3D::crossProduct(up, normal).normalized(),
+                              0.042, 0.045, 0.014, QColor(0xd4, 0x38, 0x30), 8);
+                }
+            mesh.setInkWidth(inkM);
         }
         if (shown && !dress)
             mesh.tube(at(0, 0, shape.hipUp + 0.01), at(0, 0, shape.hipUp + 0.06), shape.hipR + 0.01, shape.hipR + 0.012,
@@ -3033,7 +3110,8 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     // clapping now and then, or hands on the hips or at the sides.
     const double wave = std::sin(timeSec * (5.0 + 2.0 * scatter(seed, 7)) + 6.0 * scatter(seed, 8));
     const bool clapper = !far && scatter(seed, 9) < 0.4;
-    const bool flag = !does.bigFlag && scatter(seed, 10) < 0.18;
+    const bool asEver = does.cheers == FanDoes::Cheers::AsEver;
+    const bool flag = !does.bigFlag && !does.sign && asEver && scatter(seed, 10) < 0.18;
     // A big flag in both hands, swept from side to side, or held up behind on the run.
     const double sweep = timeSec * (2.2 + 0.6 * scatter(seed, 53)) + 6.0 * scatter(seed, 54);
     const auto standing = static_cast<float>(1.0 - does.runs);
@@ -3041,7 +3119,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     const QVector3D poleFoot = at(shape.chestR + 0.12, 0.04, shape.hipUp + 0.2);
     if (does.bigFlag) {
         const QVector3D trails = side * (-standing * static_cast<float>(std::cos(sweep))) - facing * (0.45f + 0.55f * static_cast<float>(does.runs));
-        buildBigFlag(mesh, poleFoot, pole, (trails - pole * QVector3D::dotProduct(trails, pole)).normalized(), timeSec, seed, does.country);
+        buildBigFlag(mesh, poleFoot, pole, (trails - pole * QVector3D::dotProduct(trails, pole)).normalized(), timeSec, seed, !smallArms);
     }
     const bool hipsHands = scatter(seed, 28) < 0.3;
     const double shoulderAcross = shape.chestR + shape.armR * 0.6;
@@ -3057,6 +3135,39 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         const double keen = scatter(seed, 11);
         if (does.bigFlag) {
             hand = poleFoot + pole * (arm > 0 ? 0.4f : 0.03f);
+        } else if (does.sign) {
+            hand = at(0.1, arm * 0.3, headUp + shape.headR + 0.1 + 0.03 * wave);
+        } else if (cheer > 0.0 && !asEver) {
+            const QVector3D low = at(0.1, arm * (shoulderAcross + 0.03), shape.hipUp + 0.15);
+            const double beat = timeSec * (7.5 + 2.5 * scatter(seed, 55)) + 6.0 * scatter(seed, 56);
+            QVector3D high = low;
+            switch (does.cheers) {
+            case FanDoes::Cheers::Fist:   // one fist driven up and on beside the face: come on!
+                if ((arm > 0) == (scatter(seed, 57) < 0.6)) {
+                    const double punch = 0.5 + 0.5 * std::sin(beat);
+                    high = at(0.3 + 0.08 * punch, arm * (shoulderAcross + 0.1), shape.shoulderUp - 0.1 + 0.5 * punch * punch);
+                } else {
+                    high = at(0.22, arm * (shoulderAcross - 0.02), shape.hipUp + 0.32 + 0.03 * std::sin(beat));
+                }
+                break;
+            case FanDoes::Cheers::BothFists:   // by turns, in front of the chest
+                high = at(0.34 + 0.08 * std::sin(beat + (arm > 0 ? 0.0 : M_PI)), arm * (shoulderAcross + 0.03),
+                          shape.shoulderUp - 0.12 + 0.17 * std::sin(beat + (arm > 0 ? 0.0 : M_PI)));
+                break;
+            case FanDoes::Cheers::Claps: {   // at head height, towards the riders
+                const double apart = 0.5 + 0.5 * std::sin(beat * 1.2);
+                high = at(0.36, arm * (0.028 + 0.11 * apart), shape.shoulderUp + 0.12);
+                open = {up + facing * 0.45f + outward * static_cast<float>(0.35 * apart), facing * -0.7f + up * 0.3f};
+                break;
+            }
+            case FanDoes::Cheers::ArmsUp:
+                high = at(0.06, arm * (shoulderAcross + 0.12 + 0.05 * wave), raisedUp);
+                open = {up + outward * static_cast<float>(0.2 + 0.3 * wave) + facing * 0.12f, -outward};
+                break;
+            case FanDoes::Cheers::AsEver:
+                break;
+            }
+            hand = low + (high - low) * static_cast<float>(std::min(1.0, cheer * 1.6));
         } else if (cheer > 0.0 && (keen > 0.6 || (keen > 0.3 && arm > 0))) {
             const QVector3D low = at(0.12, arm * (shoulderAcross + 0.04), shape.hipUp + 0.1);
             const QVector3D high = at(0.05, arm * (shoulderAcross + 0.1 + 0.12 * wave), raisedUp);
@@ -3081,7 +3192,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
         if (far) {
             mesh.tube(shoulder, hand, shape.armR * 1.1, shape.armR, shirt, sides);
         } else {
-            const QVector3D elbow = akimbo ? at(-0.02, arm * (shoulderAcross + 0.16), (shape.hipUp + shape.shoulderUp) / 2.0)
+            const bool punches = cheer > 0.0 && (does.cheers == FanDoes::Cheers::Fist || does.cheers == FanDoes::Cheers::BothFists);
+            const QVector3D elbow = punches ? limbJoint(shoulder, hand, 0.3 * tall, 0.29 * tall, outward * 0.5f - up)
+                : akimbo ? at(-0.02, arm * (shoulderAcross + 0.16), (shape.hipUp + shape.shoulderUp) / 2.0)
                                            : (shoulder + hand) / 2.0f + outward * 0.05f - up * 0.03f;
             // One smooth arm from inside the shoulder to the wrist, its sleeve long or short.
             const double r = shape.armR;
@@ -7936,6 +8049,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                   static_cast<float>(-origin.y()));
         RiderMesh fans(m_gpuRiders, 1.0);
         const double fanSec = sceneSec();
+        auto partyHere = [&](double along) {
+            const QVector<RaceCourse::ClimbParty> &parties = course.climbParties();
+            return std::any_of(parties.cbegin(), parties.cend(), [along](const RaceCourse::ClimbParty &party) { return along > party.fromM - 3.0 && along < party.toM + 3.0; });
+        };
         // \a moved: how far a fan on the road has come from where their body was built.
         auto drawFan = [&](qint64 seed, const FanSpot &spot, const QVector3D &moved, FanDoes does) {
             const double along = spot.along;
@@ -7961,12 +8078,16 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double fromYouM = along - yourDistance;
             const double cheer = 1.0 - ramp(std::abs(fromYouM), kCheerRangeM * 0.5, kCheerRangeM);
             const float fromEyeM = (feet - eye).length();
-            const FanDetail detail = fromEyeM < 12.0f ? FanDetail::Near : fromEyeM < 55.0f ? FanDetail::Middle : FanDetail::Far;
+            const float middleToM = partyHere(along) ? 36.0f : 55.0f;   // packed in a party, they hide each other
+            const FanDetail detail = fromEyeM < 12.0f ? FanDetail::Near : fromEyeM < middleToM ? FanDetail::Middle : FanDetail::Far;
             // Not cheering, clapping or waving a flag (or far off, where nobody claps
             // and a flag's flutter is too small to see), a fan stands still: built once, arms and all.
-            const bool armsMove = detail != FanDetail::Far && (scatter(seed, 9) < 0.4 || scatter(seed, 10) < 0.18);
-            does.smallArms = fromEyeM > 28.0f;
-            const bool still = cheer <= 0.0 && !armsMove && !does.bigFlag;
+            const bool armsMove = detail != FanDetail::Far && !(partyHere(along) && fromEyeM > 24.0f) && (scatter(seed, 9) < 0.4 || scatter(seed, 10) < 0.18);
+            does.smallArms = fromEyeM > (partyHere(along) ? 16.0f : 28.0f);
+            FanDoes looks;   // what of it the kept body shows
+            looks.dots = does.dots;
+            const bool still = cheer <= 0.0 && !armsMove && !does.bigFlag && !does.sign;
+            does.lean *= cheer;
             // Each notices you at their own distance, and follows you past and up the road.
             // Your head: the world is laid out from your map point and your height.
             const double noticeM = 22.0 + 18.0 * scatter(seed, 43);
@@ -7974,6 +8095,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double toYouM = std::hypot(static_cast<double>(fromFeet.x()), static_cast<double>(fromFeet.z()));
             const FanTurn turn(seed, restFeet, facing, fromFeet, world(along - 25.0, 0.0, 0.0) - feet,
                                1.0 - ramp(toYouM, noticeM, noticeM + 8.0));
+            const QVector3D armsFacing = detail == FanDetail::Far ? facing : turn.shoulders(facing);
+            // Leaning in from the feet up.
+            auto leant = [&](const QVector3D &point) {
+                return point + armsFacing * (static_cast<float>(does.lean) * std::max(0.0f, point.y() - restFeet.y())) + moved;
+            };
             // Each cached body is kept in metres from the fixed spot, moved to here and turned as it is copied.
             auto copyMoved = [&](const QVector<GpuVertex> &built) {
                 const qsizetype first = m_gpuRiders.size();
@@ -7984,7 +8110,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     QVector3D point = QVector3D(vertex.x, vertex.y, vertex.z) - fixedSpot;
                     if (faceShown)
                         point = turn.at(point);
-                    point += moved;
+                    point = leant(point);
                     *to++ = {point.x(), point.y(), point.z(), vertex.rgba};
                 }
             };
@@ -8000,7 +8126,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 buildSpectator(fans, feet, facing, seed, cheer, fanSec, detail, FanPart::All, winter, does);
                 return;
             }
-            const QVector3D armsFacing = detail == FanDetail::Far ? facing : turn.shoulders(facing);
             if (detail == FanDetail::Near) {
                 // Near ones are inked round as seen from here: the body is
                 // kept with the faces that may take ink, and only the ink is
@@ -8015,7 +8140,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     bodyMesh.keepInkFaces(&built.ink);
                     // The smile is all of the body that cheering changes.
                     buildSpectator(bodyMesh, restFeet, facing, seed, cheer > 0.0 ? 1.0 : 0.0, 0.0, detail,
-                                   still ? FanPart::All : FanPart::Body, winter);
+                                   still ? FanPart::All : FanPart::Body, winter, looks);
                     movedToFixedSpot(built.vertices);
                     for (FanInkFace &face : built.ink) {
                         for (QVector3D *corner : {&face.a, &face.b, &face.c, &face.inside})
@@ -8031,7 +8156,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         *corner -= fixedSpot;
                     face = turn.at(face);
                     for (QVector3D *corner : {&face.a, &face.b, &face.c, &face.inside})
-                        *corner += moved;
+                        *corner = leant(*corner);
                 }
                 fans.inkFaces(inked);
                 if (!still)
@@ -8045,7 +8170,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         m_fanBodies.clear();
                     QVector<GpuVertex> built;
                     RiderMesh bodyMesh(built, 1.0);
-                    buildSpectator(bodyMesh, restFeet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body, winter);
+                    buildSpectator(bodyMesh, restFeet, facing, seed, 0.0, 0.0, detail, still ? FanPart::All : FanPart::Body, winter, looks);
                     movedToFixedSpot(built);
                     cached = m_fanBodies.insert(key, built);
                 }
@@ -8138,7 +8263,6 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
 
         // Up a climb, with no barrier to hold them, the keenest stand on the road itself. They make way as
         // riders come and close in behind them, and one with a flag runs beside you for a while.
-        const HouseStyle country = houseStyleNamed(land ? land->houseStyle() : QString());
         constexpr double kFarthestInM = 1.9;
         constexpr double kFarthestOutM = 3.5;
         constexpr double kRiderRoomM = 1.35;
@@ -8168,7 +8292,72 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             spot.feet = feet + fixedSpot;
             return spot;
         };
-        constexpr double kRoadFanSpacingM = 5.0;
+        const HouseStyle country = houseStyleNamed(land ? land->houseStyle() : QString());
+        auto homeMadeSign = [&](qint64 seed, int number) {
+            static const std::array<const char *, 6> kFrench{"ALLEZ !", "PLUS VITE !", "COURAGE !", "ALLEZ ALLEZ", "HOP HOP HOP", "GO GO GO"};
+            static const std::array<const char *, 6> kItalian{"FORZA !", "DAI DAI DAI", "VAI VAI !", "GRANDE !", "SU SU SU", "GO GO GO"};
+            static const std::array<std::pair<QColor, QColor>, 4> kSheets{{{QColor(0xc9, 0x9f, 0x6c), QColor(0x2a, 0x24, 0x22)},
+                                                                           {QColor(0xf4, 0xf0, 0xe4), QColor(0xd4, 0x38, 0x30)},
+                                                                           {QColor(0xf6, 0xd6, 0x4a), QColor(0x2a, 0x28, 0x2a)},
+                                                                           {QColor(0xf4, 0xf0, 0xe4), QColor(0x2c, 0x52, 0xa6)}}};
+            const bool italian = country == HouseStyle::Riviera;
+            const auto &words = italian ? kItalian : kFrench;
+            const auto &[sheet, paint] = kSheets.at(static_cast<std::size_t>(scatter(seed, 91) * 4.0) % kSheets.size());
+            // One of them is for you.
+            const QString text = number == 1 && !m_riderName.isEmpty()
+                ? QStringLiteral("%1 %2 !").arg(italian ? QStringLiteral("FORZA") : QStringLiteral("ALLEZ"), m_riderName)
+                : QLatin1String(words.at(static_cast<std::size_t>(scatter(seed, 92) * 6.0) % words.size()));
+            return HomeMadeSign{text, sheet, paint};
+        };
+        auto holdUpSign = [&](qint64 seed, const FanSpot &spot, const QVector3D &moved, const HomeMadeSign &sign) {
+            const FanShape shape = fanShape(seed);
+            const QVector3D feet = spot.feet - fixedSpot + moved;
+            const QVector3D up(0.0f, 1.0f, 0.0f);
+            // Turned to you as you come, as the arms that hold it.
+            const FanTurn turn(seed, feet, spot.facing, -feet, -feet, 1.0 - ramp(std::hypot(static_cast<double>(feet.x()), static_cast<double>(feet.z())), 22.0 + 18.0 * scatter(seed, 43), 30.0 + 18.0 * scatter(seed, 43)));
+            const QVector3D front = turn.shoulders(spot.facing);
+            const QVector3D left = QVector3D::crossProduct(up, front).normalized();   // as the reader sees it
+            const double wave = std::sin(fanSec * (5.0 + 2.0 * scatter(seed, 7)) + 6.0 * scatter(seed, 8));
+            const double lowM = shape.tall * (shape.shoulderUp + shape.headR * 1.95 + 0.06 + 0.03 * wave);
+            const double wideM = std::clamp(0.1 * static_cast<double>(sign.text.size()), 0.8, 1.35);
+            constexpr float kHighM = 0.5f;
+            const QVector3D low = feet + front * 0.13f + up * static_cast<float>(lowM);
+            const QVector3D half = left * static_cast<float>(wideM / 2.0);
+            const std::array<QVector3D, 4> corners{low - half, low + half, low + half + up * kHighM, low - half + up * kHighM};
+            const QVector3D behind = front * -0.012f;
+            fans.flat(corners[0] + behind, corners[2] + behind, corners[1] + behind, sign.sheet.darker(125));
+            fans.flat(corners[0] + behind, corners[3] + behind, corners[2] + behind, sign.sheet.darker(125));
+            m_gpuPanels.append({corners, QStringLiteral("fansign|%1|%2").arg(sign.text, sign.sheet.name() + sign.paint.name()), QSizeF(wideM, static_cast<double>(kHighM)),
+                                [sign, letters = font()](QPainter &face, const QRectF &box) {
+                                    face.setRenderHint(QPainter::Antialiasing);
+                                    face.fillRect(box, sign.sheet);
+                                    QFont bold = letters;
+                                    bold.setBold(true);
+                                    bold.setPixelSize(100);
+                                    // By hand: every letter a little its own way.
+                                    QPainterPath path;
+                                    double x = 0.0;
+                                    for (qsizetype index = 0; index < sign.text.size(); ++index) {
+                                        QPainterPath letter;
+                                        letter.addText(0.0, 0.0, bold, sign.text.mid(index, 1));
+                                        QTransform tilt;
+                                        tilt.translate(x, 9.0 * (scatter(index, 93) - 0.5));
+                                        tilt.rotate(9.0 * (scatter(index, 94) - 0.5));
+                                        path.addPath(tilt.map(letter));
+                                        x += QFontMetricsF(bold).horizontalAdvance(sign.text.at(index));
+                                    }
+                                    const QRectF ink = path.boundingRect();
+                                    if (ink.isEmpty())
+                                        return;
+                                    const double scale = std::min(box.width() * 0.88 / ink.width(), box.height() * 0.7 / ink.height());
+                                    QTransform fit;
+                                    fit.translate(box.center().x(), box.center().y());
+                                    fit.scale(scale, scale);
+                                    fit.translate(-ink.center().x(), -ink.center().y());
+                                    face.fillPath(fit.map(path), sign.paint);
+                                }, false});
+        };
+        constexpr double kRoadFanSpacingM = 2.4;
         constexpr double kRunM = 28.0;
         constexpr double kRunFromM = 30.0;   // into the party
         if (!winter) {
@@ -8178,21 +8367,37 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 const auto partySeed = static_cast<qint64>(party.fromM) * 64 + 4000000;
                 const int runnerSide = scatter(partySeed, 60) < 0.5 ? -1 : 1;
                 const double runnerFromM = party.fromM + kRunFromM;
+                int signs = 0;
                 for (int slot = 0; party.fromM + slot * kRoadFanSpacingM < party.toM; ++slot) {
                     for (const int side : {-1, 1}) {
-                        const qint64 seed = partySeed + static_cast<qint64>(slot) * 2 + (side > 0 ? 1 : 0);
-                        const double along = party.fromM + (slot + 0.6 * scatter(seed, 61)) * kRoadFanSpacingM;
-                        const bool inTheRunnersWay = side == runnerSide && along > runnerFromM - 3.0 && along < runnerFromM + kRunM + 3.0;
-                        if (inTheRunnersWay || scatter(seed, 62) > 0.6)
+                        qint64 seed = partySeed + static_cast<qint64>(slot) * 2 + (side > 0 ? 1 : 0);
+                        const double along = party.fromM + (slot + 0.7 * scatter(seed, 61)) * kRoadFanSpacingM;
+                        if (scatter(seed, 62) > 0.85)
                             continue;
+                        while (fanShape(seed).build == FanBuild::Child)   // children watch from the roadside
+                            seed += 1000003;
                         FanDoes does;
-                        does.bigFlag = scatter(seed, 63) < 0.25 && fanShape(seed).build != FanBuild::Child;
-                        does.country = country;
+                        const double part = scatter(seed, 63);
+                        does.bigFlag = part < 0.13;
+                        does.sign = !does.bigFlag && part < 0.24;
+                        does.dots = scatter(seed, 66) < 0.22;
+                        const double way = scatter(seed, 67);
+                        does.cheers = way < 0.4 ? FanDoes::Cheers::Fist : way < 0.62 ? FanDoes::Cheers::BothFists
+                            : way < 0.86 ? FanDoes::Cheers::Claps : FanDoes::Cheers::ArmsUp;
+                        const bool jumps = !does.bigFlag && !does.sign && does.cheers == FanDoes::Cheers::ArmsUp && scatter(seed, 68) < 0.6;
+                        if (!does.bigFlag && !does.sign && !jumps)
+                            does.lean = 0.1 + 0.12 * scatter(seed, 69) + 0.03 * std::sin(fanSec * 4.0 + 6.0 * scatter(seed, 65));
                         const FanSpot spot = spotOnRoad(along, side);
-                        QVector3D moved = world(along, side * outAt(along, side), 0.02) - (spot.feet - fixedSpot);
-                        if (!does.bigFlag && std::abs(along - yourDistance) < kCheerRangeM)   // jumping up and down
+                        // Not all in one line, and behind the runner's path.
+                        double outM = outAt(along, side) + 0.5 * scatter(seed, 70);
+                        if (side == runnerSide && along > runnerFromM - 3.0 && along < runnerFromM + kRunM + 3.0)
+                            outM += 0.8;
+                        QVector3D moved = world(along, side * std::min(outM, kFarthestOutM + 0.35), 0.02) - (spot.feet - fixedSpot);
+                        if (jumps && std::abs(along - yourDistance) < kCheerRangeM)
                             moved.setY(moved.y() + static_cast<float>(0.13 * std::abs(std::sin(fanSec * (5.0 + scatter(seed, 64)) + 6.0 * scatter(seed, 65)))));
                         drawFan(seed, spot, moved, does);
+                        if (does.sign && along - yourDistance > -4.0 && along - yourDistance < 90.0)
+                            holdUpSign(seed, spot, moved, homeMadeSign(seed, signs++));
                     }
                 }
                 // The runner sets off as you come up, keeps just ahead of you, and stops when out of breath.
@@ -8208,7 +8413,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     seed += 1000003;
                 FanDoes does;
                 does.bigFlag = true;
-                does.country = country;
+                does.dots = true;
                 // Never quite still: a standing fan's body is kept where it was first built.
                 does.runs = std::max(0.001, youCameM < kRunM ? smooth(youCameM, 0.0, kEaseM) : 1.0 - smooth(lastM, 0.0, kEaseM));
                 does.stride = 2.0 * M_PI * ranM / kStrideM;
