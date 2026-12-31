@@ -566,6 +566,7 @@ private:
     mutable QVector<GpuGrass> m_gpuLeaves;
     mutable QVector<GpuAnimal> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
+    void layVergesBackDown();   // a race's table, for the road there and back
     mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
     /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.
     template<typename Visit>
@@ -684,6 +685,25 @@ private:
     QRectF profileRect(const QRectF &mapArea) const;
 
     QPointF routeAt(double raceDistanceM) const;        // the course's own line, before smoothing
+    /// The road as it is seen from \a fromM: past a point-to-point road's end
+    /// (where a workout turns round) it goes on, rather than fold back on itself.
+    struct StraightOn {
+        QPointF ground;
+        double elevationM = 0.0;
+        bool onward = false;   // past the ridden road
+    };
+    StraightOn straightOn(double raceDistanceM, double fromM) const;
+    /// Turning round at the road's end: where a rider at \a raceDistanceM is on
+    /// the way, riding \a lateralM right of the middle before and after it.
+    struct TurningRound {
+        QPointF middle;         // of the road, beside the rider
+        double elevationM = 0.0;
+        QPointF ground;
+        QPointF along;          // where the bike points
+        double turnLeftPerM = 0.0;
+        bool inTheTurn = false;
+    };
+    std::optional<TurningRound> turningRound(double raceDistanceM, double lateralM) const;
     void buildProjectTable();
     /// A town pavement along the road at \a distance on \a side (-1 left, 1 right).
     bool pavementBeside(double distance, int side) const;

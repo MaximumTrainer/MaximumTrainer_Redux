@@ -620,8 +620,10 @@ RaceView::CameraPose RaceView::moveCamera() const
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
     const double firstDistance = -kStartGridM - kLeadInM;
     const double raceSec = m_race->elapsedSec();
-    const QPointF origin = project(yourDistance);
-    const double originElevation = course.elevationAt(yourDistance);
+    const double yourLateral = m_race->riders().constFirst().lateralM;
+    const std::optional<TurningRound> turning = turningRound(yourDistance, yourLateral);
+    const QPointF origin = turning ? turning->middle : project(yourDistance);
+    const double originElevation = turning ? turning->elevationM : course.elevationAt(yourDistance);
     auto height = [&](double distance) {
         return (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) - originElevation) * kElevationScale;
     };
@@ -634,13 +636,16 @@ RaceView::CameraPose RaceView::moveCamera() const
     };
     // The camera faces where the road will be a little further on and turns
     // towards it smoothly, so it swings round a hairpin instead of snapping.
-    const QPointF chord = project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
+    // Turning round at the road's end it follows the turn itself, and faster.
+    constexpr double kTurnSeenM = 5.0;
+    constexpr double kTurnRoundSec = 0.28;
+    const std::optional<TurningRound> soon = turning ? turningRound(yourDistance + kTurnSeenM, yourLateral) : std::nullopt;
+    const QPointF chord = soon ? soon->ground - turning->ground : project(std::min(yourDistance + kTurnChordM, lastDistance)) - origin;
     const QPointF here = heading(yourDistance);
     const double wantedYaw = std::hypot(chord.x(), chord.y()) > 1.0 ? std::atan2(chord.y(), chord.x())
                                                                     : std::atan2(here.y(), here.x());
     const double wantedPitch = kPitchShare * std::atan2(height(yourDistance + kLookAheadM), kLookAheadM);
     const double cameraStepSec = raceSec - m_cameraRaceSec;
-    const double yourLateral = m_race->riders().constFirst().lateralM;
     // The view widens as you go faster, the roadside streaming past the edges:
     // it is how speed feels on a bike, without changing the speed shown.
     const double wantedFovDeg = fovForSpeed(m_race->riders().constFirst().speedMps);
@@ -651,7 +656,7 @@ RaceView::CameraPose RaceView::moveCamera() const
         m_cameraFovDeg = wantedFovDeg;
     } else {
         m_cameraFovDeg += (wantedFovDeg - m_cameraFovDeg) * (1.0 - std::exp(-cameraStepSec / kFovEaseSec));
-        const double share = 1.0 - std::exp(-cameraStepSec / kCameraTurnSec);
+        const double share = 1.0 - std::exp(-cameraStepSec / (turning && turning->inTheTurn ? kTurnRoundSec : kCameraTurnSec));
         m_cameraYaw = wrapAngle(m_cameraYaw + wrapAngle(wantedYaw - m_cameraYaw) * share);
         m_cameraPitch += (wantedPitch - m_cameraPitch) * share;
         m_cameraLateral += (yourLateral - m_cameraLateral) * (1.0 - std::exp(-cameraStepSec / kCameraSideSec));
@@ -660,8 +665,13 @@ RaceView::CameraPose RaceView::moveCamera() const
     const QVector3D facing(static_cast<float>(std::cos(m_cameraYaw)), 0.0f, static_cast<float>(-std::sin(m_cameraYaw)));
     // Behind you on your line, not on the middle of the road.
     const QPointF along = heading(yourDistance);
-    const QVector3D onYourLine = QVector3D(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()))
+    QVector3D onYourLine = QVector3D(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()))
         * static_cast<float>(m_cameraLateral);
+    if (turning) {
+        const QPointF aside = turning->ground - turning->middle;
+        onYourLine = QVector3D(static_cast<float>(aside.x()), 0.0f, static_cast<float>(-aside.y()));
+        m_cameraLateral = yourLateral;
+    }
     // A boat is 8 m long: on water the camera follows from further back and
     // higher, as from a coach's launch, the lanes either side in view.
     const bool water = m_race->course().onWater();
@@ -715,8 +725,12 @@ RaceView::CameraPose RaceView::cameraFrom(RaceCamera::View view, const CameraPos
         const QPointF way = project(std::min(at + 3.0, lastDistance)) - project(std::max(firstDistance, at - 3.0));
         const double length = std::max(0.01, std::hypot(way.x(), way.y()));
         // Past the road's end (the finish line) straight on.
-        const QPointF map = project(at) + way / length * (distance - at) + QPointF(way.y(), -way.x()) / length * lateralM;
+        QPointF map = project(at) + way / length * (distance - at) + QPointF(way.y(), -way.x()) / length * lateralM;
         double groundM = course.elevationAt(at);
+        if (const std::optional<TurningRound> turning = std::abs(lateralM) < kRoadHalfWidthM ? turningRound(at, lateralM) : std::nullopt) {
+            map = turning->ground;
+            groundM = turning->elevationM;
+        }
         if (land && !water && (std::abs(lateralM) > kRoadHalfWidthM || distance > lastDistance))
             groundM = std::max(groundM, land->heightAt(map));
         return QVector3D(static_cast<float>(map.x() - behind.origin.x()),
@@ -3233,6 +3247,29 @@ void RaceView::hearAnimals(CourseSound::Scene &scene, double distance) const
     }
 }
 
+void RaceView::layVergesBackDown()
+{
+    const RaceCourse &course = m_race->course();
+    if (!course.isUpAndBack() || m_vergeRoom.isEmpty())
+        return;
+    const QVector<float> roomUp = m_vergeRoom;
+    const QVector<bool> onOtherUp = m_edgeOnOtherRoad;
+    const double roadM = course.lapDistanceM();
+    const auto samples = static_cast<qsizetype>(roadM / kVergeTableStepM) + 2;
+    m_vergeRoom.resize(samples * 2);
+    m_edgeOnOtherRoad.resize(samples * 2);
+    for (qsizetype sample = 0; sample < samples; ++sample) {
+        const double at = std::min(static_cast<double>(sample) * kVergeTableStepM, roadM);
+        const bool back = at > roadM / 2.0;
+        const auto from = std::min(static_cast<qsizetype>(std::llround((back ? roadM - at : at) / kVergeTableStepM)), roomUp.size() / 2 - 1);
+        for (const int column : {0, 1}) {
+            const int columnUp = back ? 1 - column : column;   // its left is the way up's right
+            m_vergeRoom[sample * 2 + column] = roomUp.at(from * 2 + columnUp);
+            m_edgeOnOtherRoad[sample * 2 + column] = onOtherUp.at(from * 2 + columnUp);
+        }
+    }
+}
+
 template<typename Visit>
 void RaceView::forVergeSamples(double fromM, double toM, int side, Visit visit) const
 {
@@ -5309,6 +5346,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             }
         }
     // Café and restaurant terraces: tables under parasols in front of them.
+    // None where you turn round at the road's end: the camera swings out over the pavement there.
+    constexpr double kTurningPlaceM = 13.0;
+    const std::optional<QPointF> turningPlace = course.onward().isEmpty() ? std::nullopt
+        : std::optional<QPointF>(projectExact(course.isUpAndBack() ? course.lapDistanceM() / 2.0 : course.totalDistanceM()));
     const QVector<RaceScenery::Surroundings::Building> &buildings = land->buildings();
     for (qsizetype index = 0; index < buildings.size(); ++index) {
         const RaceScenery::Surroundings::Building &building = buildings.at(index);
@@ -5330,7 +5371,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             for (int table = 0; table < tables; ++table) {
                 const double offsetM = (table - (tables - 1) / 2.0) * 2.6;
                 const QPointF tableMap = middle + along * offsetM + out * 1.9;
-                if (!clearOfRoad(tableMap, kRoadHalfWidthM + 1.2))
+                if (!clearOfRoad(tableMap, kRoadHalfWidthM + 1.2) || (turningPlace && QLineF(tableMap, *turningPlace).length() < kTurningPlaceM))
                     continue;
                 // Not in a dip under the street: only the parasol's top would show, lying on the pavement.
                 constexpr double kDipM = 1.0;
@@ -6627,8 +6668,10 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     }
     const RaceScenery::Surroundings *land = course.surroundings();
     auto heading = [&](double distance) {
-        const QPointF ahead = project(std::min(distance + 3.0, lastDistance));
-        const QPointF behind = project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
+        const bool goesOn = !course.onward().isEmpty();
+        const QPointF ahead = goesOn ? straightOn(distance + 3.0, yourDistance).ground : project(std::min(distance + 3.0, lastDistance));
+        const QPointF behind = goesOn ? straightOn(distance - 3.0, yourDistance).ground
+                                      : project(std::max(firstDistance, std::min(distance, lastDistance) - 3.0));
         const QPointF direction = ahead - behind;
         const double length = std::hypot(direction.x(), direction.y());
         return length > 0.01 ? direction / length : QPointF(0, 1);
@@ -6638,19 +6681,27 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         QPointF ground;
         QPointF right;
         double height;
+        bool onward = false;   // past the ridden road
         // How far out each side may reach before folding back over the road
         // round a bend tighter than the road is wide (a GPS hairpin's apex).
         double reachLeftM = 1e9;
         double reachRightM = 1e9;
     };
     QVector<Station> stations;
-    const double roadEnd = std::min(yourDistance + kViewDistanceM, lastDistance);
+    // A point-to-point road goes on past its end, and back past its start.
+    const bool goesOn = !course.onward().isEmpty();
+    const double legM = course.isUpAndBack() ? course.lapDistanceM() / 2.0 : lastDistance;
+    const int leg = goesOn && course.isUpAndBack() ? static_cast<int>(std::max(0.0, std::floor(yourDistance / legM))) : 0;
+    const double pastAheadM = leg % 2 == 0 ? course.onwardM() : kStartGridM + kLeadInM;
+    const double pastBehindM = leg % 2 == 1 ? course.onwardM() : kStartGridM + kLeadInM;
+    const double roadEnd = std::min(yourDistance + kViewDistanceM, goesOn ? (leg + 1) * legM + pastAheadM : lastDistance);
     // A little behind the camera, which follows you round every bend. The
     // slices lie at fixed points on the road (multiples of their length,
     // longer by powers of two further off), so their edges stay put as you
     // ride rather than sliding over the land. Far enough back that round a
     // hairpin the camera, looking across it, sees the road you came up.
-    const double roadBehindM = std::max(80.0, 2.0 * pose.seesBehindM);
+    const bool turningBack = turningRound(yourDistance, 0.0).has_value();   // the whole of it swings into view
+    const double roadBehindM = turningBack ? 250.0 : std::max(80.0, 2.0 * pose.seesBehindM);
     auto sliceAt = [yourDistance](double distance) {
         const double wanted = 2.0 + std::abs(distance - yourDistance) / 25.0;
         double slice = 2.0;
@@ -6658,12 +6709,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             slice *= 2.0;
         return slice;
     };
-    double station = std::max(firstDistance, yourDistance - roadBehindM);
+    double station = std::max(goesOn ? leg * legM - pastBehindM : firstDistance, yourDistance - roadBehindM);
     while (true) {
-        const double clamped = std::clamp(station, firstDistance, lastDistance);
+        const double clamped = std::clamp(station, firstDistance, goesOn ? roadEnd : lastDistance);
         const QPointF along = heading(clamped);
-        stations.append({station, project(clamped), QPointF(along.y(), -along.x()),
-                         (course.elevationAt(clamped) - pose.originElevation) * kElevationScale});
+        const StraightOn on = goesOn ? straightOn(clamped, yourDistance) : StraightOn{project(clamped), course.elevationAt(clamped), false};
+        stations.append({station, on.ground, QPointF(along.y(), -along.x()), (on.elevationM - pose.originElevation) * kElevationScale, on.onward});
         if (station >= roadEnd)
             break;
         // The last slice ends right at the road's end (the finish line).
@@ -6825,7 +6876,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         const double lengthM = std::hypot(along.x(), along.y());
         const QPointF turn = after.right - before.right;
         for (const int side : {-1, 1}) {
-            double reachM = vergeRoomM(stations.at(index).distance, side);
+            constexpr double kOnwardVergeM = 9.0;
+            double reachM = stations.at(index).onward ? kOnwardVergeM : vergeRoomM(stations.at(index).distance, side);
             if (lengthM > 1e-6) {
                 const double closingPerM = -side * (turn.x() * along.x() + turn.y() * along.y()) / (lengthM * lengthM);
                 if (closingPerM > 1e-6)
@@ -6961,7 +7013,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const double vergeNearM = vergeReach.at((index - 1) * 2 + (side > 0 ? 1 : 0));
             const double vergeFarM = vergeReach.at(index * 2 + (side > 0 ? 1 : 0));
             // At a junction no edge line across the other stretch's asphalt.
-            const bool merged = edgeLineOnOtherRoad(near.distance, far.distance, side);
+            const bool merged = !far.onward && !near.onward && edgeLineOnOtherRoad(near.distance, far.distance, side);
             auto barrierBeside = [&](double distance) {
                 const double lapPosition = course.isLoop() ? std::fmod(std::max(0.0, distance), course.lapDistanceM()) : std::max(0.0, distance);
                 return land && land->barrierAt(lapPosition, side > 0) != RaceScenery::Surroundings::Barrier::None;
@@ -6979,7 +7031,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         auto between = [&](double distance) {
             const double share = sliceM > 0.0 ? std::clamp((distance - near.distance) / sliceM, 0.0, 1.0) : 0.0;
             return Station{distance, near.ground + (far.ground - near.ground) * share,
-                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share,
+                           near.right + (far.right - near.right) * share, near.height + (far.height - near.height) * share, near.onward || far.onward,
                            near.reachLeftM + (far.reachLeftM - near.reachLeftM) * share,
                            near.reachRightM + (far.reachRightM - near.reachRightM) * share};
         };
@@ -7059,7 +7111,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         constexpr double kPavementStretchM = 20.0;
         inStretches(kPavementStretchM, [&](const Station &from, const Station &to, double middle) {
             for (const int side : {-1, 1}) {
-                const double pavementM = pavementAt(middle, side);
+                const double pavementM = from.onward ? 0.0 : pavementAt(middle, side);
                 if (pavementM <= 0.0)
                     continue;
                 QColor paving = fade(QColor(0xc4, 0xbd, 0xae), kHaze, haze * 0.6);
@@ -7197,7 +7249,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             inStretches(kBarrierStretchM, [&](const Station &from, const Station &to, double middle) {
                 const double lapPosition = course.isLoop() ? std::fmod(middle, course.lapDistanceM()) : middle;
                 for (const int side : {-1, 1}) {
-                    const Barrier barrier = land->barrierAt(lapPosition, side > 0);
+                    const Barrier barrier = from.onward ? Barrier::None : land->barrierAt(lapPosition, side > 0);
                     if (barrier == Barrier::None)
                         continue;
                     const double edge = side * (kRoadHalfWidthM + 0.7);
@@ -7336,8 +7388,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const double raceSec = m_race->elapsedSec();
 
     // World: x east, y up, z south, in metres from you (floats stay precise).
-    const QPointF origin = project(yourDistance);
-    const double originElevation = course.elevationAt(yourDistance);
+    const std::optional<TurningRound> youTurning = turningRound(yourDistance, you.lateralM);
+    const QPointF origin = youTurning ? youTurning->middle : project(yourDistance);   // as moveCamera()
+    const double originElevation = youTurning ? youTurning->elevationM : course.elevationAt(yourDistance);
     auto height = [&](double distance) {
         return (course.elevationAt(std::clamp(distance, firstDistance, lastDistance)) - originElevation) * kElevationScale;
     };
@@ -8106,14 +8159,16 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         const double distance = std::clamp(onRoadM, firstDistance, lastDistance);
         const QPointF roadAlong = smoothHeading(distance);
-        const QPointF along = oncoming ? -roadAlong : roadAlong;
+        const std::optional<TurningRound> turning = oncoming ? std::nullopt : turningRound(onRoadM, m_shownLateralM.at(index));
+        const QPointF along = turning ? turning->along : oncoming ? -roadAlong : roadAlong;
         const double lateralM = oncoming ? (you.lateralM >= 0.0 ? -1.0 : 1.0) * (lateralOf(kLanes - 1) - 0.5 * (index % 3))
                                          : m_shownLateralM.at(index);
-        const QPointF ground2d = project(distance) + QPointF(roadAlong.y(), -roadAlong.x()) * lateralM;
+        const QPointF ground2d = turning ? turning->ground : project(distance) + QPointF(roadAlong.y(), -roadAlong.x()) * lateralM;
         // Each tyre on the road under it: round a hairpin the inside of the
         // road climbs far faster than the line it is measured along.
-        const double frontM = height(roadUnder(ground2d + along * kAxleM, distance));
-        const double backM = height(roadUnder(ground2d - along * kAxleM, distance));
+        const double turningUpM = turning ? (turning->elevationM - originElevation) * kElevationScale : 0.0;
+        const double frontM = turning ? turningUpM : height(roadUnder(ground2d + along * kAxleM, distance));
+        const double backM = turning ? turningUpM : height(roadUnder(ground2d - along * kAxleM, distance));
         const QVector3D ground = toWorld(ground2d, (frontM + backM) / 2.0);
         auto groundOnScreen = lens.project(ground);
         if (rider.isYou && pose.firstPerson)   // under your eyes: what is shown at your feet goes low in the middle
@@ -8223,8 +8278,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         // sprinter also rocks the bike from side to side with each stroke.
         const QPointF before = smoothHeading(std::max(firstDistance, distance - 6.0));
         const QPointF after = smoothHeading(std::min(distance + 6.0, lastDistance));
-        const double turnLeft = std::atan2(before.x() * after.y() - before.y() * after.x(),
-                                           before.x() * after.x() + before.y() * after.y());
+        const double turnLeft = turning ? 12.0 * turning->turnLeftPerM : std::atan2(before.x() * after.y() - before.y() * after.x(),
+                                                                                  before.x() * after.x() + before.y() * after.y());
         const double curvature = (oncoming ? -turnLeft : turnLeft) / 12.0;   // 1/m, positive turning left
         const double leanRight = -std::clamp(std::atan(rider.speedMps * rider.speedMps * curvature / 9.81), -0.6, 0.6);
         {

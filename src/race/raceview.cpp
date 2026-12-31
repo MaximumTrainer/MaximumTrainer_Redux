@@ -217,6 +217,19 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
         m_projectedBounds = m_projectedBounds.isNull() ? QRectF(projected, QSizeF(0.001, 0.001))
                                                        : m_projectedBounds.united(QRectF(projected, QSizeF(0.001, 0.001)));
     }
+    // Nothing grows on the road past the end either.
+    QVector<QPointF> onward;
+    for (const RaceCourse::Point &point : m_race->course().onward())
+        onward.append(QPointF((point.longitude - originLon) * lonScale, (point.latitude - originLat) * kMetresPerDegreeLat));
+    if (!onward.isEmpty()) {
+        const qsizetype end = m_race->course().isUpAndBack() ? m_projected.size() / 2 + 1 : m_projected.size();
+        const QVector<QPointF> back = m_projected.mid(end);
+        m_projected = m_projected.first(end) + onward;
+        if (!back.isEmpty()) {   // there and back, so no line is drawn across the map
+            std::reverse(onward.begin(), onward.end());
+            m_projected += onward + back;
+        }
+    }
     buildProjectTable();
 }
 
@@ -460,7 +473,9 @@ void RaceView::rideOn()
     m_climbResult.reset();
     m_climbSplits.clear();
     m_displayOrder.clear();
-    m_cameraRaceSec = -1.0;   // turned round at once: the camera cuts, it does not swing round
+    // The race's road ended at the line; this one comes back down it.
+    buildProjectTable();
+    layVergesBackDown();
     setWorkoutMode(true);
 }
 
@@ -498,6 +513,8 @@ QPointF RaceView::routeAt(double raceDistanceM) const
         return leadLength > 0.01 ? leadDirection * (raceDistanceM / leadLength) : QPointF();
     }
     const double lastDistance = course.isLoop() ? std::numeric_limits<double>::max() : course.totalDistanceM();
+    if (raceDistanceM > lastDistance && !course.onward().isEmpty())
+        return onMap(course.onwardAt(raceDistanceM - lastDistance));
     return onMap(course.pointAt(std::min(raceDistanceM, lastDistance)));
 }
 
@@ -523,6 +540,100 @@ QPointF RaceView::projectExact(double raceDistanceM) const
         weights += weight;
     }
     return sum / weights;
+}
+
+RaceView::StraightOn RaceView::straightOn(double raceDistanceM, double fromM) const
+{
+    const RaceCourse &course = m_race->course();
+    if (course.onward().isEmpty())
+        return {project(raceDistanceM), course.elevationAt(raceDistanceM), false};
+    const double legM = course.isUpAndBack() ? course.lapDistanceM() / 2.0 : course.totalDistanceM();
+    const int leg = course.isUpAndBack() ? static_cast<int>(std::max(0.0, std::floor(fromM / legM))) : 0;
+    const double legFromM = leg * legM;
+    const double legToM = legFromM + legM;
+    const bool backDown = leg % 2 == 1;
+    const RaceCourse::Point &origin = course.points().constFirst();
+    const double lonScale = kMetresPerDegreeLonAtEquator * std::cos(qDegreesToRadians(origin.latitude));
+    // How far past the far end, if it is: ahead on the way there, behind you on the way back.
+    auto pastTheEndM = [&](double distanceM) { return backDown ? legFromM - distanceM : distanceM - legToM; };
+    auto lineAt = [&](double distanceM) {
+        const double pastM = pastTheEndM(distanceM);
+        if (pastM > 0.0) {
+            const RaceCourse::Point point = course.onwardAt(pastM);
+            return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat);
+        }
+        const double pastStartM = backDown ? distanceM - legToM : legFromM - distanceM;
+        return routeAt(leg > 0 && pastStartM > 0.0 ? -pastStartM : distanceM);
+    };
+    StraightOn on;
+    const double pastM = pastTheEndM(raceDistanceM);
+    on.onward = pastM > 0.0;
+    on.elevationM = on.onward ? course.onwardAt(pastM).elevationM : course.elevationAt(std::clamp(raceDistanceM, leg > 0 ? legFromM : raceDistanceM, legToM));
+    // Smoothed as project() is; away from the ends, it is project()'s line.
+    constexpr double kReachM = kSmoothSteps * kSmoothStepM;
+    if (raceDistanceM > legFromM + kReachM && raceDistanceM < legToM - kReachM) {
+        on.ground = project(raceDistanceM);
+        return on;
+    }
+    double weights = 0.0;
+    for (int step = -kSmoothSteps; step <= kSmoothSteps; ++step) {
+        const double weight = kSmoothSteps + 1 - std::abs(step);
+        on.ground += lineAt(raceDistanceM + step * kSmoothStepM) * weight;
+        weights += weight;
+    }
+    on.ground /= weights;
+    return on;
+}
+
+std::optional<RaceView::TurningRound> RaceView::turningRound(double raceDistanceM, double lateralM) const
+{
+    const RaceCourse &course = m_race->course();
+    constexpr double kFromM = 30.0;     // the line's folding reaches this far from the end, seen 12 m ahead
+    constexpr double kUntilM = 70.0;    // past the end: the few metres ridden on are caught up over these
+    constexpr double kRadiusM = 2.6;    // from one side of the road to the other
+    constexpr double kTurnM = kRadiusM * 3.14159265358979323846;   // from the end itself, so past the finish line
+    if (!course.isUpAndBack() || course.onward().isEmpty())
+        return std::nullopt;
+    const double legM = course.lapDistanceM() / 2.0;
+    const double ends = std::round(raceDistanceM / legM);
+    const double endM = ends * legM;
+    const double fromEndM = raceDistanceM - endM;
+    if (ends < 1.0 || fromEndM < -kFromM || fromEndM > kUntilM)
+        return std::nullopt;
+    // On the road as it comes to the end: how far along it, and how far to its right.
+    const double cameFromM = endM - 1.0;
+    auto wayAt = [&](double pastM) {
+        if (pastM > 0.0 && pastM < kTurnM)
+            return QPointF(kRadiusM * std::sin(pastM / kRadiusM), kRadiusM * std::cos(pastM / kRadiusM));
+        const double straightM = pastM <= 0.0 ? -pastM : pastM - kTurnM;
+        const double share = std::min(1.0, straightM / (kFromM - kTurnM));
+        const double ownSideM = kRadiusM + (lateralM - kRadiusM) * share * share * (3.0 - 2.0 * share);
+        return pastM <= 0.0 ? QPointF(pastM, ownSideM) : QPointF(-straightM * kUntilM / (kUntilM - kTurnM), -ownSideM);
+    };
+    auto rightAt = [&](double pastM) {
+        const QPointF way = straightOn(endM + pastM + 1.0, cameFromM).ground - straightOn(endM + pastM - 1.0, cameFromM).ground;
+        return QPointF(way.y(), -way.x()) / std::max(1e-6, std::hypot(way.x(), way.y()));
+    };
+    auto groundAt = [&](double pastM) {
+        const QPointF place = wayAt(pastM);
+        return straightOn(endM + place.x(), cameFromM).ground + rightAt(place.x()) * place.y();
+    };
+    auto pointingAt = [&](double pastM) {
+        const QPointF way = groundAt(pastM + 0.4) - groundAt(pastM - 0.4);
+        return way / std::max(1e-6, std::hypot(way.x(), way.y()));
+    };
+    TurningRound turning;
+    const StraightOn middle = straightOn(endM + wayAt(fromEndM).x(), cameFromM);
+    turning.middle = middle.ground;
+    turning.elevationM = middle.elevationM;
+    turning.ground = groundAt(fromEndM);
+    turning.along = pointingAt(fromEndM);
+    constexpr double kLeansInM = 2.0;   // over this far either side, so the lean comes and goes smoothly
+    const QPointF before = pointingAt(fromEndM - kLeansInM);
+    const QPointF after = pointingAt(fromEndM + kLeansInM);
+    turning.turnLeftPerM = std::atan2(before.x() * after.y() - before.y() * after.x(), QPointF::dotProduct(before, after)) / (2.0 * kLeansInM);
+    turning.inTheTurn = fromEndM > -4.0 && fromEndM < kTurnM + 4.0;
+    return turning;
 }
 
 void RaceView::buildProjectTable()

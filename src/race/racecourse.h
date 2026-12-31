@@ -140,6 +140,12 @@ public:
     /// For a point-to-point road, or one endless() made up and back; on any
     /// other loop, the distance round the lap, facing on.
     RoadPlace placeOnRoad(double raceDistanceM) const;
+    /// The real road past a point-to-point road's end, metres past it (none on
+    /// a loop, or where the map has none): it is there to see, not to ride.
+    const QVector<Point> &onward() const { return m_onward; }
+    /// How far it goes on, and a place on it.
+    double onwardM() const { return m_onward.isEmpty() ? 0.0 : m_onward.constLast().distanceM; }
+    Point onwardAt(double pastEndM) const;
     /// A loop ridden \a laps times (at least one); any other road as it is.
     RaceCourse withLaps(int laps) const;
 
@@ -173,6 +179,7 @@ private:
     Sport m_sport = Sport::Cycling;
     int m_laps = 1;
     bool m_loop = false;
+    QVector<Point> m_onward;   // from the end itself, at 0
     bool m_upAndBack = false;   // endless() made a point-to-point road a loop
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;

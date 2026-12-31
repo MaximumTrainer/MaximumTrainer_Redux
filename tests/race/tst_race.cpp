@@ -400,6 +400,7 @@ private slots:
     void endless_loopAddsLapsAndClimbsUpAndBack();
     void endless_ridingOnTurnsStraightRound();
     void start_noPowerStaysOnTheLineDownhill();
+    void course_roadGoesOnPastTheEnd();
     void finish_aBotThatFinishesFirstRidesOnBackDown();
     void rideSummary_survivesASaveAndSitsBesideTheRide();
     void climbs_aLongSteadyClimbIsMarkedFootToTop();
@@ -645,7 +646,29 @@ void TstRace::endless_ridingOnTurnsStraightRound()
     QVERIFY(race.youFinished());
     race.rideOn(alpe.endless(100000.0));
     QVERIFY(race.course().placeOnRoad(race.you().distanceM).downward);
-    QVERIFY(race.you().distanceM >= upM + 15.0);
+    QVERIFY(race.you().distanceM >= upM && race.you().distanceM < upM + 15.0);   // the turn itself is still to come
+}
+
+// The road is seen going on past a point-to-point course's end, from the end
+// itself and at its height, without making the course any longer.
+void TstRace::course_roadGoesOnPastTheEnd()
+{
+    for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo"}) {
+        const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(QLatin1String(id)));
+        QVERIFY(course.has_value());
+        QVERIFY2(course->onwardM() > 200.0, id);
+        const RaceCourse::Point end = course->points().constLast();
+        QCOMPARE(course->totalDistanceM(), end.distanceM);
+        const RaceCourse::Point from = course->onwardAt(0.0);
+        QVERIFY(qAbs(from.latitude - end.latitude) < 1e-9 && qAbs(from.longitude - end.longitude) < 1e-9);
+        for (double pastM = 10.0; pastM <= course->onwardM(); pastM += 10.0) {
+            const double climbM = course->onwardAt(pastM).elevationM - course->onwardAt(pastM - 10.0).elevationM;
+            QVERIFY2(qAbs(climbM) < 1.5, qPrintable(QStringLiteral("%1 at %2 m: %3 m").arg(QLatin1String(id)).arg(pastM).arg(climbM)));
+        }
+        QCOMPARE(course->endless(100000.0).onwardM(), course->onwardM());
+    }
+    const auto loop = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/central-park.json"));
+    QVERIFY(loop.has_value() && loop->onward().isEmpty());
 }
 
 

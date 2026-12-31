@@ -69,6 +69,18 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
                     walls << building.footprint.at(corner) << building.footprint.at((corner + 1) % building.footprint.size());
         course.roundSharpCorners(walls);
     }
+    if (!course.m_loop) {
+        const Point &end = course.m_points.constLast();
+        for (const auto &value : object.value(QStringLiteral("onward")).toArray()) {
+            const QJsonArray row = value.toArray();
+            const double pastEndM = row.at(0).toDouble();
+            if (row.size() < 4 || pastEndM <= course.onwardM())
+                continue;
+            if (course.m_onward.isEmpty())
+                course.m_onward.append({0.0, end.latitude, end.longitude, end.elevationM});
+            course.m_onward.append({pastEndM, row.at(1).toDouble(), row.at(2).toDouble(), row.at(3).toDouble()});
+        }
+    }
     if (surroundings) {
         // The road on the scenery's map (metres east and north of the first point).
         constexpr double kMetresPerDegreeLat = 110540.0;
@@ -101,6 +113,12 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         // Its edges too, at the road's height: on a hillside the ground at
         // the uphill edge rose over the asphalt.
         constexpr double kEdgeM = 4.0;
+        const int onwardSamples = static_cast<int>(course.onwardM() / kRoadSampleM);
+        for (int sample = 1; sample <= onwardSamples; ++sample) {
+            const Point point = course.onwardAt(sample * kRoadSampleM);
+            road.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat));
+            roadHeights.append(point.elevationM);
+        }
         QVector<QPointF> roadAndEdges = road;
         QVector<double> roadAndEdgeHeights = roadHeights;
         const qsizetype centreCount = road.size();
@@ -349,6 +367,20 @@ RaceCourse::RoadPlace RaceCourse::placeOnRoad(double raceDistanceM) const
         return {raceDistanceM, false};
     const double intoLapM = std::fmod(raceDistanceM, 2.0 * outM);
     return intoLapM <= outM ? RoadPlace{intoLapM, false} : RoadPlace{2.0 * outM - intoLapM, true};
+}
+
+RaceCourse::Point RaceCourse::onwardAt(double pastEndM) const
+{
+    if (m_onward.isEmpty())
+        return pointAt(m_upAndBack ? m_lapDistanceM / 2.0 : m_lapDistanceM);
+    const double atM = std::clamp(pastEndM, 0.0, onwardM());
+    const auto after = std::lower_bound(m_onward.cbegin() + 1, m_onward.cend() - 1, atM,
+                                        [](const Point &point, double distance) { return point.distanceM < distance; });
+    const Point &next = *after;
+    const Point &previous = *(after - 1);
+    const double t = (atM - previous.distanceM) / (next.distanceM - previous.distanceM);
+    return {atM, previous.latitude + t * (next.latitude - previous.latitude), previous.longitude + t * (next.longitude - previous.longitude),
+            previous.elevationM + t * (next.elevationM - previous.elevationM)};
 }
 
 RaceCourse RaceCourse::endless(double minDistanceM) const
