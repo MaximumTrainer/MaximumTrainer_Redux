@@ -5504,8 +5504,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         };
         double nextSkatersM = 0.0;
         double nextHutM = 0.0;
-        double nextSkiersM = 0.0;
-        double nextPloughM = 1200.0;
+        constexpr double kPloughFromM = 1200.0;
+        bool ploughSet = false;   // one a lap
         // Three fires a lap, one in each third of it.
         constexpr int kFires = 3;
         int fires = 0;
@@ -5534,25 +5534,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         }
                         return std::optional<QPointF>();
                     };
-                    // A ski trail over the ice, its whole length clear (prop.vert's oval).
-                    const QPointF along(std::cos(yaw), -std::sin(yaw));
-                    auto trailOnIce = [&](const QPointF &at) {
-                        constexpr double kEndM = 27.0;
-                        constexpr double kSideM = 6.5;
-                        const QPointF across(along.y(), -along.x());
-                        for (int step = -4; step <= 4; ++step)
-                            for (const double sideM : {-kSideM, 0.0, kSideM})
-                                if (land->coverAt(at + along * (step * kEndM / 4.0) + across * sideM) != Cover::Water)
-                                    return false;
-                        return true;
-                    };
-                    const auto trail = distance >= nextSkiersM ? firstSpot({9.0, 14.0, 20.0, 28.0, 38.0}, 6.0, true) : std::nullopt;
-                    if (trail && trailOnIce(*trail)) {
-                        put(*trail, 88, yaw);
-                        nextSkiersM = distance + 420.0 + 200.0 * scatter(slot, 154);
-                        nextSkatersM = std::max(nextSkatersM, distance + 120.0);
-                        nextHutM = std::max(nextHutM, distance + 120.0);
-                    } else if (const auto rink = distance >= nextSkatersM ? firstSpot({12.0, 20.0, 30.0, 42.0}, 8.0, true) : std::nullopt) {
+                    if (const auto rink = distance >= nextSkatersM ? firstSpot({12.0, 20.0, 30.0, 42.0}, 8.0, true) : std::nullopt) {
                         put(*rink, 79, yaw);
                         nextSkatersM = distance + 800.0 + 700.0 * scatter(slot, 149);
                     } else if (const auto hut = distance >= nextHutM ? firstSpot({14.0, 24.0, 36.0}, 5.0, true) : std::nullopt) {
@@ -5574,7 +5556,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
                 // The snowplough, drawn up off the road.
                 constexpr double kPloughOutM = 4.6;
-                if (const double lateral = side * (kRoadHalfWidthM + kPloughOutM); side > 0 && distance >= nextPloughM) {
+                if (const double lateral = side * (kRoadHalfWidthM + kPloughOutM); side > 0 && !ploughSet && distance >= kPloughFromM) {
                     const QPointF plough = mapPoint(distance, lateral);
                     bool clear = clearOfRoad(plough, kRoadHalfWidthM + 3.0) && levelAround(plough, 3.0, 0.4) && !land->nearBuilding(plough, 6.0) && !crowded(plough, 3.0)
                         && allCover(plough, 4.0, false) && land->barrierAt(distance, true) == RaceScenery::Surroundings::Barrier::None;
@@ -5583,7 +5565,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     if (clear) {
                         put(plough, 89, yaw);
                         standing(plough, 4.0);
-                        nextPloughM = distance + 4300.0;
+                        ploughSet = true;
                     }
                 }
                 constexpr double kCabinReachM = 5.0;

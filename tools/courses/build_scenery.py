@@ -303,7 +303,6 @@ COURSES = {
             # A lodge where the road bends, and level clearings by the road for cross-country skiers.
             {"kind": "lodge", "lat": 51.226407, "lon": -115.504838, "height": 13},
             {"kind": "skitrail", "lat": 51.234595, "lon": -115.518247, "height": 2},
-            {"kind": "skitrail", "lat": 51.210247, "lon": -115.519500, "height": 2},
             {"kind": "skitrail", "lat": 51.227781, "lon": -115.503602, "height": 2},
         ],
     },
