@@ -323,6 +323,14 @@ HouseStyle houseStyleNamed(const QString &name)
     return HouseStyle::Plain;
 }
 
+// The old houses of Liguria's hill villages, in bare stone (build_scenery.py: FIELDSTONE).
+bool inFieldstone(const RaceScenery::Surroundings::Building &building)
+{
+    return building.wallRgb == 0xa89a82 || building.wallRgb == 0x978a76;
+}
+
+constexpr quint32 kSummitWhite = 0xefece6;   // the observatory on the Ventoux (build_scenery.py: SUMMIT_WHITE)
+
 QColor paintedWall(const RaceScenery::Surroundings::Building &building, HouseStyle style)
 {
     const QColor mapped = QColor::fromRgb(building.wallRgb);
@@ -332,6 +340,8 @@ QColor paintedWall(const RaceScenery::Surroundings::Building &building, HouseSty
     static const std::array<QRgb, 6> kCity{0xc8a890, 0xb88a70, 0xd8c8a8, 0xa89a8c, 0xc0b4a0, 0xe0d4c0};
     double towards = 0.0;
     QRgb paint = mapped.rgb();
+    if (inFieldstone(building) || building.wallRgb == kSummitWhite)
+        return mapped;
     const QPointF first = building.footprint.isEmpty() ? QPointF() : building.footprint.constFirst();
     const auto pickFrom = static_cast<std::size_t>(qHash(qRound64(first.x() * 7.0) ^ (qRound64(first.y() * 13.0) << 20)));
     switch (style) {
@@ -535,8 +545,8 @@ TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevatio
         if (mediterranean)
             return roll < 0.36 ? TreePicture::StonePine : roll < 0.74 ? TreePicture::AleppoPine : TreePicture::Cypress;
         // Below the firs the valley sides of the Oisans are leafy woods, a fir here and there.
-        constexpr double kLeafyToM = 1150.0;
-        constexpr double kFirsFromM = 1400.0;
+        constexpr double kLeafyToM = 1250.0;
+        constexpr double kFirsFromM = 1750.0;
         if (style == HouseStyle::Alpine && roll > 0.4 + 0.6 * std::clamp((elevationM - kLeafyToM) / (kFirsFromM - kLeafyToM), 0.0, 1.0))
             return roll > 0.9 ? TreePicture::Birch : second > 0.5 ? TreePicture::BroadleafA : TreePicture::BroadleafB;
         if (style == HouseStyle::Alpine && elevationM > 1100.0 && roll < 0.35)
@@ -4192,7 +4202,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         constexpr double kHallFromM2 = 1200.0;
         const bool hall = style == HouseStyle::Flemish && heightM - building.cellarM * kElevationScale < houseBelowM
             && houseAreaM2.value(building.house) >= kHallFromM2;
-        const QColor cladding = building.house % 2 == 0 ? QColor(0xb4, 0xba, 0xbe) : QColor(0xc6, 0xc0, 0xb2);
+        const bool roadside = besideRoad.contains(nearRoadCell(building.centre));
+        const QColor cladding = roadside ? QColor(0x94, 0x58, 0x4a) : building.house % 2 == 0 ? QColor(0xb4, 0xba, 0xbe) : QColor(0xc6, 0xc0, 0xb2);
         const QColor wall = hall ? cladding : paintedWall(building, style);
         const QColor roof = hall ? QColor(0x7c, 0x80, 0x84) : QColor::fromRgb(building.roofRgb);
         const int floors = std::min(120, static_cast<int>((heightM - 0.8) / kFloorM));
@@ -4201,7 +4212,6 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         // In the Alps: a timber upper storey over the plaster, painted
         // shutters, geraniums, and eaves that keep the snow off it all.
         const bool chalet = style == HouseStyle::Alpine && !hall && heightM < houseBelowM;
-        const bool roadside = besideRoad.contains(nearRoadCell(building.centre));
         const bool dressed = chalet && roadside;
         const bool flemishHouse = style == HouseStyle::Flemish && !hall && heightM < houseBelowM;
         const auto houseRoll = [&](int salt) { return scatter(building.house, salt); };
@@ -4261,8 +4271,8 @@ const QVector<RaceView::GpuBuildingVertex> &RaceView::gpuBuildings() const
         int shopBelow = 0;
         bool planks = false;
         double fullHeightM = wallHeightM;   // the shader inks the eaves there
-        // Flanders builds in brick, but for the whitewashed houses.
-        const bool brick = !hall && style == HouseStyle::Flemish && wall.lightnessF() < 0.72F;
+        // Flanders builds in brick, but for the whitewashed houses and the works out of the way.
+        const bool brick = (style == HouseStyle::Flemish && (!hall || roadside) && wall.lightnessF() < 0.72F) || inFieldstone(building);
         auto corner = [&](const QPointF &at, quint32 rgba, double alongM, double upM, double wallM, double windows,
                           int wallFloors, double roofSlopeM, quint32 normalRgba) {
             const float cornice = (rowHouse ? 1.0f : 0.0f) + (shopBelow > 0 ? 2.0f + 16.0f * static_cast<float>(shopBelow - 1) : 0.0f) + (brick ? 4.0f : 0.0f)
@@ -5291,6 +5301,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             const double north = corner(x0, y0 + 1) + (corner(x0 + 1, y0 + 1) - corner(x0, y0 + 1)) * sx;
             return south + (north - south) * sy;
         };
+        // The hills behind the Riviera's towns are covered in olive trees.
+        const bool oliveCountry = houseStyle == HouseStyle::Riviera;
+        constexpr double kOlivesFromM = 25.0;
         QVector<QPointF> clearings;
         for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
             if (mark.kind != QLatin1String("hairpin") && mark.kind != QLatin1String("placesign"))
@@ -5309,12 +5322,15 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const QPointF corner(minEast + static_cast<double>(column) * kWoodsCellM, minNorth + static_cast<double>(row) * kWoodsCellM);
                 const Cover cover = land->coverAt(corner + QPointF(kWoodsCellM / 2.0, kWoodsCellM / 2.0));
                 const bool forest = cover == Cover::Forest || cover == Cover::Conifer;
+                const bool olives = oliveCountry && (cover == Cover::Farmland || cover == Cover::Scrub);
                 double spacingM = 0.0;
                 double keep = 0.0;
                 if (forest) {
                     spacingM = 6.5;
                     keep = 0.85;
                 } else if (cover == Cover::Park) {
+                    spacingM = 8.0;
+                } else if (olives) {
                     spacingM = 8.0;
                 } else if (cover == Cover::Scrub) {
                     spacingM = 10.0;
@@ -5335,6 +5351,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         if (cover == Cover::Park) {
                             const double grove = groves(treeMap);
                             chance = grove > 0.55 ? 0.85 : grove > 0.42 ? 0.3 : 0.04;
+                        } else if (olives) {
+                            // Groves with gaps between them, that keep the sea in sight.
+                            chance = land->heightAt(treeMap) < kOlivesFromM ? 0.0 : groves(treeMap) > 0.4 ? 0.75 : 0.08;
                         }
                         chance *= near * near * (2.0 - near) / (grown * grown);
                         if (scatter(key, 123) > chance || land->coverAt(treeMap) != cover)
@@ -5352,8 +5371,11 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         const double elevationM = land->heightAt(treeMap);
                         const TreeKind kind = treesFor(cover, elevationM);
                         const bool conifer = scatter(key, 124) < kind.coniferShare;
-                        const TreePicture picture = inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)), treeMap, key);
-                        const double heightM = (kind.minHeightM + scatter(key, 127) * kind.extraHeightM) * treeHeightShare(picture) * grown * grownShare(key);
+                        const TreePicture picture = olives && scatter(key, 125) < 0.94
+                            ? TreePicture::Olive
+                            : inSeason(localTree(houseStyle, conifer, false, elevationM, scatter(key, 125), scatter(key, 126)), treeMap, key);
+                        const double heightM = (olives ? 6.0 + 2.5 * scatter(key, 127) : kind.minHeightM + scatter(key, 127) * kind.extraHeightM)
+                            * treeHeightShare(picture) * grown * grownShare(key);
                         if (roadM < 80.0) {
                             if (crowded(treeMap, crownM(picture, heightM)))
                                 continue;
@@ -5482,7 +5504,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
             // Flanders parts its fields with clipped hedges as often.
             constexpr double kHedgeShare = 0.6;
             const HouseStyle country = houseStyleNamed(land->houseStyle());
-            const int runKind = country == HouseStyle::Alpine && scatter(key, 63) < kStoneWallShare ? 23
+            // Liguria's hillsides stand on them.
+            constexpr double kTerraceWallShare = 0.8;
+            const int runKind = (country == HouseStyle::Alpine && scatter(key, 63) < kStoneWallShare)
+                    || (country == HouseStyle::Riviera && scatter(key, 63) < kTerraceWallShare) ? 23
                 : country == HouseStyle::Flemish && scatter(key, 63) < kHedgeShare                 ? 24
                                                                                                   : 2;
             for (int rail = 0; rail < rails; ++rail) {
@@ -7530,7 +7555,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     constexpr int kCobbleWays = 32;   // to half a turn, as kCobbleWay in road.frag
     auto cobbleWay = [&](double distance) {
         const double fromM = std::floor(distance / kCobbleStretchM) * kCobbleStretchM;
-        const QPointF ahead = course.mapPointAt(fromM + kCobbleStretchM) - course.mapPointAt(fromM);
+        const QPointF ahead = project(fromM + kCobbleStretchM) - project(fromM);
         const int way = qRound(std::atan2(ahead.y(), ahead.x()) / M_PI * kCobbleWays);
         return ((way % kCobbleWays) + kCobbleWays) % kCobbleWays;
     };
@@ -8020,27 +8045,30 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
 
 QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
 {
-    constexpr double kWordSpacingM = 35.0;
-    // Only on a climb's upper part: from this share of the way up.
-    constexpr double kFromShareUp = 0.45;
     // In the country's own words; the first two also go before your name.
     using Cheers = std::array<const char *, 4>;
     static const Cheers kFrench{"ALLEZ", "VAS-Y", "ALLEZ ALLEZ", "GO"};
+    static const Cheers kAlpine{"ALLEZ", "HOP HOP", "VAS-Y", "ON EST ICI"};
     static const Cheers kItalian{"FORZA", "DAI", "VAI VAI", "DAI DAI"};
     static const Cheers kSpanish{"VAMOS", "VENGA", "VAMOS VAMOS", "VENGA VENGA"};
     static const Cheers kFlemish{"KOM AAN", "HUP", "HUP HUP", "ALLEZ"};
     const RaceScenery::Surroundings *land = m_race->course().surroundings();
     const HouseStyle country = houseStyleNamed(land ? land->houseStyle() : QString());
-    const Cheers &cheers = country == HouseStyle::Riviera ? kItalian : country == HouseStyle::Mallorca ? kSpanish : country == HouseStyle::Flemish ? kFlemish : kFrench;
+    const Cheers &cheers = country == HouseStyle::Riviera ? kItalian : country == HouseStyle::Mallorca ? kSpanish : country == HouseStyle::Flemish ? kFlemish : country == HouseStyle::Alpine ? kAlpine : kFrench;
+    // Alpe d'Huez is painted from edge to edge, for weeks after the Tour.
+    const bool covered = country == HouseStyle::Alpine;
+    const double wordSpacingM = covered ? 13.0 : 35.0;
+    // Only on a climb's upper part: from this share of the way up.
+    constexpr double kFromShareUp = 0.45;
     const RaceCourse &course = m_race->course();
     constexpr double kWordLengthM = 2.6;
-    constexpr double kJitterM = 20.0;
+    const double jitterM = covered ? 7.0 : 20.0;
     QVector<RoadWord> words;
     // From a slot back: a word sits up to half the jitter off its slot, so the
     // slot before the first one in range can still put a word in front of the camera.
-    for (auto slot = static_cast<qint64>(std::floor(std::max(0.0, fromM - kJitterM / 2.0 - kWordLengthM) / kWordSpacingM));
-         slot * kWordSpacingM <= toM + kJitterM / 2.0; ++slot) {
-        const double distance = static_cast<double>(slot) * kWordSpacingM + (scatter(slot, 40) - 0.5) * kJitterM;
+    for (auto slot = static_cast<qint64>(std::floor(std::max(0.0, fromM - jitterM / 2.0 - kWordLengthM) / wordSpacingM));
+         slot * wordSpacingM <= toM + jitterM / 2.0; ++slot) {
+        const double distance = static_cast<double>(slot) * wordSpacingM + (scatter(slot, 40) - 0.5) * jitterM;
         if (distance + kWordLengthM < fromM || distance > toM)
             continue;
         const RaceCourse::NamedClimb *on = nullptr;
@@ -8051,7 +8079,7 @@ QVector<RaceView::RoadWord> RaceView::roadWords(double fromM, double toM) const
             continue;
         const double shareUp = std::clamp((distance - on->startM) / std::max(1.0, on->lengthM), 0.0, 1.0);
         if (shareUp < kFromShareUp
-            || scatter(slot, 41) >= 0.2 + 0.5 * (shareUp - kFromShareUp) / (1.0 - kFromShareUp))
+            || scatter(slot, 41) >= (covered ? 0.35 : 0.2) + 0.5 * (shareUp - kFromShareUp) / (1.0 - kFromShareUp))
             continue;
         QString text;
         const auto pickCheer = static_cast<std::size_t>(scatter(slot, 43) * static_cast<double>(cheers.size())) % cheers.size();

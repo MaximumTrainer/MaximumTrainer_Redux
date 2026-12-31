@@ -50,7 +50,9 @@ vec3 scree(vec3 colour, vec2 map, float pixelM, float loose)
     vec3 painted = colour * vec3(0.98, 1.0, 1.03);
     float rubble = paintedStep(0.6, valueNoise(map / 6.5 + 23.0) * 0.7 + valueNoise(map / 2.2 + 9.0) * 0.3);
     painted = mix(painted, colour * vec3(0.8, 0.84, 0.93), rubble * (1.0 - smoothstep(1.0, 6.0, pixelM)));
-    float stonesShown = 1.0 - smoothstep(0.015, 0.04, pixelM);
+    float stonesShown = 1.0 - smoothstep(0.015, mix(0.04, 0.07, loose), pixelM);
+    // Too far off to tell the stones apart, as grey as they are on average.
+    painted *= mix(1.0, 0.84, loose * (1.0 - stonesShown));
     if (stonesShown > 0.0) {
         vec2 at = map / mix(0.24, 0.13, loose);
         vec2 cell = floor(at);
@@ -69,14 +71,16 @@ vec3 scree(vec3 colour, vec2 map, float pixelM, float loose)
                     second = away;
                 }
             }
-        float shade = mix(0.82, 0.7, loose) + mix(0.26, 0.42, loose) * hash12(nearestCell + 2.3);
-        float gap = 1.0 - smoothstep(0.02, mix(0.07, 0.22, loose), second - nearest);
-        painted = mix(painted, painted * shade * (1.0 - mix(0.2, 0.42, loose) * gap), stonesShown);
+        float shade = mix(0.82, 0.7, loose) + mix(0.26, 0.48, loose) * hash12(nearestCell + 2.3);
+        float gap = 1.0 - smoothstep(0.02, 0.07, second - nearest);
+        // Loose stones lie apart, each its own size, smaller ones in the shade between.
+        gap = mix(gap, smoothstep(0.0, 0.08, nearest - 0.3 - 0.25 * hash12(nearestCell + 7.9)), loose);
+        painted = mix(painted, painted * shade * (1.0 - mix(0.2, 0.36, loose) * gap), stonesShown);
     }
     // Loose stones too small to tell apart still leave the slope speckled.
-    float speckled = loose * (1.0 - smoothstep(0.12, 0.45, pixelM));
+    float speckled = loose * (1.0 - smoothstep(0.3, 1.2, pixelM));
     if (speckled > 0.0)
-        painted *= 1.0 + 0.34 * speckled * (0.55 * valueNoise(map / 0.34 + 14.0) + 0.45 * valueNoise(map / 0.8 + 51.0) - 0.5);
+        painted *= 1.0 + 0.45 * speckled * (0.55 * valueNoise(map / 0.34 + 14.0) + 0.45 * valueNoise(map / 0.8 + 51.0) - 0.5);
     float tuft = paintedStep(mix(0.84, 0.93, loose), valueNoise(map / 1.6 + 90.0)) * (1.0 - smoothstep(0.1, 0.6, pixelM));
     return mix(painted, vec3(0.5, 0.56, 0.34), tuft * 0.85);
 }

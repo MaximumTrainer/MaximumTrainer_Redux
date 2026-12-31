@@ -1096,7 +1096,41 @@ def buildings(spec, route_geo, proj, bbox, route_xy, base_of):
             for x, y in convex_hull([(round(x, 1), round(y, 1)) for x, y in piece]):
                 flat += [x, y]
             result.append(flat)
-    return result
+    return like_the_place(result, spec["style"])
+
+
+FIELDSTONE = (0xa89a82, 0x978a76)   # as inFieldstone() in raceview_road.cpp
+SUMMIT_WHITE = 0xefece6
+
+
+def like_the_place(rows, style):
+    """Where the map gives no height (building_height()'s 8 m) and no colour:
+    what the houses there are really like, by the place."""
+    for row in rows:
+        height, wall, roof, pitched, base = row[:5]
+        if style == "provence" and base > 1800 and height < 60:
+            row[1:3] = SUMMIT_WHITE, 0x8c8a86   # the Ventoux's observatory
+        if height != 8.0:
+            continue
+        roll = int(hashlib.md5(repr((wall, roof, base)).encode()).hexdigest(), 16) % 100
+        area = polygon_area(list(zip(row[5::2], row[6::2])))
+        if style == "flemish" and pitched:
+            # Low village houses under a big roof, mostly brick.
+            if roll < 65:
+                row[0] = 4.8
+            if wall in (0xece6da, 0xe6dcc6) and roll % 2:
+                row[1] = 0x94584a if roll % 4 == 1 else 0xa86f58
+        elif style == "provence" and 1300 < base < 1700 and area < 250:
+            row[0] = 4.8   # the huts and chalets round Chalet Reynard
+        elif style == "alpine" and base > 1650 and 330 < area < 4500:
+            # The ski station's blocks of flats.
+            row[0] = 14.3 + 3.2 * (roll % 4)
+            row[3] = 0
+            if roll < 45:
+                row[1] = 0x74503a
+        elif style == "riviera" and base > 190 and roll < 50:
+            row[1] = FIELDSTONE[roll % 2]   # Cipressa, Costarainera
+    return rows
 
 
 # ---- road furniture, places, churches -------------------------------------
