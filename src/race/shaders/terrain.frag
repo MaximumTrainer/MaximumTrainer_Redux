@@ -32,6 +32,10 @@ vec3 forestCanopy(vec3 colour, vec3 ground, vec2 map, float pixelM, float distan
     float average = 0.86 + 0.14 * valueNoise(map / 60.0 + 4.0);
     vec3 canopy = colour * average * mix(vec3(1.0), vec3(0.94, 1.0, 1.06), valueNoise(map / 23.0 + 9.0));
     float snowed = 0.32;
+    if (frame.birds.w > 0.5) {   // snowier and barer stands, or a far mountainside of woods is one flat grey
+        float stands = 0.55 * valueNoise(map / 210.0 + 15.0) + 0.45 * valueNoise(map / 62.0 + 37.0);
+        snowed += 0.5 * (smoothstep(0.32, 0.68, stands) - 0.45);
+    }
     if (blurred < 1.0) {
         vec2 at = map / crownM;
         vec2 cell = floor(at);
@@ -55,7 +59,7 @@ vec3 forestCanopy(vec3 colour, vec3 ground, vec2 map, float pixelM, float distan
         vec3 tint = mix(vec3(0.86, 0.98, 1.1), vec3(1.14, 1.08, 0.76), hash12(nearestCell + 2.1));
         vec3 crowns = colour * tint * mix(0.62, 1.0 + 0.22 * sunSide, crown);
         canopy = mix(crowns, canopy, blurred);
-        snowed = mix(0.28 + 0.2 * sunSide * crown, 0.32, blurred);
+        snowed = mix(0.28 + 0.2 * sunSide * crown, snowed, blurred);
     }
     if (frame.birds.w > 0.5)   // snow on the crowns, most on the sunny side of each
         canopy = mix(canopy, kSnow * 0.93, snowed);
@@ -72,6 +76,8 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
     // Strata and patches fade to their average once a pixel spans a few,
     // or a far face shimmers as you ride (the noise changes within a pixel).
     vec2 strataAt = vec2(alongM / 40.0, up / 2.6);
+    if (frame.birds.w > 0.5)   // bent and broken: snow picks out every ledge, and straight ones made a chessboard
+        strataAt += vec2(1.1 * valueNoise(vec2(alongM / 19.0, up / 7.0) + 5.0), 2.4 * valueNoise(vec2(alongM / 33.0, up / 15.0) + 27.0));
     vec2 strataAPixel = fwidth(strataAt);
     float strataShown = 1.0 - smoothstep(0.2, 0.5, max(strataAPixel.x, strataAPixel.y));
     float stratum = mix(0.5, paintedStep(0.5, valueNoise(strataAt)), strataShown);
@@ -84,7 +90,7 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
         * (1.0 - smoothstep(0.15, 0.4, fwidth(alongM / 2.2)));
     rock = mix(rock, rock * 0.62, crack);
     if (frame.birds.w > 0.5) {   // snow on its ledges
-        float ledge = mix(0.4, paintedStep(0.6, valueNoise(vec2(alongM / 26.0, up / 3.4) + 41.0)), strataShown);
+        float ledge = mix(0.4, paintedStep(0.6, valueNoise(strataAt * vec2(1.54, 0.76) + 41.0)), strataShown);
         rock = mix(rock * vec3(0.86, 0.88, 0.94), kSnow, ledge * smoothstep(0.15, 0.4, normal.y));
     }
     return rock;
@@ -104,6 +110,10 @@ void main()
     float waterHere = paintedStep(0.35, clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0));
     // Forest and conifer covers: deep, saturated greens (their cover colours).
     float coverLight = dot(colour, vec3(0.3, 0.55, 0.15));
+    // The far grid's cells are wide: a clearing in snowy woods has a ragged edge, not its cell's.
+    if (frame.birds.w > 0.5 && vColour.a == 0.0)
+        coverLight += 0.5 * smoothstep(0.32, 0.45, coverLight)
+            * (0.6 * valueNoise(vMap / 75.0 + 51.0) + 0.4 * valueNoise(vMap / 24.0 + 9.0) - 0.62);
     float forest = smoothstep(0.42, 0.37, coverLight) * clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
     float conifer = smoothstep(0.31, 0.28, coverLight);
     // Too steep for soil (drawn half as steep again: about 40 degrees for
