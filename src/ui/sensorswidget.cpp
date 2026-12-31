@@ -100,10 +100,12 @@ void SensorsWidget::buildUi()
     m_machineHint = addHint(machineLayout);
     m_machineHint->setObjectName(QStringLiteral("machineHint"));
     QGridLayout *optionalGrid = addGrid(optionalLayout);
-    m_optionalHint = addHint(optionalLayout);
 
     int row = 0;
-    for (BtleSensorRole role : BtleSensorStore::allRoles()) {
+    // Heart rate first: the one most riders add.
+    QList<BtleSensorRole> roles = BtleSensorStore::allRoles();
+    roles.move(roles.indexOf(BtleSensorRole::HeartRate), roles.indexOf(BtleSensorRole::Rower) + 1);
+    for (BtleSensorRole role : std::as_const(roles)) {
         SlotRow slot;
         slot.role = role;
         const bool machine = role == BtleSensorRole::Trainer || role == BtleSensorRole::Rower;
@@ -322,6 +324,25 @@ bool SensorsWidget::ftmsMachinePaired() const
     return false;
 }
 
+QString SensorsWidget::notPairedText(BtleSensorRole role, bool rowing)
+{
+    switch (role) {
+    case BtleSensorRole::HeartRate:
+        return rowing ? tr("A chest strap or armband, if your rower doesn't send your heart rate")
+                      : tr("A chest strap or armband, if your trainer doesn't send your heart rate");
+    case BtleSensorRole::Power:
+        return rowing ? tr("Not paired yet") : tr("A power meter, if you don't have a smart trainer");
+    case BtleSensorRole::CadenceSpeed:
+        return rowing ? tr("Not paired yet") : tr("A cadence sensor, if you don't have a smart trainer");
+    case BtleSensorRole::Oxygen:
+        return tr("A muscle oxygen sensor");
+    case BtleSensorRole::SecondaryPower:
+        return tr("Compares with your trainer: saved in a second file");
+    default:
+        return tr("Not paired yet");
+    }
+}
+
 void SensorsWidget::refreshRow(int rowIndex)
 {
     SlotRow &slot = m_rows[rowIndex];
@@ -372,11 +393,7 @@ void SensorsWidget::refreshRow(int rowIndex)
         slot.deviceLabel->setStyleSheet(QString());
         slot.clearButton->setEnabled(true);
     } else {
-        slot.deviceLabel->setText(slot.role == BtleSensorRole::SecondaryPower
-                                  ? tr("(none saved) - records a second .fit file to compare power meters")
-                                  : slot.role == BtleSensorRole::Trainer || slot.role == BtleSensorRole::Rower
-                                  ? tr("Not paired yet")
-                                  : tr("(none saved)"));
+        slot.deviceLabel->setText(notPairedText(slot.role, rowingMode()));
         slot.deviceLabel->setStyleSheet(QStringLiteral("color: #777;"));
         slot.clearButton->setEnabled(false);
     }
@@ -429,8 +446,6 @@ void SensorsWidget::refreshRowingMode()
         m_machineGroup->setTitle(rowing ? tr("Your rower") : tr("Your trainer"));
         m_machineHint->setText(rowing ? tr("This is all you need: it gives your power and stroke rate too. Once paired, it connects by itself when the app starts.")
                                       : tr("This is all you need: it gives your power and cadence too. Once paired, it connects by itself when the app starts."));
-        m_optionalHint->setText(rowing ? tr("A heart rate strap adds your heart rate to the ride.")
-                                       : tr("A heart rate strap adds your heart rate to the ride. No smart trainer? Pair a power meter here."));
     }
     if (m_cyclingOnlyBox)
         m_cyclingOnlyBox->setVisible(!rowing);

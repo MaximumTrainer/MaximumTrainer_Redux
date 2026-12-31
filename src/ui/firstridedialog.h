@@ -22,4 +22,18 @@ signals:
     void tryRequested();
 };
 
+///
+/// A ride started with nothing paired: pair a trainer (or rower), let the app
+/// pedal this once, or start all the same. exec() gives an Answer; closing the
+/// window starts nothing.
+///
+class NoSensorsDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    enum Answer { Cancelled = QDialog::Rejected, Pair, TryWithout, StartAnyway };
+    explicit NoSensorsDialog(bool rowing, QWidget *parent = nullptr);
+};
+
 #endif // FIRSTRIDEDIALOG_H

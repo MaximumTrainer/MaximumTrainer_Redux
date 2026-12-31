@@ -1073,6 +1073,22 @@ private slots:
         }
     }
 
+    void testNoSensorsDialog_answersWhatWasPicked()
+    {
+        struct Pick { const char *button; int answer; };
+        for (const Pick &pick : {Pick{"noSensorsPair", NoSensorsDialog::Pair}, Pick{"noSensorsTry", NoSensorsDialog::TryWithout},
+                                 Pick{"noSensorsStart", NoSensorsDialog::StartAnyway}}) {
+            NoSensorsDialog dialog(false);
+            dialog.open();
+            dialog.findChild<QPushButton *>(QLatin1String(pick.button))->click();
+            QCOMPARE(dialog.result(), pick.answer);
+        }
+        NoSensorsDialog closed(false);
+        closed.open();
+        closed.close();
+        QCOMPARE(closed.result(), int(NoSensorsDialog::Cancelled));   // starts nothing
+    }
+
     void testDialogLoginOfflineFlow()
     {
         DialogLogin dialog(nullptr, /*testMode=*/true);

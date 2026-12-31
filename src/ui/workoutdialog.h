@@ -92,6 +92,8 @@ public:
     /// Devices > Simulated Sensors is on: say so in the middle of the graph
     /// until shortly after the workout starts.
     void showSimulatedDataNotice(bool thisRideOnly = false);
+    /// Nothing paired: nobody can see the rider pedal, so the button starts it.
+    void rideWithoutSensors();
 
     /// A gear up (+1) or down (-1): Zwift Click, the toolbar, the keys or the simulated trainer.
     void shiftGear(int delta);
@@ -290,6 +292,7 @@ private slots:
 
 private:
     bool m_simulatedDataNotice = false;
+    bool m_withoutSensors = false;
     bool m_pm5AdvisoryNoticeShown = false;
     /// Cycling workout in Rowing mode (rpm targets dropped), or a rowing
     /// workout ridden in cycling mode: said on the graph until the start.
