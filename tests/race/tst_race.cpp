@@ -475,6 +475,7 @@ private slots:
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
     void surroundings_longchampsHorsesRunOnLevelOpenTurf();
+    void surroundings_centralParksAvenuesArePavedAndEven();
     void montRoyal_followsTheOfficialProfile();
     void montRoyal_bothPassesMeetAtOneHeight();
     void surroundings_groundStaysUnderTheRoadBehindTheStart();
@@ -2346,6 +2347,33 @@ void TstRace::surroundings_groundStaysUnderTheRoadBehindTheStart()
             overM = std::max(overM, course.surroundings()->heightAt(back * behindM) - origin.elevationM);
         QVERIFY2(overM < 0.3, qPrintable(QStringLiteral("%1: ground %2 m over the road behind the start").arg(id).arg(overM)));
     }
+}
+
+void TstRace::surroundings_centralParksAvenuesArePavedAndEven()
+{
+    using Surroundings = RaceScenery::Surroundings;
+    const RaceCourse course = loadCourse(QStringLiteral("central-park"));
+    const Surroundings &land = *course.surroundings();
+    int avenues = 0;
+    for (const Surroundings::Landmark &mark : land.landmarks()) {
+        if (mark.kind != QLatin1String("avenue"))
+            continue;
+        ++avenues;
+        QVERIFY(mark.bearingDeg.has_value());
+        const double bearing = qDegreesToRadians(*mark.bearingDeg);
+        const QPointF along(std::sin(bearing), std::cos(bearing));
+        constexpr double kEndM = Surroundings::kAvenueHalfLengthM - 5.0;
+        const double startM = land.heightAt(mark.position - along * kEndM);
+        const double endM = land.heightAt(mark.position + along * kEndM);
+        for (int alongM = -80; alongM <= 80; alongM += 10) {
+            const QPointF at = mark.position + along * alongM;
+            const double evenM = startM + (endM - startM) * (0.5 + 0.5 * alongM / kEndM);
+            QVERIFY2(std::abs(land.heightAt(at) - evenM) < 0.6, qPrintable(QStringLiteral("%1 m off at %2").arg(land.heightAt(at) - evenM).arg(alongM)));
+            QCOMPARE(land.coverAt(at), RaceScenery::Cover::Town);
+            QVERIFY(land.nearBuilding(at, 0.0));   // so no tree grows on it
+        }
+    }
+    QCOMPARE(avenues, 8);
 }
 
 void TstRace::surroundings_longchampsHorsesRunOnLevelOpenTurf()

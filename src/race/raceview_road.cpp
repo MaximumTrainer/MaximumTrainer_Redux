@@ -3312,6 +3312,15 @@ void RaceView::setRacecourseAndMill() const
             m_gpuProps.last().riseM = kLodgeChimneyM;
             put(mark.position, mark.baseM, 90, side);
         }
+        if (mark.kind == QLatin1String("avenue") && mark.bearingDeg) {
+            const double bearing = qDegreesToRadians(*mark.bearingDeg);
+            const QPointF along(std::sin(bearing), std::cos(bearing));
+            constexpr double kHalfM = Track::kAvenueHalfLengthM - 5.0;
+            const double behindM = land.heightAt(mark.position - along * kHalfM);
+            const double aheadM = land.heightAt(mark.position + along * kHalfM);
+            put(mark.position, (behindM + aheadM) / 2.0, 92, along);
+            m_gpuProps.last().riseM = static_cast<float>((aheadM - behindM) / (2.0 * kHalfM));
+        }
         if (mark.kind == QLatin1String("skitrail") && index < m_landmarkRoadAhead.size())
             put(mark.position, land.heightAt(mark.position), 88, m_landmarkRoadAhead.at(index));
         if (mark.kind != QLatin1String("racetrack") || !mark.bearingDeg)
@@ -5241,7 +5250,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         };
         constexpr int kWalkers = 73;
         const std::vector<Special> specials = country == HouseStyle::Montreal ? std::vector<Special>{{52, 1.9, 1}, {51, 2.7, 3}, {53, 3.0, 2}, {kWalkers, 1.4, 6}}
-            : country == HouseStyle::NewYork                                  ? std::vector<Special>{{57, 1.2, 2}, {55, 1.6, 3}, {58, 1.4, 2}, {kWalkers, 1.4, 6}}
+            : country == HouseStyle::NewYork                                  ? std::vector<Special>{{57, 1.2, 2}, {55, 1.6, 3}, {58, 1.4, 2}, {91, 3.6, 2}, {kWalkers, 1.4, 6}}
                                                                               : std::vector<Special>{{60, 1.1, 1}, {56, 1.6, 2}, {61, 0.9, 2}, {62, 0.8, 2}, {kWalkers, 1.4, 4}};
         std::vector<int> placedOf(specials.size(), 0);
         constexpr double kParkSlotM = 19.0;

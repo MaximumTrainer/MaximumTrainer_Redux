@@ -240,6 +240,19 @@ COURSES = {
             {"kind": "fountain", "lat": 40.77406, "lon": -73.97087, "height": 8},    # Bethesda Fountain
             {"kind": "bowbridge", "lat": 40.77577, "lon": -73.97175, "height": 4},   # Bow Bridge, mid-span
             {"kind": "castle", "lat": 40.77943, "lon": -73.96913, "height": 20},     # Belvedere Castle
+            # The skyline's own shapes, and the avenues beside the drive with their traffic (bearing: the way it runs).
+            {"kind": "empirestate", "lat": 40.748567, "lon": -73.985665, "height": 443, "bearing": 118.9},
+            {"kind": "chrysler", "lat": 40.751640, "lon": -73.975450, "height": 319, "bearing": 28.9},
+            {"kind": "twintowers", "lat": 40.777960, "lon": -73.975132, "height": 122, "bearing": 28.9},
+            {"kind": "twintowers", "lat": 40.788246, "lon": -73.967790, "height": 105, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.781801, "lon": -73.960157, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.783216, "lon": -73.959126, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.784631, "lon": -73.958094, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.786047, "lon": -73.957062, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.775544, "lon": -73.976362, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.776960, "lon": -73.975330, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.794781, "lon": -73.962245, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.796197, "lon": -73.961213, "height": 2, "bearing": 28.9},
         ],
     },
     "longchamp": {

@@ -116,7 +116,7 @@ float propReach(int kind)
 {
     if (kind == 54)
         return 0.15f;
-    if (kind == 82 || kind == 83 || kind == 87 || kind == 90)
+    if (kind == 82 || kind == 83 || kind == 87 || kind == 90 || kind == 92)
         return 1.0f;
     if (kind == 86)
         return 2.0f;
@@ -1372,7 +1372,8 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         constexpr auto kRoundTheTrackM = static_cast<float>(RaceScenery::Surroundings::kTrackHalfStraightM + RaceScenery::Surroundings::kTrackBendM);
         constexpr float kAfloatM = 4.0f;
         constexpr float kRoundTheIceM = 26.0f;   // prop.vert's trail
-        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 88 ? kRoundTheIceM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
+        constexpr float kTrafficM = 5.0f;
+        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 88 ? kRoundTheIceM : kind == 92 ? kTrafficM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
         for (PropCell &cell : m_propCells)
             if (cell.kind == kind) {
                 cell.patch.sidewaysM = sidewaysM;

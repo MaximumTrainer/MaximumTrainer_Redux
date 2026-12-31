@@ -35,12 +35,13 @@ void main()
     // two more stands), 70 to 74 more of the park (a bench, a reader on it, walkers: two together, with
     // a dog, with two), 75 to 77 more of 11's vines, 78 to 81 round a frozen lake (a fire by the road, its smoke, skaters, a log cabin, a fishing hut), 82 to
     // 86 racehorses with their jockeys, their rail, a rowing boat, swans, a windmill's sails,
-    // 87 a chimney's smoke, 88 cross-country skiers, 89 a snowplough, 90 a lodge's lit windows. Its fraction, if any, the way it faces.
+    // 87 a chimney's smoke, 88 cross-country skiers, 89 a snowplough, 90 a lodge's lit windows,
+    // 91 a horse and carriage, 92 an avenue's traffic. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
     bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;
@@ -105,6 +106,17 @@ void main()
             : run < 4.0 * kHalfStraightM + bend ? 3.0 * kHalfStraightM + bend - run : -kHalfStraightM;
         at.xz = vec2(straight + out_ * sin(about), out_ * cos(about));
         normal2 = vec2(normal.x * cos(about) + normal.z * sin(about), normal.z * cos(about) - normal.x * sin(about));
+    } else if (kind == 92.0) {
+        // Each car on its way (GpuShapes' avenueTraffic): off one end and in at the other, where the next stretch's comes up.
+        if (colour.a < 0.95) {
+            float car = floor(colour.a * 255.0 / 8.0 + 0.1);
+            float middle = car < 0.5 ? -78.0 : car < 1.5 ? -52.0 : car < 2.5 ? -30.0 : car < 3.5 ? 6.0 : car < 4.5 ? 34.0 : 58.0;
+            at.x += mod(middle + 7.5 * frame.wind.x + 90.0, 180.0) - 90.0 - middle;
+        }
+    } else if (kind == 91.0 && colour.a < 0.7) {
+        // The horse nods.
+        float nod = 0.09 * sin(frame.wind.x * 0.9 + 9.0 * hash(prop.xy)) * smoothstep(-0.2, 0.6, sin(frame.wind.x * 0.23 + 5.0 * hash(prop.xy)));
+        at.y += nod * (1.0 + 1.6 * (position.x - 3.2));
     } else if (colour.a < 0.45) {
         // A leg: 40 and 60 a person's, 80 and 100 a dog's, swinging from the hip.
         float leg = colour.a * 255.0;
@@ -158,7 +170,7 @@ void main()
         at.xz = going * at.xz;
         normal2 = going * normal2;
     }
-    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : position.x;
+    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : kind == 92.0 ? at.x : position.x;
     if (kind == 87.0)   // from the top of its chimney
         at.y += rise - 1.2;
     if (walks) {
