@@ -77,9 +77,11 @@ public:
     /// @param filePath  Absolute path to the activity file (.fit or .tcx).
     /// @param name      Optional activity name (sent as query param).
     /// @param externalId Optional external_id to prevent duplicate uploads.
+    /// @param description Optional text shown with the activity.
     QNetworkReply *uploadActivity(const QString &filePath,
                                   const QString &name       = QString(),
-                                  const QString &externalId = QString());
+                                  const QString &externalId = QString(),
+                                  const QString &description = QString());
 
     // ── Static parsers ───────────────────────────────────────────────────────
 

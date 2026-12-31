@@ -108,13 +108,18 @@ QNetworkReply *IntervalsIcuService::downloadEventZwo(const QString &eventId)
 // ─────────────────────────────────────────────────────────────────────────────
 QNetworkReply *IntervalsIcuService::uploadActivity(const QString &filePath,
                                                     const QString &name,
-                                                    const QString &externalId)
+                                                    const QString &externalId,
+                                                    const QString &description)
 {
     // Build URL with optional query parameters
     QUrl url(INTERVALS_BASE_URL + "/athlete/" + m_athleteId + "/activities");
     QUrlQuery q;
+    // QUrlQuery leaves a + as it is, which the server reads as a space.
+    const auto encoded = [](const QString &text) { return QString::fromLatin1(QUrl::toPercentEncoding(text)); };
     if (!name.isEmpty())
-        q.addQueryItem("name", name);
+        q.addQueryItem("name", encoded(name));
+    if (!description.isEmpty())
+        q.addQueryItem("description", encoded(description));
     if (!externalId.isEmpty())
         q.addQueryItem("external_id", externalId);
     if (!q.isEmpty())
