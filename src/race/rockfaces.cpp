@@ -172,9 +172,12 @@ void RockFaces::addSide(const Site &site, bool right)
         double outM = footM;
         double lowM = 0.0;
         std::size_t row = 0;
+        // Down in the ground where the face ends, all of it: an edge left in the air stood out as a blade.
+        const double grounded = smooth(insideM.at(index) / 7.0);
         auto put = [&](double atM, double upM) {
+            const double groundUpM = (site.groundM(column.at + column.out * (kRoadHalfWidthM + atM)) - column.baseM) * kScale - 0.35;
             column.outM.at(row) = static_cast<float>(kRoadHalfWidthM + atM);
-            column.upM.at(row) = static_cast<float>(upM);
+            column.upM.at(row) = static_cast<float>(groundUpM + (upM - groundUpM) * grounded);
             ++row;
         };
         put(footM + 0.1 * jitter(0, 4), -0.8);
@@ -197,14 +200,13 @@ void RockFaces::addSide(const Site &site, bool right)
         const double joinM = std::max(outM + 1.0, runBackM.at(index));
         const QPointF joint = column.at + column.out * (kRoadHalfWidthM + joinM);
         const double joinUpM = (site.groundM(joint) - column.baseM) * kScale - 0.3;
-        const double grounded = smooth(insideM.at(index) / 7.0);
+        const double rough = std::max(taper, 0.9 * grounded);
         constexpr std::array<double, kBackRows> kBack{0.1, 0.24, 0.39, 0.54, 0.7, 0.85, 1.0};
         for (std::size_t step = 0; step < kBack.size(); ++step) {
             const double share = kBack.at(step);
-            const double bump = std::sin(M_PI * share) * taper * (1.5 * noise(distanceM / 5.5, 4.0 * share, salt + 13) - 0.45 + 0.7 * jitter(static_cast<int>(step), 14));
+            const double bump = std::sin(M_PI * share) * rough * (1.5 * noise(distanceM / 5.5, 4.0 * share, salt + 13) - 0.45 + 1.0 * jitter(static_cast<int>(step), 14));
             const double backM = outM + (joinM - outM) * share + (step + 1 < kBack.size() ? 0.7 * jitter(static_cast<int>(step), 15) : 0.0);
-            const double groundUpM = (site.groundM(column.at + column.out * (kRoadHalfWidthM + backM)) - column.baseM) * kScale - 0.35;
-            put(backM, groundUpM + (highM + (joinUpM - highM) * share + bump - groundUpM) * grounded);
+            put(backM, highM + (joinUpM - highM) * share + bump);
         }
     }
 
