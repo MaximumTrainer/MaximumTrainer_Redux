@@ -457,7 +457,8 @@ public:
     double vergeRoomM(double fromM, double toM, int side) const;
     /// Whether the edge line on \a side anywhere from \a fromM to \a toM would
     /// lie on another stretch's asphalt (a junction), where it is left out.
-    bool edgeLineOnOtherRoad(double fromM, double toM, int side) const;
+    /// \a drawnFromM to \a drawnToM: only a stretch that is there to see.
+    bool edgeLineOnOtherRoad(double fromM, double toM, int side, double drawnFromM = -1e12, double drawnToM = 1e12) const;
     /// How far along the road you are (from the start line; behind it on the grid).
     double yourDistanceM() const;
     /// The tufts beside the road from \a fromM to \a toM along it, as
@@ -571,7 +572,8 @@ private:
     mutable QVector<GpuAnimal> m_gpuAnimals;
     mutable QVector<float> m_vergeRoom;   // vergeRoomM's table: left and right, every 10 m
     void layVergesBackDown();   // a race's table, for the road there and back
-    mutable QVector<bool> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it
+    mutable QVector<float> m_edgeOnOtherRoad;   // edgeLineOnOtherRoad's, filled with it: where that stretch is along the road, kNoOtherRoad if none
+    static constexpr float kNoOtherRoad = -1.0f;
     /// Calls \a visit with each table index (into m_vergeRoom, m_edgeOnOtherRoad) covering the stretch.
     template<typename Visit>
     void forVergeSamples(double fromM, double toM, int side, Visit visit) const;

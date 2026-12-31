@@ -91,8 +91,9 @@ float cloudShade(vec2 map, float distanceM)
 // pixelM: how many metres of ground one pixel spans there.
 // Painted, not photographed: the cover colour in two or three flat tones
 // with crisp, wandering edges (sunlit and shaded patches), and short light
-// strokes of grass close by.
-vec3 landDetail(vec3 colour, vec2 map, float pixelM)
+// strokes of grass close by. \a place: where on the map it is, for the broad
+// washes; \a map differs from it on a steep face, painted from the side.
+vec3 landDetail(vec3 colour, vec2 map, vec2 place, float pixelM)
 {
     vec2 warp = vec2(valueNoise(map / 13.0 + 3.1), valueNoise(map / 13.0 + 8.7)) - 0.5;
     float big = 0.65 * valueNoise((map + warp * 14.0) / 34.0) + 0.35 * valueNoise((map + warp * 6.0) / 11.0 + 5.3);
@@ -160,13 +161,13 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
         }
     }
     // A faint broad swell under it all, so a field is never one flat colour.
-    painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
+    painted *= 0.96 + 0.08 * valueNoise(place / 90.0);
     // Fields of colour, as a painter blocks them in: grass turns warm
     // meadow, dry ochre or deep cool green over wide wandering patches
     // with soft edges, so no two slopes are the same lime.
     if (greenness > 0.0) {
-        vec2 fieldWarp = vec2(valueNoise(map / 60.0 + 11.0), valueNoise(map / 60.0 + 29.0)) - 0.5;
-        vec2 fieldAt = (map + fieldWarp * 90.0) / 140.0;
+        vec2 fieldWarp = vec2(valueNoise(place / 60.0 + 11.0), valueNoise(place / 60.0 + 29.0)) - 0.5;
+        vec2 fieldAt = (place + fieldWarp * 90.0) / 140.0;
         float meadow = smoothstep(0.52, 0.62, valueNoise(fieldAt + 3.3));
         float ochre = smoothstep(0.66, 0.74, valueNoise(fieldAt * 0.7 + 47.0));
         // Mown lawns (greener than a meadow) hardly dry out: there it read as mustard.
@@ -180,9 +181,9 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
         fields = mix(fields, soft * vec3(0.74, 0.9, 0.98), deep);
         painted = mix(painted, fields, greenness);
         // Far off, past the tufts, a wildflower drift shows as a soft wash of its colour.
-        float drift = pixelM <= 0.08 ? 0.0 : smoothstep(0.64, 0.74, valueNoise((map + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
+        float drift = pixelM <= 0.08 ? 0.0 : smoothstep(0.64, 0.74, valueNoise((place + fieldWarp * 30.0) / 22.0 + 91.0)) * greenness * (1.0 - deep);
         if (drift > 0.0) {
-            float kind = hash12(floor(map / 40.0) + 7.0);
+            float kind = hash12(floor(place / 40.0) + 7.0);
             vec3 petal = kind < 0.4 ? vec3(0.97, 0.95, 0.88) : kind < 0.75 ? vec3(0.98, 0.84, 0.25) : vec3(0.74, 0.62, 0.96);
             painted = mix(painted, petal * max(colour.g, max(colour.r, colour.b)) * 1.6, drift * 0.3 * smoothstep(0.08, 0.2, pixelM));
         }
@@ -192,7 +193,7 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
     // Tested on the cover itself: the colour here is already lit.
     float stone = 0.0;
     if (dot(colour, vec3(0.3, 0.55, 0.15)) > 0.45 && greenness < 0.5) {
-        vec3 cover = coverColour(map);
+        vec3 cover = coverColour(place);
         stone = smoothstep(0.5, 0.56, dot(cover, vec3(0.3, 0.55, 0.15))) * smoothstep(0.004, 0.011, cover.r - cover.g)
             * smoothstep(-0.01, 0.02, cover.r - cover.b);
     }
@@ -212,7 +213,7 @@ vec3 groundDetail(vec3 colour, vec2 map, float pixelM, float wet)
     // Well out on the water none of the land shows.
     vec3 painted = colour;
     if (wet < 0.7)
-        painted = landDetail(colour, map, pixelM);
+        painted = landDetail(colour, map, map, pixelM);
     if (wet > 0.0) {
         float water = paintedStep(0.35, wet);
         float seconds = frame.wind.x;
