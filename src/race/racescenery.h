@@ -95,7 +95,7 @@ public:
     // One stretch of an avenue with its traffic, as prop.vert drives it.
     static constexpr double kAvenueHalfLengthM = 90.0;
     static constexpr double kAvenueHalfWidthM = 6.0;
-    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence };
+    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence, RockCutting };
     struct Lamp {
         QPointF position;
         double baseM = 0.0;

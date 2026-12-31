@@ -386,6 +386,7 @@ public:
         QSizeF sizeM;
         std::function<void(QPainter &, const QRectF &)> paintFace;
         bool casts = true;   // a sign or banner casts a shadow; a name tag, a bib or a word on the road does not
+        float opacity = 1.0f;   // below 1 on a rider you see through
     };
     /// The middle of the road as drawn (smoothed through bends), metres east and north of the start.
     QPointF drawnRoadAt(double raceDistanceM) const { return project(raceDistanceM); }

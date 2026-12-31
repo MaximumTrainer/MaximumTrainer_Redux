@@ -296,7 +296,7 @@ private:
     /// Draws the props that \a pass sees within \a rangeM of the eye (each kind its share of it).
     void drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const;
     void drawGlows(QRhiCommandBuffer *commands, QRhiGraphicsPipeline *pipeline, double night) const;
-    std::array<TreeKindDraw, 104> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven, three more vine rows, a frozen lake's four, racehorses, their rail, a rowing boat, swans, a mill's sails, chimney smoke, skiers, a snowplough, a lodge's windows, a horse and carriage, an avenue's traffic, the crowd's barriers (two), hot-air balloons (two), paragliders, Mallorca's three (GpuShapes::prop), then lights without a shape: a tunnel's lamps, a lighthouse's lantern and its beams (glow.vert)
+    std::array<TreeKindDraw, 108> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven, three more vine rows, a frozen lake's four, racehorses, their rail, a rowing boat, swans, a mill's sails, chimney smoke, skiers, a snowplough, a lodge's windows, a horse and carriage, an avenue's traffic, the crowd's barriers (two), hot-air balloons (two), paragliders, Mallorca's three (GpuShapes::prop), then lights without a shape: a tunnel's lamps, a lighthouse's lantern and its beams (glow.vert), and a road's rock cutting (three, and a cliff)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
@@ -304,6 +304,7 @@ private:
     quint32 m_landmarkVertexCount = 0;
     // Signs and banners: flat panels, their faces painted once onto an atlas.
     std::unique_ptr<QRhiGraphicsPipeline> m_panelPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_fadedPanelPipeline;   // on riders you see through
     std::unique_ptr<QRhiShaderResourceBindings> m_panelBindings;
     std::unique_ptr<QRhiTexture> m_faceTexture;
     std::unique_ptr<QRhiSampler> m_faceSampler;

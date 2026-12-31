@@ -21,6 +21,7 @@ import json
 import math
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -192,7 +193,8 @@ COURSES = {
         "name": "Cap de Formentor",
         "place": "Port de Pollença → lighthouse, Mallorca, Spain",
         "laps": 1,
-        "climbs": [{"name": "Coll de la Creueta", "atM": 4240, "fromM": 2440, "toM": 5440}, {"name": "Es Fumat", "atM": 13240}],
+        "climbs": [{"name": "Coll de la Creueta", "atM": 4240, "fromM": 2440, "toM": 5440}, {"name": "Es Fumat", "atM": 13240, "party": True},
+                   {"name": "Far de Formentor", "atM": 19400}],
         "loop": False,
         "router": "car",
         # Beside the cliffs the model reads the rock, not the road, as on Milan-San Remo.
@@ -201,8 +203,12 @@ COURSES = {
         "max_grade": 0.11,
         # The model has the mountain's height over the tunnel, not the road's.
         "tunnels": [{"fromM": 13700, "toM": 13900}],
-        # Along the peninsula's one road to just below the lighthouse.
+        # Along the peninsula's one road to its end, the car park at the lighthouse.
         "waypoints": [(39.90721, 3.08264), (39.96041, 3.21185)],
+        "last_ways": [305901481, 1341946140],   # the hairpins below the light
+        # The model misses the knoll the light stands on: its lamp is 210 m over the sea
+        # on a 22 m tower, the car park a few metres below its foot.
+        "last_climb": (19240, 180),
     },
     "lake-minnewanka": {
         "name": "Lake Minnewanka loop",
@@ -398,6 +404,22 @@ def level_tunnels(distances, elevations_m, tunnels):
     return levelled
 
 
+def along_last_ways(route, ids):
+    """The route up to where the first of these OpenStreetMap ways starts, then along them, end to end."""
+    query = f"[out:json][timeout:40];way(id:{','.join(map(str, ids))});out geom;"
+    request = urllib.request.Request("https://overpass-api.de/api/interpreter", data=("data=" + urllib.parse.quote(query)).encode(),
+                                     headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        found = {way["id"]: [(n["lat"], n["lon"]) for n in way["geometry"]] for way in json.load(response)["elements"]}
+    first = found[ids[0]]
+    nearest = {end: min(range(len(route)), key=lambda i: haversine_m(route[i], first[end])) for end in (0, -1)}
+    joins = min((0, -1), key=lambda end: haversine_m(route[nearest[end]], first[end]))
+    route = list(route[:nearest[joins] + 1])
+    for way in (found[i] for i in ids):
+        route += way[::-1] if haversine_m(route[-1], way[-1]) < haversine_m(route[-1], way[0]) else way
+    return route
+
+
 def limit_grades(distances, elevations_m, max_grade):
     limited = [elevations_m[0]]
     for index in range(1, len(elevations_m)):
@@ -451,6 +473,8 @@ def build(course_id, spec):
         route = prune_detours(route_geometry(spec["waypoints"], spec["router"]))
     if spec["loop"]:
         route = close_loop_seam(route)
+    if "last_ways" in spec:
+        route = along_last_ways(route, spec["last_ways"])
     samples = resample(route, STEP_M)
     dem = spec.get("dem", "eudem25m")
     if "water_level_m" in spec:   # still water is level: no elevation to look up
@@ -470,6 +494,14 @@ def build(course_id, spec):
                             spec.get("max_grade", MAX_ABS_GRADE))
     if "hills" in spec:
         smoothed = shape_hills(samples, smoothed, spec["hills"])
+    if "last_climb" in spec:
+        start_m, end_height_m = spec["last_climb"]
+        index = min(range(len(distances)), key=lambda i: abs(distances[i] - start_m))
+        foot_m, foot_height_m = distances[index], smoothed[index]
+        for i in range(index, len(distances)):
+            share = (distances[i] - foot_m) / (distances[-1] - foot_m)
+            eased = share - 0.06 * math.sin(2.0 * math.pi * share)
+            smoothed[i] = foot_height_m + (end_height_m - foot_height_m) * eased
     if spec["loop"]:
         # A lap has to end where it started, or every lap would climb or drop.
         drift = smoothed[-1] - smoothed[0]

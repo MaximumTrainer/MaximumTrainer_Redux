@@ -203,7 +203,7 @@ private slots:
     void crowd_comesOntoTheRoadOnlyOnBigClimbs()
     {
         const QHash<QString, int> parties{{QStringLiteral("alpe-dhuez"), 2}, {QStringLiteral("mont-ventoux"), 2}, {QStringLiteral("milan-sanremo"), 1},
-                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}, {QStringLiteral("cap-de-formentor"), 1}};
+                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}, {QStringLiteral("cap-de-formentor"), 2}};
         for (auto expected = parties.cbegin(); expected != parties.cend(); ++expected) {
             const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(expected.key()));
             QVERIFY(course);

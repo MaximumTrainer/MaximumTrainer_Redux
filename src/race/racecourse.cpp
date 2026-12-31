@@ -182,7 +182,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     for (const auto &value : object.value(QStringLiteral("climbs")).toArray()) {
         const QJsonObject climb = value.toObject();
         names.append({climb.value(QStringLiteral("name")).toString(), climb.value(QStringLiteral("atM")).toDouble(),
-                      climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble()});
+                      climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble(), climb.value(QStringLiteral("party")).toBool()});
     }
     course.findClimbs(names);
     course.layRoadSections();
@@ -482,6 +482,7 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
         });
         if (named != names.cend()) {
             climb.name = named->name;
+            climb.party = named->party;
             // Its foot and top too: a best only counts on the same stretch
             // of road, so moving either starts the climb's records afresh.
             climb.key = QStringLiteral("%1@%2-%3").arg(named->name).arg(qRound(climb.startM)).arg(qRound(climb.endM()));
@@ -503,7 +504,7 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
 
 void RaceCourse::findClimbParties()
 {
-    // Two up a mountain; else one, on the last real climb. Only the first lap's.
+    // Two up a mountain; else one, on the last real climb, and one where the course asks for it. Only the first lap's.
     constexpr double kMountainM = 300.0;
     constexpr double kRealClimbM = 100.0;
     constexpr double kLongM = 100.0;
@@ -517,26 +518,30 @@ void RaceCourse::findClimbParties()
     for (const NamedClimb &climb : std::as_const(m_climbs))
         if (climb.lap == 1 && gainM(climb) >= kRealClimbM && (!chosen || gainM(climb) >= kMountainM || gainM(*chosen) < kMountainM))
             chosen = &climb;
-    if (!chosen)
-        return;
-    const int count = gainM(*chosen) >= kMountainM ? 2 : 1;
-    const double shareM = chosen->lengthM / count;
-    for (int part = 0; part < count; ++part) {
-        const double from = std::max(chosen->startM + (part + 0.2) * shareM, kAfterStartM);   // well apart
-        const double to = std::min(chosen->startM + (part + 0.95) * shareM, (m_loop ? m_lapDistanceM : totalDistanceM()) - kBeforeLineM) - kLongM;
-        double steepest = 0.0;
-        double best = from;
-        for (int step = 0; from + step * kStepM <= to; ++step) {
-            const double at = from + step * kStepM;
-            const double grade = (elevationAt(at + kLongM) - elevationAt(at)) / kLongM;
-            if (grade > steepest) {
-                steepest = grade;
-                best = at;
+    auto addTo = [&](const NamedClimb &climb, int count) {
+        const double shareM = climb.lengthM / count;
+        for (int part = 0; part < count; ++part) {
+            const double from = std::max(climb.startM + (part + 0.2) * shareM, kAfterStartM);   // well apart
+            const double to = std::min(climb.startM + (part + 0.95) * shareM, (m_loop ? m_lapDistanceM : totalDistanceM()) - kBeforeLineM) - kLongM;
+            double steepest = 0.0;
+            double best = from;
+            for (int step = 0; from + step * kStepM <= to; ++step) {
+                const double at = from + step * kStepM;
+                const double grade = (elevationAt(at + kLongM) - elevationAt(at)) / kLongM;
+                if (grade > steepest) {
+                    steepest = grade;
+                    best = at;
+                }
             }
+            if (steepest > 0.0)
+                m_climbParties.append({best, best + kLongM});
         }
-        if (steepest > 0.0)
-            m_climbParties.append({best, best + kLongM});
-    }
+    };
+    if (chosen)
+        addTo(*chosen, gainM(*chosen) >= kMountainM ? 2 : 1);
+    for (const NamedClimb &climb : std::as_const(m_climbs))
+        if (climb.party && climb.lap == 1 && &climb != chosen)
+            addTo(climb, 1);
 }
 
 double RaceCourse::lapPosition(double raceDistanceM) const

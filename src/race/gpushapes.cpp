@@ -4542,6 +4542,123 @@ void mastic(Builder &shapes)
     }
 }
 
+// Five metres of a road cut into the mountain: broken limestone in tilted
+// beds, each standing back on a ledge from the one below, cracks between the
+// blocks, bushes out of the ledges and fallen stones along its foot. Its face
+// is towards -z, the hill behind it. The last of the four is a cliff, for round a tunnel's mouth; it runs a little past both ends into its neighbours.
+void rockCutting(Builder &shapes, int variant)
+{
+    Dice dice(211 + 37 * static_cast<quint32>(variant));
+    const QColor limestone(0xb2, 0xac, 0xa0);
+    const QColor stained(0xb4, 0xa0, 0x80);
+    constexpr int kColumns = 7;
+    constexpr int kBeds = 6;
+    constexpr float kHalfM = 2.9f;
+    constexpr float kBackM = 4.6f;
+    const float footM = variant == 3 ? -5.0f : -0.8f;
+    const float tallM = variant == 3 ? 9.0f : variant == 2 ? 2.0f : variant == 1 ? 3.5f : 2.9f;
+    const float tilt = variant == 2 ? 0.0f : 0.14f;
+    auto paint = [&](float light) {
+        const QColor base = dice.between(0.0f, 1.0f) < 0.14f ? stained : limestone;
+        return base.darker(static_cast<int>(dice.between(95.0f, 118.0f) / light));
+    };
+    auto quad = [&](const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, float light) {
+        // One block, one stone: its two halves differ only as the light does.
+        const QColor stone = paint(light);
+        shapes.flatTriangle(a, b, c, stone);
+        shapes.flatTriangle(a, c, d, stone.darker(105));
+    };
+    std::array<float, kColumns + 1> columnAt{};
+    for (int column = 0; column <= kColumns; ++column)
+        columnAt.at(static_cast<std::size_t>(column)) = -kHalfM + 2.0f * kHalfM * static_cast<float>(column) / kColumns
+            + (column == 0 || column == kColumns ? 0.0f : dice.between(-0.22f, 0.22f));
+    auto columnX = [&](int column) { return columnAt.at(static_cast<std::size_t>(column)); };
+    // The last piece of a cutting comes down to the ground at both ends.
+    auto highAt = [&](float x) { return variant == 2 ? tallM * (1.0f - 0.85f * (x / kHalfM) * (x / kHalfM)) : tallM; };
+    std::array<float, kBeds + 1> bedShare{};
+    for (int bed = 0; bed <= kBeds; ++bed)
+        bedShare.at(static_cast<std::size_t>(bed)) = (static_cast<float>(bed) + (bed == 0 || bed == kBeds ? 0.0f : dice.between(-0.3f, 0.3f))) / kBeds;
+    // The top of each bed over each column's edge, and how far back its face stands.
+    std::array<std::array<float, kColumns + 1>, kBeds + 1> top{};
+    std::array<std::array<float, kColumns + 1>, kBeds + 1> back{};
+    for (int bed = 0; bed <= kBeds; ++bed)
+        for (int column = 0; column <= kColumns; ++column) {
+            const auto b = static_cast<std::size_t>(bed), c = static_cast<std::size_t>(column);
+            const float share = bedShare.at(b);
+            const float x = columnX(column);
+            top.at(b).at(c) = bed == 0 ? footM : highAt(x) * share + tilt * x * share + dice.between(-0.16f, 0.16f) * (0.4f + share);
+            back.at(b).at(c) = 0.1f + 1.15f * share * share + dice.between(-0.16f, 0.3f);
+        }
+    for (std::size_t bed = 0; bed < kBeds; ++bed)
+        for (int column = 0; column < kColumns; ++column) {
+            const auto c = static_cast<std::size_t>(column);
+            const float x0 = columnX(column), x1 = columnX(column + 1);
+            // Every block a little in or out of its neighbours.
+            const float jut = dice.between(-0.16f, 0.16f);
+            const QVector3D low0(x0, top.at(bed).at(c), back.at(bed).at(c) + jut), low1(x1, top.at(bed).at(c + 1), back.at(bed).at(c + 1) + jut);
+            const QVector3D high0(x0, top.at(bed + 1).at(c), back.at(bed).at(c) + jut + 0.07f), high1(x1, top.at(bed + 1).at(c + 1), back.at(bed).at(c + 1) + jut + 0.07f);
+            quad(low1, low0, high0, high1, bed == 0 ? 0.86f : 1.0f);
+            // The ledge back to the next bed, and the block's cracked sides.
+            const QVector3D ledge0(x0, high0.y() + 0.02f, high0.z() + 0.75f), ledge1(x1, high1.y() + 0.02f, high1.z() + 0.75f);
+            quad(high1, high0, ledge0, ledge1, 1.1f);
+            const QVector3D deep0(x0, low0.y(), low0.z() + 0.5f), deep1(x1, low1.y(), low1.z() + 0.5f);
+            quad(low0, deep0, ledge0, high0, 0.8f);
+            quad(deep1, low1, high1, ledge1, 0.8f);
+        }
+    // Its crest, broken, running back into the slope.
+    for (std::size_t c = 0; c < kColumns; ++c) {
+        const float x0 = columnX(static_cast<int>(c)), x1 = columnX(static_cast<int>(c) + 1);
+        const QVector3D a(x0, top.back().at(c), back.at(kBeds - 1).at(c) + 0.1f), b(x1, top.back().at(c + 1), back.at(kBeds - 1).at(c + 1) + 0.1f);
+        const QVector3D d(x0, top.back().at(c) + dice.between(-0.15f, 0.4f), 2.6f), e(x1, top.back().at(c + 1) + dice.between(-0.15f, 0.4f), 2.6f);
+        quad(b, a, d, e, 1.08f);
+        quad(e, d, {x0, footM, kBackM}, {x1, footM, kBackM}, 0.95f);
+    }
+    // Its ends, for where the cutting starts and stops.
+    for (const float end : {-1.0f, 1.0f}) {
+        const std::size_t c = end < 0.0f ? 0 : kColumns;
+        const QVector3D foot(end * kHalfM, footM, back.front().at(c)), crest(end * kHalfM, top.back().at(c), 1.6f), rear(end * kHalfM, footM, kBackM);
+        if (end < 0.0f)
+            shapes.flatTriangle(foot, rear, crest, limestone.darker(112));
+        else
+            shapes.flatTriangle(foot, crest, rear, limestone.darker(112));
+    }
+    // Slabs standing proud of the face.
+    for (int slab = 0; slab < 4; ++slab) {
+        const float up = dice.between(0.3f, 0.8f) * tallM;
+        const float wide = variant == 2 ? 1.0f : 2.3f;
+        boulder(shapes, {dice.between(-wide, wide), up, 0.35f + 0.9f * (up / tallM) * (up / tallM)}, {dice.between(0.45f, 0.8f), dice.between(0.22f, 0.4f), dice.between(0.3f, 0.45f)},
+                limestone.darker(static_cast<int>(dice.between(98.0f, 116.0f))), 300 + static_cast<quint32>(slab + 7 * variant));
+    }
+    // What has come down.
+    for (int stone = 0; stone < (variant == 3 ? 0 : 8); ++stone) {
+        const float size = dice.between(0.07f, 0.24f);
+        boulder(shapes, {dice.between(-2.7f, 2.7f), 0.3f * size, dice.between(-0.6f, 0.0f)}, {size * 1.3f, size, size},
+                limestone.darker(static_cast<int>(dice.between(96.0f, 118.0f))), 400 + static_cast<quint32>(stone + 11 * variant));
+    }
+    // Bushes and dry grass rooted in the ledges.
+    const QColor leaves(0x46, 0x5a, 0x30);
+    const QColor straw(0xb4, 0xa4, 0x68);
+    for (int bush = 0; bush < 4; ++bush) {
+        const float up = bush == 0 ? tallM * 1.02f : dice.between(0.45f, 0.95f) * tallM;
+        const float wide = variant == 2 ? 0.7f : 2.4f;
+        const QVector3D root(dice.between(-wide, wide), up, 0.4f + 1.05f * (up / tallM) * (up / tallM));
+        for (int part = 0; part < 4; ++part) {
+            const float size = dice.between(0.16f, 0.32f);
+            shapes.ball(root + QVector3D(dice.between(-0.32f, 0.32f), dice.between(-0.05f, 0.24f), dice.between(-0.12f, 0.16f)), {size, size * 0.75f, size}, shade(leaves, dice, 14), 3, 6);
+        }
+    }
+    for (int tuft = 0; tuft < 5; ++tuft) {
+        const float up = dice.between(0.3f, 1.0f) * tallM;
+        const float wide = variant == 2 ? 0.7f : 2.6f;
+        const QVector3D root(dice.between(-wide, wide), up, 0.15f + 1.05f * (up / tallM) * (up / tallM));
+        for (int blade = 0; blade < 6; ++blade) {
+            const float lean = dice.between(-0.32f, 0.32f);
+            shapes.leaf(root + QVector3D(-0.025f, 0, 0), root + QVector3D(0.025f, 0, 0), root + QVector3D(lean + 0.01f, dice.between(0.25f, 0.5f), dice.between(-0.3f, 0.05f)),
+                        root + QVector3D(lean - 0.01f, 0.3f, -0.1f), shade(straw, dice, 12));
+        }
+    }
+}
+
 // A llaüt, Mallorca's own fishing boat, at its mooring: a white hull pointed
 // at both ends, its rail and rubbing strake of red-brown wood, a short raked
 // mast with the lateen yard laid along it, a low cabin under a blue awning.
@@ -4610,6 +4727,8 @@ QVector<Vertex> prop(int kind)
     Builder shapes;
     if (kind > 100 && kind < 104) {
         return {};   // lights: only their glow is drawn (glow.vert)
+    } else if (kind >= 104 && kind <= 107) {
+        rockCutting(shapes, kind - 104);
     } else if (kind == 98) {
         tussock(shapes);
     } else if (kind == 99) {

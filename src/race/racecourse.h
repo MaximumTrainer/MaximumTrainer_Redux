@@ -78,6 +78,7 @@ public:
         double lengthM = 0.0;
         double grade = 0.0;
         int lap = 1;
+        bool party = false;   // the course sets a party on it, however small
         double endM() const { return startM + lengthM; }
     };
 
@@ -172,6 +173,7 @@ private:
         // looks for; 0 when the course leaves it to the scan.
         double fromM = 0.0;
         double toM = 0.0;
+        bool party = false;
     };
     void findClimbParties();
     void findClimbs(const QVector<ClimbName> &names);

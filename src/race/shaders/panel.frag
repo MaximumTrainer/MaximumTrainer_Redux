@@ -4,6 +4,7 @@ layout(location = 1) in float vDistance;
 layout(location = 2) in float vFront;
 layout(location = 3) in vec4 vSunMap;
 layout(location = 4) in float vSunSide;
+layout(location = 5) in float vOpacity;
 layout(location = 0) out vec4 fragColour;
 layout(binding = 1) uniform sampler2D faces;
 #include "frame.glsl"
@@ -30,5 +31,5 @@ void main()
     if (vFront != 0.0)
         lit *= smoothstep(-0.03, 0.06, vSunSide * sign(vFront));
     colour = sunShaded(colour, lit);
-    fragColour = vec4(aerial(colour, vDistance), 1.0);
+    fragColour = vec4(aerial(colour, vDistance), vOpacity);
 }

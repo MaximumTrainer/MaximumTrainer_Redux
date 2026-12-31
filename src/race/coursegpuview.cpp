@@ -107,6 +107,7 @@ constexpr float kLampShadowHalfDeg = 70.0f;
 // Sun lower than this casts shadows as long as from this high (RaceView draws the same).
 constexpr float kLowestShadowSunDeg = 12.0f;
 constexpr float kPropRangeM = 600.0f;
+constexpr int kPanelFloats = 8;   // a panel corner's place, picture, front and opacity
 // The squares of the map props are drawn by: only those near enough to show.
 constexpr double kPropCellM = 50.0;
 // Grass is told in or out of sight by this many tufts at a time.
@@ -126,6 +127,8 @@ float propReach(int kind)
         return 0.35f;
     if (kind == 100)
         return 2.0f;
+    if (kind > 103)
+        return 1.0f;
     if (kind > 94)
         return 3.0f;
     if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))
@@ -569,6 +572,7 @@ void CourseGpuView::releaseResources()
     m_landmarkVertices.reset();
     m_landmarkVertexCount = 0;
     m_panelPipeline.reset();
+    m_fadedPanelPipeline.reset();
     m_panelBindings.reset();
     m_faceTexture.reset();
     m_faceSampler.reset();
@@ -1409,7 +1413,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         constexpr float kAfloatM = 4.0f;
         constexpr float kTrafficM = 5.0f;
         constexpr float kAloftM = 60.0f;
-        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 92 ? kTrafficM : kind > 94 ? kAloftM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
+        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 92 ? kTrafficM : kind > 94 && kind < 98 ? kAloftM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
         for (PropCell &cell : m_propCells)
             if (cell.kind == kind) {
                 cell.patch.sidewaysM = sidewaysM;
@@ -1811,10 +1815,11 @@ void CourseGpuView::buildScene(PreparedScene prepared)
          sunDepth});
     m_panelBindings->create();
     QRhiVertexInputLayout panelLayout;
-    panelLayout.setBindings({{7 * sizeof(float)}});
+    panelLayout.setBindings({{kPanelFloats * sizeof(float)}});
     panelLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                                {0, 1, QRhiVertexInputAttribute::Float2, 3 * sizeof(float)},
-                               {0, 2, QRhiVertexInputAttribute::Float2, 5 * sizeof(float)}});
+                               {0, 2, QRhiVertexInputAttribute::Float2, 5 * sizeof(float)},
+                               {0, 3, QRhiVertexInputAttribute::Float, 7 * sizeof(float)}});
     m_panelPipeline.reset(m_rhi->newGraphicsPipeline());
     m_panelPipeline->setShaderStages({{QRhiShaderStage::Vertex, loadShader(QStringLiteral("panel.vert"))},
                                       {QRhiShaderStage::Fragment, loadShader(QStringLiteral("panel.frag"))}});
@@ -1829,6 +1834,25 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     m_panelPipeline->setSlopeScaledDepthBias(-3.0f);
     m_panelPipeline->setCullMode(QRhiGraphicsPipeline::None);
     m_panelPipeline->create();
+    m_fadedPanelPipeline.reset(m_rhi->newGraphicsPipeline());
+    m_fadedPanelPipeline->setShaderStages(m_panelPipeline->cbeginShaderStages(), m_panelPipeline->cendShaderStages());
+    m_fadedPanelPipeline->setVertexInputLayout(panelLayout);
+    m_fadedPanelPipeline->setShaderResourceBindings(m_panelBindings.get());
+    m_fadedPanelPipeline->setRenderPassDescriptor(scenePass());
+    m_fadedPanelPipeline->setSampleCount(sceneSampleCount());
+    m_fadedPanelPipeline->setDepthTest(true);
+    m_fadedPanelPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+    m_fadedPanelPipeline->setDepthBias(-6);
+    m_fadedPanelPipeline->setSlopeScaledDepthBias(-3.0f);
+    m_fadedPanelPipeline->setCullMode(QRhiGraphicsPipeline::None);
+    QRhiGraphicsPipeline::TargetBlend faded;
+    faded.enable = true;
+    faded.srcColor = QRhiGraphicsPipeline::SrcAlpha;
+    faded.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    faded.srcAlpha = QRhiGraphicsPipeline::Zero;
+    faded.dstAlpha = QRhiGraphicsPipeline::One;
+    m_fadedPanelPipeline->setTargetBlends({faded});
+    m_fadedPanelPipeline->create();
     m_sunPanels = sunPipeline(QStringLiteral("panel"), panelLayout, QStringLiteral("sunpanel"),
                               {QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                                          m_faceTexture.get(), m_faceSampler.get())});
@@ -2887,12 +2911,20 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             panels.append(&panel);
     const auto casterPanels = panels.size();
     for (const RaceView::GpuPanel &panel : m_view->gpuPanels())
-        if (!panel.casts)
+        if (!panel.casts && panel.opacity >= 1.0f)
+            panels.append(&panel);
+    // And last those on riders you see through, drawn over them.
+    const auto solidPanels = panels.size();
+    quint32 solidPanelCount = 0;
+    for (const RaceView::GpuPanel &panel : m_view->gpuPanels())
+        if (!panel.casts && panel.opacity < 1.0f)
             panels.append(&panel);
     for (qsizetype index = 0; index < panels.size(); ++index) {
         const RaceView::GpuPanel &panel = *panels.at(index);
         if (index == casterPanels)
-            panelCasterCount = static_cast<quint32>(panelCorners.size() / 7);
+            panelCasterCount = static_cast<quint32>(panelCorners.size() / kPanelFloats);
+        if (index == solidPanels)
+            solidPanelCount = static_cast<quint32>(panelCorners.size() / kPanelFloats);
         const QRectF place = placeFace(panel, facesChanged);
         if (place.isEmpty())
             continue;
@@ -2908,23 +2940,25 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const std::array<std::array<float, 2>, 4> uvs = {{{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}}};
         for (const int corner : {0, 1, 2, 0, 2, 3})
             panelCorners.append({panel.corners.at(corner).x(), panel.corners.at(corner).y(), panel.corners.at(corner).z(),
-                                 uvs.at(corner)[0], uvs.at(corner)[1], front.x(), front.z()});
+                                 uvs.at(corner)[0], uvs.at(corner)[1], front.x(), front.z(), panel.opacity});
     }
     if (facesChanged) {
         updates->uploadTexture(m_faceTexture.get(), m_faces);
         updates->generateMips(m_faceTexture.get());
     }
-    const auto panelCount = static_cast<quint32>(panelCorners.size() / 7);
+    const auto panelCount = static_cast<quint32>(panelCorners.size() / kPanelFloats);
+    if (solidPanels == panels.size())
+        solidPanelCount = panelCount;
     if (casterPanels == panels.size())
         panelCasterCount = panelCount;
     if (panelCount > m_panelCapacity) {
         m_panelCapacity = panelCount + panelCount / 2;
         m_panelVertices.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
-                                               static_cast<quint32>(sizeof(float) * 7 * m_panelCapacity)));
+                                               static_cast<quint32>(sizeof(float) * kPanelFloats * m_panelCapacity)));
         m_panelVertices->create();
     }
     if (panelCount > 0)
-        updates->updateDynamicBuffer(m_panelVertices.get(), 0, static_cast<quint32>(sizeof(float) * 7 * panelCount),
+        updates->updateDynamicBuffer(m_panelVertices.get(), 0, static_cast<quint32>(sizeof(float) * kPanelFloats * panelCount),
                                      panelCorners.constData());
 
     // Grass along the road near you: its runs, for the sun's pass and the view.
@@ -3126,12 +3160,12 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setVertexInput(0, 1, &landmarkInput);
             commands->draw(m_landmarkVertexCount);
         }
-        if (panelCount > 0) {
+        if (solidPanelCount > 0) {
             commands->setGraphicsPipeline(m_mirrorPanelPipeline.get());
             commands->setShaderResources(m_panelBindings.get());
             const QRhiCommandBuffer::VertexInput panelInput(m_panelVertices.get(), 0);
             commands->setVertexInput(0, 1, &panelInput);
-            commands->draw(panelCount);
+            commands->draw(solidPanelCount);
         }
         if (m_terrainIndexCount > 0) {
             commands->setGraphicsPipeline(m_mirrorTerrainPipeline.get());
@@ -3297,12 +3331,12 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &landmarkInput);
         commands->draw(m_landmarkVertexCount);
     }
-    if (panelCount > 0) {
+    if (solidPanelCount > 0) {
         commands->setGraphicsPipeline(m_panelPipeline.get());
         commands->setShaderResources(m_panelBindings.get());
         const QRhiCommandBuffer::VertexInput panelInput(m_panelVertices.get(), 0);
         commands->setVertexInput(0, 1, &panelInput);
-        commands->draw(panelCount);
+        commands->draw(solidPanelCount);
     }
     const quint32 firstSeen = shadowCount + static_cast<quint32>(m_view->gpuUnseenBody().size());
     if (riderCount > firstSeen) {
@@ -3311,6 +3345,13 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         const QRhiCommandBuffer::VertexInput riderInput(m_riderVertices.get(), 0);
         commands->setVertexInput(0, 1, &riderInput);
         commands->draw(riderCount - firstSeen, 1, firstSeen);
+    }
+    if (panelCount > solidPanelCount) {
+        commands->setGraphicsPipeline(m_fadedPanelPipeline.get());
+        commands->setShaderResources(m_panelBindings.get());
+        const QRhiCommandBuffer::VertexInput panelInput(m_panelVertices.get(), 0);
+        commands->setVertexInput(0, 1, &panelInput);
+        commands->draw(panelCount - solidPanelCount, 1, solidPanelCount);
     }
     if (shafts) {
         commands->setGraphicsPipeline(m_shaftAddPipeline.get());
