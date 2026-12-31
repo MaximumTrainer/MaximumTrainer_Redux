@@ -1951,7 +1951,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                         blend(1.11, 1.27, 1.13), blend(0.14, 0.15, 0.2), blend(0.15, 0.13, 0.1)};
     // Hands in the drops the back comes down; tucked for a descent it is nearly flat.
     const double tuck = look.tuckShare * seatedShare;
-    const double drops = std::max(tuck, look.dropsShare * seatedShare);
+    // From your own eyes the hands stay on the hoods as you coast: down in the drops they seem to hold the bars from below.
+    const double drops = std::max(look.handsOnly ? 0.0 : tuck, look.dropsShare * seatedShare);
     // Standing, the body drops onto each pedal as it goes down: twice a turn.
     const double bob = blend(0.0, 0.022, 0.035) * std::cos(2.0 * (look.pedalPhase + RacePose::kBodyLagRad));
     const double roll = blend(0.1 + 0.15 * look.effort, 0.35, 0.6) * drive * (1.0 - footDown);
@@ -2188,16 +2189,18 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const auto push = static_cast<float>(side > 0 && drinkShare > 0.0f ? 0.0 : look.shiftPush.at(side > 0 ? 1 : 0));
         elbow += (outward * 0.025f + bodyUp * 0.006f) * push;
         if (look.handsOnly) {   // the arms come up from the corners of the picture, not end on out of the lens
-            elbow = hand - forward * 0.2f - bodyUp * 0.2f + outward * 0.1f;
-            shoulder = elbow - forward * 0.12f - bodyUp * 0.24f;
+            // However far the bike leans they hang straight down: tilted with it, a sleeve ending in no body came into view.
+            const QVector3D upright(0, 1, 0);
+            const QVector3D levelOut = QVector3D(outward.x(), 0, outward.z()).normalized();
+            elbow = hand - forward * 0.2f - upright * 0.2f + levelOut * 0.1f;
+            shoulder = elbow - forward * 0.12f - upright * 0.34f;
             // In the drops the forearms come in level from outside, or the bars would hide them.
             const auto inDrops = static_cast<float>(blend(drops, 0.0, 1.0));
-            elbow += (hand - forward * 0.27f + bodyUp * 0.03f + outward * 0.13f - elbow) * inDrops;
-            shoulder += (elbow - forward * 0.26f + outward * 0.03f - bodyUp * 0.02f - shoulder) * inDrops;
-            // Leaning into a bend, the outside arm hangs lower than the bike's tilt would lift it across the view.
-            const float raisedShare = std::max(0.0f, outward.y()) * inDrops;
-            elbow -= QVector3D(0, 0.3f * raisedShare, 0) + outward * (0.1f * raisedShare);
-            shoulder -= QVector3D(0, 0.75f * raisedShare, 0) + outward * (0.25f * raisedShare);
+            elbow += (hand - forward * 0.27f + upright * 0.03f + levelOut * 0.13f - elbow) * inDrops;
+            shoulder += (elbow - forward * 0.3f + levelOut * 0.03f - upright * 0.06f - shoulder) * inDrops;
+            const float raised = std::max(0.0f, outward.y()) * inDrops;   // the outside arm of a bend
+            elbow -= upright * (0.3f * raised);
+            shoulder -= upright * (0.75f * raised);
             if (side > 0 && drinkShare > 0.0f) {   // drinking, the elbow hangs under the hand, the forearm near upright
                 const auto raised = static_cast<float>(look.drink.toMouth);
                 elbow += (hand - bikeUp * 0.25f + outward * 0.09f - elbow) * raised;
@@ -9417,8 +9420,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             if (motion.cobbles > 0.01)
                 look.jolt = RacePose::cobbleJolt(raceSec, rider.speedMps * motion.cobbles, index);
         }
-        const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(leanRight))
-                              + right * static_cast<float>(std::sin(leanRight))).normalized();
+        // From your own eyes, level as they stay, the full lean would tip the bike
+        // so far over that its frame shows where your legs should be.
+        const double shownLean = rider.isYou && pose.firstPerson ? 0.45 * leanRight : leanRight;
+        const QVector3D up = (QVector3D(0, 1, 0) * static_cast<float>(std::cos(shownLean))
+                              + right * static_cast<float>(std::sin(shownLean))).normalized();
         const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
         if (index == 0) {
             yourFeet = groundOnScreen->first;
@@ -9457,12 +9463,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (rider.isYou) {
             const double seated = 1.0 - look.climbShare - look.sprintShare;
             const double tucked = look.tuckShare * seated;
-            const double low = std::max(tucked, look.dropsShare * seated) + look.sprintShare;
+            const double low = look.dropsShare * seated + look.sprintShare;
             const double drive = -std::cos(look.pedalPhase + RacePose::kBodyLagRad);
             const double dip = 0.4 * std::cos(2.0 * (look.pedalPhase + RacePose::kBodyLagRad));
             m_yourBike = YourBike{forward, up, ground.y() - height(distance), lateralM,
                                   0.03 * low,
-                                  (0.1 - 0.022 * dip) * look.climbShare - 0.035 * dip * look.sprintShare - 0.07 * low - 0.06 * tucked,
+                                  (0.1 - 0.022 * dip) * look.climbShare - 0.035 * dip * look.sprintShare - 0.07 * low - 0.1 * tucked,
                                   0.014 * (1.0 - seated) * drive,
                                   0.1 * look.climbShare + 0.13 * low};
             if (pose.firstPerson) {
