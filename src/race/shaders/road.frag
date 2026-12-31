@@ -55,6 +55,26 @@ vec3 cobbleColour(vec2 map, vec3 colour, float blurM)
     return mix(stoneColour, jointColour, 0.85 * joint);
 }
 
+// A wall's face at a point: \a at is along it and up it, in metres. Rough
+// stones in uneven courses, pale mortar between.
+vec3 rubbleColour(vec2 at, vec3 colour, float blurM)
+{
+    const vec2 kStoneM = vec2(0.31, 0.15);
+    vec2 grid = at / kStoneM + vec2(1.1, 0.75) * vec2(valueNoise(at / 0.37 + 3.0) - 0.5, valueNoise(at / 0.3 + 12.0) - 0.5);
+    grid.x += 0.5 * mod(floor(grid.y), 2.0) + 0.35 * hash12(vec2(floor(grid.y), 4.0));
+    vec2 stone = floor(grid);
+    vec2 within = abs(fract(grid) - 0.5);
+    float soft = clamp(blurM / kStoneM.y, 0.03, 0.4);
+    float edge = max(within.x * 0.92 + 0.04, within.y);
+    float joint = smoothstep(0.42 - soft, 0.42 + soft, edge);
+    float shown = 1.0 - smoothstep(0.08, 0.3, blurM);
+    float shade = hash12(stone + 11.0);
+    float hue = hash12(stone + 5.0);
+    vec3 stoneColour = colour * (0.86 + 0.22 * shade);
+    stoneColour *= hue < 0.15 ? vec3(1.04, 0.98, 0.9) : hue > 0.8 ? vec3(0.96, 0.98, 1.03) : vec3(1.0);
+    return mix(colour * 0.95, mix(stoneColour, colour * 0.68, 0.75 * joint), shown);
+}
+
 void main()
 {
     float pixelM = length(fwidth(vMap));
@@ -104,6 +124,19 @@ void main()
         float lots = valueNoise(lot) * 0.6 + valueNoise(vMap / 1.7 + 8.0) * 0.4;
         float sunk = paintedStep(0.7, valueNoise(vMap / vec2(2.2, 3.1) + 21.0));   // a patch relaid, darker
         colour = mix(distant, close, shown) * (0.86 + 0.28 * lots) * (1.0 - 0.09 * sunk);
+    } else if (kind == 129.0) {
+        // A stone wall: along it and up it, by the way it faces; its top only weathered.
+        vec3 across = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        if (abs(across.y) < 0.7) {
+            // Of four fixed ways across the map the nearest to its own: its own, worked
+            // out per pixel, jittered the stones by metres so far from the map's middle.
+            vec2 way = vec2(abs(across.z), across.x * -sign(across.z));
+            float along = way.x > 0.924 ? vMap.x : way.x < 0.383 ? vMap.y : way.y > 0.0 ? (vMap.x - vMap.y) * 0.7071 : (vMap.x + vMap.y) * 0.7071;
+            vec2 at = vec2(along, vWorld.y + frame.params.x * frame.params.y);
+            colour = rubbleColour(at, colour, length(fwidth(at)));
+        } else {
+            colour *= 0.94 + 0.12 * valueNoise(vMap / 0.3);
+        }
     } else if (!asphalt && kind > 128.5 && kind < 253.5) {
         // Paving: flags in staggered rows, a darker joint between them, each flag its own shade.
         vec2 flag = vMap / vec2(0.9, 0.6);

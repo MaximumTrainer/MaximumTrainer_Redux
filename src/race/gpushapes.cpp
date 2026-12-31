@@ -4546,11 +4546,12 @@ void mastic(Builder &shapes)
 // beds, each standing back on a ledge from the one below, cracks between the
 // blocks, bushes out of the ledges and fallen stones along its foot. Its face
 // is towards -z, the hill behind it. The last of the four is a cliff, for round a tunnel's mouth; it runs a little past both ends into its neighbours.
-void rockCutting(Builder &shapes, int variant)
+void rockCutting(Builder &shapes, int variant, bool brown)
 {
     Dice dice(211 + 37 * static_cast<quint32>(variant));
-    const QColor limestone(0xb2, 0xac, 0xa0);
-    const QColor stained(0xb4, 0xa0, 0x80);
+    // Pale limestone by the sea; the brown gneiss of the Oisans at Alpe d'Huez.
+    const QColor limestone = brown ? QColor(0x94, 0x84, 0x78) : QColor(0xb2, 0xac, 0xa0);
+    const QColor stained = brown ? QColor(0xa0, 0x78, 0x5c) : QColor(0xb4, 0xa0, 0x80);
     constexpr int kColumns = 7;
     constexpr int kBeds = 6;
     constexpr float kHalfM = 2.9f;
@@ -4606,12 +4607,23 @@ void rockCutting(Builder &shapes, int variant)
             quad(deep1, low1, high1, ledge1, 0.8f);
         }
     // Its crest, broken, running back into the slope.
+    constexpr float kShelfM = 7.5f;
+    std::array<float, kColumns + 1> shelfM{};
+    for (float &each : shelfM)
+        each = dice.between(-0.9f, -0.2f);
     for (std::size_t c = 0; c < kColumns; ++c) {
         const float x0 = columnX(static_cast<int>(c)), x1 = columnX(static_cast<int>(c) + 1);
         const QVector3D a(x0, top.back().at(c), back.at(kBeds - 1).at(c) + 0.1f), b(x1, top.back().at(c + 1), back.at(kBeds - 1).at(c + 1) + 0.1f);
         const QVector3D d(x0, top.back().at(c) + dice.between(-0.15f, 0.4f), 2.6f), e(x1, top.back().at(c + 1) + dice.between(-0.15f, 0.4f), 2.6f);
         quad(b, a, d, e, 1.08f);
-        quad(e, d, {x0, footM, kBackM}, {x1, footM, kBackM}, 0.95f);
+        if (variant >= 2) {
+            quad(e, d, {x0, footM, kBackM}, {x1, footM, kBackM}, 0.95f);
+            continue;
+        }
+        // A shelf of rock the hill comes down onto (Surroundings::raiseHillsOverCuttings()).
+        const QVector3D f(x0, d.y() + shelfM.at(c), kShelfM), g(x1, e.y() + shelfM.at(c + 1), kShelfM);
+        quad(e, d, f, g, 1.0f);
+        quad(g, f, {x0, footM, kShelfM + 1.0f}, {x1, footM, kShelfM + 1.0f}, 0.95f);
     }
     // Its ends, for where the cutting starts and stops.
     for (const float end : {-1.0f, 1.0f}) {
@@ -4637,7 +4649,7 @@ void rockCutting(Builder &shapes, int variant)
     }
     // Bushes and dry grass rooted in the ledges.
     const QColor leaves(0x46, 0x5a, 0x30);
-    const QColor straw(0xb4, 0xa4, 0x68);
+    const QColor straw = brown ? QColor(0x78, 0x92, 0x44) : QColor(0xb4, 0xa4, 0x68);
     for (int bush = 0; bush < 4; ++bush) {
         const float up = bush == 0 ? tallM * 1.02f : dice.between(0.45f, 0.95f) * tallM;
         const float wide = variant == 2 ? 0.7f : 2.4f;
@@ -4727,8 +4739,8 @@ QVector<Vertex> prop(int kind)
     Builder shapes;
     if (kind > 100 && kind < 104) {
         return {};   // lights: only their glow is drawn (glow.vert)
-    } else if (kind >= 104 && kind <= 107) {
-        rockCutting(shapes, kind - 104);
+    } else if (kind >= 104 && kind <= 110) {
+        rockCutting(shapes, kind > 107 ? kind - 108 : kind - 104, kind > 107);
     } else if (kind == 98) {
         tussock(shapes);
     } else if (kind == 99) {

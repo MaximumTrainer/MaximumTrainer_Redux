@@ -139,7 +139,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
                 continue;
             }
             if (index == 0 || !covered(index - 1))
-                tunnels.append(RaceScenery::Surroundings::Tunnel());
+                tunnels.append(RaceScenery::Surroundings::Tunnel{{}, {}, static_cast<double>(index - behindStart) * kRoadSampleM});
             tunnels.last().line.append(road.at(index));
             tunnels.last().levelM.append(roadHeights.at(index));
         }
@@ -171,6 +171,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         } else {
             surroundings->keepRoadDry(road);
             surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
+            surroundings->raiseHillsOverCuttings(road, roadHeights, behindStart, kRoadSampleM);
             surroundings->benchRoad(road, roadHeights);
             // Once each house stands on its ground: a neighbour down the slope hides less.
             surroundings->hideSharedWalls();

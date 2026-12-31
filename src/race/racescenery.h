@@ -95,7 +95,7 @@ public:
     // One stretch of an avenue with its traffic, as prop.vert drives it.
     static constexpr double kAvenueHalfLengthM = 90.0;
     static constexpr double kAvenueHalfWidthM = 6.0;
-    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence, RockCutting };
+    enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence, RockCutting, Battlement };
     struct Lamp {
         QPointF position;
         double baseM = 0.0;
@@ -115,6 +115,7 @@ public:
     struct Tunnel {
         QVector<QPointF> line;      // its middle, a couple of metres apart, mouth to mouth
         QVector<double> levelM;     // the road's height at each
+        double fromM = 0.0;         // the first one's distance along the course
     };
     static constexpr double kTunnelHalfWidthM = 4.4;     // the arch, in drawn metres
     static constexpr double kTunnelWallM = 2.4;          // its walls, up to where the vault springs
@@ -140,6 +141,12 @@ public:
     /// \a road is the centre line every couple of metres, \a roadHeightsM
     /// its heights. Call after fitToRoad().
     void benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
+    /// Where the road is cut into rock (Barrier::RockCutting), the hill goes
+    /// on from the top of the rock: the height data is too coarse to have it,
+    /// and the rock stood alone, a wall before level ground. \a lapStart is
+    /// the index in \a road of the start line, \a sampleM the metres
+    /// between its points. Call before benchRoad(), with the same road.
+    void raiseHillsOverCuttings(const QVector<QPointF> &road, const QVector<double> &roadHeightsM, qsizetype lapStart, double sampleM);
     /// Bow Bridge crosses the Lake's narrows on this bearing (degrees east
     /// of north): its shape spans it, and the water runs on under it.
     static constexpr double kBowBridgeBearingDeg = -31.0;
@@ -305,6 +312,7 @@ private:
     QHash<qint64, QVector<int>> m_buildingCells;   // building indexes by 20 m cell
     QHash<qint64, QVector<int>> m_treeCells;       // mapped tree indexes by 20 m cell
     QVector<quint8> m_barriers;   // left, right per road point
+    QVector<float> m_cutShares;   // left, right per point of benchRoad()'s road: 1 in a rock cutting, less towards its ends
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;
     std::pair<double, double> m_snowPolesM{1.0, 0.0};

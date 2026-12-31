@@ -344,6 +344,8 @@ COURSES = {
         "style": "alpine", "place_signs": True, "guard_rails": True,
         # The 21 numbered hairpins, counted down from the bottom.
         "hairpins_from": 21,
+        # The lower bends, cut into the rock (photographs from the road); above La Garde it is grass and woods.
+        "rock_cuttings": [(2130, 3370)], "rock_rise_m": 6.0,
         "landmarks": [
             # Notre-Dame des Neiges, above the last kilometre; it stands in for its map building.
             {"kind": "chapel", "lat": 45.08961, "lon": 6.06878, "height": 27, "replaces": 1},
@@ -379,6 +381,8 @@ COURSES = {
         "islets": [{"lat": 39.94508, "lon": 3.13118, "radius_m": 85, "height_m": 115}],
         # As in photographs from the road: cut into the rock up both climbs and along the cape.
         "rock_cuttings": [(2900, 3480), (3680, 4900), (13590, 13690), (13930, 15300), (17000, 18700)],
+        # The stone walls below the lighthouse have battlements.
+        "battlements": (18800, 19420),
         "rocky": [(2700, 5500), (12700, 15400)],
         # Open rock at the viewpoint: the map's wood is a few pines among it.
         "clearings": [{"lat": 39.9296, "lon": 3.1125, "radius_m": 420}],
@@ -1160,9 +1164,45 @@ def ground_at(heights, x0, y0, step, x, y):
     return float(heights[row, col])
 
 
+def cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine_step):
+    """Marks in `sides` where the road runs in a rock cutting."""
+    count = len(xy)
+    if not spec.get("rock_cuttings"):
+        return
+    # A road cut into the mountain: rock on the hill's side, a parapet on the drop's.
+    # The height data is too coarse for the cutting itself, so it goes by the slope across the road.
+    rise = np.zeros((count, 2))
+    for k in range(count):
+        hx, hy = heading[k]
+        for side, sign in ((0, -1.0), (1, 1.0)):
+            rise[k, side] = np.mean([ground_at(fine_heights, fx0, fy0, fine_step, xy[k][0] + hy * sign * out, xy[k][1] - hx * sign * out)
+                                     - points[k][3] for out in (16.0, 24.0, 32.0)])
+    window = np.ones(5) / 5.0
+    rise = np.stack([np.convolve(np.pad(rise[:, side], 2, mode="edge"), window, mode="valid") for side in (0, 1)], axis=1)
+    for start, end in spec.get("rock_cuttings", []):
+        for k in range(count):
+            if not start <= points[k][0] <= end:
+                continue
+            uphill = int(rise[k, 1] > rise[k, 0])
+            if rise[k, uphill] > spec.get("rock_rise_m", 0.8):
+                sides[k, uphill] = 4
+            if rise[k, 1 - uphill] < -1.0:
+                sides[k, 1 - uphill] = 2
+    if spec.get("rock_cuttings"):
+        # Whole runs: a gap of a point or two is closed, a lone point is dropped.
+        for side in (0, 1):
+            for kind in (2, 4):
+                for k in range(2, count - 2):
+                    if sides[k, side] == 0 and kind in sides[k - 2:k, side] and kind in sides[k + 1:k + 3, side]:
+                        sides[k, side] = kind
+                for k in range(1, count - 1):
+                    if sides[k, side] == kind and kind not in (sides[k - 1, side], sides[k + 1, side]):
+                        sides[k, side] = 0
+
+
 def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, tunnels):
     """Per road point, left and right: 0 none, 1 guard rail, 2 stone wall,
-    3 fence, 4 rock the road is cut into; and the street lamps along the road."""
+    3 fence, 4 rock the road is cut into, 5 a wall with battlements; and the street lamps along the road."""
     xy = [proj.to_map(p[1], p[2]) for p in points]
     count = len(xy)
     sides = np.zeros((count, 2), dtype=np.uint8)
@@ -1209,35 +1249,11 @@ def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, 
                 below = ground(*probe)
                 if below is not None and points[k][3] - below > 3.5:
                     sides[k, side] = 1
-    # A road cut into the mountain: rock on the hill's side, a parapet on the drop's.
-    # The height data is too coarse for the cutting itself, so it goes by the slope across the road.
-    rise = np.zeros((count, 2))
+    cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine_step)
+    from_m, to_m = spec.get("battlements", (0.0, -1.0))
     for k in range(count):
-        hx, hy = heading[k]
-        for side, sign in ((0, -1.0), (1, 1.0)):
-            rise[k, side] = np.mean([ground_at(fine_heights, fx0, fy0, fine_step, xy[k][0] + hy * sign * out, xy[k][1] - hx * sign * out)
-                                     - points[k][3] for out in (16.0, 24.0, 32.0)])
-    window = np.ones(5) / 5.0
-    rise = np.stack([np.convolve(np.pad(rise[:, side], 2, mode="edge"), window, mode="valid") for side in (0, 1)], axis=1)
-    for start, end in spec.get("rock_cuttings", []):
-        for k in range(count):
-            if not start <= points[k][0] <= end:
-                continue
-            uphill = int(rise[k, 1] > rise[k, 0])
-            if rise[k, uphill] > 0.8:
-                sides[k, uphill] = 4
-            if rise[k, 1 - uphill] < -1.0:
-                sides[k, 1 - uphill] = 2
-    if spec.get("rock_cuttings"):
-        # Whole runs: a gap of a point or two is closed, a lone point is dropped.
-        for side in (0, 1):
-            for kind in (2, 4):
-                for k in range(2, count - 2):
-                    if sides[k, side] == 0 and kind in sides[k - 2:k, side] and kind in sides[k + 1:k + 3, side]:
-                        sides[k, side] = kind
-                for k in range(1, count - 1):
-                    if sides[k, side] == kind and kind not in (sides[k - 1, side], sides[k + 1, side]):
-                        sides[k, side] = 0
+        if from_m <= points[k][0] <= to_m:
+            sides[k][sides[k] == 2] = 5
     for tunnel in tunnels:
         for k in range(count):
             if tunnel["fromM"] - 8.0 <= points[k][0] <= tunnel["toM"] + 8.0:

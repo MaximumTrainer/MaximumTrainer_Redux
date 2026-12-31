@@ -46,7 +46,7 @@ void main()
     // 91 a horse and carriage, 92 an avenue's traffic, 93 and 94 the crowd's barriers
     // (bars, cloth), 95 and 96 hot-air balloons, 97 paragliders,
     // 98 to 100 Mallorca (a tussock of càrritx, a mastic bush, a llaüt at its mooring),
-    // 104 to 107 five metres of a road cut into rock (glow.vert draws 101 to 103). Its fraction, if any, the way it faces.
+    // 104 to 110 five metres of a road cut into rock (glow.vert draws 101 to 103). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;

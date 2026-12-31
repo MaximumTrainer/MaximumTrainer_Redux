@@ -491,6 +491,7 @@ private slots:
     void course_hairpinsRoundedForTheRoadsWidth();
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
+    void surroundings_hillGoesOnFromTheTopOfACutting();
     void surroundings_lakeStaysLevelUpToItsShore();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_vinesGrowInWineCountryOnly();
@@ -2159,6 +2160,39 @@ void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
         }
     }
     QVERIFY(highCorners > 10);
+}
+
+void TstRace::surroundings_hillGoesOnFromTheTopOfACutting()
+{
+    // Behind the rock the road is cut into, the ground is at least as high as the rock and keeps rising; the road itself stays clear.
+    for (const QString &id : {QStringLiteral("cap-de-formentor"), QStringLiteral("alpe-dhuez")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings *land = course.surroundings();
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        auto mapAt = [&](double distanceM) {
+            const RaceCourse::Point point = course.pointAt(distanceM);
+            return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+        };
+        int cut = 0;
+        int hills = 0;
+        for (double distanceM = 30.0; distanceM < course.lapDistanceM() - 30.0; distanceM += 5.0)
+            for (const bool right : {false, true}) {
+                bool within = true;
+                for (const double aheadM : {-20.0, 0.0, 20.0})
+                    within = within && land->barrierAt(distanceM + aheadM, right) == RaceScenery::Surroundings::Barrier::RockCutting;
+                if (!within)
+                    continue;
+                const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+                const QPointF out = QPointF(way.y(), -way.x()) / std::hypot(way.x(), way.y()) * (right ? 1.0 : -1.0);
+                auto overRoadM = [&](double outM) { return land->heightAt(mapAt(distanceM) + out * outM) - course.elevationAt(distanceM); };
+                ++cut;
+                hills += overRoadM(17.0) > 1.9 && overRoadM(24.0) > 3.0 ? 1 : 0;
+                QVERIFY2(overRoadM(3.0) < 0.3, qPrintable(QStringLiteral("%1: %2 m over the road at %3 m").arg(id).arg(overRoadM(3.0)).arg(distanceM)));
+            }
+        QVERIFY(cut > 40);
+        QVERIFY2(hills > 0.95 * cut, qPrintable(QStringLiteral("%1: a hill behind %2 of %3").arg(id).arg(hills).arg(cut)));
+    }
 }
 
 void TstRace::surroundings_lakeStaysLevelUpToItsShore()
