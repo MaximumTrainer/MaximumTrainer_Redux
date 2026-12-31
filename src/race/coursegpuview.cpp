@@ -100,6 +100,7 @@ constexpr std::size_t kFirstSharedCascade = 2;   // from this one on a square is
 constexpr std::size_t kPlainTreeCascade = 1;
 constexpr double kDetailCasterM = 40.0;   // and in the first one, past this far from the eye
 constexpr std::size_t kSimplestTreeCascade = 2;
+constexpr int kSkiers = 88;    // of GpuShapes::prop()
 constexpr quint32 kPalm = 8;   // of GpuShapes::tree()
 // A lamp's shadow map: its glass's height (frame.glsl) and how far off straight down it sees.
 constexpr float kLampHeadM = 4.55f;
@@ -807,6 +808,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         shapes.distantFirst = static_cast<quint32>(treeIndices.size());
         GpuShapes::appendIndexed(GpuShapes::distantTree(kind), treeShapes, treeIndices);
         shapes.distantCount = static_cast<quint32>(treeIndices.size()) - shapes.distantFirst;
+        shapes.horizonFirst = static_cast<quint32>(treeIndices.size());
+        GpuShapes::appendIndexed(GpuShapes::horizonTree(kind), treeShapes, treeIndices);
+        shapes.horizonCount = static_cast<quint32>(treeIndices.size()) - shapes.horizonFirst;
         const auto first = std::find_if(trees.cbegin(), trees.cend(), [&](const RaceView::GpuTree &tree) {
             return static_cast<int>(std::lround(tree.picture)) >= kind;
         });
@@ -1375,10 +1379,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         }
         constexpr auto kRoundTheTrackM = static_cast<float>(RaceScenery::Surroundings::kTrackHalfStraightM + RaceScenery::Surroundings::kTrackBendM);
         constexpr float kAfloatM = 4.0f;
-        constexpr float kRoundTheIceM = 26.0f;   // prop.vert's trail
         constexpr float kTrafficM = 5.0f;
         constexpr float kAloftM = 60.0f;
-        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 88 ? kRoundTheIceM : kind == 92 ? kTrafficM : kind > 94 ? kAloftM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
+        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 92 ? kTrafficM : kind > 94 ? kAloftM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
         for (PropCell &cell : m_propCells)
             if (cell.kind == kind) {
                 cell.patch.sidewaysM = sidewaysM;
@@ -1391,6 +1394,11 @@ void CourseGpuView::buildScene(PreparedScene prepared)
         draw.firstInstance = static_cast<quint32>(first - props.cbegin());
         draw.instanceCount = static_cast<quint32>(last - first);
     }
+    // The skiers go round: told in or out of sight by their whole trail.
+    for (PropCell &cell : m_propCells)
+        if (cell.kind == kSkiers)
+            for (const QPointF &at : m_view->skiTrail())
+                cell.patch.add(static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(m_view->race()->course().surroundings()->heightAt(at)));
     m_propShapes.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                         static_cast<quint32>(propShapes.size() * sizeof(GpuShapes::Vertex))));
     m_propShapes->create();
@@ -2226,11 +2234,16 @@ void CourseGpuView::pickTrees(const RaceView::GpuFrame &frame, const QMatrix4x4 
                 shapes |= NearShape;
             if (farM >= detailM && (nearM < distantM || keepsFar))
                 shapes |= FarShape;
-            if (farM >= distantM && !keepsFar)
+            if (farM >= distantM && nearM < GpuShapes::kHorizonTreeM && !keepsFar)
                 shapes |= DistantShape;
+            if (farM >= GpuShapes::kHorizonTreeM && !keepsFar)
+                shapes |= HorizonShape;
             return shapes;
         };
         const quint8 shape = shapesShown(m_budget.detailTreeM, m_budget.distantTreeM);
+        // Where the detail changes across a block, each of its trees would be sent in both shapes.
+        if (whole && block.cellCount > 1 && (shape & (shape - 1)) != 0)
+            return false;
         const quint8 plainShape = shapesShown(0.0, m_budget.distantTreeM);
         const quint8 simplestShape = shapesShown(0.0, 0.0);
         // Each cascade lights only what is past the one before (shadow.glsl blends
@@ -2649,17 +2662,27 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         for (std::size_t cascade = 0; cascade < kSunCascades; ++cascade) {
             const float farM = kCascadeFarM.at(cascade);
             const float middleM = std::min(farM, 0.5f * (farM + nearM) * (1.0f + spreadSquared));
-            const float radiusM = std::max(std::hypot(farM - middleM, farM * spread), std::hypot(middleM - nearM, nearM * spread));
+            // In whole steps, so the texels keep their size while the view widens with speed.
+            const float radiusStepM = 0.02f * farM;
+            const float radiusM = radiusStepM * std::ceil(std::max(std::hypot(farM - middleM, farM * spread), std::hypot(middleM - nearM, nearM * spread)) / radiusStepM);
             nearM = farM;
             const float depthM = std::max(kCascadeDepthM, radiusM + kCascadeDepthM);
             const QVector3D middle = eye + look * middleM;
             QMatrix4x4 sunView;
             sunView.lookAt(middle + toSun * depthM, middle, std::abs(toSun.y()) > 0.99f ? QVector3D(0, 0, -1) : level);
             const float texelM = 2.0f * radiusM / static_cast<float>(m_budget.shadowMapPx);
-            const QVector3D seen = sunView.map(middle);
+            // Where its middle stands on the map, which stays put: the world's own origin rides along with you.
+            constexpr double kAnchorM = 1024.0;
+            const double eastM = std::fmod(origin.map.x(), kAnchorM) + static_cast<double>(middle.x());
+            const double upM = origin.elevationM * kElevationScale + static_cast<double>(middle.y());
+            const double southM = static_cast<double>(middle.z()) - std::fmod(origin.map.y(), kAnchorM);
+            auto offTexel = [&](int row) {
+                const double at = static_cast<double>(sunView(row, 0)) * eastM + static_cast<double>(sunView(row, 1)) * upM + static_cast<double>(sunView(row, 2)) * southM;
+                const auto texel = static_cast<double>(texelM);
+                return static_cast<float>(at - std::round(at / texel) * texel);
+            };
             QMatrix4x4 snapped;
-            snapped.translate(std::round(seen.x() / texelM) * texelM - seen.x(),
-                              std::round(seen.y() / texelM) * texelM - seen.y(), 0.0f);
+            snapped.translate(offTexel(0), offTexel(1), 0.0f);
             sunView = snapped * sunView;
             QMatrix4x4 sunProjection = m_rhi->clipSpaceCorrMatrix();
             sunProjection.ortho(-radiusM, radiusM, -radiusM, radiusM, 1.0f, 2.0f * depthM);
@@ -2754,6 +2777,14 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     const int shadowMaps = sunShadows ? kSunCascades : lampShadows;
 
     QRhiResourceUpdateBatch *updates = m_pendingUploads ? m_pendingUploads : m_rhi->nextResourceUpdateBatch();
+    const TreeKindDraw &skiers = m_propKinds.at(kSkiers);
+    if (skiers.instanceCount > 0 && std::any_of(m_nearPropCells.cbegin(), m_nearPropCells.cend(), [this](qsizetype at) { return m_propCells.at(at).kind == kSkiers; })) {
+        const QVector<RaceView::GpuProp> now = m_view->skiersNow();
+        if (now.size() == static_cast<qsizetype>(skiers.instanceCount)) {
+            constexpr auto kBytes = static_cast<quint32>(sizeof(RaceView::GpuProp));
+            updates->uploadStaticBuffer(m_propInstances.get(), skiers.firstInstance * kBytes, skiers.instanceCount * kBytes, now.constData());
+        }
+    }
     uploadOverlay(updates);
     m_pendingUploads = nullptr;
     pickTrees(frame, projection * frame.view, sunViewProjections, sunDue, sunShadows ? toSun.y() : 0.0f);
@@ -2775,8 +2806,10 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
                 used = wantedPipeline;
             }
             const TreeShapes &shapes = m_treeShapeRanges.at(run.kind);
-            const quint32 firstIndex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst : shapes.distantFirst;
-            const quint32 endIndex = (wanted & DistantShape) ? shapes.distantFirst + shapes.distantCount
+            const quint32 firstIndex = (wanted & NearShape) ? shapes.nearFirst : (wanted & FarShape) ? shapes.farFirst
+                : (wanted & DistantShape) ? shapes.distantFirst : shapes.horizonFirst;
+            const quint32 endIndex = (wanted & HorizonShape) ? shapes.horizonFirst + shapes.horizonCount
+                : (wanted & DistantShape)                     ? shapes.distantFirst + shapes.distantCount
                 : (wanted & FarShape)                         ? shapes.farFirst + shapes.farCount
                                                               : shapes.nearFirst + shapes.nearCount;
             const QRhiCommandBuffer::VertexInput trees[] = {

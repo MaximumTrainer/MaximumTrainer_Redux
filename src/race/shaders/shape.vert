@@ -18,5 +18,5 @@ void main()
     vec3 light = toonLight(facing);
     vColour = toonColour(colour.rgb) * light;
     vDistance = length(fromEye);
-    vSunMap = sunMapPoint(world, 0.3);
+    vSunMap = wallSunMapPoint(world, facing, vDistance, 0.3);
 }

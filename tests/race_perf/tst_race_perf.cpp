@@ -176,7 +176,8 @@ private slots:
                 const QImage near = outline(GpuShapes::tree(kind, true), yaw);
                 const QImage far = outline(GpuShapes::tree(kind, false), yaw);
                 const QImage furthest = distant.isEmpty() ? far : outline(distant, yaw);
-                double both = 0, either = 0, farPx = 0, furthestPx = 0;
+                const QImage horizon = distant.isEmpty() ? far : outline(GpuShapes::horizonTree(kind), yaw);
+                double both = 0, either = 0, farPx = 0, furthestPx = 0, horizonPx = 0;
                 for (int y = 0; y < kSidePx; ++y)
                     for (int x = 0; x < kSidePx; ++x) {
                         const bool inNear = near.constScanLine(y)[x] > 127;
@@ -185,9 +186,11 @@ private slots:
                         either += inNear || inFar;
                         farPx += inFar;
                         furthestPx += furthest.constScanLine(y)[x] > 127;
+                        horizonPx += horizon.constScanLine(y)[x] > 127;
                     }
                 QVERIFY2(both / either > 0.95, qPrintable(QStringLiteral("kind %1: %2 the same").arg(kind).arg(both / either)));
                 QVERIFY2(std::abs(furthestPx / farPx - 1.0) < 0.15, qPrintable(QStringLiteral("kind %1: %2 of the size").arg(kind).arg(furthestPx / farPx)));
+                QVERIFY2(std::abs(horizonPx / farPx - 1.0) < 0.15, qPrintable(QStringLiteral("kind %1: %2 of the size at the horizon").arg(kind).arg(horizonPx / farPx)));
             }
         }
     }

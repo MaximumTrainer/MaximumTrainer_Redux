@@ -34,5 +34,5 @@ void main()
     if (wall.z >= 0.0)
         vLook.y = dot(facing, frame.toonSun.xyz);
     vShutter = shutter;
-    vSunMap = sunMapPoint(world, 0.15);
+    vSunMap = wallSunMapPoint(world, facing, vDistance, 0.15);
 }

@@ -64,35 +64,36 @@ void main()
     bool walks = kind == 59.0 || (kind > 71.5 && kind < 74.5);
     const float kWalkM = 8.0;   // either way from where they are set out (raceview_road.cpp's kWalkM)
     float walked = walks ? fract(frame.wind.x * 1.15 / (4.0 * kWalkM) + hash(prop.xy)) * 4.0 * kWalkM : 0.0;
-    if (kind == 82.0 || kind == 88.0) {
+    if (kind == 88.0) {
+        // Skiers in file: one leg and the other arm forward, a push and a glide. RaceView moves them along their trail.
+        float code = floor(colour.a * 255.0 + 0.5);
+        float skier = floor(code / 8.0);
+        float part = code - 8.0 * skier;
+        float stride = frame.wind.x * 4.4 + skier * 1.7;
+        float push = (part == 1.0 || part == 4.0 ? 1.0 : -1.0) * sin(stride);
+        if (part > 2.5)
+            at.x += (0.35 * push - 0.18) * clamp((1.34 - at.y) / 0.3, 0.0, 1.0);
+        else if (part > 0.5)
+            at.x += 0.36 * push * max(0.84 - at.y, 0.0) / 0.84;
+        else
+            at.y += 0.02 * sin(2.0 * stride);
+        at.y += 0.09;   // on the groomed snow
+    } else if (kind == 82.0) {
         // Racehorses at the gallop: which one, and what of it moves, in the paint's alpha (GpuShapes' raceHorses).
-        bool skis = kind == 88.0;
-        float kHalfStraightM = skis ? 20.0 : 75.0, kBendM = skis ? 5.0 : 20.0, kGallopMps = skis ? 3.4 : 13.0;   // racescenery.h's kTrack...
+        const float kHalfStraightM = 75.0, kBendM = 20.0, kGallopMps = 13.0;   // racescenery.h's kTrack...
         float code = floor(colour.a * 255.0 + 0.5);
         float horse = floor(code / 8.0);
         float leg = code - 8.0 * horse;
         float middle = horse < 0.5 ? 6.0 : horse < 1.5 ? 4.6 : horse < 2.5 ? 1.8 : horse < 3.5 ? 0.4 : horse < 4.5 ? -3.4 : horse < 5.5 ? -4.8 : horse < 6.5 ? -6.6 : -9.6;
         float stride = frame.wind.x * 14.0 + horse * 2.1;
-        if (skis) {
-            // One leg and the other arm forward, a push and a glide.
-            stride = frame.wind.x * 4.4 + horse * 1.7;
-            float side = leg == 1.0 || leg == 4.0 ? 1.0 : -1.0;
-            float push = side * sin(stride);
-            if (leg > 2.5)
-                at.x += (0.35 * push - 0.18) * clamp((1.34 - at.y) / 0.3, 0.0, 1.0);
-            else if (leg > 0.5)
-                at.x += 0.36 * push * max(0.84 - at.y, 0.0) / 0.84;
-            else
-                at.y += 0.02 * sin(2.0 * stride);
-        } else if (leg > 0.5) {
+        if (leg > 0.5) {
             // The hind pair, then the front pair, each a little apart.
             float swing = stride + (leg > 2.5 ? 2.6 : 0.0) + (mod(leg, 2.0) < 0.5 ? 0.6 : 0.0);
             float below = max(1.15 - at.y, 0.0);
             at.x += below * 0.72 * sin(swing);
             at.y += below * 0.34 * max(cos(swing), 0.0);
         }
-        if (!skis)
-            at.y += 0.07 * sin(stride + 0.8) + (position.x - middle) * 0.05 * cos(stride);
+        at.y += 0.07 * sin(stride + 0.8) + (position.x - middle) * 0.05 * cos(stride);
         // Round the oval: the near straight, the bend, the far straight, the other bend.
         float lap = 4.0 * kHalfStraightM + 6.2832 * kBendM;
         float gap = 1.1 * sin(frame.wind.x * 0.21 + 2.4 * horse);   // they change places
@@ -188,7 +189,7 @@ void main()
         at.xz = going * at.xz;
         normal2 = going * normal2;
     }
-    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : kind == 92.0 ? at.x : kind > 94.5 ? 0.0 : position.x;
+    float slopeAt = kind == 82.0 || kind == 87.0 ? 0.0 : kind == 92.0 || kind == 88.0 ? at.x : kind > 94.5 ? 0.0 : position.x;
     if (kind == 87.0)   // from the top of its chimney
         at.y += rise - 1.2;
     if (walks) {

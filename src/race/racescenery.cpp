@@ -32,7 +32,7 @@ double landmarkClearM(const QString &kind)
 {
     static const QHash<QString, double> kClearM{
         {QStringLiteral("chalet"), 30.0},      {QStringLiteral("dome"), 45.0},     {QStringLiteral("chapel"), 22.0},
-        {QStringLiteral("windmill"), 14.0},    {QStringLiteral("lodge"), 20.0},       {QStringLiteral("skitrail"), 23.0},    {QStringLiteral("memorial"), 3.0},  {QStringLiteral("lighthouse"), 14.0},
+        {QStringLiteral("windmill"), 14.0},    {QStringLiteral("lodge"), 20.0},       {QStringLiteral("memorial"), 3.0},  {QStringLiteral("lighthouse"), 14.0},
         {QStringLiteral("watchtower"), 12.0},  {QStringLiteral("villa"), 14.0},    {QStringLiteral("mountainchurch"), 13.0},
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
         {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},

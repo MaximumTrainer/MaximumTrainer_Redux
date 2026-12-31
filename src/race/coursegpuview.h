@@ -225,7 +225,8 @@ private:
     // right one for each tree).
     QVector<RaceView::GpuTree> m_trees;
     struct TreeShapes {
-        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0;   // indices, in that order
+        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0,
+                horizonFirst = 0, horizonCount = 0;   // indices, in that order
     };
     std::array<TreeShapes, GpuShapes::kTreeKinds> m_treeShapeRanges{};
     struct TreeBlock {
@@ -235,7 +236,7 @@ private:
     };
     QVector<TreeBlock> m_treeBlocks;
     QVector<TreeBlock> m_treeCells;   // the same trees in smaller squares, for the blocks near by
-    enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4 };
+    enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4, HorizonShape = 8 };
     struct TreeRun {
         quint32 kind = 0, first = 0, count = 0;   // instances in m_treeInstances
         quint8 shapes = 0;                        // TreeShape bits, always a run of them

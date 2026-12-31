@@ -317,10 +317,9 @@ COURSES = {
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "alpine", "place_signs": True, "guard_rails": True,
         "landmarks": [
-            # A lodge where the road bends, and level clearings by the road for cross-country skiers.
+            # A lodge where the road bends, and a level clearing by the road for the cross-country skiers' loop.
             {"kind": "lodge", "lat": 51.226407, "lon": -115.504838, "height": 13},
-            {"kind": "skitrail", "lat": 51.234595, "lon": -115.518247, "height": 2},
-            {"kind": "skitrail", "lat": 51.227781, "lon": -115.503602, "height": 2},
+            {"kind": "skitrail", "lat": 51.228318, "lon": -115.502384, "height": 2},
         ],
     },
     "alpe-dhuez": {
@@ -526,26 +525,23 @@ def distance_to_route(gx, gy, route_xy):
     return best, nearest
 
 
-def lowest_road_within(gx, gy, route_xy, elevations, alongs, nearest_along, reach, other_stretch):
-    """The lowest road within reach of each grid point (inf where none is),
-    counting only road further than other_stretch along from the point's
-    nearest road (-1 counts all). Between two legs of a switchback the
-    ground takes the lower one, so it never rises over that road between
-    grid points."""
-    lowest = np.full(gx.shape, np.inf)
+def road_level_round(gx, gy, route_xy, elevations, reach):
+    """The road's level carried out to each grid point within reach: every
+    stretch in sight counts, the nearer the more, so the ground between two
+    legs of a switchback slopes from one to the other. By the nearest leg
+    alone it stood in two shelves with a cliff where they met."""
+    total, weights = np.zeros(gx.shape), np.zeros(gx.shape)
     for index in range(1, len(route_xy)):
-        other = np.abs(alongs[index] - nearest_along) > other_stretch
-        if not other.any():
-            continue
         ax, ay = route_xy[index - 1]
         bx, by = route_xy[index]
         dx, dy = bx - ax, by - ay
         length_sq = dx * dx + dy * dy
         t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / length_sq, 0, 1) if length_sq > 0 else 0
         d = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
-        height = elevations[index - 1] + (elevations[index] - elevations[index - 1]) * t
-        lowest = np.where(other & (d < reach), np.minimum(lowest, height), lowest)
-    return lowest
+        weight = np.where(d < reach, 1.0 / np.maximum(d, 3.0) ** 4 * np.clip(1.0 - d / reach, 0, 1), 0.0)
+        total += weight * (elevations[index - 1] + (elevations[index] - elevations[index - 1]) * t)
+        weights += weight
+    return np.where(weights > 0, total / np.maximum(weights, 1e-30), 0.0)
 
 
 # ---- land cover from OSM -------------------------------------------------
@@ -1373,15 +1369,8 @@ def build(course_id, spec):
 
     print(f"[{course_id}] roadside ground")
     fine_heights = np.maximum(ground(fx0, fy0, fine_step, fcols, frows, zoom=ROADSIDE_ZOOM), 0.0)
-    fine_distance, fine_index = distance_to_route(fgx, fgy, route_xy)
-    nearest_road = np.asarray([p[3] for p in points])[fine_index]
-    alongs = np.asarray([p[0] for p in points])
-    elevations = [p[3] for p in points]
-    # Any road close by (a steep climb's own lower stretch), and other legs a little further.
-    lowest_road = np.minimum(
-        lowest_road_within(fgx, fgy, route_xy, elevations, alongs, alongs[fine_index], FINE_CARVE_FLAT_M, -1.0),
-        lowest_road_within(fgx, fgy, route_xy, elevations, alongs, alongs[fine_index], fine_step + 10.0, 60.0))
-    fine_road = np.minimum(nearest_road, lowest_road)
+    fine_distance, _ = distance_to_route(fgx, fgy, route_xy)
+    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M)
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull

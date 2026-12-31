@@ -103,6 +103,8 @@ constexpr double kVergeTableStepM = 2.0;    // the verge's room is worked out th
 // out 4 m for each drawn metre of drop: a short steep one read as a kerb,
 // the road standing on a slab over the land.
 constexpr double kVergeBankM = 2.0;
+constexpr double kSkiTrailHalfWidthM = 1.7;
+constexpr float kSkiTrailUpM = 0.04f;   // over the ground, or its triangles would show through
 constexpr double kVergeBankMaxM = 8.0;
 constexpr double kVergeBankRun = 4.0;
 constexpr double kVergeBankProbeM = 6.0;   // where the drawn verge reads the drop
@@ -3284,7 +3286,126 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
     }
     if (houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine)
         hangBunting(roadM);
+    groomSkiTrail();
     return m_gpuLandmarks;
+}
+
+// The cross-country trail: a long loop beside the road, back through the wood. Its points are a stride or two apart.
+void RaceView::groomSkiTrail() const
+{
+    m_skiTrail.clear();
+    const RaceScenery::Surroundings &land = *m_race->course().surroundings();
+    const QVector<RaceScenery::Surroundings::Landmark> &marks = land.landmarks();
+    const auto mark = std::find_if(marks.cbegin(), marks.cend(), [](const auto &each) { return each.kind == QLatin1String("skitrail"); });
+    if (mark == marks.cend())
+        return;
+    const auto index = mark - marks.cbegin();
+    const double middleM = m_landmarkRoadAt.at(index);
+    const QPointF ahead = m_landmarkRoadAhead.at(index);
+    const double side = QPointF::dotProduct(mark->position - project(middleM), QPointF(ahead.y(), -ahead.x())) < 0.0 ? -1.0 : 1.0;
+    constexpr double kNearM = 14.0;   // from the road's middle to the trail's, past the verge
+    constexpr double kBendM = 15.0;
+    constexpr double kHalfM = 210.0;
+    constexpr double kStepM = 2.5;
+    auto place = [&](double alongM, double outM) {
+        const double at = middleM + alongM;
+        const QPointF way = project(at + 25.0) - project(at - 25.0);   // smoothed: a trail does not take the road's every kink
+        const double length = std::max(0.01, std::hypot(way.x(), way.y()));
+        m_skiTrail.append(project(at) + QPointF(way.y(), -way.x()) / length * (side * outM));
+    };
+    const int straights = static_cast<int>(2.0 * kHalfM / kStepM);
+    const int bends = static_cast<int>(M_PI * kBendM / kStepM);
+    for (int step = 0; step < straights; ++step)
+        place(-kHalfM + step * kStepM, kNearM);
+    for (int step = 0; step < bends; ++step)
+        place(kHalfM + kBendM * std::sin(M_PI * step / bends), kNearM + kBendM * (1.0 - std::cos(M_PI * step / bends)));
+    for (int step = 0; step < straights; ++step)
+        place(kHalfM - step * kStepM, kNearM + 2.0 * kBendM);
+    for (int step = 0; step < bends; ++step)
+        place(-kHalfM - kBendM * std::sin(M_PI * step / bends), kNearM + kBendM * (1.0 + std::cos(M_PI * step / bends)));
+    m_skiTrailBox = QPolygonF(m_skiTrail).boundingRect();
+    // The groomed snow: combed, with a pair of tracks set in it.
+    struct Band {
+        double fromM, toM;
+        QColor paint;
+    };
+    const QColor combed(0xc6, 0xd3, 0xea), ridge(0xdc, 0xe4, 0xf2), track(0x84, 0x9a, 0xc6);
+    QVector<Band> bands;
+    constexpr double kGrooveM = 0.13;       // either side of the middle, as far apart as the skis
+    constexpr double kGrooveHalfM = 0.06;
+    constexpr double kBesideM = 0.5;        // smooth snow by the tracks, then the combed
+    bands.append({-kSkiTrailHalfWidthM, -kBesideM, combed});
+    bands.append({-kBesideM, -kGrooveM - kGrooveHalfM, ridge});
+    bands.append({-kGrooveM - kGrooveHalfM, -kGrooveM + kGrooveHalfM, track});
+    bands.append({-kGrooveM + kGrooveHalfM, kGrooveM - kGrooveHalfM, ridge});
+    bands.append({kGrooveM - kGrooveHalfM, kGrooveM + kGrooveHalfM, track});
+    bands.append({kGrooveM + kGrooveHalfM, kBesideM, ridge});
+    bands.append({kBesideM, kSkiTrailHalfWidthM, combed});
+    const qsizetype count = m_skiTrail.size();
+    auto corner = [&](qsizetype at, double acrossM, const QColor &paint) {
+        const QPointF way = m_skiTrail.at((at + 1) % count) - m_skiTrail.at((at + count - 1) % count);
+        const double length = std::max(0.01, std::hypot(way.x(), way.y()));
+        const QPointF map = m_skiTrail.at(at % count) + QPointF(way.y(), -way.x()) / length * acrossM;
+        m_gpuLandmarks.append({static_cast<float>(map.x()), static_cast<float>(map.y()), static_cast<float>(land.heightAt(map)),
+                               kSkiTrailUpM, 0.0f, 1.0f, 0.0f, packColour(paint)});
+    };
+    for (qsizetype at = 0; at < count; ++at)
+        for (const Band &band : std::as_const(bands)) {
+            corner(at, band.fromM, band.paint);
+            corner(at, band.toM, band.paint);
+            corner(at + 1, band.toM, band.paint);
+            corner(at, band.fromM, band.paint);
+            corner(at + 1, band.toM, band.paint);
+            corner(at + 1, band.fromM, band.paint);
+        }
+}
+
+bool RaceView::onSkiTrail(const QPointF &map, double clearM) const
+{
+    const double reachM = kSkiTrailHalfWidthM + clearM;
+    if (m_skiTrail.isEmpty() || !m_skiTrailBox.adjusted(-reachM, -reachM, reachM, reachM).contains(map))
+        return false;
+    return std::any_of(m_skiTrail.cbegin(), m_skiTrail.cend(), [&](const QPointF &at) { return QLineF(at, map).length() < reachM; });
+}
+
+// Two parties on it, a third of the way round apart: some laps you meet them, some they are off in the wood.
+QVector<RaceView::GpuProp> RaceView::skiersNow() const
+{
+    QVector<GpuProp> parties;
+    const RaceScenery::Surroundings *land = m_race->course().surroundings();
+    if (m_skiTrail.isEmpty() || !land)
+        return parties;
+    const qsizetype count = m_skiTrail.size();
+    double loopM = 0.0;
+    QVector<double> alongM{0.0};
+    for (qsizetype at = 0; at < count; ++at) {
+        loopM += QLineF(m_skiTrail.at(at), m_skiTrail.at((at + 1) % count)).length();
+        alongM.append(loopM);
+    }
+    auto pointAt = [&](double distanceM) {
+        const double wrapped = std::fmod(std::fmod(distanceM, loopM) + loopM, loopM);
+        const auto after = std::upper_bound(alongM.cbegin() + 1, alongM.cend() - 1, wrapped);
+        const qsizetype from = after - alongM.cbegin() - 1;
+        const double share = (wrapped - alongM.at(from)) / std::max(0.01, alongM.at(from + 1) - alongM.at(from));
+        return m_skiTrail.at(from) + (m_skiTrail.at((from + 1) % count) - m_skiTrail.at(from)) * share;
+    };
+    constexpr double kGlideMps = 3.4;
+    constexpr double kPartyHalfM = 4.7;
+    constexpr double kSetOffShare = 0.14;
+    for (const double share : {0.0, 0.34}) {
+        const double middleM = loopM * (kSetOffShare + share) + kGlideMps * sceneSec();
+        const QPointF ahead = pointAt(middleM + kPartyHalfM);
+        const QPointF behind = pointAt(middleM - kPartyHalfM);
+        const QPointF middle = (ahead + behind + 2.0 * pointAt(middleM)) / 4.0;
+        const QPointF way = ahead - behind;
+        const double turns = std::atan2(-way.y(), way.x()) / (2.0 * M_PI);
+        constexpr int kSkiers = 88;
+        parties.append({static_cast<float>(middle.x()), static_cast<float>(middle.y()),
+                        static_cast<float>((land->heightAt(ahead) + land->heightAt(behind)) / 2.0),
+                        static_cast<float>(kSkiers + 0.01 + 0.44 * (turns < 0.0 ? turns + 1.0 : turns)),
+                        static_cast<float>((land->heightAt(ahead) - land->heightAt(behind)) / std::max(1.0, std::hypot(way.x(), way.y())))});
+    }
+    return parties;
 }
 
 // What moves on them, and the rails: the landmarks themselves stand still.
@@ -3321,8 +3442,6 @@ void RaceView::setRacecourseAndMill() const
             put(mark.position, (behindM + aheadM) / 2.0, 92, along);
             m_gpuProps.last().riseM = static_cast<float>((aheadM - behindM) / (2.0 * kHalfM));
         }
-        if (mark.kind == QLatin1String("skitrail") && index < m_landmarkRoadAhead.size())
-            put(mark.position, land.heightAt(mark.position), 88, m_landmarkRoadAhead.at(index));
         if (mark.kind != QLatin1String("racetrack") || !mark.bearingDeg)
             continue;
         const double bearing = qDegreesToRadians(*mark.bearingDeg);
@@ -4244,7 +4363,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     }
     constexpr double kClearOfSignM = 2.5;
     auto nearSignPosts = [&](const QPointF &point) {
-        return std::any_of(signFeet.cbegin(), signFeet.cend(), [&](const QPointF &foot) {
+        return onSkiTrail(point, 1.0) || std::any_of(signFeet.cbegin(), signFeet.cend(), [&](const QPointF &foot) {
             return std::hypot(point.x() - foot.x(), point.y() - foot.y()) < kClearOfSignM;
         });
     };
@@ -4259,7 +4378,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
         if (mark.kind == QLatin1String("cartier") && !m_projected.isEmpty())
             views.append(QLineF(m_projected.constFirst(), mark.position));
-    auto nearSign = [&signs, &views](const QPointF &point) {
+    auto nearSign = [this, &signs, &views](const QPointF &point) {
+        constexpr double kLowBoughsM = 2.8;
+        if (onSkiTrail(point, kLowBoughsM))
+            return true;
         constexpr double kSignClearM = 16.0;
         constexpr double kViewClearM = 14.0;
         for (const QLineF &view : views) {
@@ -5396,6 +5518,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         });
     }
     setRacecourseAndMill();
+    m_gpuProps += skiersNow();
     if (!course.onWater()) {
         // Barriers in front of the crowd, at the start and up to the finish.
         constexpr double kBarrierM = 2.4;
@@ -5438,7 +5561,9 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         constexpr std::array<double, 2> kFromShares{0.12, 0.6};
         const double aheadM = offTheMountain ? 260.0 : 400.0;
         constexpr double kStepM = 30.0;
-        for (std::size_t which = 0; which < kFromShares.size(); ++which) {
+        // One pair of paragliders on a whole climb, so they stay a treat.
+        const std::size_t sights = offTheMountain ? 1 : kFromShares.size();
+        for (std::size_t which = 0; which < sights; ++which) {
             const double roadM = std::min(toDistance, lapLength);
             constexpr double kOverShare = 0.38;
             for (int place = 0; place < static_cast<int>(kOverShare * roadM / kStepM); ++place) {
@@ -5828,7 +5953,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     const bool herdsHere = herdStyle != HouseStyle::Paris && herdStyle != HouseStyle::NewYork && herdStyle != HouseStyle::Montreal;
     const bool mediterranean = herdStyle == HouseStyle::Riviera || herdStyle == HouseStyle::Provence;
     // A village's town ground is its gardens and verges (bakeColours()): grass there too, shorter.
-    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine || herdStyle == HouseStyle::Montreal;
+    const bool villageGardens = mediterranean || herdStyle == HouseStyle::Alpine || herdStyle == HouseStyle::Flemish
+        || herdStyle == HouseStyle::Montreal;
     const auto grassMetres = static_cast<qint64>(std::ceil(toDistance - fromDistance));
     m_grassBuckets.reserve(grassMetres / static_cast<qint64>(kGrassBucketM) + 2);
     // Set out a stretch at a time on every core, each into its own lists,
@@ -6956,6 +7082,15 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                         const QColor cap(0xb4, 0xab, 0x9b, kStoneAlpha);
                         flat(from, to, edge, edge + out * 0.45, 0.9, cap);
                         face(from, to, edge, 0.85, 0.9, cap.darker(110));
+                        // Its far side and both ends: seen where it starts, stops or bends away.
+                        face(from, to, edge + out * 0.45, footM, 0.9, stone.darker(112));
+                        for (const Station *end : {&from, &to}) {
+                            const quint32 rgba = packColour(stone.darker(118));
+                            const QVector3D corners[4] = {toWorld(*end, edge, footM), toWorld(*end, edge + out * 0.45, footM),
+                                                          toWorld(*end, edge + out * 0.45, 0.9), toWorld(*end, edge, 0.9)};
+                            for (const int corner : {0, 1, 2, 0, 2, 3})
+                                frame.road.append({corners[corner].x(), corners[corner].y(), corners[corner].z(), rgba});
+                        }
                         break;
                     }
                     case Barrier::Fence:
