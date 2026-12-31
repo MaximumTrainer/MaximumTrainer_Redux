@@ -6,6 +6,8 @@
 #include <QTemporaryDir>
 
 #include "graphicsquality.h"
+#include "courseterrainmesh.h"
+#include "rockfaces.h"
 #include "racebot.h"
 #include "coursesound.h"
 #include "racecamera.h"
@@ -203,7 +205,7 @@ private slots:
     void crowd_comesOntoTheRoadOnlyOnBigClimbs()
     {
         const QHash<QString, int> parties{{QStringLiteral("alpe-dhuez"), 2}, {QStringLiteral("mont-ventoux"), 2}, {QStringLiteral("milan-sanremo"), 1},
-                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}};
+                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}, {QStringLiteral("cap-de-formentor"), 2}};
         for (auto expected = parties.cbegin(); expected != parties.cend(); ++expected) {
             const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(expected.key()));
             QVERIFY(course);
@@ -491,6 +493,9 @@ private slots:
     void course_hairpinsRoundedForTheRoadsWidth();
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
+    void surroundings_hillGoesOnFromTheTopOfACutting();
+    void rock_runsFromTheRoadsEdgeUnderTheHill();
+    void ground_hasNoGapRoundTheDetailedPart();
     void surroundings_lakeStaysLevelUpToItsShore();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
     void surroundings_vinesGrowInWineCountryOnly();
@@ -539,6 +544,7 @@ private slots:
     void climbSplits_cutsAKilometreAtATime();
     void surface_cobblesAreSlowerOnEveryLap();
     void surface_followsTheRoadUpAndBack();
+    void tunnel_runsUnderTheMountain();
     void roadWear_variesAlongEveryCourse_data();
     void roadWear_variesAlongEveryCourse();
     void roadWear_isTheSameRoadBackDown();
@@ -562,6 +568,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
     QTest::newRow("flanders") << "flanders" << true << 10.5 << 11.5;
     QTest::newRow("lake-minnewanka") << "lake-minnewanka" << true << 12.5 << 13.6;
+    QTest::newRow("cap-de-formentor") << "cap-de-formentor" << false << 19.0 << 20.0;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -748,7 +755,9 @@ void TstRace::climbs_aLongSteadyClimbIsMarkedFootToTop()
                              Real{"mont-royal", 1, 0.6, 1.0, 0.04, 0.07},
                              Real{"mont-royal", 2, 0.4, 0.8, 0.045, 0.08},
                              Real{"flanders", 0, 1.8, 2.4, 0.035, 0.05},
-                             Real{"flanders", 1, 0.34, 0.4, 0.12, 0.14}}) {
+                             Real{"flanders", 1, 0.34, 0.4, 0.12, 0.14},
+                             Real{"cap-de-formentor", 0, 2.7, 3.3, 0.055, 0.07},
+                             Real{"cap-de-formentor", 1, 0.5, 1.0, 0.06, 0.1}}) {
         const RaceCourse other = loadCourse(QString::fromLatin1(real.course));
         QVERIFY(real.index < other.climbs().size());
         const RaceCourse::NamedClimb &climb = other.climbs().at(real.index);
@@ -1992,6 +2001,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("mont-royal") << "mont-royal" << 500;
     QTest::newRow("milan-sanremo") << "milan-sanremo" << 300;
     QTest::newRow("flanders") << "flanders" << 300;
+    QTest::newRow("cap-de-formentor") << "cap-de-formentor" << 300;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -2015,7 +2025,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround()
 // between a hairpin's legs, where it stays down at the lower one).
 void TstRace::surroundings_roadSitsOnTheGround()
 {
-    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka"), QStringLiteral("cap-de-formentor")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -2040,7 +2050,7 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
     // anywhere across it: on the switchbacks a cut slope's triangles did.
     constexpr double kHalfWidthM = 3.5;
     for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("milan-sanremo"),
-                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
+                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka"), QStringLiteral("cap-de-formentor")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -2154,6 +2164,121 @@ void TstRace::surroundings_hairpinBankTakesTheLowerRoad()
         }
     }
     QVERIFY(highCorners > 10);
+}
+
+void TstRace::surroundings_hillGoesOnFromTheTopOfACutting()
+{
+    // Behind the rock the road is cut into, the ground is at least as high as the rock and keeps rising; the road itself stays clear.
+    for (const QString &id : {QStringLiteral("cap-de-formentor"), QStringLiteral("alpe-dhuez")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings *land = course.surroundings();
+        const RaceCourse::Point origin = course.points().constFirst();
+        const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+        auto mapAt = [&](double distanceM) {
+            const RaceCourse::Point point = course.pointAt(distanceM);
+            return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+        };
+        int cut = 0;
+        int hills = 0;
+        for (double distanceM = 30.0; distanceM < course.lapDistanceM() - 30.0; distanceM += 5.0)
+            for (const bool right : {false, true}) {
+                bool within = true;
+                for (const double aheadM : {-20.0, 0.0, 20.0})
+                    within = within && land->barrierAt(distanceM + aheadM, right) == RaceScenery::Surroundings::Barrier::RockCutting;
+                if (!within)
+                    continue;
+                const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+                const QPointF out = QPointF(way.y(), -way.x()) / std::hypot(way.x(), way.y()) * (right ? 1.0 : -1.0);
+                auto overRoadM = [&](double outM) { return land->heightAt(mapAt(distanceM) + out * outM) - course.elevationAt(distanceM); };
+                ++cut;
+                hills += overRoadM(17.0) > 1.9 && overRoadM(24.0) > 3.0 ? 1 : 0;
+                QVERIFY2(overRoadM(3.0) < 0.3, qPrintable(QStringLiteral("%1: %2 m over the road at %3 m").arg(id).arg(overRoadM(3.0)).arg(distanceM)));
+            }
+        QVERIFY(cut > 40);
+        QVERIFY2(hills > 0.95 * cut, qPrintable(QStringLiteral("%1: a hill behind %2 of %3").arg(id).arg(hills).arg(cut)));
+    }
+}
+
+void TstRace::rock_runsFromTheRoadsEdgeUnderTheHill()
+{
+    // A straight road, a hill to its right behind the rock, open ground to its left.
+    RockFaces::Site site;
+    site.lengthM = 200.0;
+    site.mapPoint = [](double distanceM, double lateralM) { return QPointF(lateralM, distanceM); };
+    site.roadLevelM = [](double) { return 50.0; };
+    site.topM = [](double distanceM, bool right) { return right && distanceM > 40.0 && distanceM < 160.0 ? 2.5 : 0.0; };
+    site.clearOfRoad = [](const QPointF &map, double clearanceM) { return std::abs(map.x()) >= clearanceM; };
+    site.open = [](const QPointF &) { return true; };
+    site.groundM = [](const QPointF &map) { return 50.0 + std::clamp(map.x() - 11.0, 0.0, 4.0); };
+    site.groundColour = [](const QPointF &) { return qRgb(90, 120, 60); };
+    site.mountainM = site.groundM;
+    RockFaces rock;
+    rock.build(site);
+    QVERIFY(!rock.vertices().isEmpty());
+    for (const RockFaces::Vertex &vertex : rock.vertices())
+        QVERIFY2(vertex.eastM > 4.0f && vertex.northM > 38.0f && vertex.northM < 162.0f, qPrintable(QStringLiteral("%1, %2").arg(vertex.eastM).arg(vertex.northM)));
+    QVERIFY(!rock.heightAt(100.0, false, 6.0));
+    QVERIFY(!rock.heightAt(20.0, true, 6.0));
+    // Never one even wall, and its back is under the hill.
+    double lowestM = 1e9, highestM = 0.0;
+    for (double distanceM = 60.0; distanceM < 140.0; distanceM += 2.0) {
+        const std::optional<double> top = rock.heightAt(distanceM, true, 8.0);
+        QVERIFY(top.has_value());
+        lowestM = std::min(lowestM, top.value_or(0.0));
+        highestM = std::max(highestM, top.value_or(0.0));
+        for (double outM = 13.0; outM < 20.0; outM += 0.5)
+            if (const std::optional<double> back = rock.heightAt(distanceM, true, outM); back && !rock.heightAt(distanceM, true, outM + 0.5))
+                QVERIFY(*back < site.groundM(QPointF(outM, distanceM)) + 0.6);
+    }
+    QVERIFY(lowestM > 51.0);
+    QVERIFY(highestM - lowestM > 0.4);
+    // Where it stops it is down in the ground, so nobody sees behind it.
+    for (const double distanceM : {41.4, 158.4})
+        for (double outM = 6.0; outM < 10.0; outM += 1.0)
+            if (const std::optional<double> end = rock.heightAt(distanceM, true, outM))
+                QVERIFY2(*end < 50.6, qPrintable(QStringLiteral("%1 at %2 out").arg(*end).arg(outM)));
+}
+
+void TstRace::ground_hasNoGapRoundTheDetailedPart()
+{
+    // The sky showed through as a white line on the sea off Cap de Formentor, where the fine ground stops short of the coarse.
+    for (const QString &id : {QStringLiteral("cap-de-formentor"), QStringLiteral("milan-sanremo")}) {
+        const RaceCourse course = loadCourse(id);
+        const RaceScenery::Surroundings &land = *course.surroundings();
+        const CourseTerrainMesh mesh = CourseTerrainMesh::build(land);
+        const RaceScenery::Surroundings::GridExtent fine = land.roadsideGrid();
+        const double westM = fine.x0 + 0.5 * fine.step, southM = fine.y0 + 0.5 * fine.step;
+        const double eastM = westM + (fine.cols - 1) * fine.step, northM = southM + (fine.rows - 1) * fine.step;
+        QVector<QPointF> wanted;
+        for (const double outM : {-3.0, 3.0, 20.0, 45.0})
+            for (double share = 0.013; share < 1.0; share += 0.031) {
+                wanted.append({westM - outM, southM + (northM - southM) * share});
+                wanted.append({eastM + outM, southM + (northM - southM) * share});
+                wanted.append({westM + (eastM - westM) * share, southM - outM});
+                wanted.append({westM + (eastM - westM) * share, northM + outM});
+            }
+        QVector<bool> covered(wanted.size(), false);
+        for (const CourseTerrainMesh::Tile &tile : mesh.tiles)
+            for (qsizetype spot = 0; spot < wanted.size(); ++spot) {
+                const QPointF at = wanted.at(spot);
+                if (covered.at(spot) || at.x() < tile.minEastM || at.x() > tile.maxEastM || at.y() < tile.minNorthM || at.y() > tile.maxNorthM)
+                    continue;
+                for (quint32 index = tile.firstIndex.front(); index < tile.firstIndex.front() + tile.indexCount.front() && !covered.at(spot); index += 3) {
+                    auto corner = [&](quint32 which) { const auto &vertex = mesh.vertices.at(mesh.indices.at(index + which)); return QPointF(vertex.eastM, vertex.northM); };
+                    auto turn = [&](const QPointF &a, const QPointF &b) { return (b.x() - a.x()) * (at.y() - a.y()) - (b.y() - a.y()) * (at.x() - a.x()); };
+                    const double one = turn(corner(0), corner(1)), two = turn(corner(1), corner(2)), three = turn(corner(2), corner(0));
+                    covered[spot] = (one >= -1e-3 && two >= -1e-3 && three >= -1e-3) || (one <= 1e-3 && two <= 1e-3 && three <= 1e-3);
+                }
+            }
+        // The coarse ground itself may end near the fine part: only what lies within it counts.
+        const RaceScenery::Surroundings::GridExtent coarse = land.terrainGrid();
+        for (qsizetype spot = 0; spot < wanted.size(); ++spot) {
+            const QPointF at = wanted.at(spot);
+            if (at.x() < coarse.x0 + coarse.step || at.y() < coarse.y0 + coarse.step || at.x() > coarse.x0 + (coarse.cols - 1) * coarse.step || at.y() > coarse.y0 + (coarse.rows - 1) * coarse.step)
+                continue;
+            QVERIFY2(covered.at(spot), qPrintable(QStringLiteral("%1: a hole at %2, %3").arg(id).arg(at.x()).arg(at.y())));
+        }
+    }
 }
 
 void TstRace::surroundings_lakeStaysLevelUpToItsShore()
@@ -2275,7 +2400,7 @@ void TstRace::surroundings_aLakeKeepsItsWater()
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()
 {
     QTest::addColumn<QString>("courseId");
-    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders", "lake-minnewanka"})
+    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2553,7 +2678,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2829,7 +2954,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -3025,6 +3150,28 @@ void TstRace::surface_cobblesAreSlowerOnEveryLap()
              qPrintable(QStringLiteral("%1 and %2 m/s").arg(cobblesMps).arg(asphaltMps)));
 }
 
+// The mountain stays whole over the road: high above it inside, down to it
+// at the mouths, and nobody stands inside. The same on the way back.
+void TstRace::tunnel_runsUnderTheMountain()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("cap-de-formentor"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QCOMPARE(land->tunnels().size(), 1);
+    const RaceScenery::Surroundings::Tunnel &tunnel = land->tunnels().constFirst();
+    const qsizetype middle = tunnel.line.size() / 2;
+    QVERIFY(land->underMountain(tunnel.line.at(middle)));
+    QVERIFY(land->unbenchedHeightAt(tunnel.line.at(middle)) > tunnel.levelM.at(middle) + 10.0);
+    QVERIFY(land->heightAt(tunnel.line.at(middle)) < tunnel.levelM.at(middle) + 0.2);
+    constexpr double kInsideM = 13800.0;
+    QVERIFY(course.inTunnel(kInsideM));
+    QVERIFY(!course.inTunnel(kInsideM - 200.0));
+    QCOMPARE(course.crowdAt(kInsideM), 0.0);
+    const RaceCourse upAndBack = course.endless(60000.0);
+    QVERIFY(upAndBack.inTunnel(2.0 * course.lapDistanceM() - kInsideM));
+    QVERIFY(!upAndBack.inTunnel(2.0 * course.lapDistanceM() - kInsideM + 200.0));
+    QVERIFY(!loadCourse(QStringLiteral("alpe-dhuez")).inTunnel(5000.0));
+}
+
 void TstRace::surface_followsTheRoadUpAndBack()
 {
     const RaceCourse upAndBack = flatRoad(R"([{"type":"cobbles","fromM":200,"toM":600}])").endless(8000.0);
@@ -3038,7 +3185,7 @@ void TstRace::surface_followsTheRoadUpAndBack()
 void TstRace::roadWear_variesAlongEveryCourse_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "lake-minnewanka", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "lake-minnewanka", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 

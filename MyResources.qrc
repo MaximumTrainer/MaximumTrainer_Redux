@@ -164,6 +164,7 @@
     </qresource>
     <qresource prefix="/courses">
         <file alias="central-park.json">resources/courses/central-park.json</file>
+        <file alias="cap-de-formentor.json">resources/courses/cap-de-formentor.json</file>
         <file alias="lake-minnewanka.json">resources/courses/lake-minnewanka.json</file>
         <file alias="longchamp.json">resources/courses/longchamp.json</file>
         <file alias="alpe-dhuez.json">resources/courses/alpe-dhuez.json</file>

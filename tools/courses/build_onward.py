@@ -28,6 +28,8 @@ ONWARD = {
     "mont-ventoux": {"ways": [477088553, 478884775, 187234433], "metres": 420.0, "dem": "eudem25m"},
     "milan-sanremo": {"ways": [854921235, 22815228, 713430183, 854261333, 854261332, 713430184],
                       "metres": 390.0, "dem": "eudem25m"},
+    # A dead end: only what is left of the car park at the lighthouse.
+    "cap-de-formentor": {"level": True, "metres": 14.0},
 }
 
 
@@ -42,6 +44,12 @@ def way_points(ids):
 
 def onward(course, spec):
     end = course["points"][-1]
+    if spec.get("level"):
+        before = course["points"][-2]
+        share = STEP_M / 2.0 / (end[0] - before[0])
+        steps = range(1, int(spec["metres"] / (STEP_M / 2.0)) + 1)
+        return [[step * STEP_M / 2.0, round(end[1] + (end[1] - before[1]) * share * step, 6),
+                 round(end[2] + (end[2] - before[2]) * share * step, 6), end[3]] for step in steps]
     chain = []
     at = (end[1], end[2])
     for index, way in enumerate(way_points(spec["ways"])):

@@ -57,6 +57,8 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             course.m_surfaces.append({Surface::Cobbles, stretch.value(QStringLiteral("fromM")).toDouble(),
                                       stretch.value(QStringLiteral("toM")).toDouble()});
     }
+    for (const auto &value : object.value(QStringLiteral("tunnels")).toArray())
+        course.m_tunnels.append({value.toObject().value(QStringLiteral("fromM")).toDouble(), value.toObject().value(QStringLiteral("toM")).toDouble()});
     if (!course.m_loop)
         course.m_laps = 1;
     course.levelWhereRouteMeets();
@@ -119,13 +121,33 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             road.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat));
             roadHeights.append(point.elevationM);
         }
-        QVector<QPointF> roadAndEdges = road;
-        QVector<double> roadAndEdgeHeights = roadHeights;
+        QVector<RaceScenery::Surroundings::Tunnel> tunnels;
+        const qsizetype behindStart = road.size() - (samples + 1) - onwardSamples;
+        auto covered = [&](qsizetype index) {
+            return std::any_of(course.m_tunnels.cbegin(), course.m_tunnels.cend(), [&](const TunnelStretch &tunnel) {
+                const double alongM = static_cast<double>(index - behindStart) * kRoadSampleM;
+                return alongM >= tunnel.fromM && alongM <= tunnel.toM;
+            });
+        };
         const qsizetype centreCount = road.size();
+        QVector<QPointF> roadAndEdges;
+        QVector<double> roadAndEdgeHeights;
+        for (qsizetype index = 0; index < centreCount; ++index) {
+            if (!covered(index)) {
+                roadAndEdges.append(road.at(index));
+                roadAndEdgeHeights.append(roadHeights.at(index));
+                continue;
+            }
+            if (index == 0 || !covered(index - 1))
+                tunnels.append(RaceScenery::Surroundings::Tunnel{{}, {}, static_cast<double>(index - behindStart) * kRoadSampleM});
+            tunnels.last().line.append(road.at(index));
+            tunnels.last().levelM.append(roadHeights.at(index));
+        }
+        surroundings->setTunnels(tunnels);
         for (qsizetype index = 0; index < centreCount; ++index) {
             const QPointF along = road.at(std::min(index + 1, centreCount - 1)) - road.at(std::max<qsizetype>(index - 1, 0));
             const double length = std::hypot(along.x(), along.y());
-            if (length < 0.01)
+            if (length < 0.01 || covered(index))
                 continue;
             const QPointF across(along.y() / length * kEdgeM, -along.x() / length * kEdgeM);
             for (const QPointF &edge : {road.at(index) + across, road.at(index) - across}) {
@@ -149,6 +171,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
         } else {
             surroundings->keepRoadDry(road);
             surroundings->fitToRoad(roadAndEdges, roadAndEdgeHeights);
+            surroundings->raiseHillsOverCuttings(road, roadHeights, behindStart, kRoadSampleM);
             surroundings->benchRoad(road, roadHeights);
             // Once each house stands on its ground: a neighbour down the slope hides less.
             surroundings->hideSharedWalls();
@@ -160,7 +183,7 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
     for (const auto &value : object.value(QStringLiteral("climbs")).toArray()) {
         const QJsonObject climb = value.toObject();
         names.append({climb.value(QStringLiteral("name")).toString(), climb.value(QStringLiteral("atM")).toDouble(),
-                      climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble()});
+                      climb.value(QStringLiteral("fromM")).toDouble(), climb.value(QStringLiteral("toM")).toDouble(), climb.value(QStringLiteral("party")).toBool()});
     }
     course.findClimbs(names);
     course.layRoadSections();
@@ -397,6 +420,8 @@ RaceCourse RaceCourse::endless(double minDistanceM) const
             const SurfaceStretch &stretch = m_surfaces.at(index);
             course.m_surfaces.append({stretch.surface, 2.0 * out - stretch.toM, 2.0 * out - stretch.fromM});
         }
+        for (const TunnelStretch &tunnel : m_tunnels)
+            course.m_tunnels.append({2.0 * out - tunnel.toM, 2.0 * out - tunnel.fromM});
         for (auto section = m_roadSections.crbegin(); section != m_roadSections.crend(); ++section)
             course.m_roadSections.append({2.0 * out - section->toM, 2.0 * out - section->fromM, section->wear, section->shade});
         for (auto repair = m_roadRepairs.crbegin(); repair != m_roadRepairs.crend(); ++repair)
@@ -458,6 +483,7 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
         });
         if (named != names.cend()) {
             climb.name = named->name;
+            climb.party = named->party;
             // Its foot and top too: a best only counts on the same stretch
             // of road, so moving either starts the climb's records afresh.
             climb.key = QStringLiteral("%1@%2-%3").arg(named->name).arg(qRound(climb.startM)).arg(qRound(climb.endM()));
@@ -479,7 +505,7 @@ void RaceCourse::findClimbs(const QVector<ClimbName> &names)
 
 void RaceCourse::findClimbParties()
 {
-    // Two up a mountain; else one, on the last real climb. Only the first lap's.
+    // Two up a mountain; else one, on the last real climb, and one where the course asks for it. Only the first lap's.
     constexpr double kMountainM = 300.0;
     constexpr double kRealClimbM = 100.0;
     constexpr double kLongM = 100.0;
@@ -493,26 +519,30 @@ void RaceCourse::findClimbParties()
     for (const NamedClimb &climb : std::as_const(m_climbs))
         if (climb.lap == 1 && gainM(climb) >= kRealClimbM && (!chosen || gainM(climb) >= kMountainM || gainM(*chosen) < kMountainM))
             chosen = &climb;
-    if (!chosen)
-        return;
-    const int count = gainM(*chosen) >= kMountainM ? 2 : 1;
-    const double shareM = chosen->lengthM / count;
-    for (int part = 0; part < count; ++part) {
-        const double from = std::max(chosen->startM + (part + 0.2) * shareM, kAfterStartM);   // well apart
-        const double to = std::min(chosen->startM + (part + 0.95) * shareM, (m_loop ? m_lapDistanceM : totalDistanceM()) - kBeforeLineM) - kLongM;
-        double steepest = 0.0;
-        double best = from;
-        for (int step = 0; from + step * kStepM <= to; ++step) {
-            const double at = from + step * kStepM;
-            const double grade = (elevationAt(at + kLongM) - elevationAt(at)) / kLongM;
-            if (grade > steepest) {
-                steepest = grade;
-                best = at;
+    auto addTo = [&](const NamedClimb &climb, int count) {
+        const double shareM = climb.lengthM / count;
+        for (int part = 0; part < count; ++part) {
+            const double from = std::max(climb.startM + (part + 0.2) * shareM, kAfterStartM);   // well apart
+            const double to = std::min(climb.startM + (part + 0.95) * shareM, (m_loop ? m_lapDistanceM : totalDistanceM()) - kBeforeLineM) - kLongM;
+            double steepest = 0.0;
+            double best = from;
+            for (int step = 0; from + step * kStepM <= to; ++step) {
+                const double at = from + step * kStepM;
+                const double grade = (elevationAt(at + kLongM) - elevationAt(at)) / kLongM;
+                if (grade > steepest) {
+                    steepest = grade;
+                    best = at;
+                }
             }
+            if (steepest > 0.0)
+                m_climbParties.append({best, best + kLongM});
         }
-        if (steepest > 0.0)
-            m_climbParties.append({best, best + kLongM});
-    }
+    };
+    if (chosen)
+        addTo(*chosen, gainM(*chosen) >= kMountainM ? 2 : 1);
+    for (const NamedClimb &climb : std::as_const(m_climbs))
+        if (climb.party && climb.lap == 1 && &climb != chosen)
+            addTo(climb, 1);
 }
 
 double RaceCourse::lapPosition(double raceDistanceM) const
@@ -794,6 +824,9 @@ double RaceCourse::crowdAt(double raceDistanceM) const
         if (raceDistanceM > climb.startM && raceDistanceM < top && gradeAt(raceDistanceM) >= 0.07)
             density = std::max(density, 0.08);
     }
+    constexpr double kClearOfTunnelM = 40.0;
+    if (inTunnel(raceDistanceM, kClearOfTunnelM))
+        return 0.0;
     for (const ClimbParty &party : m_climbParties)
         if (raceDistanceM > party.fromM && raceDistanceM < party.toM)
             density = std::max(density, 0.7);
@@ -825,6 +858,14 @@ RaceCourse::Surface RaceCourse::surfaceAt(double raceDistanceM) const
         if (position >= stretch.fromM && position < stretch.toM)
             return stretch.surface;
     return Surface::Asphalt;
+}
+
+bool RaceCourse::inTunnel(double raceDistanceM, double marginM) const
+{
+    const double position = m_tunnels.isEmpty() ? 0.0 : lapPosition(raceDistanceM);
+    return std::any_of(m_tunnels.cbegin(), m_tunnels.cend(), [&](const TunnelStretch &tunnel) {
+        return position >= tunnel.fromM - marginM && position <= tunnel.toM + marginM;
+    });
 }
 
 double RaceCourse::rollingResistanceAt(double raceDistanceM) const

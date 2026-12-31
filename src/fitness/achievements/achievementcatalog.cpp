@@ -96,6 +96,7 @@ QList<Definition> buildList()
         {Events::courseFinished(QStringLiteral("milan-sanremo")), tr("La Primavera"),    tr("Finish the Milan-San Remo course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("flanders")),     tr("Hellingen"),         tr("Finish the Flanders hills course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("lake-minnewanka")), tr("Snow Day"),       tr("Finish the Lake Minnewanka course."), C::Courses, K::Event, 0},
+        {Events::courseFinished(QStringLiteral("cap-de-formentor")), tr("To the Lighthouse"), tr("Finish the Cap de Formentor course."), C::Courses, K::Event, 0},
     };
 }
 

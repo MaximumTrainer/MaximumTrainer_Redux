@@ -611,7 +611,7 @@ private slots:
 
     void bundledCoursesAreInTheApp()
     {
-        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "montreal-olympic-basin"})
+        for (const char *id : {"longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "montreal-olympic-basin", "cap-de-formentor"})
             QVERIFY2(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id))).has_value(), id);
     }
 
@@ -621,7 +621,7 @@ private slots:
     {
         constexpr double kMetresPerDegreeLat = 110540.0;
         constexpr double kMetresPerDegreeLonAtEquator = 111320.0;
-        for (const char *id : {"longchamp", "central-park", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"}) {
+        for (const char *id : {"longchamp", "central-park", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "cap-de-formentor"}) {
             const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(QLatin1String(id)));
             QVERIFY2(course && course->surroundings(), id);
             const RaceCourse::Point &origin = course->points().constFirst();

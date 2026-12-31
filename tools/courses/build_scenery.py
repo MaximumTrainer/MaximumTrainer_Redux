@@ -131,7 +131,8 @@ def riviera_rule(elevation, slope):
 
 
 # What a landmark set out along the road covers: metres across it, metres towards the road.
-LANDMARK_CORNERS = {"flandersflags": [(-3.2, 0.3), (0.0, 0.3), (3.2, 0.3)],
+LANDMARK_CORNERS = {"parietti": [(-2.2, -1.8), (2.2, -1.8), (-2.2, 2.0), (2.2, 2.0)],
+                    "flandersflags": [(-3.2, 0.3), (0.0, 0.3), (3.2, 0.3)],
                     "racetent": [(-12.0, -4.0), (12.0, -4.0), (-12.0, 8.0), (0.0, 8.0), (12.0, 8.0)]}
 CLEAR_OF_HOUSES_M = 4.5
 CLEAR_OF_ROAD_M = 8.0   # from the middle of the road, which the app draws a little inside sharp bends
@@ -179,6 +180,17 @@ def beside_road(landmark, points, route_xy, footprints):
                     print(f"   {landmark['kind']} at {landmark['atM']} m moved {shift} m along, {further} m out")
                 return x, y
     raise SystemExit(f"no room beside the road for {landmark}")
+
+
+def formentor_rule(elevation, slope):
+    # The end of the Tramuntana: pine woods low down and in the valleys, bare grey-white limestone above.
+    if elevation < 1.0:
+        return WATER
+    if slope > 0.55 or elevation > 230:
+        return LIMESTONE
+    if elevation < 110:
+        return CONIFER
+    return SCRUB
 
 
 def flemish_rule(elevation, slope):
@@ -332,6 +344,8 @@ COURSES = {
         "style": "alpine", "place_signs": True, "guard_rails": True,
         # The 21 numbered hairpins, counted down from the bottom.
         "hairpins_from": 21,
+        # The lower bends, cut into the rock (photographs from the road); above La Garde it is grass and woods.
+        "rock_cuttings": [(2130, 3370)], "rock_rise_m": 6.0,
         "landmarks": [
             # Notre-Dame des Neiges, above the last kilometre; it stands in for its map building.
             {"kind": "chapel", "lat": 45.08961, "lon": 6.06878, "height": 27, "replaces": 1},
@@ -355,6 +369,31 @@ COURSES = {
             {"kind": "villa", "lat": 43.821248, "lon": 7.792755, "height": 18, "replaces": 4},
             # The co-cathedral of San Siro and its bell tower, by the finish.
             {"kind": "cathedral", "lat": 43.816817, "lon": 7.774201, "height": 42, "replaces": 8},
+        ],
+    },
+    "cap-de-formentor": {
+        "regions": ["europe/spain/islas-baleares"],   # Geofabrik extracts
+        "rule": formentor_rule,
+        "margin_m": 12000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 220, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "mallorca", "place_signs": True, "guard_rails": True,
+        # Es Colomer, the rock in the sea below its viewpoint.
+        "islets": [{"lat": 39.94508, "lon": 3.13118, "radius_m": 85, "height_m": 115}],
+        # As in photographs from the road: cut into the rock up both climbs and along the cape.
+        "rock_cuttings": [(2900, 3480), (3680, 4900), (13590, 13690), (13930, 15300), (17000, 18700)],
+        # The stone walls below the lighthouse have battlements.
+        "battlements": (18800, 19420),
+        "rocky": [(2700, 5500), (12700, 15400)],
+        # Open rock at the viewpoint: the map's wood is a few pines among it.
+        "clearings": [{"lat": 39.9296, "lon": 3.1125, "radius_m": 420}],
+        "landmarks": [
+            # Far de Formentor, on its cliff at the end of the road.
+            {"kind": "formentorlight", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25, "ground_m": 182.5, "ledge_m": 32},
+            # The monument to Antonio Parietti, who built the road:
+            # really 50 m off it at the coll, here beside it past the crowd.
+            {"kind": "parietti", "atM": 5540, "rightM": -11.0, "height": 6},
+            # The Talaia d'Albercutx, the old watchtower on the peak above the Coll de la Creueta.
+            {"kind": "watchtower", "lat": 39.92876, "lon": 3.11719, "height": 12, "replaces": 8},
         ],
     },
     "mont-ventoux": {
@@ -527,13 +566,32 @@ def distance_to_route(gx, gy, route_xy):
     return best, nearest
 
 
-def road_level_round(gx, gy, route_xy, elevations, reach):
+def distance_to_open_road(gx, gy, route_xy, covered):
+    """distance_to_route(), leaving out the stretches in a tunnel."""
+    if not any(covered):
+        return distance_to_route(gx, gy, route_xy)
+    best, nearest, start = np.full(gx.shape, np.inf), np.zeros(gx.shape, dtype=int), 0
+    while start < len(covered):
+        end = start
+        while end < len(covered) and covered[end] == covered[start]:
+            end += 1
+        if not covered[start]:
+            distance, index = distance_to_route(gx, gy, route_xy[start:end + 1])
+            nearest = np.where(distance < best, index + start, nearest)
+            best = np.minimum(best, distance)
+        start = end
+    return best, nearest
+
+
+def road_level_round(gx, gy, route_xy, elevations, reach, covered):
     """The road's level carried out to each grid point within reach: every
     stretch in sight counts, the nearer the more, so the ground between two
     legs of a switchback slopes from one to the other. By the nearest leg
     alone it stood in two shelves with a cliff where they met."""
     total, weights = np.zeros(gx.shape), np.zeros(gx.shape)
     for index in range(1, len(route_xy)):
+        if covered[index - 1]:
+            continue
         ax, ay = route_xy[index - 1]
         bx, by = route_xy[index]
         dx, dy = bx - ax, by - ay
@@ -867,6 +925,8 @@ STYLES = {
                  "roofs": [0x5a5a5e], "pitched_below_m": 0, "tower_walls": [0x8a9fb4, 0x9fb3c4, 0xb8bcc0, 0x6f7f8f]},
     "riviera": {"walls": [0xe8c48a, 0xe0a882, 0xd98f6e, 0xf0dcb0, 0xe6b8a0, 0xd8cfbd], "roofs": [0xb55a3c, 0xa8533a, 0x9a6a50],
                 "pitched_below_m": 14, "tower_walls": [0xe8c48a]},
+    "mallorca": {"walls": [0xe6d3ac, 0xd9c08f, 0xf1ebdd, 0xf4efe4, 0xdcc7a0], "roofs": [0xc08a5c, 0xb5784c, 0xa96c46],
+                 "pitched_below_m": 14, "tower_walls": [0xe6d3ac]},
     "flemish": {"walls": [0xa8614a, 0x94584a, 0xb97f66, 0xc29a74, 0xece6da, 0xa86f58, 0xb58a70, 0xe6dcc6], "roofs": [0xa04a34, 0x8c4432, 0x50525a, 0x5a4a46],
                 "pitched_below_m": 14, "tower_walls": [0xa35a44]},
     "provence": {"walls": [0xe3cfa6, 0xd9bf93, 0xeadcc0, 0xcfae84], "roofs": [0xb55a3c, 0xa8533a, 0xc06a48],
@@ -1098,9 +1158,51 @@ def mapped_trees(route_geo, proj, route_xy):
     return list(found.values())
 
 
-def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
+def ground_at(heights, x0, y0, step, x, y):
+    row = min(max(int((y - y0) / step), 0), heights.shape[0] - 1)
+    col = min(max(int((x - x0) / step), 0), heights.shape[1] - 1)
+    return float(heights[row, col])
+
+
+def cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine_step):
+    """Marks in `sides` where the road runs in a rock cutting."""
+    count = len(xy)
+    if not spec.get("rock_cuttings"):
+        return
+    # A road cut into the mountain: rock on the hill's side, a parapet on the drop's.
+    # The height data is too coarse for the cutting itself, so it goes by the slope across the road.
+    rise = np.zeros((count, 2))
+    for k in range(count):
+        hx, hy = heading[k]
+        for side, sign in ((0, -1.0), (1, 1.0)):
+            rise[k, side] = np.mean([ground_at(fine_heights, fx0, fy0, fine_step, xy[k][0] + hy * sign * out, xy[k][1] - hx * sign * out)
+                                     - points[k][3] for out in (16.0, 24.0, 32.0)])
+    window = np.ones(5) / 5.0
+    rise = np.stack([np.convolve(np.pad(rise[:, side], 2, mode="edge"), window, mode="valid") for side in (0, 1)], axis=1)
+    for start, end in spec.get("rock_cuttings", []):
+        for k in range(count):
+            if not start <= points[k][0] <= end:
+                continue
+            uphill = int(rise[k, 1] > rise[k, 0])
+            if rise[k, uphill] > spec.get("rock_rise_m", 0.8):
+                sides[k, uphill] = 4
+            if rise[k, 1 - uphill] < -1.0:
+                sides[k, 1 - uphill] = 2
+    if spec.get("rock_cuttings"):
+        # Whole runs: a gap of a point or two is closed, a lone point is dropped.
+        for side in (0, 1):
+            for kind in (2, 4):
+                for k in range(2, count - 2):
+                    if sides[k, side] == 0 and kind in sides[k - 2:k, side] and kind in sides[k + 1:k + 3, side]:
+                        sides[k, side] = kind
+                for k in range(1, count - 1):
+                    if sides[k, side] == kind and kind not in (sides[k - 1, side], sides[k + 1, side]):
+                        sides[k, side] = 0
+
+
+def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, tunnels):
     """Per road point, left and right: 0 none, 1 guard rail, 2 stone wall,
-    3 fence; and the street lamps along the road."""
+    3 fence, 4 rock the road is cut into, 5 a wall with battlements; and the street lamps along the road."""
     xy = [proj.to_map(p[1], p[2]) for p in points]
     count = len(xy)
     sides = np.zeros((count, 2), dtype=np.uint8)
@@ -1147,6 +1249,15 @@ def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
                 below = ground(*probe)
                 if below is not None and points[k][3] - below > 3.5:
                     sides[k, side] = 1
+    cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine_step)
+    from_m, to_m = spec.get("battlements", (0.0, -1.0))
+    for k in range(count):
+        if from_m <= points[k][0] <= to_m:
+            sides[k][sides[k] == 2] = 5
+    for tunnel in tunnels:
+        for k in range(count):
+            if tunnel["fromM"] - 8.0 <= points[k][0] <= tunnel["toM"] + 8.0:
+                sides[k] = 0
     # A lamp mapped on the road itself goes to the edge of it.
     lamps = []
     for element in OSM.select({"node"}, lambda t: t.get("highway") == "street_lamp",
@@ -1219,6 +1330,9 @@ def churches(route_geo, proj, route_xy):
             continue
         x, y = proj.to_map(centre["lat"], centre["lon"])
         if min(math.hypot(x - rx, y - ry) for rx, ry in route_xy) < ROAD_CLEARANCE_M + 4.0:
+            continue
+        # One church mapped by its parts gets one steeple.
+        if any(other["kind"] == "steeple" and math.hypot(other["x"] - x, other["y"] - y) < 60.0 for other in found):
             continue
         found.append({"kind": "steeple", "x": round(x, 1), "y": round(y, 1), "height": 28})
     print(f"   {len(found)} churches")
@@ -1323,10 +1437,15 @@ def build(course_id, spec):
     ground = (lambda *grid, **_: copernicus_heights(proj, *grid, square)) if square else (lambda *grid, **zoom: terrain_heights(proj, *grid, **zoom))
     heights = ground(x0, y0, step, cols, rows)
     gx, gy = np.meshgrid(x0 + step * (np.arange(cols) + 0.5), y0 + step * (np.arange(rows) + 0.5))
-    road_distance, road_index = distance_to_route(gx, gy, route_xy)
+    # Over a tunnel the mountain stays: only the road in the open shapes the ground.
+    tunnels = [(t["fromM"], t["toM"]) for t in course.get("tunnels", [])]
+    covered = [any(a < (points[i][0] + points[i + 1][0]) / 2.0 < b for a, b in tunnels) for i in range(len(points) - 1)]
+    road_distance, road_index = distance_to_open_road(gx, gy, route_xy, covered)
+    def over_tunnel(px, py):
+        return np.asarray(covered + [False])[distance_to_route(px, py, route_xy)[1]] if any(covered) else np.zeros(px.shape, dtype=bool)
     road_height = np.asarray([p[3] for p in points])[road_index]
     share = np.clip((CARVE_RADIUS_M - road_distance) / (CARVE_RADIUS_M - CARVE_FLAT_M), 0, 1)
-    pull = share * share * (3 - 2 * share)
+    pull = np.where(over_tunnel(gx, gy), 0.0, share * share * (3 - 2 * share))
     heights = heights * (1 - pull) + road_height * pull
     # No course is below sea level.
     heights = np.maximum(heights, 0.0)
@@ -1366,16 +1485,50 @@ def build(course_id, spec):
     cj = np.clip(((fgy - y0) / step).astype(int), 0, rows - 1)
     rule_fine = rule(heights[cj, ci], slope[cj, ci])
     fine = np.where(fine > 0, fine, rule_fine).astype(np.uint8)
+    for clearing in spec.get("clearings", []):
+        cx, cy = proj.to_map(clearing["lat"], clearing["lon"])
+        for east, north, cover in ((gx, gy, coarse), (fgx, fgy, fine)):
+            wooded = (cover == FOREST) | (cover == CONIFER)
+            open_rock = np.sin(east / 17.0 + 1.3 * np.sin(north / 23.0)) + np.sin(north / 13.0 + 1.7 * np.sin(east / 31.0)) > 0.1
+            near = wooded & (np.hypot(east - cx, north - cy) < clearing["radius_m"])
+            cover[near] = np.where(open_rock, LIMESTONE, SCRUB)[near]
+    # Bare limestone showing through the grass and scrub beside these stretches.
+    for start, end in spec.get("rocky", []):
+        near_road = [xy for point, xy in zip(points, route_xy) if start <= point[0] <= end][::3]
+        for east, north, cover in ((gx, gy, coarse), (fgx, fgy, fine)):
+            away = np.min([np.hypot(east - x, north - y) for x, y in near_road], axis=0)
+            bare = np.sin(east / 15.0 + 1.4 * np.sin(north / 21.0)) + np.sin(north / 11.0 + 1.6 * np.sin(east / 27.0)) > 0.0
+            cover[((cover == MEADOW) | (cover == SCRUB)) & bare & (away < 700.0)] = LIMESTONE
     if spec.get("winter"):
         coarse, fine = under_snow(coarse), under_snow(fine)
 
     print(f"[{course_id}] roadside ground")
     fine_heights = np.maximum(ground(fx0, fy0, fine_step, fcols, frows, zoom=ROADSIDE_ZOOM), 0.0)
-    fine_distance, _ = distance_to_route(fgx, fgy, route_xy)
-    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M)
+    fine_distance, _ = distance_to_open_road(fgx, fgy, route_xy, covered)
+    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M, covered)
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
-    fine_pull = share * share * (3 - 2 * share)
+    fine_pull = np.where(over_tunnel(fgx, fgy), 0.0, share * share * (3 - 2 * share))
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
+
+    for landmark in spec["landmarks"]:
+        # Rock under a building on a cliff's edge, falling away steeply past it.
+        if "ledge_m" in landmark:
+            mx, my = proj.to_map(landmark["lat"], landmark["lon"])
+            away = np.hypot(fgx - mx, fgy - my)
+            level = landmark["ground_m"]
+            fine_heights = np.maximum(fine_heights, level - 1.2 * np.maximum(0.0, away - landmark["ledge_m"]))
+
+    for islet in spec.get("islets", []):
+        # A sea stack too small for the height model: steep sides, a jagged top.
+        mx, my = proj.to_map(islet["lat"], islet["lon"])
+        for east, north, grid, cover in ((gx, gy, heights, coarse), (fgx, fgy, fine_heights, fine)):
+            dx, dy = east - mx, north - my
+            around = np.arctan2(dy, dx)
+            out = np.hypot(dx, dy) / (islet["radius_m"] * (1.0 + 0.16 * np.sin(3.0 * around + 1.0) + 0.09 * np.sin(5.0 * around)))
+            jagged = 0.82 + 0.18 * np.sin(dx / 17.0 + 0.6) * np.cos(dy / 21.0)
+            rock = islet["height_m"] * jagged * np.clip(1.0 - out ** 1.3, 0.0, 1.0) ** 0.9
+            grid[...] = np.maximum(grid, rock)
+            cover[rock > 2.0] = LIMESTONE
 
     if square:
         # A lake drawn a little up its bank is shore there: the app would raise a dam to hold it.
@@ -1450,7 +1603,7 @@ def build(course_id, spec):
     if spec.get("water"):
         sides, lamps = np.zeros((len(points), 2), dtype=np.uint8), []
     else:
-        sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
+        sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, course.get("tunnels", []))
     trees = mapped_trees(route_geo, proj, route_xy)
     print(f"   {len(trees)} mapped trees")
     shops = [] if spec.get("water") else shopfronts(route_geo, proj)

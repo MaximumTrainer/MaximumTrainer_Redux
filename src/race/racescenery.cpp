@@ -37,6 +37,7 @@ double landmarkClearM(const QString &kind)
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
         {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},
         {QStringLiteral("flandersflags"), 4.0}, {QStringLiteral("cartier"), 14.0},
+        {QStringLiteral("formentorlight"), 19.0}, {QStringLiteral("parietti"), 4.0},
     };
     return kClearM.value(kind, 0.0);
 }
@@ -95,7 +96,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         return std::nullopt;
     // Rows of vines belong to wine country: a small vineyard elsewhere is a field like the others.
     const QString country = scenery.value(QStringLiteral("style")).toString();
-    if (country != QLatin1String("provence") && country != QLatin1String("riviera"))
+    if (country != QLatin1String("provence") && country != QLatin1String("riviera") && country != QLatin1String("mallorca"))
         for (QVector<quint8> *classes : {&result.m_cover, &result.m_roadsideCover})
             std::replace(classes->begin(), classes->end(), static_cast<quint8>(Cover::Vineyard), static_cast<quint8>(Cover::Farmland));
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
@@ -1011,7 +1012,90 @@ void fillFromNeighbours(QVector<float> &values, int side)
     }
 }
 
+// The hill over a rock cutting: the slope up from the rock's top, in real metres.
+constexpr double kHillSlope = 0.4;
+constexpr double kHillRunM = 15.0;
+// The rock over the road \a alongM along it: high and low by turns, never one even wall.
+double rockTopM(double alongM, int side)
+{
+    auto wave = [&](double lengthM, double turn) { return std::sin(2.0 * M_PI * alongM / lengthM + turn + 2.1 * side); };
+    return 2.1 + 0.6 * wave(83.0, 0.4) + 0.45 * wave(37.0, 1.9) + 0.25 * wave(19.0, 4.0);
+}
+// Which side of the road's point \a index \a at is on: 0 left, 1 right.
+int sideOfRoad(const QVector<QPointF> &road, qsizetype index, const QPointF &at)
+{
+    const QPointF along = road.at(std::min(index + 1, road.size() - 1)) - road.at(std::max<qsizetype>(index - 1, 0));
+    const QPointF offset = at - road.at(index);
+    return along.y() * offset.x() - along.x() * offset.y() > 0.0 ? 1 : 0;
+}
+
 }   // namespace
+
+void Surroundings::raiseHillsOverCuttings(const QVector<QPointF> &road, const QVector<double> &roadHeightsM, qsizetype lapStart, double sampleM)
+{
+    constexpr double kHillTopM = 11.0 + kHillRunM;   // out from the road's middle
+    constexpr double kReachM = 110.0;                // the ground as it was from here on
+    constexpr double kEndM = 14.0;                   // a cutting's hill comes down over its last metres
+    m_cutShares.clear();
+    m_cutTopsM.clear();
+    m_cutStart = lapStart;
+    m_cutStepM = sampleM;
+    if (road.size() != roadHeightsM.size() || road.isEmpty() || m_roadsideHeights.isEmpty()
+        || !m_barriers.contains(static_cast<quint8>(Barrier::RockCutting)))
+        return;
+    const auto endSamples = static_cast<qsizetype>(kEndM / sampleM);
+    m_cutShares = QVector<float>(road.size() * 2, 0.0f);
+    m_cutTopsM = QVector<float>(road.size() * 2, 0.0f);
+    for (qsizetype index = 0; index < road.size(); ++index)
+        for (const int side : {0, 1}) {
+            int cut = 0;
+            for (qsizetype near = index - endSamples; near <= index + endSamples; ++near)
+                cut += barrierAt(static_cast<double>(near - lapStart) * sampleM, side == 1) == Barrier::RockCutting ? 1 : 0;
+            m_cutShares[index * 2 + side] = static_cast<float>(cut) / static_cast<float>(2 * endSamples + 1);
+            m_cutTopsM[index * 2 + side] = static_cast<float>(rockTopM(static_cast<double>(index - lapStart) * sampleM, side));
+        }
+    struct Nearest {
+        double awayM = std::numeric_limits<double>::infinity();
+        qsizetype index = 0;
+    };
+    QHash<qsizetype, Nearest> cells;
+    const int cellsOut = static_cast<int>(std::ceil(kReachM / m_roadside.step));
+    for (qsizetype index = 0; index < road.size(); ++index) {
+        if (m_cutShares.at(index * 2) <= 0.0f && m_cutShares.at(index * 2 + 1) <= 0.0f)
+            continue;
+        const int col = static_cast<int>((road.at(index).x() - m_roadside.x0) / m_roadside.step);
+        const int row = static_cast<int>((road.at(index).y() - m_roadside.y0) / m_roadside.step);
+        for (int y = std::max(0, row - cellsOut); y <= std::min(m_roadside.rows - 1, row + cellsOut); ++y)
+            for (int x = std::max(0, col - cellsOut); x <= std::min(m_roadside.cols - 1, col + cellsOut); ++x) {
+                const QPointF at(m_roadside.x0 + (x + 0.5) * m_roadside.step, m_roadside.y0 + (y + 0.5) * m_roadside.step);
+                const double awayM = std::hypot(at.x() - road.at(index).x(), at.y() - road.at(index).y());
+                Nearest &nearest = cells[static_cast<qsizetype>(y) * m_roadside.cols + x];
+                if (awayM < nearest.awayM)
+                    nearest = {awayM, index};
+            }
+    }
+    for (auto cell = cells.cbegin(); cell != cells.cend(); ++cell) {
+        const auto [awayM, index] = cell.value();
+        const qsizetype row = cell.key() / m_roadside.cols;
+        const qsizetype col = cell.key() % m_roadside.cols;
+        const QPointF at(m_roadside.x0 + (static_cast<double>(col) + 0.5) * m_roadside.step, m_roadside.y0 + (static_cast<double>(row) + 0.5) * m_roadside.step);
+        const double share = m_cutShares.at(index * 2 + sideOfRoad(road, index, at));
+        if (share <= 0.0 || awayM >= kReachM || awayM < kHillTopM - kHillRunM || coverAt(at) == Cover::Water)
+            continue;
+        float &heightM = m_roadsideHeights[cell.key()];
+        const double hillM = roadHeightsM.at(index) + m_cutTopsM.at(index * 2 + sideOfRoad(road, index, at)) + kHillSlope * (std::min(awayM, kHillTopM) - (kHillTopM - kHillRunM));
+        const double fade = std::clamp((awayM - kHillTopM) / (kReachM - kHillTopM), 0.0, 1.0);
+        heightM += static_cast<float>(std::max(0.0, hillM - heightM) * share * (1.0 - fade * fade * (3.0 - 2.0 * fade)));
+    }
+}
+
+double Surroundings::cutTopAt(double lapDistanceM, bool right) const
+{
+    if (m_cutTopsM.isEmpty() || barrierAt(lapDistanceM, right) != Barrier::RockCutting)
+        return 0.0;
+    const qsizetype index = std::clamp<qsizetype>(m_cutStart + std::lround(lapDistanceM / m_cutStepM), 0, m_cutTopsM.size() / 2 - 1);
+    return m_cutTopsM.at(index * 2 + (right ? 1 : 0));
+}
 
 void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM)
 {
@@ -1153,21 +1237,26 @@ void Surroundings::benchRoad(const QVector<QPointF> &road, const QVector<double>
             const double riseOutM = std::max(0.0, closestM - kCutFromM);
             const double levelM = roadM - kUnderRoadM;
             legs.append({closestM, roadM});
+            // The hill over a rock cutting starts at the rock's top.
+            const double cutShare = m_cutShares.isEmpty() || riseOutM <= 0.0 ? 0.0 : m_cutShares.at(pass.index * 2 + sideOfRoad(road, pass.index, at));
+            const double cutTopM = cutShare > 0.0 ? m_cutTopsM.at(pass.index * 2 + sideOfRoad(road, pass.index, at)) : 0.0;
+            const double leastM = cutShare > 0.0 ? levelM + cutShare * (cutTopM + kHillSlope * std::min(riseOutM, kHillRunM)) : levelM - kFillSlope * fallOutM;
+            const double mostM = levelM + cutShare * cutTopM + kCutSlope * riseOutM;
             if (closestM < nearestM) {
                 nearestM = closestM;
                 nearestIndex = pass.index;
                 nearestLevelM = roadM;
-                nearestLowM = levelM - kFillSlope * fallOutM;
-                nearestHighM = levelM + kCutSlope * riseOutM;
+                nearestLowM = leastM;
+                nearestHighM = mostM;
             }
             if (riseOutM <= 0.0)
                 nearHighM = std::min(nearHighM, levelM);
-            if (levelM - kFillSlope * fallOutM > lowM) {
-                lowM = levelM - kFillSlope * fallOutM;
+            if (leastM > lowM) {
+                lowM = leastM;
                 lowOutM = fallOutM;
             }
-            if (levelM + kCutSlope * riseOutM < highM) {
-                highM = levelM + kCutSlope * riseOutM;
+            if (mostM < highM) {
+                highM = mostM;
                 highOutM = riseOutM;
             }
         }
@@ -1690,6 +1779,20 @@ double Surroundings::heightAt(const QPointF &mapMetres) const
                                           : sampled(m_terrain, m_heights, mapMetres);
 }
 
+bool Surroundings::underMountain(const QPointF &mapMetres) const
+{
+    for (const Tunnel &tunnel : m_tunnels) {
+        const auto awayFrom = [&mapMetres](const QPointF &point) { return std::hypot(mapMetres.x() - point.x(), mapMetres.y() - point.y()); };
+        qsizetype nearest = 0;
+        for (qsizetype index = 1; index < tunnel.line.size(); ++index)
+            if (awayFrom(tunnel.line.at(index)) < awayFrom(tunnel.line.at(nearest)))
+                nearest = index;
+        if (nearest > 0 && nearest + 1 < tunnel.line.size() && awayFrom(tunnel.line.at(nearest)) < kTunnelReachM)
+            return true;
+    }
+    return false;
+}
+
 double Surroundings::unbenchedHeightAt(const QPointF &mapMetres) const
 {
     return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideHeights, mapMetres)
@@ -1727,6 +1830,19 @@ quint32 Surroundings::localRgb(Cover cover) const
         return m_rockRgb;
     if (cover == Cover::Farmland && m_houseStyle == QLatin1String("flemish"))
         return 0x98ae58;   // spring, when the race is run: young corn and grass
+    if (m_houseStyle == QLatin1String("mallorca")) {
+        // Summer: pale limestone, dry grass, grey-green scrub and pines.
+        switch (cover) {
+        case Cover::Limestone: return 0xc3bba8;
+        case Cover::Rock: return 0xaaa394;
+        case Cover::Meadow:
+        case Cover::Unknown: return 0xb0a874;
+        case Cover::Scrub: return 0x9c946a;
+        case Cover::Forest:
+        case Cover::Conifer: return 0x767044;
+        default: break;
+        }
+    }
     return coverRgb(cover);
 }
 
@@ -1754,7 +1870,8 @@ void Surroundings::bakeColours()
 {
     // A village's houses stand among gardens and grass, a city's on paving.
     const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
-        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish");
+        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish")
+        || m_houseStyle == QLatin1String("mallorca");
     // Montreal's plexes and campuses round the mountain stand on lawns.
     const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x84a25a
         : m_houseStyle == QLatin1String("montreal")               ? 0x6f9c50

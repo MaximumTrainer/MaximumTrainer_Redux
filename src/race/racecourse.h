@@ -39,6 +39,12 @@ public:
         double toM = 0.0;
     };
 
+    /// Road under a mountain.
+    struct TunnelStretch {
+        double fromM = 0.0;   // along one lap
+        double toM = 0.0;
+    };
+
     /// How old the asphalt is.
     enum class Wear { New, Good, Old };
     /// A stretch of road laid in one go.
@@ -72,6 +78,7 @@ public:
         double lengthM = 0.0;
         double grade = 0.0;
         int lap = 1;
+        bool party = false;   // the course sets a party on it, however small
         double endM() const { return startM + lengthM; }
     };
 
@@ -106,6 +113,8 @@ public:
     /// The road's surface at a race distance; asphalt where the course file names no other.
     Surface surfaceAt(double raceDistanceM) const;
     const QVector<SurfaceStretch> &surfaces() const { return m_surfaces; }
+    /// Whether the road is in a tunnel, or within \a marginM of one.
+    bool inTunnel(double raceDistanceM, double marginM = 0.0) const;
     /// The road's sections, one after the other round the lap, the same for
     /// every rider: looks only, nothing rolls slower for them.
     const QVector<RoadSection> &roadSections() const { return m_roadSections; }
@@ -164,6 +173,7 @@ private:
         // looks for; 0 when the course leaves it to the scan.
         double fromM = 0.0;
         double toM = 0.0;
+        bool party = false;
     };
     void findClimbParties();
     void findClimbs(const QVector<ClimbName> &names);
@@ -190,6 +200,7 @@ private:
     bool m_upAndBack = false;   // endless() made a point-to-point road a loop
     double m_lapDistanceM = 0.0;
     QVector<Point> m_points;
+    QVector<TunnelStretch> m_tunnels;
     QVector<SurfaceStretch> m_surfaces;   // in order, none overlapping
     QVector<RoadSection> m_roadSections;
     QVector<RoadRepair> m_roadRepairs;    // in order
