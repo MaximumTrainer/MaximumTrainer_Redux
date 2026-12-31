@@ -181,6 +181,17 @@ def beside_road(landmark, points, route_xy, footprints):
     raise SystemExit(f"no room beside the road for {landmark}")
 
 
+def formentor_rule(elevation, slope):
+    # The end of the Tramuntana: pine woods low down and in the valleys, bare grey-white limestone above.
+    if elevation < 1.0:
+        return WATER
+    if slope > 0.55 or elevation > 230:
+        return LIMESTONE
+    if elevation < 110:
+        return CONIFER
+    return SCRUB
+
+
 def flemish_rule(elevation, slope):
     # Fields and pastures; the few hilltops over 110 m are wooded.
     return FOREST if elevation > 110 and slope > 0.04 else FARMLAND
@@ -357,6 +368,19 @@ COURSES = {
             {"kind": "cathedral", "lat": 43.816817, "lon": 7.774201, "height": 42, "replaces": 8},
         ],
     },
+    "cap-de-formentor": {
+        "regions": ["europe/spain/islas-baleares"],   # Geofabrik extracts
+        "rule": formentor_rule,
+        "margin_m": 12000, "terrain_step_m": 100, "cover_margin_m": 2000,
+        "near_buildings_m": 220, "tall_buildings_m": 0, "tall_min_m": 0,
+        "style": "riviera", "place_signs": True, "guard_rails": True,
+        "landmarks": [
+            # Far de Formentor, on its cliff at the end of the road.
+            {"kind": "lighthouse", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25},
+            # The Talaia d'Albercutx, the old watchtower on the peak above the Coll de la Creueta.
+            {"kind": "watchtower", "lat": 39.92876, "lon": 3.11719, "height": 12, "replaces": 8},
+        ],
+    },
     "mont-ventoux": {
         "regions": ["europe/france/provence-alpes-cote-d-azur"],   # Geofabrik extracts
         "rule": ventoux_rule,
@@ -527,13 +551,32 @@ def distance_to_route(gx, gy, route_xy):
     return best, nearest
 
 
-def road_level_round(gx, gy, route_xy, elevations, reach):
+def distance_to_open_road(gx, gy, route_xy, covered):
+    """distance_to_route(), leaving out the stretches in a tunnel."""
+    if not any(covered):
+        return distance_to_route(gx, gy, route_xy)
+    best, nearest, start = np.full(gx.shape, np.inf), np.zeros(gx.shape, dtype=int), 0
+    while start < len(covered):
+        end = start
+        while end < len(covered) and covered[end] == covered[start]:
+            end += 1
+        if not covered[start]:
+            distance, index = distance_to_route(gx, gy, route_xy[start:end + 1])
+            nearest = np.where(distance < best, index + start, nearest)
+            best = np.minimum(best, distance)
+        start = end
+    return best, nearest
+
+
+def road_level_round(gx, gy, route_xy, elevations, reach, covered):
     """The road's level carried out to each grid point within reach: every
     stretch in sight counts, the nearer the more, so the ground between two
     legs of a switchback slopes from one to the other. By the nearest leg
     alone it stood in two shelves with a cliff where they met."""
     total, weights = np.zeros(gx.shape), np.zeros(gx.shape)
     for index in range(1, len(route_xy)):
+        if covered[index - 1]:
+            continue
         ax, ay = route_xy[index - 1]
         bx, by = route_xy[index]
         dx, dy = bx - ax, by - ay
@@ -1323,7 +1366,10 @@ def build(course_id, spec):
     ground = (lambda *grid, **_: copernicus_heights(proj, *grid, square)) if square else (lambda *grid, **zoom: terrain_heights(proj, *grid, **zoom))
     heights = ground(x0, y0, step, cols, rows)
     gx, gy = np.meshgrid(x0 + step * (np.arange(cols) + 0.5), y0 + step * (np.arange(rows) + 0.5))
-    road_distance, road_index = distance_to_route(gx, gy, route_xy)
+    # Over a tunnel the mountain stays: only the road in the open shapes the ground.
+    tunnels = [(t["fromM"], t["toM"]) for t in course.get("tunnels", [])]
+    covered = [any(a < (points[i][0] + points[i + 1][0]) / 2.0 < b for a, b in tunnels) for i in range(len(points) - 1)]
+    road_distance, road_index = distance_to_open_road(gx, gy, route_xy, covered)
     road_height = np.asarray([p[3] for p in points])[road_index]
     share = np.clip((CARVE_RADIUS_M - road_distance) / (CARVE_RADIUS_M - CARVE_FLAT_M), 0, 1)
     pull = share * share * (3 - 2 * share)
@@ -1371,8 +1417,8 @@ def build(course_id, spec):
 
     print(f"[{course_id}] roadside ground")
     fine_heights = np.maximum(ground(fx0, fy0, fine_step, fcols, frows, zoom=ROADSIDE_ZOOM), 0.0)
-    fine_distance, _ = distance_to_route(fgx, fgy, route_xy)
-    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M)
+    fine_distance, _ = distance_to_open_road(fgx, fgy, route_xy, covered)
+    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M, covered)
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull

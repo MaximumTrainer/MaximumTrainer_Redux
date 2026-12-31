@@ -188,6 +188,21 @@ COURSES = {
         "router": "car",
         "waypoints": [(44.12380, 5.17970), (44.17410, 5.27880)],
     },
+    "cap-de-formentor": {
+        "name": "Cap de Formentor",
+        "place": "Port de Pollença → lighthouse, Mallorca, Spain",
+        "laps": 1,
+        "climbs": [{"name": "Coll de la Creueta", "atM": 4500, "fromM": 2700, "toM": 5700}],
+        "loop": False,
+        "router": "car",
+        # Beside the cliffs the model reads the rock, not the road, as on Milan-San Remo.
+        "smooth_m": 600,
+        "max_grade": 0.11,
+        # The model has the mountain's height over the tunnel, not the road's.
+        "tunnels": [{"fromM": 13960, "toM": 14160}],
+        # Along the peninsula's one road to just below the lighthouse.
+        "waypoints": [(39.90560, 3.08350), (39.96041, 3.21185)],
+    },
     "lake-minnewanka": {
         "name": "Lake Minnewanka loop",
         "place": "Banff National Park, Canada",
@@ -361,6 +376,19 @@ def smooth(values, window_points, wrap):
             (window_values(values, i, half, wrap) for i in range(len(values)))]
 
 
+def level_tunnels(distances, elevations_m, tunnels):
+    """Under a mountain the road runs straight from one mouth to the other."""
+    MOUTH_M = 30.0   # clear of the rock face over each
+    levelled = list(elevations_m)
+    for tunnel in tunnels:
+        first = max(i for i, d in enumerate(distances) if d <= tunnel["fromM"] - MOUTH_M)
+        last = min(i for i, d in enumerate(distances) if d >= tunnel["toM"] + MOUTH_M)
+        for index in range(first, last + 1):
+            share = (distances[index] - distances[first]) / (distances[last] - distances[first])
+            levelled[index] = elevations_m[first] + share * (elevations_m[last] - elevations_m[first])
+    return levelled
+
+
 def limit_grades(distances, elevations_m, max_grade):
     limited = [elevations_m[0]]
     for index in range(1, len(elevations_m)):
@@ -424,6 +452,7 @@ def build(course_id, spec):
     known = [e for e in raw if not math.isnan(e)]
     raw = [e if not math.isnan(e) else known[0] for e in raw]
     distances = [s[0] for s in samples]
+    raw = level_tunnels(distances, raw, spec.get("tunnels", []))
     wrap = spec["loop"]
     despiked = median_filter(raw, int(MEDIAN_WINDOW_M / STEP_M), wrap)
     smoothed = limit_grades(distances, smooth(despiked, int(spec.get("smooth_m", SMOOTH_WINDOW_M) / STEP_M), wrap),
@@ -453,6 +482,7 @@ def build(course_id, spec):
         "lapDistanceM": round(distances[-1], 1),
         "lapClimbM": round(climb, 1),
         **({"climbs": spec["climbs"]} if "climbs" in spec else {}),
+        **({"tunnels": spec["tunnels"]} if "tunnels" in spec else {}),
         **({"surfaces": surfaces} if surfaces else {}),
         "points": [[round(d, 1), round(lat, 6), round(lon, 6), round(e, 1)]
                    for (d, lat, lon), e in zip(samples, smoothed)],
