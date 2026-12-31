@@ -23,6 +23,13 @@ public:
 
     /// A tube from \a from to \a to, \a sides round, closed at both ends.
     void tube(const QVector3D &from, const QVector3D &to, float fromRadius, float toRadius, const QColor &colour, int sides);
+    /// One ring of a body: its middle, and how far it reaches across and front to back.
+    struct Section {
+        QVector3D middle;
+        float acrossR, deepR;
+    };
+    /// A smooth body or limb through \a sections, from the lowest up, turned \a yaw radians about y.
+    void body(const QVector<Section> &sections, const QColor &colour, int sides, float yaw = 0.0f);
     /// An ellipsoid with \a radii along x, y and z.
     void ball(const QVector3D &centre, const QVector3D &radii, const QColor &colour, int rings, int segments);
     /// A flat quad seen from both sides.

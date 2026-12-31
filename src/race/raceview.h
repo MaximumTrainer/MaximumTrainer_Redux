@@ -377,8 +377,8 @@ public:
     const QVector<GpuShapeVertex> &gpuLandmarks() const;
     void hangBunting(double roadM) const;
     void setRacecourseAndMill() const;
-    void groomSkiTrail() const;
-    bool onSkiTrail(const QPointF &map, double clearM) const;
+    void layTrail() const;
+    bool onTrail(const QPointF &map, double clearM) const;
     /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
     struct GpuPanel {
         std::array<QVector3D, 4> corners;   // world: bottom left, bottom right, top right, top left, seen from the front
@@ -399,8 +399,9 @@ public:
     /// Every post and lamp along the course, worked out with the trees.
     const QVector<GpuProp> &gpuProps() const;
     /// Where the skiers are on their trail now, as props; none on a course without one.
-    QVector<GpuProp> skiersNow() const;
-    const QVector<QPointF> &skiTrail() const { return m_skiTrail; }
+    QVector<GpuProp> trailPartiesNow() const;
+    const QVector<QPointF> &trail() const { return m_trail; }
+    int trailPartyKind() const { return m_trailPartyKind; }   // of GpuShapes::prop()
     /// A tuft of grass beside the road: where it stands, how tall, its colour.
     /// The way the wind blows over the course (map east, north) and how far
     /// it carries a falling leaf (leaf.vert).
@@ -555,8 +556,10 @@ private:
     mutable QVector<GpuTree> m_gpuTrees;
     mutable bool m_gpuTreesBuilt = false;
     mutable QVector<GpuProp> m_gpuProps;
-    mutable QVector<QPointF> m_skiTrail;   // a loop, closed from its last point to its first
-    mutable QRectF m_skiTrailBox;
+    mutable QVector<QPointF> m_trail;   // a loop, closed from its last point to its first
+    mutable QRectF m_trailBox;
+    mutable int m_trailPartyKind = 88;
+    double m_trailStart = 0.14;   // how far round the first party sets off
     mutable QVector<GpuGrass> m_gpuGrass;
     mutable QVector<GpuGrass> m_gpuButterflies;
     mutable QVector<GpuGrass> m_gpuGroundBirds;
@@ -589,6 +592,7 @@ private:
     mutable qsizetype m_gpuSeeThroughCasters = 0;   // the riders at its start, before the ghost
     mutable QVector<GpuVertex> m_gpuShadows;
     mutable QVector<GpuBuildingVertex> m_gpuBuildings;
+    mutable QVector<GpuProp> m_windowBoxes;   // their riseM the petals' colour (prop.vert)
     mutable bool m_gpuBuildingsBuilt = false;
     mutable QVector<GpuShapeVertex> m_gpuLandmarks;
     mutable bool m_gpuLandmarksBuilt = false;

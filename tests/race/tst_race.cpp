@@ -468,6 +468,7 @@ private slots:
     void surroundings_roadSitsOnTheGround();
     void surroundings_roadEdgesClearOfTheGround();
     void course_hairpinsRoundedForTheRoadsWidth();
+    void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_lakeStaysLevelUpToItsShore();
     void surroundings_alpeSeesTheEcrinsOnItsHorizon();
@@ -2054,6 +2055,28 @@ void TstRace::course_hairpinsRoundedForTheRoadsWidth()
         QVERIFY2(std::abs(turnedDeg) > 140.0, qPrintable(QStringLiteral("%1 m: turns %2 degrees").arg(hairpinM).arg(turnedDeg)));
         QVERIFY2(tightestM > 5.0, qPrintable(QStringLiteral("%1 m: bends at %2 m").arg(hairpinM).arg(tightestM)));
     }
+}
+
+void TstRace::course_cornersBesideAHouseRoundedToo()
+{
+    // Milan-San Remo at 7.1 km: a 113 degree corner by a house, its next point only 6 m on. Bent at 3 m, the verge lay over the road.
+    const RaceCourse course = loadCourse(QStringLiteral("milan-sanremo"));
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    double tightestM = std::numeric_limits<double>::infinity();
+    for (double distanceM = 7070.0; distanceM <= 7130.0; distanceM += 1.0) {
+        const QPointF a = mapAt(distanceM - 3.0);
+        const QPointF b = mapAt(distanceM);
+        const QPointF c = mapAt(distanceM + 3.0);
+        const double twiceArea = std::abs((b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x()));
+        if (twiceArea > 1e-9)
+            tightestM = std::min(tightestM, QLineF(b, c).length() * QLineF(a, c).length() * QLineF(a, b).length() / (2.0 * twiceArea));
+    }
+    QVERIFY2(tightestM > 8.0, qPrintable(QStringLiteral("bends at %1 m").arg(tightestM)));
 }
 
 void TstRace::surroundings_hairpinBankTakesTheLowerRoad()

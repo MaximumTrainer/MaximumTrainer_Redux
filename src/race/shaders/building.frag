@@ -128,39 +128,7 @@ void main()
     // panel; from 3 to 7 pixels a metre its gaps open by an ordered dither,
     // so it turns into bars gradually rather than all at once.
     float openShare = smoothstep(3.0, 7.0, 1.0 / alongPx);
-    if (windows < -3.5) {
-        // A planter's timber box under geraniums: leaves, and blooms in the
-        // paint's colour, over a ragged top; from afar their mean.
-        float light = max(vColour.r, max(vColour.g, vColour.b)) / 0.863;
-        float upM = vWall.y - (vWall.z - 0.62);
-        vec2 at = vec2(vWall.x, vWall.y) / 0.13;
-        float pixel = max(alongPx, upPx);
-        float shown = 1.0 - smoothstep(0.03, 0.08, pixel);
-        float ragged = 0.5 + 0.12 * (valueNoise(vec2(vWall.x / 0.16, 3.0)) * 2.0 - 1.0) * shown;
-        if (upM > ragged)
-            discard;
-        const vec3 kLeaf = vec3(0.25, 0.43, 0.17);
-        vec3 plant = mix(kLeaf * light, vColour.rgb, 0.45);
-        if (shown > 0.0) {
-            // Clumps of blossom and leaf, each with its own middle, size and shade.
-            float nearest = 9.0;
-            vec2 clump = vec2(0.0);
-            for (int across = -1; across <= 1; ++across)
-                for (int up = -1; up <= 1; ++up) {
-                    vec2 cell = floor(at) + vec2(across, up);
-                    vec2 middle = cell + 0.15 + 0.7 * vec2(hash12(cell), hash12(cell + 17.0));
-                    float away = length(at - middle) * (0.75 + 0.5 * hash12(cell + 41.0));
-                    if (away < nearest) {
-                        nearest = away;
-                        clump = cell;
-                    }
-                }
-            float shade = 0.82 + 0.3 * hash12(clump + 31.0) - 0.3 * smoothstep(0.35, 0.75, nearest);
-            vec3 near = (hash12(clump + 5.0) < 0.55 ? vColour.rgb : kLeaf * light) * shade;
-            plant = mix(plant, near, shown);
-        }
-        colour = mix(vec3(0.36, 0.25, 0.17) * light, plant, clamp((upM - 0.2) / upPx + 0.5, 0.0, 1.0));
-    } else if (windows < -2.5) {
+    if (windows < -2.5) {
         // A balcony's boards, a gap between each, under a stout rail.
         float open = smoothstep(9.0, 16.0, 1.0 / alongPx);
         float fromBoardM = abs(fract(vWall.x / 0.3) - 0.5) * 0.3;
@@ -208,7 +176,7 @@ void main()
         colour *= mottle;
         // Brick: courses with pale joints, each brick its own shade, a little
         // larger than life; from further off only the wall's own mottle.
-        if (vLook.z > 7.5) {
+        if (mod(vLook.z + 0.25, 16.0) > 7.75) {
             // Timber: upright boards, each its own shade, a dark joint between.
             const float kBoardM = 0.24;
             float shown = 1.0 - smoothstep(0.04, 0.12, alongPx);
@@ -217,7 +185,7 @@ void main()
             float streak = valueNoise(vec2(vWall.x / 0.03, vWall.y / 1.1)) * (1.0 - smoothstep(0.01, 0.03, alongPx));
             colour *= 1.0 + ((hash12(vec2(floor(board), 7.0)) - 0.5) * 0.24 + (streak - 0.5) * 0.12) * shown;
             colour *= 1.0 - mix(0.1, 0.5 * joint, shown);
-        } else if (vLook.z > 3.5) {
+        } else if (mod(vLook.z + 0.25, 16.0) > 3.75) {
             const vec2 kBrickM = vec2(0.36, 0.12);
             float course = floor(vWall.y / kBrickM.y);
             vec2 brick = vec2(vWall.x / kBrickM.x + 0.5 * mod(course, 2.0), vWall.y / kBrickM.y);
@@ -302,7 +270,7 @@ void main()
         float doorway = doorColumn * band(fromMiddle, -1.0, 0.72, alongPx) * band(doorUp, -1.0, 2.72, upPx);
         float windowFootM = upM - inFloor;
         float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx) * step(windowFootM, vColour.a + 3.1),
-                               shopBelow ? band(upM, -1.0, 3.6, upPx) : 0.0);
+                               shopBelow ? band(upM, -1.0, 3.6 + kFloorM * floor((vLook.z + 0.25) / 16.0), upPx) : 0.0);
         colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
         if (doorColumn > 0.0) {
             vec3 wood = shutters ? vShutter.rgb * 0.78 : vShutter.a > 0.2 ? vShutter.rgb : vec3(0.36, 0.25, 0.17);
@@ -347,7 +315,7 @@ void main()
     if (windows > -1.5 && vWall.z > 0.0)
         colour *= mix(0.76, 1.0, smoothstep(0.7, 2.6, vWall.y));
     // Shadows cast on it; a wall turned from the sun is in its own shade already.
-    float takes = (windows > -1.5 || windows < -3.5) && vWall.z > -0.5 ? smoothstep(-0.05, 0.15, vLook.y) : 1.0;
+    float takes = windows > -1.5 && vWall.z > -0.5 ? smoothstep(-0.05, 0.15, vLook.y) : 1.0;
     float lit = takes > 0.0 ? mix(1.0, sunLit(vSunMap), takes) : 1.0;
     colour = sunShaded(colour, lit);
     fragColour = vec4(aerial(colour, vDistance), 1.0);

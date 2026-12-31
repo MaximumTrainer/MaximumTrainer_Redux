@@ -195,6 +195,8 @@ RaceView::RaceView(const RaceSimulation *race, QWidget *parent)
     if (!RaceCamera::offered(m_camera, race->course().onWater()))
         m_camera = RaceCamera::View::Behind;
     m_yourShape = RiderSettings::yourShape();
+    if (!qEnvironmentVariableIsSet("MT_RACE_VIDEO_FPS"))   // a video twice over shows the same
+        m_trailStart = QRandomGenerator::global()->generateDouble();
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(560, 320);
     setMouseTracking(true);   // the top bar's buttons wake up when the mouse moves
