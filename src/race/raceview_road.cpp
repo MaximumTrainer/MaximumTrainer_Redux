@@ -3303,6 +3303,17 @@ void RaceView::setRacecourseAndMill() const
         const Track::Landmark &mark = land.landmarks().at(index);
         if (mark.kind == QLatin1String("windmill") && index < m_landmarkFront.size())
             put(mark.position, mark.baseM, 86, {-m_landmarkFront.at(index).y(), m_landmarkFront.at(index).x()});
+        if (mark.kind == QLatin1String("lodge") && index < m_landmarkFront.size()) {
+            const QPointF front = m_landmarkFront.at(index);
+            const QPointF side(-front.y(), front.x());
+            constexpr QPointF kLodgeChimney(7.0, -1.6);   // GpuShapes' lodge()
+            constexpr float kLodgeChimneyM = 12.8f;
+            put(mark.position + side * kLodgeChimney.x() + front * kLodgeChimney.y(), mark.baseM, 87, side);
+            m_gpuProps.last().riseM = kLodgeChimneyM;
+            put(mark.position, mark.baseM, 90, side);
+        }
+        if (mark.kind == QLatin1String("skitrail") && index < m_landmarkRoadAhead.size())
+            put(mark.position, land.heightAt(mark.position), 88, m_landmarkRoadAhead.at(index));
         if (mark.kind != QLatin1String("racetrack") || !mark.bearingDeg)
             continue;
         const double bearing = qDegreesToRadians(*mark.bearingDeg);
@@ -5493,6 +5504,8 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         };
         double nextSkatersM = 0.0;
         double nextHutM = 0.0;
+        constexpr double kPloughFromM = 1200.0;
+        bool ploughSet = false;   // one a lap
         // Three fires a lap, one in each third of it.
         constexpr int kFires = 3;
         int fires = 0;
@@ -5541,6 +5554,20 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     ++fires;
                     nextFireM = lapLength * (fires + 0.5 * scatter(slot, 153)) / kFires;
                 }
+                // The snowplough, drawn up off the road.
+                constexpr double kPloughOutM = 4.6;
+                if (const double lateral = side * (kRoadHalfWidthM + kPloughOutM); side > 0 && !ploughSet && distance >= kPloughFromM) {
+                    const QPointF plough = mapPoint(distance, lateral);
+                    bool clear = clearOfRoad(plough, kRoadHalfWidthM + 3.0) && levelAround(plough, 3.0, 0.4) && !land->nearBuilding(plough, 6.0) && !crowded(plough, 3.0)
+                        && allCover(plough, 4.0, false) && land->barrierAt(distance, true) == RaceScenery::Surroundings::Barrier::None;
+                    for (const double stepM : {-4.0, 4.0})
+                        clear = clear && !crowded(mapPoint(distance + stepM, lateral), 2.0) && clearOfRoad(mapPoint(distance + stepM, lateral), kRoadHalfWidthM + 3.0);
+                    if (clear) {
+                        put(plough, 89, yaw);
+                        standing(plough, 4.0);
+                        ploughSet = true;
+                    }
+                }
                 constexpr double kCabinReachM = 5.0;
                 for (const double outM : {15.0, 19.0, 24.0}) {
                     const QPointF cabin = mapPoint(distance, side * (kRoadHalfWidthM + outM));
@@ -5548,6 +5575,12 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         || !levelAround(cabin, 4.0, 0.9) || land->nearBuilding(cabin, 12.0) || crowded(cabin, kCabinReachM))
                         continue;
                     put(cabin, 80, yaw);
+                    // Somebody is in: smoke from its chimney (GpuShapes' frozenLake()).
+                    const QPointF across(std::cos(yaw), -std::sin(yaw));
+                    const QPointF back(-std::sin(yaw), -std::cos(yaw));
+                    put(cabin + across * 1.7 + back * 0.7, 87, yaw);
+                    m_gpuProps.last().elevationM = static_cast<float>(land->heightAt(cabin));
+                    m_gpuProps.last().riseM = 5.0f;
                     standing(cabin, kCabinReachM);
                     nextCabinM = distance + 900.0 + 900.0 * scatter(slot, 152);
                 }

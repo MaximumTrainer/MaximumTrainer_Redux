@@ -1631,6 +1631,71 @@ void castle(Builder &shapes, float heightM)
     shapes.tube(octagon + QVector3D(0, 9.4f, 0), octagon + QVector3D(0, 11.4f, 0), 1.4f, 0.05f, slate, 8);
 }
 
+// A lodge in the snow: a stone ground floor, two of logs under a deep white
+// roof, a great gable of glass lit from inside, a terrace and skis by the door.
+// Its chimney smokes and its windows are lit: props (kinds 87 and 90).
+void lodge(Builder &shapes)
+{
+    const QColor stone(0x8a, 0x86, 0x80), log(0x9a, 0x66, 0x3e), beam(0x6a, 0x46, 0x2c), snow(0xf4, 0xf7, 0xfc), frame(0xf0, 0xea, 0xdc);
+    shapes.box({0, -kFootingM, 0}, {24.0f, kFootingM + 2.6f, 10.0f}, stone);
+    constexpr int kLogs = 10;
+    for (int course = 0; course < kLogs; ++course) {
+        const float up = 2.75f + 0.36f * static_cast<float>(course);
+        const QColor paint = course % 2 == 0 ? log : log.darker(110);
+        for (const float z : {-4.9f, 4.9f})
+            shapes.tube({-12.3f, up, z}, {12.3f, up, z}, 0.2f, 0.2f, paint, 7);
+        for (const float x : {-11.9f, 11.9f})
+            shapes.tube({x, up, -5.2f}, {x, up, 5.2f}, 0.2f, 0.2f, paint, 7);
+    }
+    shapes.box({0, 2.6f, 0}, {23.8f, 3.7f, 9.8f}, log.darker(125));
+    // The long roof, and the glass gable standing out of its middle towards the road.
+    constexpr float kEavesM = 6.2f;
+    constexpr float kRidgeM = 10.6f;
+    shapes.gable({0, kEavesM - 0.35f, 0}, 25.6f, 12.4f, kRidgeM - kEavesM, beam);
+    shapes.gable({0, kEavesM, 0}, 26.0f, 12.8f, kRidgeM - kEavesM + 0.3f, snow);
+    for (const float x : {-12.2f, 12.2f})
+        shapes.box({x, kEavesM, 0}, {0.3f, 1.6f, 6.5f}, log);
+    constexpr float kHalf = 4.6f;
+    constexpr float kFrontZ = 7.2f;
+    constexpr float kPeakM = 11.0f;
+    shapes.box({0, -kFootingM, 5.6f}, {2.0f * kHalf, kFootingM + 6.4f, 2.0f * (kFrontZ - 5.6f)}, log);
+    shapes.flatTriangle({-kHalf, 6.4f, kFrontZ}, {kHalf, 6.4f, kFrontZ}, {0, kPeakM - 0.3f, kFrontZ}, beam);
+    for (const float side : {-1.0f, 1.0f}) {
+        shapes.leaf({side * (kHalf + 1.0f), 5.5f, kFrontZ + 1.2f}, {0, kPeakM, kFrontZ + 1.2f}, {0, kPeakM, 0}, {side * (kHalf + 1.0f), 5.5f, 3.0f}, beam);
+        shapes.leaf({side * (kHalf + 1.1f), 5.85f, kFrontZ + 1.4f}, {0, kPeakM + 0.45f, kFrontZ + 1.4f}, {0, kPeakM + 0.45f, 0}, {side * (kHalf + 1.1f), 5.85f, 3.0f}, snow);
+        shapes.leaf({side * (kHalf + 1.1f), 5.45f, kFrontZ + 1.4f}, {0, kPeakM + 0.05f, kFrontZ + 1.4f}, {0, kPeakM + 0.45f, kFrontZ + 1.4f}, {side * (kHalf + 1.1f), 5.85f, kFrontZ + 1.4f}, snow);
+        shapes.tube({side * 1.5f, 6.4f, kFrontZ + 0.05f}, {side * 1.5f, 9.1f, kFrontZ + 0.05f}, 0.1f, 0.1f, beam, 4);
+        shapes.box({side * 2.6f, 3.0f, kFrontZ + 0.08f}, {0.12f, 2.8f, 0.1f}, frame);
+        shapes.box({side * 2.6f, 4.35f, kFrontZ + 0.08f}, {2.6f, 0.12f, 0.1f}, frame);
+    }
+    shapes.box({0, 6.3f, kFrontZ + 0.05f}, {2.0f * kHalf, 0.25f, 0.2f}, beam);
+    shapes.tube({0, 6.4f, kFrontZ + 0.05f}, {0, kPeakM - 0.4f, kFrontZ + 0.05f}, 0.1f, 0.1f, beam, 4);
+    for (const float x : {-10.2f, -7.4f, 7.4f, 10.2f}) {
+        shapes.box({x, 3.5f, 5.0f}, {1.5f, 1.7f, 0.3f}, frame);
+        shapes.box({x, 3.62f, 5.1f}, {0.09f, 1.46f, 0.3f}, frame);
+        shapes.box({x, 3.3f, 5.3f}, {1.7f, 0.2f, 0.4f}, snow);
+    }
+    shapes.box({0, 0.0f, kFrontZ + 0.03f}, {1.7f, 2.4f, 0.12f}, QColor(0x9c, 0x34, 0x2c));
+    // The terrace, its rail capped with snow, and skis stuck in the drift in front.
+    shapes.box({0, -kFootingM, 9.2f}, {17.0f, kFootingM + 0.25f, 4.0f}, beam);
+    shapes.box({0, 0.25f, 9.2f}, {16.8f, 0.08f, 3.8f}, snow);
+    for (const float side : {-1.0f, 1.0f}) {
+        shapes.box({side * 5.2f, 1.15f, 11.1f}, {6.4f, 0.14f, 0.16f}, beam);
+        shapes.box({side * 5.2f, 1.29f, 11.1f}, {6.4f, 0.08f, 0.2f}, snow);
+        for (int post = 0; post < 5; ++post)
+            shapes.tube({side * (2.1f + 1.55f * static_cast<float>(post)), 0.2f, 11.1f}, {side * (2.1f + 1.55f * static_cast<float>(post)), 1.2f, 11.1f}, 0.06f, 0.06f, beam, 5);
+    }
+    const std::array<QColor, 4> skis{QColor(0xe0, 0x3c, 0x34), QColor(0x2a, 0x86, 0xc4), QColor(0xf2, 0xb8, 0x34), QColor(0x3c, 0x9c, 0x64)};
+    for (int pair = 0; pair < 4; ++pair)
+        for (const float apart : {0.0f, 0.13f}) {
+            const float x = 3.2f + 0.7f * static_cast<float>(pair) + apart;
+            shapes.tube({x, -0.2f, 11.6f}, {x + 0.06f, 1.75f, 11.45f}, 0.045f, 0.035f, skis.at(static_cast<std::size_t>(pair)), 4);
+        }
+    // The chimney of field stone.
+    shapes.box({7.0f, 6.0f, -1.6f}, {1.6f, 6.6f, 1.6f}, stone.lighter(108));
+    shapes.box({7.0f, 12.6f, -1.6f}, {1.9f, 0.25f, 1.9f}, snow);
+}
+
 // A racecourse's grandstand, 5.5 times as long as it is tall: rows of
 // people under a long golden roof held from behind, pennants along the top.
 void grandstand(Builder &shapes, float height)
@@ -1698,6 +1763,8 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         fountain(shapes);
     else if (kind == QLatin1String("bowbridge"))
         bowBridge(shapes);
+    else if (kind == QLatin1String("lodge"))
+        lodge(shapes);
     else if (kind == QLatin1String("grandstand"))
         grandstand(shapes, height);
     else if (kind == QLatin1String("windmill"))
@@ -3249,6 +3316,110 @@ void runningRail(Builder &shapes)
         shapes.tube({x, -0.2f, 0.45f}, {x, 1.12f, 0}, 0.05f, 0.05f, white, 5);
 }
 
+// Three cross-country skiers in file, each gliding along +x: a paint's alpha
+// is 8 times the skier and what moves (0 the body, 1 and 2 the legs and skis,
+// 3 and 4 the arms and poles), as raceHorses.
+void skiers(Builder &shapes)
+{
+    struct Skier {
+        QColor jacket, tights, hat, skin;
+        float x;   // prop.vert knows it too
+    };
+    const std::array<Skier, 3> party{{{QColor(0xe0, 0x3c, 0x34), QColor(0x2a, 0x2e, 0x3e), QColor(0xf4, 0xf0, 0xe6), QColor(0xec, 0xc0, 0x9c), 5.0f},
+                                      {QColor(0x2a, 0x86, 0xc4), QColor(0x34, 0x3c, 0x52), QColor(0xf2, 0xb8, 0x34), QColor(0x8c, 0x5a, 0x3c), 0.6f},
+                                      {QColor(0xf0, 0xa0, 0x2c), QColor(0x3c, 0x30, 0x4c), QColor(0xc8, 0x3c, 0x64), QColor(0xe2, 0xb0, 0x8c), -4.4f}}};
+    const QColor boot(0x24, 0x24, 0x2a), pole(0x44, 0x48, 0x54), ski(0xe8, 0x54, 0x3c);
+    for (std::size_t which = 0; which < party.size(); ++which) {
+        const Skier &skier = party.at(which);
+        auto paint = [&](QColor colour, int part = 0) {
+            colour.setAlpha(8 * static_cast<int>(which) + part);
+            return colour;
+        };
+        auto at = [&](float x, float y, float z) { return QVector3D(skier.x + x, y, z); };
+        for (const int side : {0, 1}) {
+            const float z = side == 0 ? -0.13f : 0.13f;
+            shapes.tube(at(-0.02f, 0.84f, z * 0.85f), at(0.1f, 0.46f, z), 0.095f, 0.07f, paint(skier.tights, 1 + side), 7);
+            shapes.tube(at(0.1f, 0.46f, z), at(0.0f, 0.12f, z), 0.07f, 0.055f, paint(skier.tights, 1 + side), 7);
+            shapes.box(at(0.05f, 0.04f, z), {0.3f, 0.12f, 0.1f}, paint(boot, 1 + side));
+            shapes.box(at(0.08f, 0.0f, z), {1.85f, 0.035f, 0.07f}, paint(ski, 1 + side));
+            shapes.tube(at(1.0f, 0.02f, z), at(1.16f, 0.13f, z), 0.035f, 0.02f, paint(ski, 1 + side), 5);
+            const float out = side == 0 ? -1.0f : 1.0f;
+            shapes.tube(at(0.24f, 1.3f, out * 0.2f), at(0.42f, 1.02f, out * 0.26f), 0.065f, 0.055f, paint(skier.jacket.darker(108), 3 + side), 6);
+            shapes.tube(at(0.42f, 1.02f, out * 0.26f), at(0.62f, 1.08f, out * 0.26f), 0.055f, 0.05f, paint(skier.jacket.darker(108), 3 + side), 6);
+            shapes.ball(at(0.65f, 1.09f, out * 0.26f), {0.06f, 0.06f, 0.06f}, paint(boot, 3 + side), 4, 6);
+            shapes.tube(at(0.66f, 1.16f, out * 0.26f), at(0.16f, 0.02f, out * 0.32f), 0.014f, 0.012f, paint(pole, 3 + side), 4);
+        }
+        // Leaning into it.
+        shapes.tube(at(-0.05f, 0.8f, 0), at(0.24f, 1.36f, 0), 0.19f, 0.18f, paint(skier.jacket), 9);
+        shapes.ball(at(-0.05f, 0.82f, 0), {0.18f, 0.16f, 0.18f}, paint(skier.tights), 5, 8);
+        shapes.ball(at(0.34f, 1.57f, 0), {0.17f, 0.18f, 0.16f}, paint(skier.skin), 6, 9);
+        shapes.dome(at(0.32f, 1.6f, 0), {0.19f, 0.2f, 0.185f}, paint(skier.hat), 4, 9);
+        shapes.ball(at(0.3f, 1.81f, 0), {0.06f, 0.06f, 0.06f}, paint(skier.hat.darker(115)), 4, 6);
+        shapes.tube(at(0.25f, 1.36f, 0), at(0.29f, 1.45f, 0), 0.15f, 0.13f, paint(skier.hat), 7);
+    }
+}
+
+// The snowplough waiting in a lay-by, facing +x, its blade up front, its beacon lit (prop.vert).
+void snowplough(Builder &shapes)
+{
+    const QColor orange(0xee, 0x7c, 0x1e), dark(0x2a, 0x2c, 0x32), steel(0x9c, 0xa2, 0xaa), glass(0x3c, 0x54, 0x66), blade(0xf2, 0xc2, 0x2e);
+    for (const float x : {-2.5f, -1.2f, 2.1f})
+        for (const float z : {-0.98f, 0.98f}) {
+            shapes.tube({x, 0.52f, z - 0.17f}, {x, 0.52f, z + 0.17f}, 0.52f, 0.52f, dark, 12);
+            shapes.tube({x, 0.52f, z - 0.19f}, {x, 0.52f, z + 0.19f}, 0.24f, 0.24f, steel, 8);
+        }
+    shapes.box({-0.3f, 0.62f, 0}, {6.4f, 0.3f, 1.1f}, dark);
+    // The cab, and the hopper of grit behind it.
+    shapes.box({2.05f, 0.85f, 0}, {1.9f, 1.15f, 2.3f}, orange);
+    shapes.box({1.95f, 2.0f, 0}, {1.6f, 0.85f, 2.2f}, orange);
+    shapes.box({2.77f, 2.05f, 0}, {0.06f, 0.7f, 1.95f}, glass);
+    for (const float side : {-1.0f, 1.0f}) {
+        shapes.box({2.1f, 2.08f, side * 1.11f}, {1.0f, 0.62f, 0.05f}, glass);
+        shapes.box({3.02f, 1.2f, side * 0.85f}, {0.08f, 0.22f, 0.3f}, QColor(0xfb, 0xf4, 0xd8));
+        shapes.box({2.98f, 2.1f, side * 1.35f}, {0.08f, 0.45f, 0.22f}, dark);
+        shapes.quad({0.95f, 2.55f, side * 1.2f}, {-3.3f, 2.55f, side * 1.2f}, {-2.9f, 1.0f, side * 0.6f}, {0.6f, 1.0f, side * 0.6f}, orange.darker(108));
+        shapes.quad({-2.9f, 1.0f, side * 0.6f}, {-3.3f, 2.55f, side * 1.2f}, {0.95f, 2.55f, side * 1.2f}, {0.6f, 1.0f, side * 0.6f}, orange.darker(108));
+    }
+    shapes.leaf({0.95f, 2.55f, -1.2f}, {0.95f, 2.55f, 1.2f}, {0.6f, 1.0f, 0.6f}, {0.6f, 1.0f, -0.6f}, orange.darker(115));
+    shapes.leaf({-3.3f, 2.55f, -1.2f}, {-3.3f, 2.55f, 1.2f}, {-2.9f, 1.0f, 0.6f}, {-2.9f, 1.0f, -0.6f}, orange.darker(115));
+    shapes.box({-1.15f, 2.3f, 0}, {4.1f, 0.2f, 2.2f}, QColor(0xa8, 0x90, 0x70));
+    shapes.box({-3.35f, 0.9f, 0}, {0.08f, 0.9f, 1.6f}, QColor(0xd8, 0x34, 0x2c));
+    // The blade, set aslant, throwing to the right; the snow it has pushed there.
+    constexpr int kPanels = 5;
+    for (int panel = 0; panel < kPanels; ++panel) {
+        const float z = -1.6f + 0.8f * static_cast<float>(panel);
+        shapes.box({4.05f - 0.16f * z, 0.08f, z}, {0.12f, 1.05f, 0.84f}, panel % 2 == 0 ? blade : dark);
+        shapes.box({4.2f - 0.16f * z, 0.02f, z}, {0.22f, 0.22f, 0.84f}, steel);
+    }
+    shapes.box({3.45f, 0.5f, 0}, {1.1f, 0.18f, 0.7f}, dark);
+    const QColor snow(0xf4, 0xf7, 0xfc);
+    shapes.ball({4.75f, 0.1f, 0.9f}, {0.7f, 0.55f, 1.2f}, snow, 5, 9);
+    shapes.ball({4.6f, 0.0f, 1.9f}, {0.9f, 0.75f, 0.9f}, snow, 5, 9);
+    // Told from the rest by its colour: the beacon.
+    shapes.tube({1.95f, 2.85f, 0}, {1.95f, 3.1f, 0}, 0.16f, 0.14f, QColor(0xff, 0x9a, 0x10), 8);
+}
+
+// The lodge's windows, lit from inside, just proud of its walls (GpuShapes' lodge()).
+void lodgeWindows(Builder &shapes)
+{
+    const QColor lit(0xff, 0xc8, 0x5c);
+    constexpr float kFrontZ = 7.25f;
+    shapes.flatTriangle({-4.2f, 6.55f, kFrontZ}, {4.2f, 6.55f, kFrontZ}, {0, 10.5f, kFrontZ}, lit);
+    for (const float side : {-1.0f, 1.0f})
+        shapes.box({side * 2.6f, 3.0f, kFrontZ - 0.02f}, {2.6f, 2.8f, 0.08f}, lit);
+    for (const float x : {-10.2f, -7.4f, 7.4f, 10.2f}) {
+        shapes.box({x, 3.62f, 5.07f}, {1.26f, 1.46f, 0.3f}, lit);
+        shapes.box({x, 0.8f, 4.97f}, {1.3f, 1.2f, 0.2f}, lit);
+    }
+}
+
+// Smoke from a chimney: the fire's puffs (prop.vert), which rise from the prop's own height above the ground.
+void chimneySmoke(Builder &shapes)
+{
+    for (int puff = 0; puff < 9; ++puff)
+        shapes.ball({0, 10.0f + static_cast<float>(puff), 0}, {0.3f, 0.3f, 0.3f}, QColor(0xc4, 0xc8, 0xd0), 4, 7);
+}
+
 // Two out on the lake in a hired boat, heading for +x; the one rowing faces back.
 void rowingBoat(Builder &shapes)
 {
@@ -3420,6 +3591,14 @@ QVector<Vertex> prop(int kind)
         swans(shapes);
     } else if (kind == 86) {
         millSails(shapes);
+    } else if (kind == 87) {
+        chimneySmoke(shapes);
+    } else if (kind == 88) {
+        skiers(shapes);
+    } else if (kind == 89) {
+        snowplough(shapes);
+    } else if (kind == 90) {
+        lodgeWindows(shapes);
     } else if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));
