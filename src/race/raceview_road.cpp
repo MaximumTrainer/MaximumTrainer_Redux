@@ -2846,8 +2846,6 @@ struct HomeMadeSign {
 };
 
 constexpr double kYellBeat = 14.0;       // rad/s, a yelling fan's arm
-constexpr double kLungeRootM = 0.42;     // how far in the hips come, the back foot staying where it was
-constexpr double kLungeFrontM = 0.36;    // and the front foot ahead of them
 
 // What a fan on the road does more than one beside it.
 struct FanDoes {
@@ -2856,8 +2854,10 @@ struct FanDoes {
     bool sign = false;     // held up over the head in both hands
     bool dots = false;     // a polka-dot shirt
     bool yells = false;    // lunging in at a rider, mouth wide open, pumping a bent arm
-    double lunge = 0.0;    // 0 upright to 1 with the front foot planted a stride in
-    QVector3D stepsTo;     // the way of that stride
+    double crouch = 0.0;   // 0 upright to 1 low on bent knees, the back bent forward
+    QVector3D stepsTo;     // the way they step in
+    std::array<double, 2> footM{};       // how far that way each foot is from under the body
+    std::array<double, 2> footLiftM{};   // and off the ground
     enum class Cheers { AsEver, Fist, BothFists, Claps, ArmsUp } cheers = Cheers::AsEver;
     double lean = 0.0;     // towards the riders, metres for each metre up
     double runs = 0.0;     // 0 standing to 1 at a full run
@@ -2903,9 +2903,16 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
     // nothing pops in as one comes closer; far off the face goes.
     const bool shown = !far;
     const int sides = near ? 6 : far ? 3 : 4;
-    // Deep in a lunge the hips come down, with a little give at every pump of the arm.
-    const auto crouchM = static_cast<float>(does.lunge * (0.15 + 0.015 * std::sin(timeSec * kYellBeat)));
+    // Down in a crouch, with a little give at every pump of the arm.
+    const auto crouchM = static_cast<float>(does.crouch * (0.3 + 0.02 * std::sin(timeSec * kYellBeat)));
+    const double bendRad = does.crouch * 0.7;
     auto at = [&](double alongM, double acrossM, double upM) {
+        if (bendRad > 0.0 && upM > shape.hipUp) {   // bent at the hips
+            const double overHip = upM - shape.hipUp;
+            const double ahead = alongM * std::cos(bendRad) + overHip * tall * std::sin(bendRad);
+            upM = shape.hipUp + overHip * std::cos(bendRad) - alongM * std::sin(bendRad) / tall;
+            alongM = ahead;
+        }
         return feet + facing * static_cast<float>(alongM + (0.14 * does.runs + does.lean * tall) * upM) + side * static_cast<float>(acrossM) + up * (tall * static_cast<float>(upM) - crouchM);
     };
     const double headUp = shape.shoulderUp + shape.headR * 0.95;
@@ -2941,12 +2948,11 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             for (const int leg : {-1, 1}) {
                 const double across = leg * shape.hipR * 0.5;
                 if (does.yells) {
-                    const bool front = leg > 0;
-                    const QVector3D hip = at(0, across, shape.hipUp + 0.02);
+                    const std::size_t foot = leg > 0 ? 1 : 0;
+                    const QVector3D hip = at(0, across, shape.hipUp);
                     const QVector3D stepSide = QVector3D::crossProduct(does.stepsTo, up).normalized();
-                    const double alongM = front ? kLungeFrontM * does.lunge : -kLungeRootM * does.lunge;
-                    const double liftM = front ? 0.12 * std::sin(M_PI * does.lunge) : 0.0;
-                    const QVector3D ankle = feet + does.stepsTo * static_cast<float>(alongM) + stepSide * static_cast<float>(across) + up * static_cast<float>(0.05 + liftM);
+                    const QVector3D ankle = feet + does.stepsTo * static_cast<float>(does.footM.at(foot)) + stepSide * static_cast<float>(across * (1.0 + 0.8 * does.crouch))
+                        + up * static_cast<float>(0.05 + does.footLiftM.at(foot));
                     const double boneM = tall * shape.hipUp * 0.51;
                     const QVector3D knee = limbJoint(hip, ankle, boneM, boneM, does.stepsTo + up * 0.3f);
                     const QColor &cloth = dress ? skin : trousers;
@@ -3175,9 +3181,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             // The elbow bent and close, the forearm driven up and down: come on, come on!
             const bool strong = (arm > 0) == (scatter(seed, 57) < 0.6);
             const double pump = 0.5 + 0.5 * std::sin(timeSec * kYellBeat + (strong ? 0.0 : M_PI));
-            const double raisedDeg = strong ? 20.0 + 75.0 * pump : 30.0 + 12.0 * pump;
+            const double raisedDeg = strong ? 5.0 + 95.0 * pump : 30.0 + 12.0 * pump;
             const double along = std::cos(qDegreesToRadians(raisedDeg)), upward = std::sin(qDegreesToRadians(raisedDeg));
-            bentElbow = at(0.16 * does.lunge, arm * (shoulderAcross + 0.05), shape.shoulderUp - 0.3 + (strong ? 0.07 * pump : -0.02));
+            bentElbow = at(0.12, arm * (shoulderAcross + 0.05), shape.shoulderUp - 0.28 + (strong ? 0.1 * pump : -0.02));
             hand = *bentElbow + (facing * static_cast<float>(along) + up * static_cast<float>(upward)) * 0.27f - outward * 0.04f;
         } else if (cheer > 0.0 && !asEver) {
             const QVector3D low = at(0.1, arm * (shoulderAcross + 0.03), shape.hipUp + 0.15);
@@ -8102,9 +8108,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const QVector3D feet = restFeet + moved;
             const QVector3D facing = spot.facing;
             // Kept until wholly out of the side of the view: dropped while still
-            // in the frame, a fan vanished beside the camera. Not nearer than
-            // a couple of metres, where only a slice of a giant face would show.
-            constexpr float kNearestFanAheadM = 2.0f;
+            // in the frame, a fan vanished beside the camera.
+            constexpr float kNearestFanAheadM = 0.3f;
             constexpr float kFanHalfWidthM = 0.7f;
             const QVector3D toFan = feet + QVector3D(0.0f, 0.9f, 0.0f) - eye;
             const float fanAheadM = QVector3D::dotProduct(toFan, looking);
@@ -8434,13 +8439,15 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                     for (const int side : {-1, 1}) {
                         qint64 seed = partySeed + static_cast<qint64>(slot) * 2 + (side > 0 ? 1 : 0);
                         const double along = party.fromM + (slot + 0.7 * scatter(seed, 61)) * kRoadFanSpacingM;
-                        if (scatter(seed, 62) > 0.85 && (side == runnerSide ? slot != lastYeller : slot != firstYeller))
+                        const int yellerSlot = side == runnerSide ? lastYeller : firstYeller;
+                        // Nobody stands in front of them.
+                        if ((scatter(seed, 62) > 0.85 && slot != yellerSlot) || slot == yellerSlot - 1 || slot == yellerSlot - 2)
                             continue;
                         const double part = scatter(seed, 63);
-                        const bool yeller = side == runnerSide ? slot == lastYeller : slot == firstYeller;
+                        const bool yeller = slot == yellerSlot;
                         if (part < 0.13 || yeller)
                             seed = youngSeed(seed);
-                        while (fanShape(seed).build == FanBuild::Child)   // children watch from the roadside
+                        while (fanShape(seed).build == FanBuild::Child || (yeller && scatter(seed, 18) < 0.3))   // nobody crouches in a long dress; children watch from the roadside
                             seed += 1000003;
                         FanDoes does;
                         does.bigFlag = part < 0.13 && !yeller;
@@ -8453,21 +8460,38 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                         if (!does.bigFlag && !does.sign && !jumps)
                             does.lean = 0.1 + 0.12 * scatter(seed, 69) + 0.03 * std::sin(fanSec * 4.0 + 6.0 * scatter(seed, 65));
                         if (yeller) {
-                            // One big stride in at you, the back foot staying where it is, and back again once you are past.
-                            constexpr double kStandsM = 2.15;
-                            constexpr double kCloseM = 1.1;
+                            // Three quick steps in as you come, each foot planted till the next, then down in a crouch.
+                            constexpr double kStandsM = 3.3;   // clear of riders right across the road
+                            constexpr double kCloseM = 1.25;
+                            constexpr double kSidewaysShare = 0.7;   // of a step that goes slantwise at you
+                            const double yourMps = m_race->riders().constFirst().speedMps;
+                            const double thereM = std::max(5.5, 1.5 * yourMps);
+                            const double setsOffM = thereM + std::max(3.0, 1.4 * yourMps);
                             const double aheadM = along - yourDistance;
-                            const double outM = std::min(outAt(along, side, kStandsM, kCloseM), kFarthestOutM);
-                            const double roomM = std::clamp((outM - outAt(along, side, 0.6, kCloseM)) / kLungeRootM, 0.0, 1.0);
+                            // No nearer than the whole bunch coming with you leaves room for.
+                            double closestM = 0.6;
+                            for (const RaceSimulation::Rider &rider : m_race->riders()) {
+                                if (rider.away)
+                                    continue;
+                                const double toGoM = along - rider.distanceM;
+                                const double coming = toGoM >= 0.0 ? 1.0 - smooth(toGoM, 35.0, 55.0) : 1.0 - smooth(-toGoM, 1.5, 5.0);
+                                closestM = std::max(closestM, 0.6 + (side * rider.lateralM + kCloseM - 0.6) * coming);
+                            }
+                            const double roomM = std::clamp((kStandsM - closestM) / kSidewaysShare, 0.0, 2.3);
+                            const double steps = 3.0 * (1.0 - ramp(aheadM, thereM, setsOffM));
+                            const std::array<double, 3> step{smooth(steps, 0.0, 1.0), smooth(steps, 1.0, 2.0), smooth(steps, 2.0, 3.0)};
+                            const double backM = roomM * 0.6 * step[1];
+                            const double frontM = roomM * (0.35 * step[0] + 0.65 * step[2]);
+                            const double bodyM = (backM + frontM) / 2.0;
                             does.yells = true;
-                            does.lunge = roomM * (aheadM > 0.0 ? 1.0 - smooth(aheadM, 5.0, 9.0) : 1.0 - smooth(-aheadM, 2.0, 6.0));
-                            does.lean = 0.06 + 0.2 * does.lunge;
+                            does.crouch = smooth(steps, 1.8, 3.0) * (aheadM > 0.0 ? 1.0 : 1.0 - smooth(-aheadM, 3.0, 6.0));
+                            does.footM = {backM - bodyM, frontM - bodyM};
+                            does.footLiftM = {0.12 * std::sin(M_PI * step[1]), 0.12 * (std::sin(M_PI * step[0]) + std::sin(M_PI * step[2]))};
                             FanSpot spot = spotOnRoad(along, side);
                             does.stepsTo = QVector3D(spot.facing.x(), 0.0f, spot.facing.z()).normalized();
-                            const QVector3D foot = world(along, side * outM, 0.02);
-                            const QVector3D root = foot + does.stepsTo * static_cast<float>(kLungeRootM * does.lunge);
+                            const QVector3D root = world(along, side * kStandsM, 0.02) + does.stepsTo * static_cast<float>(bodyM);
                             const QVector3D towardsYou = QVector3D(-root.x(), 0.0f, -root.z()).normalized();
-                            spot.facing = (does.stepsTo + towardsYou * static_cast<float>(0.9 * does.lunge)).normalized();
+                            spot.facing = (does.stepsTo + towardsYou * static_cast<float>(1.5 * does.crouch)).normalized();
                             drawFan(seed, spot, root - (spot.feet - fixedSpot), does);
                             continue;
                         }
