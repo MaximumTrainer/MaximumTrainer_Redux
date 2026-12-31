@@ -1,4 +1,5 @@
 #include "workoutdialog.h"
+#include "firstridedialog.h"
 #include "sensorstatusstrip.h"
 #include "setting_keys.h"
 #include "asyncdialogs.h"
@@ -3100,7 +3101,24 @@ void WorkoutDialog::sureYouWantToQuit() {
         start_or_pause_workout();
     }
 
-    if (isWorkoutStarted && !isWorkoutOver) {
+    if (isWorkoutStarted && !isWorkoutOver && m_trialRide) {
+        isAskingUserQuestion = true;
+        auto *question = new TrialOverDialog(account->rowing_mode, this);
+        question->setAttribute(Qt::WA_DeleteOnClose);
+        connect(question, &QDialog::finished, this, [this](int answer) {
+            isAskingUserQuestion = false;
+            if (answer == TrialOverDialog::KeepWatching) {
+                start_or_pause_workout();
+                return;
+            }
+            closeAndDeleteFitFile();
+            if (answer == TrialOverDialog::Pair)
+                emit pairTrainerRequested();
+            QDialog::accept();
+        });
+        question->open();
+    }
+    else if (isWorkoutStarted && !isWorkoutOver) {
 
         isAskingUserQuestion = true;
         // Async 3-way confirm (exec() is fatal on WASM); accept() runs from

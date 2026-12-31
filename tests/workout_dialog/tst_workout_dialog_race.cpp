@@ -781,6 +781,37 @@ private slots:
         QCOMPARE(finished.size(), 1);
     }
 
+    // Leaving a trial early asks about pairing, not about saving.
+    void trialRide_leftEarlyOffersPairing()
+    {
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course.has_value());
+        for (const char *choice : {"trialOverPair", "trialOverKeep", "trialOverLeave"}) {
+            auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+            const auto closed = qScopeGuard([dialog] { delete dialog; });
+            dialog->setRace(*course, RaceBot::FieldSettings{1, 1.0, 1.0});
+            const QSignalSpy fitReady(dialog, SIGNAL(fitFileReady(QString,QString,QString)));
+            const QSignalSpy pairing(dialog, &WorkoutDialog::pairTrainerRequested);
+            const QSignalSpy finished(dialog, &QDialog::finished);
+            dialog->show();
+            dialog->showSimulatedDataNotice(true);
+            dialog->start_or_pause_workout();
+            ride(dialog, kThreeWattsPerKg, 1500);
+            dialog->reject();
+            QVERIFY(!dialog->findChild<QMessageBox *>());
+            auto *button = dialog->findChild<QPushButton *>(QLatin1String(choice));
+            QVERIFY2(button, choice);
+            button->click();
+            const bool pairs = qstrcmp(choice, "trialOverPair") == 0;
+            const bool keeps = qstrcmp(choice, "trialOverKeep") == 0;
+            QCOMPARE(pairing.size(), pairs ? 1 : 0);
+            QCOMPARE(finished.size(), keeps ? 0 : 1);
+            QCOMPARE(fitReady.size(), 0);
+        }
+    }
+
     // Closing the window past the finish, before saving, saves the ride (so
     // it uploads) and shows its summary; closing again closes.
     void closingAfterTheFinish_savesTheRide()
