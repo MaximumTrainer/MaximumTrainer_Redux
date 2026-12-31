@@ -283,6 +283,10 @@ COURSES = {
             {"kind": "dome", "lat": 45.4922, "lon": -73.6175, "height": 97, "replaces": 1},
             # The transmitter tower near the top of the mountain.
             {"kind": "lattice", "lat": 45.505373, "lon": -73.5915072, "height": 100},
+            # Sir George-Etienne Cartier's monument, moved some 100 m to the roadside so the trees leave it in
+            # sight from the line, and the Olympic Stadium's leaning tower across the city, twice its size to be made out.
+            {"kind": "cartier", "lat": 45.514992, "lon": -73.585838, "height": 30},
+            {"kind": "olympicstadium", "lat": 45.55952, "lon": -73.55212, "height": 360, "bearing": 168},
         ],
     },
     "flanders": {

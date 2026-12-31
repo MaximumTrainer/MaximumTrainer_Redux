@@ -36,7 +36,7 @@ double landmarkClearM(const QString &kind)
         {QStringLiteral("watchtower"), 12.0},  {QStringLiteral("villa"), 14.0},    {QStringLiteral("mountainchurch"), 13.0},
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
         {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},
-        {QStringLiteral("flandersflags"), 4.0},
+        {QStringLiteral("flandersflags"), 4.0}, {QStringLiteral("cartier"), 14.0},
     };
     return kClearM.value(kind, 0.0);
 }
