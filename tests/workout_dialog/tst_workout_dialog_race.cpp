@@ -733,6 +733,54 @@ private slots:
         delete dialog;
     }
 
+    // A trial ride on simulated sensors sets no course record, earns nothing
+    // and ends on the offer to pair your own trainer.
+    void trialRide_earnsNothingAndOffersPairing()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        const QTemporaryDir records;
+        CourseRecords::setDirectoryForTesting(records.path());
+        const auto restore = qScopeGuard([] { CourseRecords::setDirectoryForTesting(QString()); });
+        const QByteArray json = R"({"id": "trial-street", "name": "Trial street", "place": "A -> B", "loop": false,
+            "points": [[0, 45.50000, -73.60000, 50], [40, 45.50036, -73.60000, 51], [80, 45.50072, -73.60000, 52]]})";
+        const auto course = RaceCourse::fromJson(json);
+        QVERIFY(course.has_value());
+        auto *dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        const auto closed = qScopeGuard([dialog] { delete dialog; });
+        dialog->setRace(*course, RaceBot::FieldSettings{1, 1.0, 1.0});
+        const QSignalSpy earned(ManagerAchievement::current(), &ManagerAchievement::achievementCompleted);
+        const QSignalSpy fitReady(dialog, SIGNAL(fitFileReady(QString,QString,QString)));
+        const QSignalSpy pairing(dialog, &WorkoutDialog::pairTrainerRequested);
+        const QSignalSpy finished(dialog, &QDialog::finished);
+        dialog->show();
+        dialog->showSimulatedDataNotice(true);
+        dialog->start_or_pause_workout();
+        QElapsedTimer clock;
+        clock.start();
+        while (!dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")) && clock.elapsed() < 60000) {
+            dialog->PowerDataReceived(1, 900);
+            QTest::qWait(100);
+        }
+        auto *save = dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide"));
+        QVERIFY(save);
+        QVERIFY(!dialog->findChild<QPushButton *>(QStringLiteral("btnPairTrainer")));
+        save->click();
+        QTRY_COMPARE(fitReady.size(), 1);
+        const QString fitPath = fitReady.constFirst().at(0).toString();
+        const auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+        QTRY_VERIFY(dialog->findChild<QPushButton *>(QStringLiteral("btnPairTrainer")) != nullptr);
+        QCOMPARE(earned.size(), 0);
+        QVERIFY(CourseRecords::load(course->id()).rides().isEmpty());
+        dialog->findChild<QPushButton *>(QStringLiteral("btnPairTrainer"))->click();
+        QCOMPARE(pairing.size(), 1);
+        QCOMPARE(finished.size(), 1);
+    }
+
     // Closing the window past the finish, before saving, saves the ride (so
     // it uploads) and shows its summary; closing again closes.
     void closingAfterTheFinish_savesTheRide()

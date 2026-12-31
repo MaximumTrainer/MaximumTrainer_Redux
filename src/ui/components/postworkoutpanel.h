@@ -29,6 +29,8 @@ public:
     void setVirtualRide(bool virtualRide) { m_virtualRide = virtualRide; }
     /// Ridden on simulated sensors: nothing uploads unless asked (call right after construction).
     void setSimulated(bool simulated) { m_simulated = simulated; }
+    /// After a trial ride on simulated sensors: a button to pair your own.
+    void offerPairing();
     /// A course ride's laps, climbs and finish against your bests, under the ride.
     void setCourseSummary(const struct CourseRideSummary &summary);
     PostWorkoutPanel(Account *account, const QList<Achievement> &earnedAchievements,
@@ -54,6 +56,7 @@ signals:
     void keepRidingRequested();
     void saveRideRequested();
     void closeRequested();
+    void pairTrainerRequested();
     /// Every upload in flight has finished (or failed).
     void uploadsSettled();
 
@@ -69,6 +72,7 @@ private slots:
 
 private:
     void fitToContents();
+    class QHBoxLayout *m_buttons = nullptr;
     void addRideSummary(QBoxLayout *layout);
     void addWeeklyGoal(QBoxLayout *layout);
     void addFtpSuggestion(QBoxLayout *layout);

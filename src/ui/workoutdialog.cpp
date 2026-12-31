@@ -2145,6 +2145,8 @@ void WorkoutDialog::rideWithoutSensors()
 void WorkoutDialog::showSimulatedDataNotice(bool thisRideOnly)
 {
     m_simulatedDataNotice = true;
+    m_trialRide = thisRideOnly;
+    achievementManager->setSimulatedRide(true);
     m_dataWorkout->setSimulated(true);
     const QString simulated = thisRideOnly
         ? tr("A ride on simulated data - pair your trainer in Devices to ride it yourself")
@@ -3326,6 +3328,12 @@ void WorkoutDialog::showPostWorkoutPanel(const QString &recordingPath)
     }
     widgetPostWorkout->setVirtualRide(m_race != nullptr);
     widgetPostWorkout->setSimulated(m_simulatedDataNotice);
+    if (m_trialRide)
+        widgetPostWorkout->offerPairing();
+    connect(widgetPostWorkout, &PostWorkoutPanel::pairTrainerRequested, this, [this]() {
+        emit pairTrainerRequested();
+        reject();
+    });
     connect(widgetPostWorkout, &PostWorkoutPanel::ftpUpdated, this, &WorkoutDialog::ftp_lthr_changed);
     connect(widgetPostWorkout, &PostWorkoutPanel::keepRidingRequested, this, [this]() {
         minimizePostWorkoutPanel();
@@ -3864,9 +3872,10 @@ void WorkoutDialog::noteCourseRecords() {
         const RaceSimulation::ClimbEffort &effort = efforts.at(m_climbEffortsSeen);
         const RaceCourse::NamedClimb &climb = m_race->course().climbs().at(effort.climb);
         std::optional<double> previous;
-        if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM))
+        // A simulated ride sets no records, nor is it held against yours.
+        if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM); best && !m_simulatedDataNotice)
             previous = best->seconds;
-        if (m_courseRecords->offerClimb(climb.key, {effort.seconds, now, climb.lengthM, effort.track})) {
+        if (!m_simulatedDataNotice && m_courseRecords->offerClimb(climb.key, {effort.seconds, now, climb.lengthM, effort.track})) {
             changed = true;
             // Next lap round, you race this ride up it.
             const RaceGhost ghost(effort.track, effort.seconds, climb.lengthM);
@@ -3881,9 +3890,9 @@ void WorkoutDialog::noteCourseRecords() {
         m_courseRecordsFinished = true;
         const RaceCourse &course = m_race->course();
         std::optional<double> previous;
-        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps()))
+        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps()); best && !m_simulatedDataNotice)
             previous = best->seconds;
-        changed |= m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()});
+        changed |= !m_simulatedDataNotice && m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()});
         m_raceView->setFinishBest(previous);
         m_courseSummary.finishSec = finish;
         m_courseSummary.previousBestFinishSec = previous;
