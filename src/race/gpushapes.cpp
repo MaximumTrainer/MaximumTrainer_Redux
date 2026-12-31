@@ -1841,6 +1841,95 @@ void twinTowers(Builder &shapes, float heightM)
     }
 }
 
+// The Cartier monument at the foot of Mont Royal: a granite column on broad steps, a winged figure
+// on it, bronze lions and allegories about its foot. \a heightM to the raised wreath.
+void cartierMonument(Builder &shapes, float heightM)
+{
+    const QColor granite(0xd6, 0xd0, 0xc4), bronze(0x5e, 0x8c, 0x7c), dark(0x4c, 0x6e, 0x64);
+    const float s = heightM / 30.0f;
+    // The lowest step reaches down into the lawn's slope.
+    shapes.box({0, -2.0f, 0}, {19 * s, 2.5f, 19 * s}, granite.darker(112));
+    for (int step = 0; step < 3; ++step) {
+        const float side = (16.0f - 2.4f * static_cast<float>(step)) * s;
+        shapes.box({0, 0.5f + 0.5f * static_cast<float>(step), 0}, {side, 0.5f, side}, granite.darker(step % 2 == 0 ? 104 : 109));
+    }
+    shapes.box({0, 2.0f, 0}, {7.6f * s, 3.6f * s, 7.6f * s}, granite);
+    shapes.box({0, 2.0f + 3.6f * s, 0}, {8.4f * s, 0.6f * s, 8.4f * s}, granite.lighter(106));
+    batteredBlock(shapes, 0, 0, 4.2f * s, 4.2f * s, 3.0f * s, 3.0f * s, 2.0f + 4.2f * s, 20.6f * s, granite);
+    shapes.box({0, 20.6f * s, 0}, {4.4f * s, 0.9f * s, 4.4f * s}, granite.lighter(106));
+    shapes.ball({0, 22.2f * s, 0}, {0.9f * s, 0.9f * s, 0.9f * s}, bronze, 5, 10);
+    // The winged figure, a wreath held up.
+    shapes.cone({0, 22.8f * s, 0}, 1.0f * s, 3.8f * s, bronze, 8);
+    shapes.ball({0, 25.6f * s, 0}, {0.6f * s, 0.9f * s, 0.45f * s}, bronze, 5, 8);
+    shapes.ball({0, 27.0f * s, 0}, {0.42f * s, 0.5f * s, 0.42f * s}, bronze, 5, 8);
+    shapes.tube({0.4f * s, 26.1f * s, 0.1f * s}, {1.2f * s, 28.9f * s, 0.6f * s}, 0.2f * s, 0.13f * s, bronze, 6);
+    shapes.ball({1.3f * s, 29.4f * s, 0.65f * s}, {0.55f * s, 0.55f * s, 0.16f * s}, bronze.lighter(120), 5, 10);
+    for (const float side : {-1.0f, 1.0f})
+        shapes.leaf({side * 0.3f * s, 26.4f * s, -0.4f * s}, {side * 2.3f * s, 28.6f * s, -1.0f * s}, {side * 2.6f * s, 25.4f * s, -1.1f * s},
+                    {side * 0.4f * s, 24.4f * s, -0.4f * s}, bronze);
+    // Cartier himself on the front, and a seated figure on each other side.
+    shapes.tube({0, 2.0f + 4.2f * s, 3.0f * s}, {0, 9.0f * s, 3.0f * s}, 0.6f * s, 0.42f * s, dark, 8);
+    shapes.ball({0, 9.4f * s, 3.0f * s}, {0.4f * s, 0.48f * s, 0.4f * s}, dark, 5, 8);
+    shapes.tube({0.35f * s, 8.6f * s, 3.0f * s}, {1.3f * s, 8.1f * s, 3.5f * s}, 0.18f * s, 0.14f * s, dark, 6);
+    const std::array<QVector3D, 3> seats{QVector3D(-1, 0, 0), QVector3D(1, 0, 0), QVector3D(0, 0, -1)};
+    for (const QVector3D &out : seats) {
+        const QVector3D seat = out * (4.6f * s) + QVector3D(0, 2.0f, 0);
+        shapes.cone(seat, 1.1f * s, 3.0f * s, bronze, 8);
+        shapes.ball(seat + QVector3D(0, 3.0f * s, 0), {0.4f * s, 0.46f * s, 0.4f * s}, bronze, 5, 8);
+    }
+    // A lion lying at each corner, looking out.
+    for (const float x : {-1.0f, 1.0f})
+        for (const float z : {-1.0f, 1.0f}) {
+            const QVector3D at(x * 6.6f * s, 0.5f, z * 6.6f * s);
+            const QVector3D out = QVector3D(x, 0, z).normalized();
+            shapes.box(at, {2.4f * s, 0.9f * s, 2.4f * s}, granite, 0.785f);
+            const QVector3D back = at + QVector3D(0, 1.5f * s, 0);
+            shapes.tube(back - out * (1.1f * s), back + out * (0.5f * s), 0.55f * s, 0.65f * s, dark, 8);
+            shapes.ball(back + out * (0.9f * s) + QVector3D(0, 0.6f * s, 0), {0.75f * s, 0.8f * s, 0.75f * s}, dark, 5, 8);
+        }
+}
+
+// The Olympic Stadium, far across the city: its white tower leaning over the roof it holds by cables.
+// The stadium lies ahead of the tower (+z); \a heightM to the tower's tip.
+void olympicStadium(Builder &shapes, float heightM)
+{
+    const QColor concrete(0xea, 0xe8, 0xe2), glass(0x74, 0x84, 0x94), roof(0xf4, 0xf4, 0xf2);
+    const float s = heightM / 165.0f;
+    constexpr int kSections = 8;
+    auto section = [&](int index) {   // the four corners, round from the back left
+        const float up = static_cast<float>(index) / kSections;
+        const float middle = (-8.0f + 118.0f * std::pow(up, 1.35f)) * s;
+        const float deep = (34.0f - 20.0f * up) * s;
+        const float wide = (34.0f - 17.0f * up) * s;
+        const float y = 165.0f * up * s;
+        return std::array<QVector3D, 4>{QVector3D(-0.45f * wide, y, middle - deep), QVector3D(0.45f * wide, y, middle - deep),
+                                        QVector3D(wide, y, middle + deep), QVector3D(-wide, y, middle + deep)};
+    };
+    for (int index = 0; index < kSections; ++index) {
+        const std::array<QVector3D, 4> low = section(index);
+        const std::array<QVector3D, 4> high = section(index + 1);
+        for (std::size_t side = 0; side < 4; ++side) {
+            const std::size_t next = (side + 1) % 4;
+            // The back's glass, where the cable car climbs.
+            shapes.quad(low.at(next), low.at(side), high.at(side), high.at(next), side == 0 ? glass : concrete);
+        }
+    }
+    const std::array<QVector3D, 4> top = section(kSections);
+    shapes.quad(top.at(3), top.at(2), top.at(1), top.at(0), concrete);
+    const QVector3D bowl(0, 0, 185.0f * s);
+    shapes.tube(bowl, bowl + QVector3D(0, 38.0f * s, 0), 128.0f * s, 140.0f * s, concrete, 28);
+    shapes.dome(bowl + QVector3D(0, 38.0f * s, 0), {140.0f * s, 16.0f * s, 140.0f * s}, roof, 4, 28);
+    constexpr int kRibs = 28;
+    for (int rib = 0; rib < kRibs; ++rib) {
+        const float angle = 2.0f * static_cast<float>(M_PI) * static_cast<float>(rib) / kRibs;
+        const QVector3D out(std::cos(angle), 0, std::sin(angle));
+        shapes.tube(bowl + out * (134.0f * s), bowl + out * (143.0f * s) + QVector3D(0, 42.0f * s, 0), 3.0f * s, 4.0f * s, concrete.darker(110), 5);
+    }
+    const QVector3D tip = 0.5f * (top.at(2) + top.at(3));
+    for (int cable = -3; cable <= 3; ++cable)
+        shapes.tube(tip, bowl + QVector3D(static_cast<float>(cable) * 22.0f * s, 52.0f * s, (cable % 2 == 0 ? 25.0f : -25.0f) * s), 0.7f * s, 0.7f * s, glass, 4);
+}
+
 } // namespace
 
 QVector<Vertex> landmark(const QString &kind, double heightM)
@@ -1865,6 +1954,10 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         chrysler(shapes, height);
     else if (kind == QLatin1String("twintowers"))
         twinTowers(shapes, height);
+    else if (kind == QLatin1String("cartier"))
+        cartierMonument(shapes, height);
+    else if (kind == QLatin1String("olympicstadium"))
+        olympicStadium(shapes, height);
     else if (kind == QLatin1String("lodge"))
         lodge(shapes);
     else if (kind == QLatin1String("grandstand"))

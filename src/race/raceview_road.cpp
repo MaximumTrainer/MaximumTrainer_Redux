@@ -4254,8 +4254,20 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
         if (mark.kind == QLatin1String("hairpin") || mark.kind == QLatin1String("placesign"))
             signs.append(mark.position);
-    auto nearSign = [&signs](const QPointF &point) {
+    // Nor any between the line and the monument just past it.
+    QVector<QLineF> views;
+    for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks())
+        if (mark.kind == QLatin1String("cartier") && !m_projected.isEmpty())
+            views.append(QLineF(m_projected.constFirst(), mark.position));
+    auto nearSign = [&signs, &views](const QPointF &point) {
         constexpr double kSignClearM = 16.0;
+        constexpr double kViewClearM = 14.0;
+        for (const QLineF &view : views) {
+            const QPointF along = view.p2() - view.p1();
+            const double share = std::clamp(QPointF::dotProduct(point - view.p1(), along) / QPointF::dotProduct(along, along), 0.0, 1.0);
+            if (QLineF(view.pointAt(share), point).length() < kViewClearM)
+                return true;
+        }
         return std::any_of(signs.cbegin(), signs.cend(), [&](const QPointF &sign) { return QLineF(sign, point).length() < kSignClearM; });
     };
     // Where each tree stands, by 10 m square, so no two crowns grow through each other.
