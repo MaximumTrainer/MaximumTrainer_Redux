@@ -3933,9 +3933,9 @@ void horseCarriage(Builder &shapes)
     const QColor livery(0x26, 0x34, 0x54);
     sitter(shapes, {-0.48f, 1.03f, 0.0f}, 0.36f, kAhead, livery, QColor(0x3a, 0x3a, 0x44), harness, QColor(0xc8, 0x90, 0x6c));
     auto hat = [&](const QColor &colour) { return movingWith(livery, colour); };
-    shapes.tube({-0.45f, 2.33f, 0}, {-0.45f, 2.365f, 0}, 0.28f, 0.28f, hat(harness), 12);
-    shapes.tube({-0.45f, 2.36f, 0}, {-0.45f, 2.64f, 0}, 0.175f, 0.195f, hat(harness), 12);
-    shapes.tube({-0.45f, 2.37f, 0}, {-0.45f, 2.43f, 0}, 0.185f, 0.187f, hat(QColor(0xe0, 0x2c, 0x38)), 12);
+    shapes.tube({-0.53f, 2.33f, 0}, {-0.53f, 2.365f, 0}, 0.28f, 0.28f, hat(harness), 12);
+    shapes.tube({-0.53f, 2.36f, 0}, {-0.53f, 2.64f, 0}, 0.175f, 0.195f, hat(harness), 12);
+    shapes.tube({-0.53f, 2.37f, 0}, {-0.53f, 2.43f, 0}, 0.185f, 0.187f, hat(QColor(0xe0, 0x2c, 0x38)), 12);
     shapes.tube({-0.2f, 1.6f, 0.17f}, {0.28f, 2.5f, 0.3f}, 0.013f, 0.007f, harness, 4);   // his whip
 }
 

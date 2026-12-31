@@ -942,7 +942,7 @@ public:
             const QVector3D &a = face.a, &b = face.b, &c = face.c, &inside = face.inside;
             const QVector3D toEye = m_eye - (a + b + c) / 3.0f;
             const float turnedAway = QVector3D::dotProduct(face.normal, toEye);
-            if (turnedAway >= 0.0f || turnedAway * turnedAway >= 0.3f * toEye.lengthSquared())
+            if (turnedAway >= 0.0f)
                 continue;
             const float width = m_inkM * face.share;
             auto out = [&](const QVector3D &corner) {
@@ -955,9 +955,6 @@ public:
         }
     }
     void setInkWidth(float inkM) { m_inkM = inkM; }
-    /// For a shape hardly bigger than its ink line: the line goes all the way
-    /// round behind it, or it would stand off the shape with a gap between.
-    void inkSmallShapes(bool small) { m_inkRound = small ? 1.0f : kInkRound; }
 
     /// A face of a shape around \a inside, lit on its outer side.
     void triangle(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &inside,
@@ -980,10 +977,10 @@ public:
                 m_inkFaces->append({a, b, c, inside, normal, packRgba(darkRed, darkGreen, darkBlue, 255), m_inkM});
             return;
         }
-        // Only faces turned just away from the eye: those further round lie behind the shape.
+        // Every face turned away: with only those near the rim, the line stands off a thin shape with a gap between.
         const QVector3D toEye = m_eye - (a + b + c) / 3.0f;
         const float turnedAway = QVector3D::dotProduct(normal, toEye);
-        if (m_inkM > 0.0f && turnedAway < 0.0f && turnedAway * turnedAway < m_inkRound * toEye.lengthSquared()) {
+        if (m_inkM > 0.0f && turnedAway < 0.0f) {
             // Each corner pushed out from the shape's middle, so neighbouring faces' rims meet.
             auto out = [&](const QVector3D &corner) {
                 const QVector3D away = corner - inside;
@@ -1254,7 +1251,7 @@ private:
         }
         const QVector3D toEye = m_eye - (points[face[0]] + points[face[1]] + points[face[2]]) / 3.0f;
         const float turnedAway = QVector3D::dotProduct(normal, toEye);
-        if (turnedAway < 0.0f && turnedAway * turnedAway < m_inkRound * toEye.lengthSquared() * normal.lengthSquared()) {
+        if (turnedAway < 0.0f) {
             const quint32 dark = packed(red * 56 / 255, green * 56 / 255, blue * 64 / 255, 1.0f);
             for (std::size_t at = 0; at < corners.size(); ++at)
                 place(at, points[face.at(at)] + normals[face.at(at)] * m_inkM, dark);
@@ -1294,8 +1291,6 @@ private:
     std::optional<QColor> m_glow;
     QVector3D m_eye;
     float m_inkM = 0.0f;
-    static constexpr float kInkRound = 0.3f;   // the square of how far round a shape its line goes
-    float m_inkRound = kInkRound;
     QVector<RaceView::FanInkFace> *m_inkFaces = nullptr;
 };
 
@@ -1594,10 +1589,8 @@ void buildSkull(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing,
               side, 12);
     mesh.loft({{head + facing * 0.1f + up * 0.012f, 0.009, 0.012, skin}, {head + facing * 0.114f - up * 0.018f, 0.014, 0.017, skin},
                {head + facing * 0.104f - up * 0.034f, 0.011, 0.01, skin}}, side, 6);
-    mesh.inkSmallShapes(true);
     for (const float sideSign : {-1.0f, 1.0f})
         mesh.ball(head + side * (sideSign * 0.106f) - facing * 0.012f - up * 0.022f, 0.022, skin.darker(108), up, 1.25, false);
-    mesh.inkSmallShapes(false);
 }
 
 // Short hair: over the back and the sides of the head, and the crown when nothing \a covered it.
@@ -1605,13 +1598,11 @@ void buildHair(RiderMesh &mesh, const QVector3D &head, const QVector3D &facing, 
 {
     if (!covered) {
         mesh.hair(head, 0.107, 1.0, 1.13, up, facing, 0.33, 0.47, 0.7, hair);
-        mesh.inkSmallShapes(true);
         // Swept up and across over the brow.
         const QVector3D side = QVector3D::crossProduct(facing, up).normalized();
         mesh.loft({{head + side * 0.075f + facing * 0.06f + up * 0.066f, 0.012, 0.014, hair}, {head + side * 0.045f + facing * 0.082f + up * 0.084f, 0.028, 0.03, hair},
                    {head - side * 0.005f + facing * 0.08f + up * 0.102f, 0.034, 0.036, hair}, {head - side * 0.05f + facing * 0.058f + up * 0.1f, 0.026, 0.03, hair},
                    {head - side * 0.085f + facing * 0.03f + up * 0.08f, 0.01, 0.012, hair}}, facing, 10);
-        mesh.inkSmallShapes(false);
         return;
     }
     mesh.ball(head - facing * 0.018f + up * 0.012f, 0.1085, hair, up, 1.0, true, true);
@@ -1717,7 +1708,6 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
     RiderMesh mesh(out, opacity, look.ghost ? std::optional<QColor>(look.jersey) : std::nullopt);
     if (!look.ghost && opacity >= 1.0) {
         mesh.ink(eye, inkM);
-        mesh.inkSmallShapes(look.handsOnly);   // this near, the road shows between a part line and its shape
     }
     const double sprintShare = look.sprintShare;
     const double climbShare = look.climbShare;
@@ -2129,7 +2119,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             const QVector3D cage = at(0.16 + 0.42 * headM, 0.045, 0.62);
             hand += (cage - hand) * drinkShare;
             // Under your own eyes: up to the mouth, just out of the picture below, the bottle rising in front of you.
-            const QVector3D shown = look.handsOnly ? at(0.1, 0.035, 1.235) : atMouth;
+            const QVector3D shown = look.handsOnly ? at(0.08, 0.035, 1.272) : atMouth;
             hand += (shown - hand) * static_cast<float>(look.drink.toMouth);
             const QVector3D bent = limbJoint(shoulder, hand, upperArmM, forearmM, outward - bodyUp * 0.5f);
             seatedElbow += (bent - seatedElbow) * drinkShare;
@@ -2138,7 +2128,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                 const auto raised = static_cast<float>(look.drink.toMouth);
                 const QVector3D inCage = (bottleTop - bottleFoot).normalized();
                 const auto tipped = static_cast<float>(look.drink.tipBack);
-                const QVector3D toMouth = look.handsOnly ? -forward * (0.35f + 0.5f * tipped) + bikeUp * (0.75f - 1.3f * tipped) - bodyAcross * 0.1f : intoMouth;
+                const QVector3D toMouth = look.handsOnly ? -forward * (0.35f + 0.6f * tipped) + bikeUp * (0.75f - 0.87f * tipped) - bodyAcross * 0.1f : intoMouth;
                 const QVector3D along = (inCage * (1.0f - raised) + (toMouth + bodyUp * (1.2f * raised * (1.0f - raised))) * raised).normalized();
                 bottleAlong = along;
                 buildBottle(mesh, hand - along * (0.24f - kHandToNozzleM), along * 0.24f);
@@ -2986,7 +2976,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
             const bool shortSleeve = !winter && (child || scatter(seed, 45) < 0.45);
             const QColor &below = shortSleeve ? skin : shirt;
             if (smallArms) {   // some way off: the same outline from far fewer faces
-                const QColor hands = skin.lighter(108);
+                const QColor &hands = skin;
                 const QVector3D reach = open ? open->first.normalized() : forearm.normalized();
                 const QVector3D wide = open ? open->second : side;
                 mesh.loft({{shoulder, r * 1.2, r * 1.2, shirt}, {shoulder + upperArm * 0.6f, r * 1.05, r * 1.05, below},
@@ -3002,7 +2992,9 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                            {elbow + forearm * 0.35f, r * 0.9, r * 0.9, below},
                            {elbow + forearm * 0.92f, r * 0.64, r * 0.64, below}},
                           facing, near ? 8 : 5);
-                const QColor palmSkin = skin.lighter(108);
+                const QColor &palmSkin = skin;
+            const float inkM = mesh.inkWidth();
+            mesh.setInkWidth(inkM * 0.45f);   // finer round a hand
                 const auto size = static_cast<float>(r / 0.054 * 1.18);   // cartoon hands, a little large
                 const QVector3D wrist = elbow + forearm * 0.9f;
                 if (open) {
@@ -3055,6 +3047,7 @@ void buildSpectator(RiderMesh &mesh, const QVector3D &feet, const QVector3D &fac
                                    {thumb + outward * (0.026f * size) - front * (0.004f * size), 0.005 * size, 0.005 * size, palmSkin}}, reach, 4);
                     }
                 }
+                mesh.setInkWidth(inkM);
             }
         }
         if (flag && arm > 0) {

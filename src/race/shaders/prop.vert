@@ -290,7 +290,7 @@ void main()
         float seat = coachman ? 1.39 : 1.2;
         float gone = 3.2 * frame.wind.x + 5.0 * floor(prop.z);
         float upM = max(position.y - seat, 0.0);
-        vec2 neck = coachman ? vec2(-0.44, 0.0) : vec2(-2.01, who < 1.5 ? -0.28 : 0.28);
+        vec2 neck = coachman ? vec2(-0.52, 0.0) : vec2(-2.09, who < 1.5 ? -0.26 : 0.26);
         float looks = 0.6 * smoothstep(0.35, 0.8, abs(sin(frame.wind.x * 0.23 + 2.1 * who))) * (who == 1.0 ? -1.0 : 1.0) * smoothstep(0.58, 0.64, upM);
         at.xz = neck + mat2(cos(looks), sin(looks), -sin(looks), cos(looks)) * (at.xz - neck);
         at.y += 0.005 * sin(5.72 * gone + who) * smoothstep(0.0, 0.2, upM);
