@@ -252,6 +252,10 @@ COURSES = {
             {"kind": "eiffel", "lat": 48.858370, "lon": 2.294481, "height": 330},
             # The Moulin de Longchamp, by the course; it stands in for the mill and the house beside it.
             {"kind": "windmill", "lat": 48.86379, "lon": 2.23523, "height": 20, "replaces": 18},
+            # The racecourse: horses and rails by the road at its south end, on turf levelled to the road's height, and the great stand (its front is right of the bearing).
+            {"kind": "racetrack", "lat": 48.852178, "lon": 2.234239, "height": 8, "bearing": 104.4, "level": 33.4},
+            {"kind": "grandstand", "lat": 48.852439, "lon": 2.235440, "height": 16, "bearing": 104.4},
+            {"kind": "grandstand", "lat": 48.861506, "lon": 2.231477, "height": 18, "bearing": 204.3, "replaces": 75},
         ],
     },
     "mont-royal": {
@@ -1421,6 +1425,7 @@ def build(course_id, spec):
             x, y = proj.to_map(landmark["lat"], landmark["lon"])
         landmarks.append({"kind": landmark["kind"], "x": round(x, 1), "y": round(y, 1),
                           "height": landmark["height"], **({"text": landmark["text"]} if "text" in landmark else {}),
+                          **{key: landmark[key] for key in ("bearing", "level") if key in landmark},
                           **({"replaces": landmark["replaces"]} if landmark.get("replaces") else {})})
     if spec.get("hairpins_from"):
         landmarks += hairpins(points, proj, spec["hairpins_from"])

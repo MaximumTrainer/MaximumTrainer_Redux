@@ -218,6 +218,17 @@ public:
     std::optional<int> startCountdown() const { return m_startCountdownSec; }
     const QVector<GroupMessage> &groupMessages() const { return m_groupMessages; }
     /// The messages' clock, for a video stepped frame by frame.
+    /// The world's own time, in seconds: what the wind, the animals and the crowd move by.
+    double sceneSec() const
+    {
+        if (m_previewSceneSec)
+            return *m_previewSceneSec;
+        if (!m_sceneClock.isValid())
+            m_sceneClock.start();
+        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
+    }
+    /// A video is drawn slower than it plays: its frames say what time it is.
+    void setSceneClockForPreview(double nowSec) { m_previewSceneSec = nowSec; }
     void setMessageClockForPreview(qint64 nowMs) { m_previewMessageMs = nowMs; }
     QRectF groupCodeRect() const { return m_groupCodeRect; }
     QRectF workoutCardToggleRect() const { return m_workoutCardToggleRect; }
@@ -365,6 +376,7 @@ public:
     /// Every landmark along the course, as solid shapes facing the road, worked out once.
     const QVector<GpuShapeVertex> &gpuLandmarks() const;
     void hangBunting(double roadM) const;
+    void setRacecourseAndMill() const;
     /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
     struct GpuPanel {
         std::array<QVector3D, 4> corners;   // world: bottom left, bottom right, top right, top left, seen from the front
@@ -575,6 +587,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<QPointF> m_landmarkFront;      // the way each one drawn as a solid faces
     mutable QVector<double> m_landmarkRoomM;       // for a place's sign, from the road's edge to the nearest wall
     mutable QVector<double> m_drawnVergeReach;      // drawnVergeReachM every 2 m, left then right
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
@@ -600,12 +613,7 @@ private:
     void paintLoadingCard(QPainter &painter, const QRectF &area) const;
     // The world's own time (fans, clouds): it runs on before the start and in a pause, as the wind does.
     mutable QElapsedTimer m_sceneClock;
-    double sceneSec() const
-    {
-        if (!m_sceneClock.isValid())
-            m_sceneClock.start();
-        return static_cast<double>(m_sceneClock.elapsed()) / 1000.0;
-    }
+    std::optional<double> m_previewSceneSec;
     QTimer *m_loadingTicks = nullptr;
     void paintRoad(QPainter &painter, const QRectF &area) const;
     void paintOverview(QPainter &painter, const QRectF &mapArea) const;

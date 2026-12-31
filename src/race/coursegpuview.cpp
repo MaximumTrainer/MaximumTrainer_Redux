@@ -116,6 +116,10 @@ float propReach(int kind)
 {
     if (kind == 54)
         return 0.15f;
+    if (kind == 82 || kind == 83)
+        return 1.0f;
+    if (kind == 86)
+        return 2.0f;
     if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 27 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))
         return 0.35f;
     return kind > 5 && kind < 11 ? 2.0f : kind == 12 || kind == 13 ? 0.15f : kind > 1 && kind != 15 && kind != 38 ? 0.5f : 1.0f;
@@ -628,8 +632,6 @@ void CourseGpuView::releaseResources()
 
 void CourseGpuView::initialize(QRhiCommandBuffer *)
 {
-    if (!m_windClock.isValid())
-        m_windClock.start();
     if (m_rhi != rhi()) {
         releaseResources();
         m_rhi = rhi();
@@ -1366,7 +1368,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
             sidewaysM = std::max(sidewaysM, std::hypot(propShapes.at(at).x, propShapes.at(at).z));
             tallM = std::max(tallM, propShapes.at(at).y);
         }
-        sidewaysM += kStirsM + (walks ? kWalkM : 0.0f);
+        constexpr auto kRoundTheTrackM = static_cast<float>(RaceScenery::Surroundings::kTrackHalfStraightM + RaceScenery::Surroundings::kTrackBendM);
+        constexpr float kAfloatM = 4.0f;
+        sidewaysM += kStirsM + (walks ? kWalkM : kind == 82 ? kRoundTheTrackM : kind == 84 || kind == 85 ? kAfloatM : 0.0f);
         for (PropCell &cell : m_propCells)
             if (cell.kind == kind) {
                 cell.patch.sidewaysM = sidewaysM;
@@ -2589,7 +2593,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
     if (const RaceScenery::Surroundings *land = m_view->race()->course().surroundings())
         uniforms.birds[3] = land->underSnow() ? 1.0f : 0.0f;
     uniforms.birds[2] = frame.view.inverted().map(QVector3D()).y();   // the eye's height, for the sun shafts
-    uniforms.wind = {static_cast<float>(std::fmod(m_windClock.elapsed() / 1000.0, 3600.0)), windWay.x(), windWay.y(),
+    uniforms.wind = {static_cast<float>(std::fmod(m_view->sceneSec(), 3600.0)), windWay.x(), windWay.y(),
                      static_cast<float>(frame.windStrength)};
     for (std::size_t cloud = 0; cloud < uniforms.clouds.size(); ++cloud) {
         const QVector4D &box = frame.clouds.at(cloud);

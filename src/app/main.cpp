@@ -575,6 +575,7 @@ int main(int argc, char *argv[]) {
         double grabWorstMs = 0.0;
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
+            view.setSceneClockForPreview(frame * kFrameSec);
             if (!previewChat.isEmpty() || !previewShifts.isEmpty())
                 view.setMessageClockForPreview(std::llround(frame * kFrameSec * 1000.0));
             if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
