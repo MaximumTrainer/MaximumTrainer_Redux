@@ -240,6 +240,19 @@ COURSES = {
             {"kind": "fountain", "lat": 40.77406, "lon": -73.97087, "height": 8},    # Bethesda Fountain
             {"kind": "bowbridge", "lat": 40.77577, "lon": -73.97175, "height": 4},   # Bow Bridge, mid-span
             {"kind": "castle", "lat": 40.77943, "lon": -73.96913, "height": 20},     # Belvedere Castle
+            # The skyline's own shapes, and the avenues beside the drive with their traffic (bearing: the way it runs).
+            {"kind": "empirestate", "lat": 40.748567, "lon": -73.985665, "height": 443, "bearing": 118.9},
+            {"kind": "chrysler", "lat": 40.751640, "lon": -73.975450, "height": 319, "bearing": 28.9},
+            {"kind": "twintowers", "lat": 40.777960, "lon": -73.975132, "height": 122, "bearing": 28.9},
+            {"kind": "twintowers", "lat": 40.788246, "lon": -73.967790, "height": 105, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.781801, "lon": -73.960157, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.783216, "lon": -73.959126, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.784631, "lon": -73.958094, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.786047, "lon": -73.957062, "height": 2, "bearing": 208.9},
+            {"kind": "avenue", "lat": 40.775544, "lon": -73.976362, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.776960, "lon": -73.975330, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.794781, "lon": -73.962245, "height": 2, "bearing": 28.9},
+            {"kind": "avenue", "lat": 40.796197, "lon": -73.961213, "height": 2, "bearing": 28.9},
         ],
     },
     "longchamp": {
@@ -270,6 +283,10 @@ COURSES = {
             {"kind": "dome", "lat": 45.4922, "lon": -73.6175, "height": 97, "replaces": 1},
             # The transmitter tower near the top of the mountain.
             {"kind": "lattice", "lat": 45.505373, "lon": -73.5915072, "height": 100},
+            # Sir George-Etienne Cartier's monument, moved some 100 m to the roadside so the trees leave it in
+            # sight from the line, and the Olympic Stadium's leaning tower across the city, twice its size to be made out.
+            {"kind": "cartier", "lat": 45.514992, "lon": -73.585838, "height": 30},
+            {"kind": "olympicstadium", "lat": 45.55952, "lon": -73.55212, "height": 360, "bearing": 168},
         ],
     },
     "flanders": {
@@ -300,10 +317,9 @@ COURSES = {
         "near_buildings_m": 250, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "alpine", "place_signs": True, "guard_rails": True,
         "landmarks": [
-            # A lodge where the road bends, and level clearings by the road for cross-country skiers.
+            # A lodge where the road bends, and a level clearing by the road for the cross-country skiers' loop.
             {"kind": "lodge", "lat": 51.226407, "lon": -115.504838, "height": 13},
-            {"kind": "skitrail", "lat": 51.234595, "lon": -115.518247, "height": 2},
-            {"kind": "skitrail", "lat": 51.227781, "lon": -115.503602, "height": 2},
+            {"kind": "skitrail", "lat": 51.228318, "lon": -115.502384, "height": 2},
         ],
     },
     "alpe-dhuez": {
@@ -509,26 +525,23 @@ def distance_to_route(gx, gy, route_xy):
     return best, nearest
 
 
-def lowest_road_within(gx, gy, route_xy, elevations, alongs, nearest_along, reach, other_stretch):
-    """The lowest road within reach of each grid point (inf where none is),
-    counting only road further than other_stretch along from the point's
-    nearest road (-1 counts all). Between two legs of a switchback the
-    ground takes the lower one, so it never rises over that road between
-    grid points."""
-    lowest = np.full(gx.shape, np.inf)
+def road_level_round(gx, gy, route_xy, elevations, reach):
+    """The road's level carried out to each grid point within reach: every
+    stretch in sight counts, the nearer the more, so the ground between two
+    legs of a switchback slopes from one to the other. By the nearest leg
+    alone it stood in two shelves with a cliff where they met."""
+    total, weights = np.zeros(gx.shape), np.zeros(gx.shape)
     for index in range(1, len(route_xy)):
-        other = np.abs(alongs[index] - nearest_along) > other_stretch
-        if not other.any():
-            continue
         ax, ay = route_xy[index - 1]
         bx, by = route_xy[index]
         dx, dy = bx - ax, by - ay
         length_sq = dx * dx + dy * dy
         t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / length_sq, 0, 1) if length_sq > 0 else 0
         d = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
-        height = elevations[index - 1] + (elevations[index] - elevations[index - 1]) * t
-        lowest = np.where(other & (d < reach), np.minimum(lowest, height), lowest)
-    return lowest
+        weight = np.where(d < reach, 1.0 / np.maximum(d, 3.0) ** 4 * np.clip(1.0 - d / reach, 0, 1), 0.0)
+        total += weight * (elevations[index - 1] + (elevations[index] - elevations[index - 1]) * t)
+        weights += weight
+    return np.where(weights > 0, total / np.maximum(weights, 1e-30), 0.0)
 
 
 # ---- land cover from OSM -------------------------------------------------
@@ -1356,15 +1369,8 @@ def build(course_id, spec):
 
     print(f"[{course_id}] roadside ground")
     fine_heights = np.maximum(ground(fx0, fy0, fine_step, fcols, frows, zoom=ROADSIDE_ZOOM), 0.0)
-    fine_distance, fine_index = distance_to_route(fgx, fgy, route_xy)
-    nearest_road = np.asarray([p[3] for p in points])[fine_index]
-    alongs = np.asarray([p[0] for p in points])
-    elevations = [p[3] for p in points]
-    # Any road close by (a steep climb's own lower stretch), and other legs a little further.
-    lowest_road = np.minimum(
-        lowest_road_within(fgx, fgy, route_xy, elevations, alongs, alongs[fine_index], FINE_CARVE_FLAT_M, -1.0),
-        lowest_road_within(fgx, fgy, route_xy, elevations, alongs, alongs[fine_index], fine_step + 10.0, 60.0))
-    fine_road = np.minimum(nearest_road, lowest_road)
+    fine_distance, _ = distance_to_route(fgx, fgy, route_xy)
+    fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M)
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
     fine_pull = share * share * (3 - 2 * share)
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull

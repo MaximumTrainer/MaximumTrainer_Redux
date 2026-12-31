@@ -25,33 +25,44 @@ layout(binding = 3) uniform sampler2D coverNormals;
 // \a ground shows until the canopy takes over.
 vec3 forestCanopy(vec3 colour, vec3 ground, vec2 map, float pixelM, float distanceM, float conifer)
 {
+    if (distanceM <= 150.0)
+        return ground;
     float crownM = mix(8.0, 5.0, conifer);
-    vec2 at = map / crownM;
-    vec2 cell = floor(at);
-    float nearest = 8.0;
-    vec2 offset = vec2(0.0);
-    vec2 nearestCell = cell;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x) {
-            vec2 other = cell + vec2(float(x), float(y));
-            vec2 middle = other + vec2(hash12(other), hash12(other + 5.7)) * 0.8 + 0.1;
-            float away = length(at - middle);
-            if (away < nearest) {
-                nearest = away;
-                offset = at - middle;
-                nearestCell = other;
-            }
-        }
-    vec2 sunWay = normalize(vec2(frame.toonSun.x, -frame.toonSun.z) + vec2(1e-4, 0.0));
-    float crown = 1.0 - smoothstep(0.42, 0.62, nearest);
-    float sunSide = clamp(dot(offset / max(nearest, 1e-3), sunWay) * nearest * 2.2, -1.0, 1.0);
-    vec3 tint = mix(vec3(0.86, 0.98, 1.1), vec3(1.14, 1.08, 0.76), hash12(nearestCell + 2.1));
-    vec3 crowns = colour * tint * mix(0.62, 1.0 + 0.22 * sunSide, crown);
+    float blurred = smoothstep(0.25, 0.6, pixelM / crownM);
     float average = 0.86 + 0.14 * valueNoise(map / 60.0 + 4.0);
-    vec3 far = colour * average * mix(vec3(1.0), vec3(0.94, 1.0, 1.06), valueNoise(map / 23.0 + 9.0));
-    vec3 canopy = mix(crowns, far, smoothstep(0.25, 0.6, pixelM / crownM));
+    vec3 canopy = colour * average * mix(vec3(1.0), vec3(0.94, 1.0, 1.06), valueNoise(map / 23.0 + 9.0));
+    float snowed = 0.32;
+    if (frame.birds.w > 0.5) {   // snowier and barer stands, or a far mountainside of woods is one flat grey
+        float stands = 0.55 * valueNoise(map / 210.0 + 15.0) + 0.45 * valueNoise(map / 62.0 + 37.0);
+        snowed += 0.5 * (smoothstep(0.32, 0.68, stands) - 0.45);
+    }
+    if (blurred < 1.0) {
+        vec2 at = map / crownM;
+        vec2 cell = floor(at);
+        float nearest = 8.0;
+        vec2 offset = vec2(0.0);
+        vec2 nearestCell = cell;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec2 other = cell + vec2(float(x), float(y));
+                vec2 middle = other + vec2(hash12(other), hash12(other + 5.7)) * 0.8 + 0.1;
+                float away = length(at - middle);
+                if (away < nearest) {
+                    nearest = away;
+                    offset = at - middle;
+                    nearestCell = other;
+                }
+            }
+        vec2 sunWay = normalize(vec2(frame.toonSun.x, -frame.toonSun.z) + vec2(1e-4, 0.0));
+        float crown = 1.0 - smoothstep(0.42, 0.62, nearest);
+        float sunSide = clamp(dot(offset / max(nearest, 1e-3), sunWay) * nearest * 2.2, -1.0, 1.0);
+        vec3 tint = mix(vec3(0.86, 0.98, 1.1), vec3(1.14, 1.08, 0.76), hash12(nearestCell + 2.1));
+        vec3 crowns = colour * tint * mix(0.62, 1.0 + 0.22 * sunSide, crown);
+        canopy = mix(crowns, canopy, blurred);
+        snowed = mix(0.28 + 0.2 * sunSide * crown, snowed, blurred);
+    }
     if (frame.birds.w > 0.5)   // snow on the crowns, most on the sunny side of each
-        canopy = mix(canopy, kSnow * 0.93, mix(0.28 + 0.2 * sunSide * crown, 0.32, smoothstep(0.25, 0.6, pixelM / crownM)));
+        canopy = mix(canopy, kSnow * 0.93, snowed);
     return mix(ground, canopy, smoothstep(150.0, 400.0, distanceM));
 }
 
@@ -65,6 +76,8 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
     // Strata and patches fade to their average once a pixel spans a few,
     // or a far face shimmers as you ride (the noise changes within a pixel).
     vec2 strataAt = vec2(alongM / 40.0, up / 2.6);
+    if (frame.birds.w > 0.5)   // bent and broken: snow picks out every ledge, and straight ones made a chessboard
+        strataAt += vec2(1.1 * valueNoise(vec2(alongM / 19.0, up / 7.0) + 5.0), 2.4 * valueNoise(vec2(alongM / 33.0, up / 15.0) + 27.0));
     vec2 strataAPixel = fwidth(strataAt);
     float strataShown = 1.0 - smoothstep(0.2, 0.5, max(strataAPixel.x, strataAPixel.y));
     float stratum = mix(0.5, paintedStep(0.5, valueNoise(strataAt)), strataShown);
@@ -77,7 +90,7 @@ vec3 rockFace(vec3 normal, vec2 map, float up, float pixelM)
         * (1.0 - smoothstep(0.15, 0.4, fwidth(alongM / 2.2)));
     rock = mix(rock, rock * 0.62, crack);
     if (frame.birds.w > 0.5) {   // snow on its ledges
-        float ledge = mix(0.4, paintedStep(0.6, valueNoise(vec2(alongM / 26.0, up / 3.4) + 41.0)), strataShown);
+        float ledge = mix(0.4, paintedStep(0.6, valueNoise(strataAt * vec2(1.54, 0.76) + 41.0)), strataShown);
         rock = mix(rock * vec3(0.86, 0.88, 0.94), kSnow, ledge * smoothstep(0.15, 0.4, normal.y));
     }
     return rock;
@@ -97,18 +110,23 @@ void main()
     float waterHere = paintedStep(0.35, clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0));
     // Forest and conifer covers: deep, saturated greens (their cover colours).
     float coverLight = dot(colour, vec3(0.3, 0.55, 0.15));
+    // The far grid's cells are wide: a clearing in snowy woods has a ragged edge, not its cell's.
+    if (frame.birds.w > 0.5 && vColour.a == 0.0)
+        coverLight += 0.5 * smoothstep(0.32, 0.45, coverLight)
+            * (0.6 * valueNoise(vMap / 75.0 + 51.0) + 0.4 * valueNoise(vMap / 24.0 + 9.0) - 0.62);
     float forest = smoothstep(0.42, 0.37, coverLight) * clamp((colour.g - max(colour.r, colour.b)) * 6.0, 0.0, 1.0);
     float conifer = smoothstep(0.31, 0.28, coverLight);
     // Too steep for soil (drawn half as steep again: about 40 degrees for
     // real), bare rock, with a ragged edge; meadows on a steep alp stay green.
-    float ragged = valueNoise(vMap / 7.0 + 61.0) - 0.5;
+    const float kGentle = 0.66;   // no rock on ground lying flatter, however ragged its edge
+    float realM = vUp / frame.params.y + frame.params.x;
+    float ragged = normal.y < kGentle || realM > 2700.0 ? valueNoise(vMap / 7.0 + 61.0) - 0.5 : 0.0;
     float cliff = smoothstep(0.6, 0.5, normal.y + 0.12 * ragged);
     // Not on a bank the road was cut into (alpha under 248: its height over
     // the road): that is a grassy bank over a rock cut.
     float kindHere = vColour.a * 255.0;
     cliff *= kindHere > 4.0 && kindHere < 247.5 ? 0.0 : 1.0;
     // Snow over the high peaks, on what is gentle enough to hold it.
-    float realM = vUp / frame.params.y + frame.params.x;
     float snow = 0.0;
     if (realM > 2700.0) {
         float snowLine = 2850.0 + 160.0 * (valueNoise(vMap / 300.0 + 7.0) - 0.5) + 60.0 * ragged;
@@ -143,7 +161,7 @@ void main()
     // steep for one. A ragged noise edge keeps the grid's triangles out of
     // the cut's outline.
     float kind = vColour.a * 255.0;
-    if (kind > 4.0 && kind < 250.0) {
+    if (kind > 4.0 && kind < 250.0 && normal.y < kGentle) {
         const float kWallHighM = 2.2;
         float aboveRoadM = abs(kind - 128.0) / 4.0;
         float ragged = valueNoise(vMap / 2.3 + vec2(0.0, vUp * 0.4)) - 0.5;

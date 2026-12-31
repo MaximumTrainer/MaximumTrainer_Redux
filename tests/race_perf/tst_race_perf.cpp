@@ -176,7 +176,8 @@ private slots:
                 const QImage near = outline(GpuShapes::tree(kind, true), yaw);
                 const QImage far = outline(GpuShapes::tree(kind, false), yaw);
                 const QImage furthest = distant.isEmpty() ? far : outline(distant, yaw);
-                double both = 0, either = 0, farPx = 0, furthestPx = 0;
+                const QImage horizon = distant.isEmpty() ? far : outline(GpuShapes::horizonTree(kind), yaw);
+                double both = 0, either = 0, farPx = 0, furthestPx = 0, horizonPx = 0;
                 for (int y = 0; y < kSidePx; ++y)
                     for (int x = 0; x < kSidePx; ++x) {
                         const bool inNear = near.constScanLine(y)[x] > 127;
@@ -185,9 +186,11 @@ private slots:
                         either += inNear || inFar;
                         farPx += inFar;
                         furthestPx += furthest.constScanLine(y)[x] > 127;
+                        horizonPx += horizon.constScanLine(y)[x] > 127;
                     }
                 QVERIFY2(both / either > 0.95, qPrintable(QStringLiteral("kind %1: %2 the same").arg(kind).arg(both / either)));
                 QVERIFY2(std::abs(furthestPx / farPx - 1.0) < 0.15, qPrintable(QStringLiteral("kind %1: %2 of the size").arg(kind).arg(furthestPx / farPx)));
+                QVERIFY2(std::abs(horizonPx / farPx - 1.0) < 0.15, qPrintable(QStringLiteral("kind %1: %2 of the size at the horizon").arg(kind).arg(horizonPx / farPx)));
             }
         }
     }
@@ -670,9 +673,11 @@ private slots:
         // A glasshouse stands level on a terrace, its walls reaching 2.6 m down the slope.
         constexpr int kGlasshouse = 38;
         constexpr double kTerraceM = 2.3;
+        constexpr int kFirstAloft = 95;   // balloons and paragliders
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2,
-                  static_cast<int>(prop.kind) == kGlasshouse ? kTerraceM : 0.25, kHiddenIsFine);
+            if (static_cast<int>(prop.kind) < kFirstAloft)
+                check(QStringLiteral("prop %1").arg(static_cast<int>(prop.kind)), {prop.eastM, prop.northM}, prop.elevationM, 0.2,
+                      static_cast<int>(prop.kind) == kGlasshouse ? kTerraceM : 0.25, kHiddenIsFine);
         // A fan's feet within a shoe's sole of the ground under them.
         // A fan's feet on the ground under them. The road's frames are
         // gathered from many spots, the highest kept, so only a fan sunk
@@ -731,7 +736,7 @@ private slots:
         for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
             road.insert(squareOf(view.drawnRoadAt(alongM)), view.drawnRoadAt(alongM));
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            if (static_cast<int>(prop.kind) >= kFirstVillageKind)
+            if (static_cast<int>(prop.kind) >= kFirstVillageKind && static_cast<int>(prop.kind) < kFirstAloft)
                 for (int square = 0; square < 9; ++square) {
                     const auto [column, row] = squareOf({prop.eastM, prop.northM});
                     for (const QPointF &at : road.values({column + square % 3 - 1, row + square / 3 - 1}))

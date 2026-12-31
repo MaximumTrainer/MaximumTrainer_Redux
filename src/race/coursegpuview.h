@@ -225,7 +225,8 @@ private:
     // right one for each tree).
     QVector<RaceView::GpuTree> m_trees;
     struct TreeShapes {
-        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0;   // indices, in that order
+        quint32 nearFirst = 0, nearCount = 0, farFirst = 0, farCount = 0, distantFirst = 0, distantCount = 0,
+                horizonFirst = 0, horizonCount = 0;   // indices, in that order
     };
     std::array<TreeShapes, GpuShapes::kTreeKinds> m_treeShapeRanges{};
     struct TreeBlock {
@@ -235,7 +236,7 @@ private:
     };
     QVector<TreeBlock> m_treeBlocks;
     QVector<TreeBlock> m_treeCells;   // the same trees in smaller squares, for the blocks near by
-    enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4 };
+    enum TreeShape : quint8 { NearShape = 1, FarShape = 2, DistantShape = 4, HorizonShape = 8 };
     struct TreeRun {
         quint32 kind = 0, first = 0, count = 0;   // instances in m_treeInstances
         quint8 shapes = 0;                        // TreeShape bits, always a run of them
@@ -294,7 +295,7 @@ private:
     void findNearProps(const QPointF &eyeMap);
     /// Draws the props that \a pass sees within \a rangeM of the eye (each kind its share of it).
     void drawProps(QRhiCommandBuffer *commands, const RaceView::GpuFrame &frame, const Pass &pass, float rangeM) const;
-    std::array<TreeKindDraw, 91> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven, three more vine rows, a frozen lake's four, racehorses, their rail, a rowing boat, swans, a mill's sails, chimney smoke, skiers, a snowplough, a lodge's windows (GpuShapes::prop)
+    std::array<TreeKindDraw, 98> m_propKinds{};   // posts, lamps, fences, hay bales, café tables (two), boats, boulders (two), outcrops (two), vine rows, stones (two), fallen logs, snow poles, a mountain village's eight, Flanders' six, shoppers (three), the Riviera's eight, the great climbs' six, a park's twenty-one, the rowing basin's seven, three more vine rows, a frozen lake's four, racehorses, their rail, a rowing boat, swans, a mill's sails, chimney smoke, skiers, a snowplough, a lodge's windows, a horse and carriage, an avenue's traffic, the crowd's barriers (two), hot-air balloons (two), paragliders (GpuShapes::prop)
     std::unique_ptr<QRhiGraphicsPipeline> m_tintPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_rainPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_landmarkPipeline;
