@@ -3570,7 +3570,7 @@ void villageProp(Builder &shapes, int kind)
         Dice dice(27U);
         for (int clump = 0; clump < 6; ++clump) {
             const float x = -0.5f + 0.2f * static_cast<float>(clump);
-            shapes.ball({x, 0.27f + 0.03f * static_cast<float>(clump % 2), 0.02f}, {0.15f, 0.13f, 0.15f}, clump % 2 == 0 ? leaf : leaf.lighter(116), 3, 7);
+            shapes.ball({x, 0.27f + 0.03f * static_cast<float>(clump % 2), 0.02f}, {0.15f, 0.13f, 0.15f}, clump % 2 == 0 ? leaf : leaf.lighter(116), 2, 6);
             // Leaves hanging over the edge.
             const QVector3D stem(x + 0.05f, 0.23f, 0.12f), tip(x + dice.between(-0.05f, 0.12f), dice.between(0.0f, 0.1f), 0.19f);
             shapes.leaf(stem, (stem + tip) / 2.0f + QVector3D(0.045f, 0.01f, 0.02f), tip, (stem + tip) / 2.0f + QVector3D(-0.045f, 0.01f, 0.02f), leaf.lighter(108));
@@ -3584,7 +3584,7 @@ void villageProp(Builder &shapes, int kind)
             QColor paint = QColor::fromHsl(0, 0, static_cast<int>(dice.between(205.0f, 255.0f)));
             paint.setAlpha(kPetals);
             shapes.ball({x, (row == 0 ? 0.43f : row == 1 ? 0.36f : 0.27f) + dice.between(-0.02f, 0.03f), row == 0 ? -0.01f : row == 1 ? 0.11f : 0.165f},
-                        {size, size * 0.85f, size}, paint, 3, 6);
+                        {size, size * 0.85f, size}, paint, 2, 5);
         }
         break;
     }

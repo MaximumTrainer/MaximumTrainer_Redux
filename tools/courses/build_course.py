@@ -149,7 +149,7 @@ COURSES = {
         "climbs": [{"name": "Alpe d'Huez", "atM": 6000, "fromM": 1400, "toM": 14267}],
         "loop": False,
         "router": "car",
-        "waypoints": [(45.05570, 6.03130), (45.07280, 6.04760), (45.09130, 6.06950)],
+        "waypoints": [(45.05570, 6.03130), (45.07280, 6.04760), (45.09144, 6.06908)],
     },
     "milan-sanremo": {
         "name": "Milan-San Remo",

@@ -491,9 +491,13 @@ int main(int argc, char *argv[]) {
         const QString outDir = idx + 1 < cliArgs.size() ? cliArgs.at(idx + 1) : QStringLiteral("race-video");
         const QString courseId = idx + 2 < cliArgs.size() ? cliArgs.at(idx + 2) : QStringLiteral("alpe-dhuez");
         const double beforeLineM = idx + 3 < cliArgs.size() ? cliArgs.at(idx + 3).toDouble() : 250.0;
-        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
+        auto course = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId));
         if (!course || !QDir().mkpath(outDir)) return 1;
         if (qEnvironmentVariableIsSet("MT_PREVIEW_DARK")) qApp->setPalette(AppTheme::darkPalette());
+        // MT_PREVIEW_THERE_AND_BACK: a point-to-point road as a workout rides it, [metres] before it turns round at the end.
+        const double toTheLineM = course->totalDistanceM();
+        if (qEnvironmentVariableIsSet("MT_PREVIEW_THERE_AND_BACK"))
+            *course = course->endless(3.0 * toTheLineM);
         constexpr double kRiderKg = 72.0;
         // MT_RACE_VIDEO_FPS: frames per second of ride (12.5 by default).
         const double kFrameSec = qEnvironmentVariableIntValue("MT_RACE_VIDEO_FPS") > 0
@@ -539,7 +543,7 @@ int main(int argc, char *argv[]) {
         const double wattsPerKg = qEnvironmentVariableIsSet("MT_RACE_VIDEO_WKG")
             ? qEnvironmentVariable("MT_RACE_VIDEO_WKG").toDouble() : 3.2;
         double power = wattsPerKg * kRiderKg;
-        while (race.you().distanceM < course->totalDistanceM() - beforeLineM) {
+        while (race.you().distanceM < toTheLineM - beforeLineM) {
             race.setYourPower(power);
             race.step(0.25);
             view.addRideTime(0.25);

@@ -84,11 +84,11 @@ void RaceSimulation::rideOn(RaceCourse road)
     m_yourResultSec = you.finishTimeSec;
     you.finishTimeSec.reset();
     m_yourWheel = -1;
-    // Up and back: straight onto the way down, past where the road doubles
-    // back on itself (and the line drawn along it folds).
-    constexpr double kPastTheTurnM = 20.0;
+    // Up and back: turning round where the road is drawn going on; else straight
+    // onto the way down, past where its line folds back on itself.
+    const double pastTheTurnM = m_course.onward().isEmpty() ? 20.0 : 0.1;
     if (m_course.isUpAndBack())
-        you.distanceM = std::max(you.distanceM, m_finishLineM + kPastTheTurnM);
+        you.distanceM = std::max(you.distanceM, m_finishLineM + pastTheTurnM);
     for (int index = 1; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
         if (!rider.isRemote && rider.finishTimeSec && m_yourResultSec && rider.distanceM <= m_finishLineM) {
