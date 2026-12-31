@@ -3308,10 +3308,7 @@ void RaceView::setRacecourseAndMill() const
         const double bearing = qDegreesToRadians(*mark.bearingDeg);
         const QPointF along(std::sin(bearing), std::cos(bearing));
         const QPointF right(along.y(), -along.x());
-        for (const float halfLaps : {0.0f, 1.0f}) {
-            put(mark.position, land.heightAt(mark.position), 82, along);
-            m_gpuProps.last().riseM = halfLaps;
-        }
+        put(mark.position, land.heightAt(mark.position), 82, along);
         constexpr double kRailM = 6.0;
         for (const double railM : {Track::kTrackBendM - Track::kTrackHalfWidthM, Track::kTrackBendM + Track::kTrackHalfWidthM}) {
             constexpr int kStraightLengths = static_cast<int>(2.0 * Track::kTrackHalfStraightM / kRailM);
@@ -5369,10 +5366,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     setRacecourseAndMill();
     if (!course.onWater() && (country == HouseStyle::NewYork || country == HouseStyle::Paris)) {
         // Hired boats and swans on the lakes beside the road.
-        constexpr double kLakeSlotM = 45.0;
+        constexpr double kLakeSlotM = 90.0;
         constexpr double kOpenM = 8.0;
         constexpr double kOffLandmarksM = 24.0;
-        constexpr double kApartM = 17.0;
+        constexpr double kApartM = 110.0;
         QVector<QPointF> afloat;
         const auto lastLake = static_cast<qint64>(std::min(toDistance, lapLength) / kLakeSlotM);
         for (qint64 slot = 0; slot <= lastLake; ++slot)

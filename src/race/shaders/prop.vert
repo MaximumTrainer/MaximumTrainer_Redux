@@ -63,12 +63,12 @@ void main()
     float walked = walks ? fract(frame.wind.x * 1.15 / (4.0 * kWalkM) + hash(prop.xy)) * 4.0 * kWalkM : 0.0;
     if (kind == 82.0) {
         // Racehorses at the gallop: which one, and what of it moves, in the paint's alpha (GpuShapes' raceHorses).
-        const float kHalfStraightM = 75.0, kBendM = 20.0, kGallopMps = 13.0;   // racescenery.h's kTrack...; a second string runs half a lap (rise) behind
+        const float kHalfStraightM = 75.0, kBendM = 20.0, kGallopMps = 9.5;   // racescenery.h's kTrack...
         float code = floor(colour.a * 255.0 + 0.5);
         float horse = floor(code / 8.0);
         float leg = code - 8.0 * horse;
-        float middle = horse < 0.5 ? 6.0 : horse < 1.5 ? 4.6 : horse < 2.5 ? 1.8 : horse < 3.5 ? 0.4 : -3.4;
-        float stride = frame.wind.x * 14.0 + horse * 2.1;
+        float middle = horse < 0.5 ? 6.0 : horse < 1.5 ? 4.6 : horse < 2.5 ? 1.8 : horse < 3.5 ? 0.4 : horse < 4.5 ? -3.4 : horse < 5.5 ? -4.8 : horse < 6.5 ? -6.6 : -9.6;
+        float stride = frame.wind.x * 11.0 + horse * 2.1;
         if (leg > 0.5) {
             // The hind pair, then the front pair, each a little apart.
             float swing = stride + (leg > 2.5 ? 2.6 : 0.0) + (mod(leg, 2.0) < 0.5 ? 0.6 : 0.0);
@@ -80,7 +80,7 @@ void main()
         // Round the oval: the near straight, the bend, the far straight, the other bend.
         float lap = 4.0 * kHalfStraightM + 6.2832 * kBendM;
         float gap = 1.1 * sin(frame.wind.x * 0.21 + 2.4 * horse);   // they change places
-        float run = mod(frame.wind.x * kGallopMps + 41.0 + 0.5 * lap * rise + at.x + gap, lap);
+        float run = mod(frame.wind.x * kGallopMps + 41.0 + at.x + gap, lap);
         float out_ = kBendM + at.z;
         float bend = 3.14159 * kBendM;
         float about = run < 2.0 * kHalfStraightM ? 0.0
@@ -119,7 +119,7 @@ void main()
     }
     if (kind == 84.0 || kind == 85.0) {
         // Afloat: slowly round a small circle, rocking a little.
-        float round = (kind == 84.0 ? -0.13 : 0.1) * frame.wind.x + 6.2832 * hash(prop.xy);
+        float round = (kind == 84.0 ? -0.045 : 0.04) * frame.wind.x + 6.2832 * hash(prop.xy);
         at.y += 0.03 * sin(frame.wind.x * 1.1 + 9.0 * hash(prop.xy)) + at.z * 0.03 * sin(frame.wind.x * 0.9);
         at.z += kind == 84.0 ? 3.5 : -2.5;
         mat2 going = mat2(cos(round), sin(round), -sin(round), cos(round));
