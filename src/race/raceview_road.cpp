@@ -3200,6 +3200,7 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
     m_landmarkRoadAhead.clear();
     m_landmarkRoadAt.clear();
     m_landmarkRoomM.clear();
+    m_landmarkFront.clear();
     for (const RaceScenery::Surroundings::Landmark &mark : land->landmarks()) {
         qsizetype nearest = 0;
         double nearestM = std::numeric_limits<double>::max();
@@ -3226,6 +3227,7 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
                 roomM += 0.1;
         }
         m_landmarkRoomM.append(roomM);
+        m_landmarkFront.append(QPointF(0, -1));
         const QVector<GpuShapes::Vertex> shape = GpuShapes::landmark(mark.kind, mark.heightM);
         if (shape.isEmpty())
             continue;
@@ -3233,8 +3235,13 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
         // facing it. One modelled on its real bearing keeps it: +z south.
         const bool keepsBearing = mark.kind == QLatin1String("bowbridge") || mark.kind == QLatin1String("castle");
         QPointF front = road.isEmpty() || keepsBearing ? QPointF(0, -1) : road.at(nearest) - mark.position;
+        if (const std::optional<double> bearingDeg = mark.bearingDeg) {
+            const double bearing = qDegreesToRadians(*bearingDeg);
+            front = QPointF(std::cos(bearing), -std::sin(bearing));
+        }
         const double frontLength = std::hypot(front.x(), front.y());
         front = frontLength > 0.5 ? front / frontLength : QPointF(0, -1);
+        m_landmarkFront.last() = front;
         const QPointF side(-front.y(), front.x());
         auto onMap = [&](const GpuShapes::Vertex &vertex) { return mark.position + side * vertex.x + front * vertex.z; };
         // Walls that run on below its foot (its footing), and walls that
@@ -3278,6 +3285,51 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
     if (houseStyleNamed(land->houseStyle()) == HouseStyle::Alpine)
         hangBunting(roadM);
     return m_gpuLandmarks;
+}
+
+// What moves on them, and the rails: the landmarks themselves stand still.
+void RaceView::setRacecourseAndMill() const
+{
+    using Track = RaceScenery::Surroundings;
+    gpuLandmarks();   // which way each faces
+    const Track &land = *m_race->course().surroundings();
+    auto put = [this](const QPointF &at, double groundM, int kind, const QPointF &along) {
+        // As prop.vert reads it: the way its own x runs, in the fraction.
+        const double turns = std::atan2(-along.y(), along.x()) / (2.0 * M_PI);
+        m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(groundM),
+                           static_cast<float>(kind + 0.01 + 0.44 * (turns < 0.0 ? turns + 1.0 : turns))});
+    };
+    for (qsizetype index = 0; index < land.landmarks().size(); ++index) {
+        const Track::Landmark &mark = land.landmarks().at(index);
+        if (mark.kind == QLatin1String("windmill") && index < m_landmarkFront.size())
+            put(mark.position, mark.baseM, 86, {-m_landmarkFront.at(index).y(), m_landmarkFront.at(index).x()});
+        if (mark.kind != QLatin1String("racetrack") || !mark.bearingDeg)
+            continue;
+        const double bearing = qDegreesToRadians(*mark.bearingDeg);
+        const QPointF along(std::sin(bearing), std::cos(bearing));
+        const QPointF right(along.y(), -along.x());
+        for (const float halfLaps : {0.0f, 1.0f}) {
+            put(mark.position, land.heightAt(mark.position), 82, along);
+            m_gpuProps.last().riseM = halfLaps;
+        }
+        constexpr double kRailM = 6.0;
+        for (const double railM : {Track::kTrackBendM - Track::kTrackHalfWidthM, Track::kTrackBendM + Track::kTrackHalfWidthM}) {
+            constexpr int kStraightLengths = static_cast<int>(2.0 * Track::kTrackHalfStraightM / kRailM);
+            for (int length = 0; length < kStraightLengths; ++length)
+                for (const double side : {-1.0, 1.0}) {
+                    const QPointF at = mark.position + along * ((length + 0.5) * kRailM - Track::kTrackHalfStraightM) + right * (side * railM);
+                    put(at, land.heightAt(at), 83, along * side);
+                }
+            const int lengths = static_cast<int>(std::ceil(M_PI * railM / kRailM));
+            for (int length = 0; length < lengths; ++length)
+                for (const double end : {-1.0, 1.0}) {
+                    const double angle = (length + 0.5) * M_PI / lengths;
+                    const QPointF out = (along * std::sin(angle) + right * std::cos(angle)) * end;
+                    const QPointF at = mark.position + along * (end * Track::kTrackHalfStraightM) + out * railM;
+                    put(at, land.heightAt(at), 83, {-out.y(), out.x()});
+                }
+        }
+    }
 }
 
 // Race day in the villages: strings of pennants from house to house over the road.
@@ -5313,6 +5365,40 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                             return true;
             return false;
         });
+    }
+    setRacecourseAndMill();
+    if (!course.onWater() && (country == HouseStyle::NewYork || country == HouseStyle::Paris)) {
+        // Hired boats and swans on the lakes beside the road.
+        constexpr double kLakeSlotM = 45.0;
+        constexpr double kOpenM = 8.0;
+        constexpr double kOffLandmarksM = 24.0;
+        constexpr double kApartM = 17.0;
+        QVector<QPointF> afloat;
+        const auto lastLake = static_cast<qint64>(std::min(toDistance, lapLength) / kLakeSlotM);
+        for (qint64 slot = 0; slot <= lastLake; ++slot)
+            for (const int side : {-1, 1}) {
+                const qint64 key = slot * 2 + (side > 0 ? 1 : 0);
+                const double distance = (static_cast<double>(slot) + scatter(key, 231)) * kLakeSlotM;
+                constexpr int kSteps = 13;
+                for (int step = 0; step < kSteps; ++step) {
+                    const double outM = 10.0 + 12.0 * scatter(key, 232) + 6.0 * step;
+                    const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    bool open = clearOfRoad(at, kRoadHalfWidthM + kOpenM) && !land->nearBuilding(at, kOpenM);
+                    for (int way = 0; open && way < 8; ++way) {
+                        const double angle = way * M_PI / 4.0;
+                        open = land->coverAt(at + QPointF(std::cos(angle), std::sin(angle)) * kOpenM) == Cover::Water;
+                    }
+                    if (!open || land->coverAt(at) != Cover::Water
+                        || std::any_of(afloat.cbegin(), afloat.cend(), [&](const QPointF &other) { return QLineF(other, at).length() < kApartM; })
+                        || std::any_of(land->landmarks().cbegin(), land->landmarks().cend(),
+                                       [&](const auto &mark) { return QLineF(mark.position, at).length() < kOffLandmarksM; }))
+                        continue;
+                    afloat.append(at);
+                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(land->heightAt(at)),
+                                       facing(scatter(key, 233) < 0.55 ? 84 : 85, scatter(key, 234) * 2.0 * M_PI)});
+                    break;
+                }
+            }
     }
     // On the banks of a rowing course: shells on their racks, small stands towards the finish, coaches.
     if (course.onWater()) {

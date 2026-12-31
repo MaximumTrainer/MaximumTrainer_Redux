@@ -41,6 +41,9 @@ double landmarkClearM(const QString &kind)
     return kClearM.value(kind, 0.0);
 }
 
+// As GpuShapes' grandstand().
+constexpr double kGrandstandLengthShare = 5.5;
+
 } // namespace
 
 std::optional<Surroundings::Grid> Surroundings::readGrid(const QJsonObject &object)
@@ -96,6 +99,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         for (QVector<quint8> *classes : {&result.m_cover, &result.m_roadsideCover})
             std::replace(classes->begin(), classes->end(), static_cast<quint8>(Cover::Vineyard), static_cast<quint8>(Cover::Farmland));
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
+    layRacecourses(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
@@ -163,6 +167,8 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         landmark.text = object.value(QStringLiteral("text")).toString();
         landmark.baseM = result.heightAt(landmark.position);
         landmark.clearM = landmarkClearM(landmark.kind);
+        if (const QJsonValue bearing = object.value(QStringLiteral("bearing")); bearing.isDouble())
+            landmark.bearingDeg = bearing.toDouble();
         result.m_landmarks.append(landmark);
     }
     const QJsonObject road = scenery.value(QStringLiteral("road")).toObject();
@@ -274,6 +280,19 @@ bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
     for (const Landmark &landmark : m_landmarks)
         if (landmark.clearM > 0.0 && QLineF(landmark.position, mapMetres).length() < landmark.clearM + marginM)
             return true;
+    for (const Landmark &landmark : m_landmarks) {
+        if (!landmark.bearingDeg)
+            continue;
+        const QPointF from = landmark.alongAndRight(mapMetres);
+        const double alongM = std::abs(from.x());
+        if (landmark.kind == QLatin1String("racetrack")) {
+            constexpr double kOutsideRailM = kTrackBendM + kTrackHalfWidthM;
+            if (std::hypot(std::max(0.0, alongM - kTrackHalfStraightM), from.y()) < kOutsideRailM + 1.0 + marginM)
+                return true;
+        } else if (alongM < 0.5 * kGrandstandLengthShare * landmark.heightM + marginM && std::abs(from.y()) < 0.75 * landmark.heightM + marginM) {
+            return true;
+        }
+    }
     for (int x = cellOf(mapMetres.x() - marginM); x <= cellOf(mapMetres.x() + marginM); ++x)
         for (int y = cellOf(mapMetres.y() - marginM); y <= cellOf(mapMetres.y() + marginM); ++y) {
             const auto cell = m_buildingCells.constFind(cellKey(x, y));
@@ -345,6 +364,47 @@ void Surroundings::wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> 
                 if (std::abs(alongM) < kWaterAlongM && std::abs(besideM) < kWaterBesideM)
                     cover[static_cast<qsizetype>(row) * grid.cols + col] = static_cast<quint8>(Cover::Water);
             }
+    }
+}
+
+QPointF Surroundings::Landmark::alongAndRight(const QPointF &mapMetres) const
+{
+    const double bearing = qDegreesToRadians(bearingDeg.value_or(0.0));
+    const QPointF offset = mapMetres - position;
+    return {offset.x() * std::sin(bearing) + offset.y() * std::cos(bearing), offset.x() * std::cos(bearing) - offset.y() * std::sin(bearing)};
+}
+
+void Surroundings::layRacecourses(const QJsonArray &landmarks, QVector<float> &heights, QVector<quint8> &cover, const Grid &grid)
+{
+    constexpr double kLevelAlongM = kTrackHalfStraightM + kTrackBendM + kTrackHalfWidthM + 4.0;
+    constexpr double kLevelBesideM = kTrackBendM + kTrackHalfWidthM + 4.0;
+    constexpr double kEaseM = 10.0;          // back to the lie of the land over this much
+    constexpr double kOpenAlongM = 230.0;    // no wood between the road and the horses
+    constexpr double kOpenOnM = 125.0;
+    constexpr double kOpenRightM = 58.0;
+    constexpr double kOpenLeftM = 75.0;
+    for (const auto &value : landmarks) {
+        const QJsonObject object = value.toObject();
+        if (object.value(QStringLiteral("kind")).toString() != QLatin1String("racetrack"))
+            continue;
+        Landmark track;
+        track.position = QPointF(object.value(QStringLiteral("x")).toDouble(), object.value(QStringLiteral("y")).toDouble());
+        track.bearingDeg = object.value(QStringLiteral("bearing")).toDouble();
+        auto eachCell = [&](const auto &visit) {
+            for (int row = 0; row < grid.rows; ++row)
+                for (int col = 0; col < grid.cols; ++col)
+                    visit(static_cast<qsizetype>(row) * grid.cols + col,
+                          track.alongAndRight(QPointF(grid.x0 + col * grid.step, grid.y0 + row * grid.step)));
+        };
+        const double levelM = object.value(QStringLiteral("level")).toDouble();
+        eachCell([&](qsizetype cell, const QPointF &from) {
+            const double outM = std::max({0.0, std::abs(from.x()) - kLevelAlongM, std::abs(from.y()) - kLevelBesideM});
+            if (outM < kEaseM)
+                heights[cell] = static_cast<float>(levelM + (heights.at(cell) - levelM) * outM / kEaseM);
+            const auto here = static_cast<Cover>(cover.at(cell));
+            if (from.x() > -kOpenAlongM && from.x() < kOpenOnM && from.y() < kOpenRightM && from.y() > -kOpenLeftM && (here == Cover::Forest || here == Cover::Conifer || here == Cover::Scrub))
+                cover[cell] = static_cast<quint8>(Cover::Park);
+        });
     }
 }
 

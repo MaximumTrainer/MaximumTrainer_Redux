@@ -474,6 +474,7 @@ private slots:
     void surroundings_ventouxSummitIsBareLimestone();
     void surroundings_alpeHairpinsCountDownUpTheClimb();
     void surroundings_longchampSeesTheEiffelTower();
+    void surroundings_longchampsHorsesRunOnLevelOpenTurf();
     void montRoyal_followsTheOfficialProfile();
     void montRoyal_bothPassesMeetAtOneHeight();
     void surroundings_groundStaysUnderTheRoadBehindTheStart();
@@ -2345,6 +2346,29 @@ void TstRace::surroundings_groundStaysUnderTheRoadBehindTheStart()
             overM = std::max(overM, course.surroundings()->heightAt(back * behindM) - origin.elevationM);
         QVERIFY2(overM < 0.3, qPrintable(QStringLiteral("%1: ground %2 m over the road behind the start").arg(id).arg(overM)));
     }
+}
+
+void TstRace::surroundings_longchampsHorsesRunOnLevelOpenTurf()
+{
+    using Surroundings = RaceScenery::Surroundings;
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const Surroundings &land = *course.surroundings();
+    const auto track = std::find_if(land.landmarks().cbegin(), land.landmarks().cend(),
+                                    [](const Surroundings::Landmark &mark) { return mark.kind == QLatin1String("racetrack"); });
+    QVERIFY(track != land.landmarks().cend());
+    QVERIFY(track->bearingDeg.has_value());
+    const double bearing = qDegreesToRadians(*track->bearingDeg);
+    const QPointF along(std::sin(bearing), std::cos(bearing));
+    const QPointF right(along.y(), -along.x());
+    for (int alongM = -70; alongM <= 70; alongM += 10)
+        for (const double rightM : {-Surroundings::kTrackBendM, Surroundings::kTrackBendM}) {
+            const QPointF at = track->position + along * alongM + right * rightM;
+            const QPointF back = track->alongAndRight(at);
+            QVERIFY(std::abs(back.x() - alongM) < 0.01 && std::abs(back.y() - rightM) < 0.01);
+            QVERIFY2(std::abs(land.heightAt(at) - land.heightAt(track->position)) < 0.45, qPrintable(QString::number(land.heightAt(at) - land.heightAt(track->position))));
+            QVERIFY(land.nearBuilding(at, 0.0));   // so no tree grows on it
+            QVERIFY(land.coverAt(at) == RaceScenery::Cover::Park || land.coverAt(at) == RaceScenery::Cover::Meadow);
+        }
 }
 
 void TstRace::surroundings_longchampSeesTheEiffelTower()

@@ -83,7 +83,15 @@ public:
         int elevationM = 0;            // shown on a hairpin sign
         QString text;                  // a place sign's name
         double clearM = 0.0;           // the ground kept clear around one drawn in full
+        std::optional<double> bearingDeg;   // the way a racecourse or its grandstand runs; its front is to the right of that
+        /// Metres along its bearing and to the right of it, from its middle to \a mapMetres.
+        QPointF alongAndRight(const QPointF &mapMetres) const;
     };
+    /// A racecourse's oval, for its rails and its horses (prop.vert's kind 82): two straights
+    /// this long either way from its middle, the bends round their ends.
+    static constexpr double kTrackHalfStraightM = 75.0;
+    static constexpr double kTrackBendM = 20.0;      // to the middle of the turf between the rails
+    static constexpr double kTrackHalfWidthM = 6.5;  // from there to either rail
     enum class Barrier : quint8 { None = 0, GuardRail, StoneWall, Fence };
     struct Lamp {
         QPointF position;
@@ -233,6 +241,8 @@ private:
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
     static void wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> &cover, const Grid &grid);
+    /// Opens and levels the turf a racecourse lies on, out to the road in front of it.
+    static void layRacecourses(const QJsonArray &landmarks, QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
     /// Water lies level: each body of it (a pond, a lake, the sea) at one
     /// height, a river falling smoothly along its length, whatever slope the
     /// elevation data smears across it. What lies far off that level is a

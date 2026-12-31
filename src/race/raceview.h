@@ -365,6 +365,7 @@ public:
     /// Every landmark along the course, as solid shapes facing the road, worked out once.
     const QVector<GpuShapeVertex> &gpuLandmarks() const;
     void hangBunting(double roadM) const;
+    void setRacecourseAndMill() const;
     /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
     struct GpuPanel {
         std::array<QVector3D, 4> corners;   // world: bottom left, bottom right, top right, top left, seen from the front
@@ -575,6 +576,7 @@ private:
     mutable bool m_gpuLandmarksBuilt = false;
     mutable QVector<QPointF> m_landmarkRoadAhead;   // per landmark: the road's direction where it passes nearest
     mutable QVector<double> m_landmarkRoadAt;       // and how far along the course that is
+    mutable QVector<QPointF> m_landmarkFront;      // the way each one drawn as a solid faces
     mutable QVector<double> m_landmarkRoomM;       // for a place's sign, from the road's edge to the nearest wall
     mutable QVector<double> m_drawnVergeReach;      // drawnVergeReachM every 2 m, left then right
     mutable QVector<GpuPanel> m_gpuPanels;          // built by buildGpuScene
