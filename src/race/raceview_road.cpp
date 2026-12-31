@@ -2194,6 +2194,10 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             const auto inDrops = static_cast<float>(blend(drops, 0.0, 1.0));
             elbow += (hand - forward * 0.27f + bodyUp * 0.03f + outward * 0.13f - elbow) * inDrops;
             shoulder += (elbow - forward * 0.26f + outward * 0.03f - bodyUp * 0.02f - shoulder) * inDrops;
+            // Leaning into a bend, the outside arm hangs lower than the bike's tilt would lift it across the view.
+            const float raisedShare = std::max(0.0f, outward.y()) * inDrops;
+            elbow -= QVector3D(0, 0.3f * raisedShare, 0) + outward * (0.1f * raisedShare);
+            shoulder -= QVector3D(0, 0.75f * raisedShare, 0) + outward * (0.25f * raisedShare);
             if (side > 0 && drinkShare > 0.0f) {   // drinking, the elbow hangs under the hand, the forearm near upright
                 const auto raised = static_cast<float>(look.drink.toMouth);
                 elbow += (hand - bikeUp * 0.25f + outward * 0.09f - elbow) * raised;
