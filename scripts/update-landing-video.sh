@@ -3,7 +3,8 @@
 # line at Longchamp, a workout in a group in the sun on Alpe d'Huez, two
 # gear shifts in first person by snowy Lake Minnewanka, then the rain in Central
 # Park, 18 s at 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
-# on Milan-San Remo, two messages coming in, 9 s.
+# on Milan-San Remo, then in first person on their wheels through the crowd on Alpe
+# d'Huez, messages coming in, 13 s.
 # The frames come from --race-video (stepped frame by frame, the same on any
 # computer); ffmpeg encodes them to H.264 (every browser plays it).
 #
@@ -52,8 +53,13 @@ wait "$snow"
 wait "$sun"
 wait "$rain"
 # 4.1 km in, the village on the hill ahead.
-MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!;6|Marc|Coffee stop at the top?" FRAMES=600 \
-  clip together milan-sanremo 27450 fair 10 3.0 90 149
+MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!" FRAMES=390 \
+  clip together milan-sanremo 27450 fair 10 3.0 90 149 & together=$!
+# Where the fans come onto the road, 3.5 km in.
+MT_PREVIEW_GROUP=5 MT_RACE_VIDEO_NAME=Leo MT_PREVIEW_CAMERA=first_person MT_PREVIEW_CHAT="2.6|Julie|This crowd!!;6|Marc|Allez allez!" FRAMES=570 \
+  clip crowd alpe-dhuez 10774 fair 16 3.0 85 155 & crowd=$!
+wait "$together"
+wait "$crowd"
 
 # The first second of each left out: the sensors' first readings come in during it.
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 685 -i "$WORK/sprint/frame-%05d.png" \
@@ -63,8 +69,10 @@ MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!;6|Marc|Coffee s
   -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9[b];[b][3]xfade=transition=fade:duration=0.5:offset=13" \
   -c:v libx264 -preset slow -t 18 -crf 28 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
 "$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00700.png" -q:v 3 "$DEST/course_workout.jpg"
-"$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" -frames:v 540 \
-  -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
+"$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/crowd/frame-%05d.png" \
+  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=5" \
+  -t 13 -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
 # Its poster with a message on it.
-"$FFMPEG" -y -loglevel error -i "$WORK/together/frame-00240.png" -q:v 3 "$DEST/group_workout.jpg"
+"$FFMPEG" -y -loglevel error -i "$WORK/crowd/frame-00260.png" -q:v 3 "$DEST/group_workout.jpg"
 ls -l "$DEST"
