@@ -2146,7 +2146,7 @@ QVector<Vertex> tree(int kind, bool near)
 
 namespace {
 
-// \a fewest: for the horizon, a spike for a trunk and a side less to a crown.
+// \a fewest: for the horizon, a spike for a trunk.
 QVector<Vertex> simpleTree(int kind, bool fewest)
 {
     Builder shapes;
@@ -2155,7 +2155,7 @@ QVector<Vertex> simpleTree(int kind, bool fewest)
     };
     auto roundCrown = [&](const QColor &bark, const QColor &leaves, float trunkTop, const QVector3D &centre, const QVector3D &radii) {
         trunk(trunkTop, bark);
-        shapes.ball(centre, fewest ? radii * QVector3D(1.05f, 1.0f, 1.05f) : radii, leaves, 3, fewest ? 4 : 5);
+        shapes.ball(centre, radii, leaves, 3, 5);
     };
     auto cone = [&](const QColor &needles, float slim) {
         trunk(0.2f, QColor(0x5b, 0x40, 0x2c));
