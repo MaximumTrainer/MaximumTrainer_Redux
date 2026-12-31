@@ -1745,6 +1745,102 @@ void grandstand(Builder &shapes, float height)
     shapes.box({0, eaves - 0.45f, 0.42f * height}, {length + 2.0f, 0.5f, 0.15f}, gold.lighter(112));
 }
 
+// A tower's face of tall window bands between stone piers, on all four sides of a block standing on \a bottom.
+void bandedBlock(Builder &shapes, float width, float depth, float bottom, float top, const QColor &stone, const QColor &glass, float x = 0.0f)
+{
+    shapes.box({x, bottom, 0}, {width, top - bottom, depth}, stone);
+    constexpr float kBandM = 5.0f;
+    constexpr float kProudM = 0.25f;
+    const float height = (top - bottom) * 0.94f;
+    auto bands = [&](float faceM, bool along) {
+        const int count = std::max(1, static_cast<int>(faceM / kBandM));
+        const float stepM = faceM / static_cast<float>(count);
+        for (int band = 0; band < count; ++band) {
+            const float at = (static_cast<float>(band) + 0.5f) * stepM - 0.5f * faceM;
+            shapes.box({x + (along ? at : 0.0f), bottom + 0.02f * height, along ? 0.0f : at},
+                       {along ? 0.46f * stepM : width + 2.0f * kProudM, height, along ? depth + 2.0f * kProudM : 0.46f * stepM}, glass);
+        }
+    };
+    bands(width, true);
+    bands(depth, false);
+}
+
+// The Empire State Building: its setbacks, the long shaft, the mooring mast and the aerial. \a heightM to the tip.
+void empireState(Builder &shapes, float heightM)
+{
+    const QColor stone(0xd2, 0xc8, 0xb4), glass(0x6e, 0x7c, 0x8c), steel(0xb4, 0xba, 0xc2);
+    const float s = heightM / 443.0f;
+    shapes.box({0, 0, 0}, {128 * s, 26 * s, 58 * s}, stone.darker(106));
+    bandedBlock(shapes, 98 * s, 52 * s, 26 * s, 84 * s, stone, glass);
+    bandedBlock(shapes, 78 * s, 48 * s, 84 * s, 112 * s, stone, glass);
+    bandedBlock(shapes, 58 * s, 42 * s, 112 * s, 294 * s, stone, glass);
+    bandedBlock(shapes, 40 * s, 47 * s, 112 * s, 312 * s, stone.lighter(103), glass);
+    shapes.box({0, 312 * s, 0}, {34 * s, 9 * s, 36 * s}, stone);
+    shapes.tube({0, 321 * s, 0}, {0, 366 * s, 0}, 7.5f * s, 5.5f * s, steel, 10);
+    for (const float yaw : {0.0f, 0.785f})
+        shapes.box({0, 321 * s, 0}, {21 * s, 26 * s, 4 * s}, stone.lighter(105), yaw);
+    shapes.cone({0, 366 * s, 0}, 5.8f * s, 15 * s, steel, 10);
+    shapes.tube({0, 378 * s, 0}, {0, 443 * s, 0}, 1.9f * s, 0.5f * s, steel.darker(115), 6);
+}
+
+// The Chrysler Building: a slim pale shaft under a crown of shining arches and its needle. \a heightM to the tip.
+void chrysler(Builder &shapes, float heightM)
+{
+    const QColor brick(0xda, 0xd6, 0xcc), glass(0x68, 0x74, 0x82), steel(0xc6, 0xd0, 0xda), lit(0x5c, 0x68, 0x78);
+    const float s = heightM / 319.0f;
+    bandedBlock(shapes, 60 * s, 56 * s, 0, 62 * s, brick, glass);
+    bandedBlock(shapes, 44 * s, 44 * s, 62 * s, 100 * s, brick, glass);
+    bandedBlock(shapes, 33 * s, 33 * s, 100 * s, 205 * s, brick, glass);
+    // Seven tiers of arches, each narrower than the last, triangular windows on their faces.
+    constexpr int kTiers = 6;
+    float bottom = 205 * s;
+    for (int tier = 0; tier < kTiers; ++tier) {
+        const float share = static_cast<float>(tier) / kTiers;
+        const float half = (16.0f - 13.0f * share) * s;
+        const float rise = (15.0f - 3.0f * share) * s;
+        shapes.dome({0, bottom, 0}, {half, rise * 1.35f, half}, tier % 2 == 0 ? steel : steel.darker(107), 5, 12);
+        for (const float side : {-1.0f, 1.0f}) {
+            const float out = half * 0.97f;
+            for (const float at : {-0.45f, 0.0f, 0.45f}) {
+                const float peak = bottom + rise * (at == 0.0f ? 0.95f : 0.72f);
+                const float middle = at * half;
+                const float wide = 0.17f * half;
+                shapes.flatTriangle({side * (middle - wide), bottom + 0.1f * rise, side * out}, {side * (middle + wide), bottom + 0.1f * rise, side * out},
+                                    {side * middle, peak, side * out * 0.92f}, lit);
+                shapes.flatTriangle({side * out, bottom + 0.1f * rise, -side * (middle - wide)}, {side * out, bottom + 0.1f * rise, -side * (middle + wide)},
+                                    {side * out * 0.92f, peak, -side * middle}, lit);
+            }
+        }
+        bottom += rise * 0.78f;
+    }
+    shapes.cone({0, bottom, 0}, 3.4f * s, heightM - bottom, steel, 8);
+}
+
+// The San Remo, and the Eldorado: a broad block of flats by the park, two towers on it, a temple on each.
+// It faces the park (+z); \a heightM to the lanterns.
+void twinTowers(Builder &shapes, float heightM)
+{
+    const QColor stone(0xe0, 0xd2, 0xb4), glass(0x62, 0x6c, 0x7a), copper(0x7c, 0xa8, 0x94);
+    const float s = heightM / 122.0f;
+    bandedBlock(shapes, 60 * s, 34 * s, 0, 58 * s, stone, glass);
+    shapes.box({0, 58 * s, 0}, {61.5f * s, 1.6f * s, 35.5f * s}, stone.lighter(106));
+    for (const float side : {-1.0f, 1.0f}) {
+        const float x = side * 19.0f * s;
+        bandedBlock(shapes, 18 * s, 18 * s, 59 * s, 88 * s, stone, glass, x);
+        shapes.box({x, 88 * s, 0}, {19.5f * s, 1.5f * s, 19.5f * s}, stone.lighter(106));
+        bandedBlock(shapes, 13 * s, 13 * s, 89.5f * s, 97 * s, stone, glass, x);
+        shapes.tube({x, 97 * s, 0}, {x, 107 * s, 0}, 3.6f * s, 3.6f * s, stone.darker(125), 10);
+        for (int column = 0; column < 8; ++column) {
+            const float angle = static_cast<float>(column) * static_cast<float>(M_PI) / 4.0f;
+            const QVector3D foot(x + 5.0f * s * std::cos(angle), 97 * s, 5.0f * s * std::sin(angle));
+            shapes.tube(foot, foot + QVector3D(0, 10 * s, 0), 0.8f * s, 0.7f * s, stone.lighter(106), 6);
+        }
+        shapes.tube({x, 107 * s, 0}, {x, 109 * s, 0}, 6.2f * s, 6.2f * s, stone.lighter(106), 12);
+        shapes.cone({x, 109 * s, 0}, 5.4f * s, 9 * s, copper, 10);
+        shapes.tube({x, 117 * s, 0}, {x, 122 * s, 0}, 0.6f * s, 0.3f * s, copper, 5);
+    }
+}
+
 } // namespace
 
 QVector<Vertex> landmark(const QString &kind, double heightM)
@@ -1763,6 +1859,12 @@ QVector<Vertex> landmark(const QString &kind, double heightM)
         fountain(shapes);
     else if (kind == QLatin1String("bowbridge"))
         bowBridge(shapes);
+    else if (kind == QLatin1String("empirestate"))
+        empireState(shapes, height);
+    else if (kind == QLatin1String("chrysler"))
+        chrysler(shapes, height);
+    else if (kind == QLatin1String("twintowers"))
+        twinTowers(shapes, height);
     else if (kind == QLatin1String("lodge"))
         lodge(shapes);
     else if (kind == QLatin1String("grandstand"))
@@ -3420,6 +3522,143 @@ void chimneySmoke(Builder &shapes)
         shapes.ball({0, 10.0f + static_cast<float>(puff), 0}, {0.3f, 0.3f, 0.3f}, QColor(0xc4, 0xc8, 0xd0), 4, 7);
 }
 
+// A horse and carriage waiting by the drive, facing +x: the coachman in a top hat, two under the hood.
+// The horse's head is told by its paint's alpha (prop.vert nods it).
+void horseCarriage(Builder &shapes)
+{
+    const QColor coat(0xe6, 0xe0, 0xd6), mane(0xf6, 0xf2, 0xea), harness(0x2a, 0x22, 0x20), body(0x8c, 0x1e, 0x2a), trim(0xe4, 0xb8, 0x4c), hood(0x26, 0x22, 0x28);
+    constexpr float kHorseX = 2.2f;
+    auto at = [&](float x, float y, float z) { return QVector3D(kHorseX + x, y, z); };
+    auto head = [](QColor colour) {
+        colour.setAlpha(140);
+        return colour;
+    };
+    shapes.ball(at(-0.62f, 1.3f, 0), {0.45f, 0.38f, 0.33f}, coat, 7, 10);
+    shapes.tube(at(-0.6f, 1.27f, 0), at(0.42f, 1.24f, 0), 0.33f, 0.34f, coat, 10);
+    shapes.ball(at(0.46f, 1.28f, 0), {0.36f, 0.39f, 0.3f}, coat, 7, 10);
+    shapes.tube(at(0.56f, 1.4f, 0), at(0.98f, 2.02f, 0), 0.25f, 0.14f, coat, 8);
+    shapes.leaf(at(0.44f, 1.66f, 0), at(0.86f, 2.16f, 0), at(0.74f, 2.24f, 0), at(0.3f, 1.8f, 0), mane);
+    shapes.ball(at(1.02f, 2.07f, 0), {0.17f, 0.16f, 0.12f}, head(coat), 5, 8);
+    shapes.tube(at(1.06f, 2.05f, 0), at(1.42f, 1.72f, 0), 0.13f, 0.08f, head(coat), 7);
+    shapes.ball(at(1.43f, 1.71f, 0), {0.09f, 0.08f, 0.08f}, head(QColor(0x9a, 0x8c, 0x88)), 4, 7);
+    for (const float side : {-1.0f, 1.0f}) {
+        shapes.cone(at(0.98f, 2.17f, side * 0.07f), 0.045f, 0.16f, head(coat), 4);
+        shapes.ball(at(1.16f, 2.02f, side * 0.11f), {0.03f, 0.035f, 0.02f}, head(harness), 3, 5);
+        shapes.box(at(1.12f, 1.98f, side * 0.125f), {0.12f, 0.12f, 0.02f}, head(harness));
+    }
+    // A red plume on its head.
+    shapes.ball(at(0.98f, 2.4f, 0), {0.06f, 0.18f, 0.06f}, head(QColor(0xd8, 0x2c, 0x34)), 5, 7);
+    shapes.tube(at(-1.02f, 1.42f, 0), at(-1.14f, 0.62f, 0), 0.09f, 0.03f, mane, 6);
+    for (int leg = 0; leg < 4; ++leg) {
+        const float x = leg > 1 ? -0.74f : 0.5f;
+        const float z = leg % 2 == 0 ? -0.17f : 0.17f;
+        shapes.tube(at(x, 1.2f, z), at(x + (leg > 1 ? -0.07f : 0.02f), 0.6f, z), leg > 1 ? 0.17f : 0.13f, 0.07f, coat, 6);
+        shapes.tube(at(x + (leg > 1 ? -0.07f : 0.02f), 0.6f, z), at(x, 0.08f, z), 0.065f, 0.06f, coat.darker(106), 5);
+        shapes.tube(at(x, 0.0f, z), at(x, 0.12f, z), 0.1f, 0.07f, harness, 6);
+    }
+    // Collar, girth and shafts.
+    shapes.tube(at(0.42f, 1.0f, 0), at(0.6f, 1.7f, 0), 0.36f, 0.27f, harness, 9);
+    shapes.tube(at(0.02f, 1.26f, 0), at(0.12f, 1.26f, 0), 0.355f, 0.355f, harness, 10);
+    for (const float side : {-1.0f, 1.0f})
+        shapes.tube(at(0.5f, 1.12f, side * 0.42f), {-0.1f, 0.85f, side * 0.4f}, 0.035f, 0.035f, harness, 5);
+    // The carriage: spoked wheels, small in front, a tub body, its hood half up.
+    auto spoked = [&](float x, float radius, float z) {
+        constexpr int kSpokes = 10;
+        const QVector3D hub(x, radius, z);
+        for (int spoke = 0; spoke < kSpokes; ++spoke) {
+            auto rim = [&](int number) {
+                const float turn = static_cast<float>(number) * 2.0f * static_cast<float>(M_PI) / kSpokes;
+                return hub + QVector3D(std::cos(turn) * radius, std::sin(turn) * radius, 0);
+            };
+            shapes.tube(rim(spoke), rim(spoke + 1), 0.045f, 0.045f, harness, 4);
+            shapes.tube(hub, rim(spoke), 0.025f, 0.02f, trim, 3);
+        }
+        shapes.tube(hub - QVector3D(0, 0, 0.08f), hub + QVector3D(0, 0, 0.08f), 0.09f, 0.09f, trim, 7);
+    };
+    for (const float z : {-0.72f, 0.72f}) {
+        spoked(-0.45f, 0.42f, z);
+        spoked(-2.15f, 0.58f, z);
+    }
+    shapes.box({-1.35f, 0.62f, 0}, {2.5f, 0.12f, 0.9f}, harness);
+    shapes.box({-1.75f, 0.74f, 0}, {1.7f, 0.5f, 1.16f}, body);
+    shapes.box({-1.75f, 1.24f, 0}, {1.76f, 0.05f, 1.22f}, trim);
+    shapes.box({-2.45f, 1.2f, 0}, {0.24f, 0.6f, 1.1f}, body.darker(120));
+    shapes.box({-0.45f, 0.74f, 0}, {0.6f, 0.62f, 0.95f}, body);
+    // The hood: three hoops of a fan, open to the front.
+    constexpr int kFolds = 4;
+    for (int fold = 0; fold < kFolds; ++fold) {
+        auto edge = [&](int number, float z) {
+            const float turn = 1.45f + 0.36f * static_cast<float>(number);
+            return QVector3D(-2.2f + 1.15f * std::cos(turn), 1.3f + 1.15f * std::sin(turn), z);
+        };
+        shapes.leaf(edge(fold, -0.62f), edge(fold, 0.62f), edge(fold + 1, 0.62f), edge(fold + 1, -0.62f), fold % 2 == 0 ? hood : hood.lighter(135));
+        for (const float z : {-0.62f, 0.62f})
+            shapes.leaf(edge(fold, z), edge(fold + 1, z), {-2.2f, 1.25f, z}, {-2.2f, 1.25f, z}, fold % 2 == 0 ? hood : hood.lighter(135));
+    }
+    constexpr float kAhead = -0.5f * static_cast<float>(M_PI);   // a sitter faces -z
+    sitter(shapes, {-2.05f, 0.95f, -0.28f}, 0.25f, kAhead, QColor(0x3c, 0x8c, 0xc4), QColor(0x34, 0x3c, 0x52), QColor(0x3a, 0x2a, 0x20), QColor(0xec, 0xc0, 0x9c));
+    sitter(shapes, {-2.05f, 0.95f, 0.28f}, 0.25f, kAhead, QColor(0xf0, 0xd0, 0x5c), QColor(0x7c, 0x3c, 0x5c), QColor(0xb8, 0x6a, 0x34), QColor(0xe2, 0xb0, 0x8c));
+    sitter(shapes, {-0.5f, 1.0f, 0.0f}, 0.36f, kAhead, QColor(0x2a, 0x2a, 0x34), QColor(0x3a, 0x3a, 0x44), harness, QColor(0xc8, 0x90, 0x6c));
+    shapes.tube({-0.46f, 2.3f, 0}, {-0.46f, 2.34f, 0}, 0.27f, 0.27f, harness, 10);
+    shapes.tube({-0.46f, 2.34f, 0}, {-0.46f, 2.62f, 0}, 0.17f, 0.18f, harness, 10);
+    shapes.tube({-0.46f, 2.35f, 0}, {-0.46f, 2.4f, 0}, 0.18f, 0.18f, QColor(0xd8, 0x2c, 0x34), 10);
+}
+
+// Traffic on the avenue beside a park, along +x: a paint's alpha is 8 times the car, and prop.vert drives them.
+void avenueTraffic(Builder &shapes)
+{
+    struct Car {
+        QColor paint;
+        float x, z;   // prop.vert knows them too
+        bool taxi;
+    };
+    const QColor yellow(0xf6, 0xb8, 0x1a);
+    const std::array<Car, 6> cars{{{yellow, -78.0f, -1.7f, true}, {QColor(0x2e, 0x3a, 0x4c), -52.0f, 1.7f, false}, {yellow, -30.0f, 1.7f, true},
+                                   {yellow, 6.0f, -1.7f, true}, {QColor(0xe8, 0xe8, 0xe6), 34.0f, 1.7f, false}, {yellow, 58.0f, 1.7f, true}}};
+    const QColor glass(0x34, 0x46, 0x56), tyre(0x20, 0x20, 0x22), hub(0xa8, 0xac, 0xb2);
+    // The avenue itself, its dashes, and the park's low stone wall along its right.
+    constexpr float kHalfM = 90.0f;
+    shapes.box({0, -0.8f, 0}, {2.0f * kHalfM, 0.86f, 8.4f}, QColor(0x4e, 0x50, 0x56));
+    for (int dash = 0; dash < 15; ++dash)
+        shapes.box({-84.0f + 12.0f * static_cast<float>(dash), 0.0f, 0}, {3.6f, 0.08f, 0.16f}, QColor(0xf0, 0xee, 0xe6));
+    shapes.box({0, -0.8f, 6.3f}, {2.0f * kHalfM, 1.6f, 0.5f}, QColor(0x9a, 0x94, 0x8a));
+    shapes.box({0, 0.8f, 6.3f}, {2.0f * kHalfM, 0.14f, 0.7f}, QColor(0xb4, 0xae, 0xa2));
+    for (std::size_t which = 0; which < cars.size(); ++which) {
+        const Car &car = cars.at(which);
+        auto paint = [&](QColor colour) {
+            colour.setAlpha(8 * static_cast<int>(which));
+            return colour;
+        };
+        auto at = [&](float x, float y, float z) { return QVector3D(car.x + x, y, car.z + z); };
+        for (const float x : {-1.4f, 1.4f})
+            for (const float side : {-1.0f, 1.0f}) {
+                shapes.tube(at(x, 0.34f, side * 0.68f), at(x, 0.34f, side * 0.9f), 0.34f, 0.34f, paint(tyre), 10);
+                shapes.tube(at(x, 0.34f, side * 0.9f), at(x, 0.34f, side * 0.92f), 0.18f, 0.18f, paint(hub), 8);
+            }
+        shapes.box(at(0, 0.3f, 0), {4.6f, 0.55f, 1.8f}, paint(car.paint));
+        // The cabin, narrower at the top.
+        const float low = 0.85f;
+        const float high = 1.48f;
+        for (const float side : {-1.0f, 1.0f}) {
+            const QVector3D a = at(-1.75f, low, side * 0.84f), b = at(1.05f, low, side * 0.84f), c = at(0.45f, high, side * 0.68f), d = at(-1.35f, high, side * 0.68f);
+            shapes.leaf(a, b, c, d, paint(glass));
+        }
+        shapes.leaf(at(1.05f, low, -0.84f), at(1.05f, low, 0.84f), at(0.45f, high, 0.68f), at(0.45f, high, -0.68f), paint(glass.lighter(120)));
+        shapes.leaf(at(-1.75f, low, -0.84f), at(-1.75f, low, 0.84f), at(-1.35f, high, 0.68f), at(-1.35f, high, -0.68f), paint(glass));
+        shapes.box(at(-0.45f, high - 0.01f, 0), {1.84f, 0.06f, 1.4f}, paint(car.paint));
+        for (const float side : {-1.0f, 1.0f}) {
+            shapes.box(at(-0.4f, low, side * 0.8f), {0.12f, 0.62f, 0.12f}, paint(car.paint));
+            shapes.box(at(2.3f, 0.55f, side * 0.65f), {0.05f, 0.16f, 0.3f}, paint(QColor(0xfb, 0xf4, 0xd8)));
+            shapes.box(at(-2.3f, 0.55f, side * 0.65f), {0.05f, 0.16f, 0.3f}, paint(QColor(0xd0, 0x28, 0x24)));
+            if (car.taxi)
+                for (int square = 0; square < 6; ++square)
+                    shapes.box(at(-1.0f + 0.36f * static_cast<float>(square), square % 2 == 0 ? 0.62f : 0.5f, side * 0.905f), {0.18f, 0.12f, 0.02f}, paint(tyre));
+        }
+        if (car.taxi)
+            shapes.box(at(-0.45f, high + 0.05f, 0), {0.3f, 0.2f, 0.75f}, paint(QColor(0xfc, 0xf4, 0xd4)));
+    }
+}
+
 // Two out on the lake in a hired boat, heading for +x; the one rowing faces back.
 void rowingBoat(Builder &shapes)
 {
@@ -3599,6 +3838,10 @@ QVector<Vertex> prop(int kind)
         snowplough(shapes);
     } else if (kind == 90) {
         lodgeWindows(shapes);
+    } else if (kind == 91) {
+        horseCarriage(shapes);
+    } else if (kind == 92) {
+        avenueTraffic(shapes);
     } else if (kind == 0) {
         shapes.box({0, 0, 0}, {0.1f, 0.8f, 0.1f}, Qt::white);
         shapes.box({0, 0.8f, 0}, {0.1f, 0.2f, 0.1f}, QColor(0xef, 0x4b, 0x3f));

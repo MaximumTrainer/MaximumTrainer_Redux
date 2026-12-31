@@ -289,7 +289,10 @@ bool Surroundings::nearBuilding(const QPointF &mapMetres, double marginM) const
             constexpr double kOutsideRailM = kTrackBendM + kTrackHalfWidthM;
             if (std::hypot(std::max(0.0, alongM - kTrackHalfStraightM), from.y()) < kOutsideRailM + 1.0 + marginM)
                 return true;
-        } else if (alongM < 0.5 * kGrandstandLengthShare * landmark.heightM + marginM && std::abs(from.y()) < 0.75 * landmark.heightM + marginM) {
+        } else if (landmark.kind == QLatin1String("avenue")) {
+            if (alongM < kAvenueHalfLengthM && std::abs(from.y()) < kAvenueHalfWidthM + marginM)
+                return true;
+        } else if (landmark.kind == QLatin1String("grandstand") && alongM < 0.5 * kGrandstandLengthShare * landmark.heightM + marginM && std::abs(from.y()) < 0.75 * landmark.heightM + marginM) {
             return true;
         }
     }
@@ -405,6 +408,44 @@ void Surroundings::layRacecourses(const QJsonArray &landmarks, QVector<float> &h
             if (from.x() > -kOpenAlongM && from.x() < kOpenOnM && from.y() < kOpenRightM && from.y() > -kOpenLeftM && (here == Cover::Forest || here == Cover::Conifer || here == Cover::Scrub))
                 cover[cell] = static_cast<quint8>(Cover::Park);
         });
+    }
+}
+
+void Surroundings::layAvenues()
+{
+    constexpr double kEaseM = 10.0;
+    const Grid &grid = m_roadside;
+    const QVector<float> before = m_roadsideHeights;
+    auto cellAt = [&grid](const QPointF &at) {
+        const int col = std::clamp(static_cast<int>(std::floor((at.x() - grid.x0) / grid.step)), 0, grid.cols - 1);
+        const int row = std::clamp(static_cast<int>(std::floor((at.y() - grid.y0) / grid.step)), 0, grid.rows - 1);
+        return static_cast<qsizetype>(row) * grid.cols + col;
+    };
+    for (const Landmark &avenue : std::as_const(m_landmarks)) {
+        if (avenue.kind != QLatin1String("avenue"))
+            continue;
+        const double bearing = qDegreesToRadians(avenue.bearingDeg.value_or(0.0));
+        const QPointF along(std::sin(bearing), std::cos(bearing));
+        const QPointF right(along.y(), -along.x());
+        const double startM = before.at(cellAt(avenue.position - along * kAvenueHalfLengthM));
+        const double endM = before.at(cellAt(avenue.position + along * kAvenueHalfLengthM));
+        for (int row = 0; row < grid.rows; ++row)
+            for (int col = 0; col < grid.cols; ++col) {
+                // A cell's height is that of its middle.
+                const QPointF from = avenue.alongAndRight(QPointF(grid.x0 + (col + 0.5) * grid.step, grid.y0 + (row + 0.5) * grid.step));
+                const double outM = std::max(0.0, std::abs(from.y()) - kAvenueHalfWidthM - 1.2 * grid.step);
+                if (std::abs(from.x()) > kAvenueHalfLengthM + 0.75 * grid.step || outM >= kEaseM)
+                    continue;
+                float &height = m_roadsideHeights[static_cast<qsizetype>(row) * grid.cols + col];
+                const double paved = startM + (endM - startM) * (0.5 + 0.5 * from.x() / kAvenueHalfLengthM);
+                height = static_cast<float>(paved + (height - paved) * outM / kEaseM);
+            }
+        constexpr int kLengths = 60;
+        constexpr int kWidths = 4;
+        for (int length = -kLengths; length <= kLengths; ++length)
+            for (int width = -kWidths; width <= kWidths; ++width)
+                m_roadsideCover[cellAt(avenue.position + along * (kAvenueHalfLengthM * length / kLengths) + right * (kAvenueHalfWidthM * width / kWidths))]
+                    = static_cast<quint8>(Cover::Town);
     }
 }
 
@@ -836,6 +877,7 @@ void Surroundings::fitToRoad(const QVector<QPointF> &road, const QVector<double>
             }
         }
     }
+    layAvenues();
     m_roadsideLight = lightOf(m_roadsideHeights, grid);
     bakeColours();
     settleOnGround();
