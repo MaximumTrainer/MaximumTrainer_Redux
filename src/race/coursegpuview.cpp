@@ -755,7 +755,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     // Gulls over the sea; elsewhere a few small birds, fewest over a city.
     const RaceScenery::Surroundings *birdLand = m_view->race()->course().surroundings();
     const QString style = birdLand ? birdLand->houseStyle() : QString();
-    if (style == QLatin1String("riviera"))
+    if (style == QLatin1String("riviera") || style == QLatin1String("mallorca"))
         m_birds = {0.4f, 0.0f, 0.0f, 0.0f};
     else if (style == QLatin1String("paris") || style == QLatin1String("newyork") || style == QLatin1String("montreal"))
         m_birds = {0.15f, 1.0f, 0.0f, 0.0f};

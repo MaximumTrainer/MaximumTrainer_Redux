@@ -107,7 +107,8 @@ void main()
         colour = coverColour(vMap);
     vec3 normal = normalize(vNormal);
     // Open water (its cover is blue above all), for its reflections below.
-    float waterHere = paintedStep(0.35, clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0));
+    float wet = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
+    float waterHere = paintedStep(0.35, wet);
     // Forest and conifer covers: deep, saturated greens (their cover colours).
     float coverLight = dot(colour, vec3(0.3, 0.55, 0.15));
     // The far grid's cells are wide: a clearing in snowy woods has a ragged edge, not its cell's.
@@ -149,7 +150,7 @@ void main()
     // and walls carry their own).
     float steepFace = smoothstep(0.6, 0.4, normal.y);
     if (steepFace < 1.0 && !winter)
-        colour = mix(groundDetail(colour, vMap, pixelM), colour, steepFace);
+        colour = mix(groundDetail(colour, vMap, pixelM, wet), colour, steepFace);
     colour *= 1.0 - 0.12 * frame.weather.x;
     if (frame.weather.y > 0.0 && !winter)
         colour = mix(colour, colour * 0.7 + frame.skyHorizon.rgb * 0.35, 0.4 * frame.weather.y * rainHits(vMap, 0.35, pixelM, frame.wind.x * 1.2));

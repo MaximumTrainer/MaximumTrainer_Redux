@@ -28,6 +28,7 @@ ONWARD = {
     "mont-ventoux": {"ways": [477088553, 478884775, 187234433], "metres": 420.0, "dem": "eudem25m"},
     "milan-sanremo": {"ways": [854921235, 22815228, 713430183, 854261333, 854261332, 713430184],
                       "metres": 390.0, "dem": "eudem25m"},
+    "cap-de-formentor": {"ways": [1341946140, 305901481], "metres": 260.0, "dem": "srtm30m"},
 }
 
 

@@ -192,10 +192,11 @@ COURSES = {
         "name": "Cap de Formentor",
         "place": "Port de Pollença → lighthouse, Mallorca, Spain",
         "laps": 1,
-        "climbs": [{"name": "Coll de la Creueta", "atM": 4500, "fromM": 2700, "toM": 5700}],
+        "climbs": [{"name": "Coll de la Creueta", "atM": 4500, "fromM": 2700, "toM": 5700}, {"name": "Es Fumat", "atM": 13500}],
         "loop": False,
         "router": "car",
         # Beside the cliffs the model reads the rock, not the road, as on Milan-San Remo.
+        "fill_dips_m": 400,
         "smooth_m": 600,
         "max_grade": 0.11,
         # The model has the mountain's height over the tunnel, not the road's.
@@ -364,6 +365,14 @@ def window_values(values, index, half, wrap):
     return values[max(0, index - half): index + half + 1]
 
 
+def fill_dips(values, window_points):
+    """Closes dips narrower than the window: a road along a sea cliff read
+    from the water below it. A hill keeps its height."""
+    half = max(1, window_points // 2)
+    highest = [max(window_values(values, i, half, False)) for i in range(len(values))]
+    return [min(window_values(highest, i, half, False)) for i in range(len(values))]
+
+
 def median_filter(values, window_points, wrap):
     half = max(1, window_points // 2)
     return [sorted(w)[len(w) // 2] for w in
@@ -452,6 +461,8 @@ def build(course_id, spec):
     known = [e for e in raw if not math.isnan(e)]
     raw = [e if not math.isnan(e) else known[0] for e in raw]
     distances = [s[0] for s in samples]
+    if "fill_dips_m" in spec:
+        raw = fill_dips(raw, int(spec["fill_dips_m"] / STEP_M))
     raw = level_tunnels(distances, raw, spec.get("tunnels", []))
     wrap = spec["loop"]
     despiked = median_filter(raw, int(MEDIAN_WINDOW_M / STEP_M), wrap)

@@ -57,6 +57,8 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             course.m_surfaces.append({Surface::Cobbles, stretch.value(QStringLiteral("fromM")).toDouble(),
                                       stretch.value(QStringLiteral("toM")).toDouble()});
     }
+    for (const auto &value : object.value(QStringLiteral("tunnels")).toArray())
+        course.m_tunnels.append({value.toObject().value(QStringLiteral("fromM")).toDouble(), value.toObject().value(QStringLiteral("toM")).toDouble()});
     if (!course.m_loop)
         course.m_laps = 1;
     course.levelWhereRouteMeets();
@@ -119,13 +121,33 @@ std::optional<RaceCourse> RaceCourse::fromJson(const QByteArray &json)
             road.append(QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * kMetresPerDegreeLat));
             roadHeights.append(point.elevationM);
         }
-        QVector<QPointF> roadAndEdges = road;
-        QVector<double> roadAndEdgeHeights = roadHeights;
+        QVector<RaceScenery::Surroundings::Tunnel> tunnels;
+        const qsizetype behindStart = road.size() - (samples + 1) - onwardSamples;
+        auto covered = [&](qsizetype index) {
+            return std::any_of(course.m_tunnels.cbegin(), course.m_tunnels.cend(), [&](const TunnelStretch &tunnel) {
+                const double alongM = static_cast<double>(index - behindStart) * kRoadSampleM;
+                return alongM >= tunnel.fromM && alongM <= tunnel.toM;
+            });
+        };
         const qsizetype centreCount = road.size();
+        QVector<QPointF> roadAndEdges;
+        QVector<double> roadAndEdgeHeights;
+        for (qsizetype index = 0; index < centreCount; ++index) {
+            if (!covered(index)) {
+                roadAndEdges.append(road.at(index));
+                roadAndEdgeHeights.append(roadHeights.at(index));
+                continue;
+            }
+            if (index == 0 || !covered(index - 1))
+                tunnels.append(RaceScenery::Surroundings::Tunnel());
+            tunnels.last().line.append(road.at(index));
+            tunnels.last().levelM.append(roadHeights.at(index));
+        }
+        surroundings->setTunnels(tunnels);
         for (qsizetype index = 0; index < centreCount; ++index) {
             const QPointF along = road.at(std::min(index + 1, centreCount - 1)) - road.at(std::max<qsizetype>(index - 1, 0));
             const double length = std::hypot(along.x(), along.y());
-            if (length < 0.01)
+            if (length < 0.01 || covered(index))
                 continue;
             const QPointF across(along.y() / length * kEdgeM, -along.x() / length * kEdgeM);
             for (const QPointF &edge : {road.at(index) + across, road.at(index) - across}) {
@@ -397,6 +419,8 @@ RaceCourse RaceCourse::endless(double minDistanceM) const
             const SurfaceStretch &stretch = m_surfaces.at(index);
             course.m_surfaces.append({stretch.surface, 2.0 * out - stretch.toM, 2.0 * out - stretch.fromM});
         }
+        for (const TunnelStretch &tunnel : m_tunnels)
+            course.m_tunnels.append({2.0 * out - tunnel.toM, 2.0 * out - tunnel.fromM});
         for (auto section = m_roadSections.crbegin(); section != m_roadSections.crend(); ++section)
             course.m_roadSections.append({2.0 * out - section->toM, 2.0 * out - section->fromM, section->wear, section->shade});
         for (auto repair = m_roadRepairs.crbegin(); repair != m_roadRepairs.crend(); ++repair)
@@ -794,6 +818,9 @@ double RaceCourse::crowdAt(double raceDistanceM) const
         if (raceDistanceM > climb.startM && raceDistanceM < top && gradeAt(raceDistanceM) >= 0.07)
             density = std::max(density, 0.08);
     }
+    constexpr double kClearOfTunnelM = 40.0;
+    if (inTunnel(raceDistanceM, kClearOfTunnelM))
+        return 0.0;
     for (const ClimbParty &party : m_climbParties)
         if (raceDistanceM > party.fromM && raceDistanceM < party.toM)
             density = std::max(density, 0.7);
@@ -825,6 +852,14 @@ RaceCourse::Surface RaceCourse::surfaceAt(double raceDistanceM) const
         if (position >= stretch.fromM && position < stretch.toM)
             return stretch.surface;
     return Surface::Asphalt;
+}
+
+bool RaceCourse::inTunnel(double raceDistanceM, double marginM) const
+{
+    const double position = m_tunnels.isEmpty() ? 0.0 : lapPosition(raceDistanceM);
+    return std::any_of(m_tunnels.cbegin(), m_tunnels.cend(), [&](const TunnelStretch &tunnel) {
+        return position >= tunnel.fromM - marginM && position <= tunnel.toM + marginM;
+    });
 }
 
 double RaceCourse::rollingResistanceAt(double raceDistanceM) const

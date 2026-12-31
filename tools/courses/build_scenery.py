@@ -373,10 +373,12 @@ COURSES = {
         "rule": formentor_rule,
         "margin_m": 12000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 220, "tall_buildings_m": 0, "tall_min_m": 0,
-        "style": "riviera", "place_signs": True, "guard_rails": True,
+        "style": "mallorca", "place_signs": True, "guard_rails": True,
+        # Es Colomer, the rock in the sea below its viewpoint.
+        "islets": [{"lat": 39.94508, "lon": 3.13118, "radius_m": 115, "height_m": 110}],
         "landmarks": [
             # Far de Formentor, on its cliff at the end of the road.
-            {"kind": "lighthouse", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25},
+            {"kind": "lighthouse", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25, "ground_m": 157, "ledge_m": 26},
             # The Talaia d'Albercutx, the old watchtower on the peak above the Coll de la Creueta.
             {"kind": "watchtower", "lat": 39.92876, "lon": 3.11719, "height": 12, "replaces": 8},
         ],
@@ -910,6 +912,8 @@ STYLES = {
                  "roofs": [0x5a5a5e], "pitched_below_m": 0, "tower_walls": [0x8a9fb4, 0x9fb3c4, 0xb8bcc0, 0x6f7f8f]},
     "riviera": {"walls": [0xe8c48a, 0xe0a882, 0xd98f6e, 0xf0dcb0, 0xe6b8a0, 0xd8cfbd], "roofs": [0xb55a3c, 0xa8533a, 0x9a6a50],
                 "pitched_below_m": 14, "tower_walls": [0xe8c48a]},
+    "mallorca": {"walls": [0xe6d3ac, 0xd9c08f, 0xf1ebdd, 0xf4efe4, 0xdcc7a0], "roofs": [0xc08a5c, 0xb5784c, 0xa96c46],
+                 "pitched_below_m": 14, "tower_walls": [0xe6d3ac]},
     "flemish": {"walls": [0xa8614a, 0x94584a, 0xb97f66, 0xc29a74, 0xece6da, 0xa86f58, 0xb58a70, 0xe6dcc6], "roofs": [0xa04a34, 0x8c4432, 0x50525a, 0x5a4a46],
                 "pitched_below_m": 14, "tower_walls": [0xa35a44]},
     "provence": {"walls": [0xe3cfa6, 0xd9bf93, 0xeadcc0, 0xcfae84], "roofs": [0xb55a3c, 0xa8533a, 0xc06a48],
@@ -1141,7 +1145,7 @@ def mapped_trees(route_geo, proj, route_xy):
     return list(found.values())
 
 
-def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
+def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, tunnels):
     """Per road point, left and right: 0 none, 1 guard rail, 2 stone wall,
     3 fence; and the street lamps along the road."""
     xy = [proj.to_map(p[1], p[2]) for p in points]
@@ -1190,6 +1194,10 @@ def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step):
                 below = ground(*probe)
                 if below is not None and points[k][3] - below > 3.5:
                     sides[k, side] = 1
+    for tunnel in tunnels:
+        for k in range(count):
+            if tunnel["fromM"] - 8.0 <= points[k][0] <= tunnel["toM"] + 8.0:
+                sides[k] = 0
     # A lamp mapped on the road itself goes to the edge of it.
     lamps = []
     for element in OSM.select({"node"}, lambda t: t.get("highway") == "street_lamp",
@@ -1370,9 +1378,11 @@ def build(course_id, spec):
     tunnels = [(t["fromM"], t["toM"]) for t in course.get("tunnels", [])]
     covered = [any(a < (points[i][0] + points[i + 1][0]) / 2.0 < b for a, b in tunnels) for i in range(len(points) - 1)]
     road_distance, road_index = distance_to_open_road(gx, gy, route_xy, covered)
+    def over_tunnel(px, py):
+        return np.asarray(covered + [False])[distance_to_route(px, py, route_xy)[1]] if any(covered) else np.zeros(px.shape, dtype=bool)
     road_height = np.asarray([p[3] for p in points])[road_index]
     share = np.clip((CARVE_RADIUS_M - road_distance) / (CARVE_RADIUS_M - CARVE_FLAT_M), 0, 1)
-    pull = share * share * (3 - 2 * share)
+    pull = np.where(over_tunnel(gx, gy), 0.0, share * share * (3 - 2 * share))
     heights = heights * (1 - pull) + road_height * pull
     # No course is below sea level.
     heights = np.maximum(heights, 0.0)
@@ -1420,8 +1430,28 @@ def build(course_id, spec):
     fine_distance, _ = distance_to_open_road(fgx, fgy, route_xy, covered)
     fine_road = road_level_round(fgx, fgy, route_xy, [p[3] for p in points], FINE_CARVE_RADIUS_M, covered)
     share = np.clip((FINE_CARVE_RADIUS_M - fine_distance) / (FINE_CARVE_RADIUS_M - FINE_CARVE_FLAT_M), 0, 1)
-    fine_pull = share * share * (3 - 2 * share)
+    fine_pull = np.where(over_tunnel(fgx, fgy), 0.0, share * share * (3 - 2 * share))
     fine_heights = fine_heights * (1 - fine_pull) + fine_road * fine_pull
+
+    for landmark in spec["landmarks"]:
+        # Rock under a building on a cliff's edge, falling away steeply past it.
+        if "ledge_m" in landmark:
+            mx, my = proj.to_map(landmark["lat"], landmark["lon"])
+            away = np.hypot(fgx - mx, fgy - my)
+            level = landmark["ground_m"]
+            fine_heights = np.maximum(fine_heights, level - 1.2 * np.maximum(0.0, away - landmark["ledge_m"]))
+
+    for islet in spec.get("islets", []):
+        # A sea stack too small for the height model: steep sides, a jagged top.
+        mx, my = proj.to_map(islet["lat"], islet["lon"])
+        for east, north, grid, cover in ((gx, gy, heights, coarse), (fgx, fgy, fine_heights, fine)):
+            dx, dy = east - mx, north - my
+            around = np.arctan2(dy, dx)
+            out = np.hypot(dx, dy) / (islet["radius_m"] * (1.0 + 0.16 * np.sin(3.0 * around + 1.0) + 0.09 * np.sin(5.0 * around)))
+            jagged = 0.82 + 0.18 * np.sin(dx / 17.0 + 0.6) * np.cos(dy / 21.0)
+            rock = islet["height_m"] * jagged * np.clip(1.0 - out ** 2.4, 0.0, 1.0)
+            grid[...] = np.maximum(grid, rock)
+            cover[rock > 2.0] = LIMESTONE
 
     if square:
         # A lake drawn a little up its bank is shore there: the app would raise a dam to hold it.
@@ -1496,7 +1526,7 @@ def build(course_id, spec):
     if spec.get("water"):
         sides, lamps = np.zeros((len(points), 2), dtype=np.uint8), []
     else:
-        sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step)
+        sides, lamps = furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, course.get("tunnels", []))
     trees = mapped_trees(route_geo, proj, route_xy)
     print(f"   {len(trees)} mapped trees")
     shops = [] if spec.get("water") else shopfronts(route_geo, proj)

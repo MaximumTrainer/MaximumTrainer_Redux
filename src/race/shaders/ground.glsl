@@ -201,13 +201,14 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
     return painted;
 }
 
-vec3 groundDetail(vec3 colour, vec2 map, float pixelM)
+// \a wet: how much of it is water, from the cover before it was lit (grey
+// rock in shade is bluer than it is red, as water is).
+vec3 groundDetail(vec3 colour, vec2 map, float pixelM, float wet)
 {
     // Water, Wind Waker style: a flat saturated blue with crisp white foam
     // drifting on it, a foam line breaking where it meets the shore (the
     // cover blends from land to water there), sparkles near by, and the
     // sky's horizon in it the further off it is.
-    float wet = clamp((colour.b - max(colour.r, colour.g)) * 8.0, 0.0, 1.0);
     // Well out on the water none of the land shows.
     vec3 painted = colour;
     if (wet < 0.7)

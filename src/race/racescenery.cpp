@@ -95,7 +95,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         return std::nullopt;
     // Rows of vines belong to wine country: a small vineyard elsewhere is a field like the others.
     const QString country = scenery.value(QStringLiteral("style")).toString();
-    if (country != QLatin1String("provence") && country != QLatin1String("riviera"))
+    if (country != QLatin1String("provence") && country != QLatin1String("riviera") && country != QLatin1String("mallorca"))
         for (QVector<quint8> *classes : {&result.m_cover, &result.m_roadsideCover})
             std::replace(classes->begin(), classes->end(), static_cast<quint8>(Cover::Vineyard), static_cast<quint8>(Cover::Farmland));
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
@@ -1690,6 +1690,20 @@ double Surroundings::heightAt(const QPointF &mapMetres) const
                                           : sampled(m_terrain, m_heights, mapMetres);
 }
 
+bool Surroundings::underMountain(const QPointF &mapMetres) const
+{
+    for (const Tunnel &tunnel : m_tunnels) {
+        const auto awayFrom = [&mapMetres](const QPointF &point) { return std::hypot(mapMetres.x() - point.x(), mapMetres.y() - point.y()); };
+        qsizetype nearest = 0;
+        for (qsizetype index = 1; index < tunnel.line.size(); ++index)
+            if (awayFrom(tunnel.line.at(index)) < awayFrom(tunnel.line.at(nearest)))
+                nearest = index;
+        if (nearest > 0 && nearest + 1 < tunnel.line.size() && awayFrom(tunnel.line.at(nearest)) < kTunnelReachM)
+            return true;
+    }
+    return false;
+}
+
 double Surroundings::unbenchedHeightAt(const QPointF &mapMetres) const
 {
     return m_roadside.contains(mapMetres) ? sampled(m_roadside, m_roadsideHeights, mapMetres)
@@ -1727,6 +1741,19 @@ quint32 Surroundings::localRgb(Cover cover) const
         return m_rockRgb;
     if (cover == Cover::Farmland && m_houseStyle == QLatin1String("flemish"))
         return 0x98ae58;   // spring, when the race is run: young corn and grass
+    if (m_houseStyle == QLatin1String("mallorca")) {
+        // Summer: pale limestone, dry grass, grey-green scrub and pines.
+        switch (cover) {
+        case Cover::Limestone: return 0xc3bba8;
+        case Cover::Rock: return 0xaaa394;
+        case Cover::Meadow:
+        case Cover::Unknown: return 0xa8a468;
+        case Cover::Scrub: return 0x8f8c56;
+        case Cover::Forest:
+        case Cover::Conifer: return 0x466a3a;
+        default: break;
+        }
+    }
     return coverRgb(cover);
 }
 
@@ -1754,7 +1781,8 @@ void Surroundings::bakeColours()
 {
     // A village's houses stand among gardens and grass, a city's on paving.
     const bool village = m_houseStyle == QLatin1String("alpine") || m_houseStyle == QLatin1String("provence")
-        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish");
+        || m_houseStyle == QLatin1String("riviera") || m_houseStyle == QLatin1String("flemish")
+        || m_houseStyle == QLatin1String("mallorca");
     // Montreal's plexes and campuses round the mountain stand on lawns.
     const quint32 townRgb = m_houseStyle == QLatin1String("alpine") ? 0x84a25a
         : m_houseStyle == QLatin1String("montreal")               ? 0x6f9c50

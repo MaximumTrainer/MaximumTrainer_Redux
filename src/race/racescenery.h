@@ -109,6 +109,23 @@ public:
         double baseM = 0.0;
     };
 
+    /// A stretch of road under the mountain. The ground is cut to it like any
+    /// road; CourseTerrainMesh lays the mountain back over the cut, and
+    /// RaceView lines it with an arch.
+    struct Tunnel {
+        QVector<QPointF> line;      // its middle, a couple of metres apart, mouth to mouth
+        QVector<double> levelM;     // the road's height at each
+    };
+    static constexpr double kTunnelHalfWidthM = 4.4;     // the arch, in drawn metres
+    static constexpr double kTunnelWallM = 2.4;          // its walls, up to where the vault springs
+    static constexpr double kTunnelRockM = 1.2;          // the least rock over it
+    static constexpr double kTunnelReachM = 44.0;        // how far to each side the mountain is laid back
+    /// Set before fitToRoad(); its road is left out of what that lowers.
+    void setTunnels(const QVector<Tunnel> &tunnels) { m_tunnels = tunnels; }
+    const QVector<Tunnel> &tunnels() const { return m_tunnels; }
+    /// Whether \a mapMetres lies in a cut the mountain is laid back over.
+    bool underMountain(const QPointF &mapMetres) const;
+
     static std::optional<Surroundings> fromJson(const QJsonObject &scenery);
     /// Settles the ground beside the road onto it: \a road is the route on
     /// the map every couple of metres, \a roadHeightsM its heights. The 20 m
@@ -213,7 +230,7 @@ public:
 
     const QVector<Building> &buildings() const { return m_buildings; }
     const QVector<Landmark> &landmarks() const { return m_landmarks; }
-    /// How the local houses look: riviera, provence, alpine, paris, newyork, montreal.
+    /// How the local houses look: riviera, mallorca, provence, alpine, flemish, paris, newyork, montreal.
     const QString &houseStyle() const { return m_houseStyle; }
     /// Snow lies on the ground, the trees and the roofs, and the water is frozen.
     bool underSnow() const { return m_underSnow; }
@@ -279,6 +296,7 @@ private:
     QVector<float> m_horizonHeights;
     QVector<quint8> m_horizonCover;
     QHash<qint64, QVector<float>> m_bench;   // (kBenchTileCells + 1)^2 heights a tile, by cellKey(tile col, row)
+    QVector<Tunnel> m_tunnels;
     QHash<qint64, QVector<float>> m_benchRoadLevel;   // likewise, benchRoadLevelAt() (NaN for a tile out of reach)
     QVector<Building> m_buildings;
     QVector<Landmark> m_landmarks;

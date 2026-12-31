@@ -203,7 +203,7 @@ private slots:
     void crowd_comesOntoTheRoadOnlyOnBigClimbs()
     {
         const QHash<QString, int> parties{{QStringLiteral("alpe-dhuez"), 2}, {QStringLiteral("mont-ventoux"), 2}, {QStringLiteral("milan-sanremo"), 1},
-                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}};
+                                          {QStringLiteral("central-park"), 0}, {QStringLiteral("longchamp"), 0}, {QStringLiteral("flanders"), 0}, {QStringLiteral("cap-de-formentor"), 1}};
         for (auto expected = parties.cbegin(); expected != parties.cend(); ++expected) {
             const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(expected.key()));
             QVERIFY(course);
@@ -539,6 +539,7 @@ private slots:
     void climbSplits_cutsAKilometreAtATime();
     void surface_cobblesAreSlowerOnEveryLap();
     void surface_followsTheRoadUpAndBack();
+    void tunnel_runsUnderTheMountain();
     void roadWear_variesAlongEveryCourse_data();
     void roadWear_variesAlongEveryCourse();
     void roadWear_isTheSameRoadBackDown();
@@ -562,6 +563,7 @@ void TstRace::bundledCourses_loadWithSaneShape_data()
     QTest::newRow("milan-sanremo") << "milan-sanremo" << false << 30.5 << 32.5;
     QTest::newRow("flanders") << "flanders" << true << 10.5 << 11.5;
     QTest::newRow("lake-minnewanka") << "lake-minnewanka" << true << 12.5 << 13.6;
+    QTest::newRow("cap-de-formentor") << "cap-de-formentor" << false << 19.0 << 20.0;
 }
 
 void TstRace::bundledCourses_loadWithSaneShape()
@@ -748,7 +750,9 @@ void TstRace::climbs_aLongSteadyClimbIsMarkedFootToTop()
                              Real{"mont-royal", 1, 0.6, 1.0, 0.04, 0.07},
                              Real{"mont-royal", 2, 0.4, 0.8, 0.045, 0.08},
                              Real{"flanders", 0, 1.8, 2.4, 0.035, 0.05},
-                             Real{"flanders", 1, 0.34, 0.4, 0.12, 0.14}}) {
+                             Real{"flanders", 1, 0.34, 0.4, 0.12, 0.14},
+                             Real{"cap-de-formentor", 0, 2.7, 3.3, 0.055, 0.07},
+                             Real{"cap-de-formentor", 1, 0.5, 1.0, 0.06, 0.1}}) {
         const RaceCourse other = loadCourse(QString::fromLatin1(real.course));
         QVERIFY(real.index < other.climbs().size());
         const RaceCourse::NamedClimb &climb = other.climbs().at(real.index);
@@ -1992,6 +1996,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround_data()
     QTest::newRow("mont-royal") << "mont-royal" << 500;
     QTest::newRow("milan-sanremo") << "milan-sanremo" << 300;
     QTest::newRow("flanders") << "flanders" << 300;
+    QTest::newRow("cap-de-formentor") << "cap-de-formentor" << 300;
 }
 
 void TstRace::surroundings_bundledCoursesHaveTheirGround()
@@ -2015,7 +2020,7 @@ void TstRace::surroundings_bundledCoursesHaveTheirGround()
 // between a hairpin's legs, where it stays down at the lower one).
 void TstRace::surroundings_roadSitsOnTheGround()
 {
-    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
+    for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka"), QStringLiteral("cap-de-formentor")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -2040,7 +2045,7 @@ void TstRace::surroundings_roadEdgesClearOfTheGround()
     // anywhere across it: on the switchbacks a cut slope's triangles did.
     constexpr double kHalfWidthM = 3.5;
     for (const QString id : {QStringLiteral("alpe-dhuez"), QStringLiteral("mont-ventoux"), QStringLiteral("mont-royal"), QStringLiteral("milan-sanremo"),
-                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka")}) {
+                             QStringLiteral("longchamp"), QStringLiteral("central-park"), QStringLiteral("flanders"), QStringLiteral("lake-minnewanka"), QStringLiteral("cap-de-formentor")}) {
         const RaceCourse course = loadCourse(id);
         const RaceCourse::Point origin = course.points().constFirst();
         const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
@@ -2275,7 +2280,7 @@ void TstRace::surroundings_aLakeKeepsItsWater()
 void TstRace::surroundings_waterLiesLevelOnEveryCourse_data()
 {
     QTest::addColumn<QString>("courseId");
-    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders", "lake-minnewanka"})
+    for (const char *id : {"alpe-dhuez", "central-park", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2553,7 +2558,7 @@ void TstRace::surroundings_buildingsTakeTheLocalLook()
 void TstRace::surroundings_buildingsStayOffTheRoad_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
+    for (const char *id : {"central-park", "longchamp", "alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -2829,7 +2834,7 @@ void TstRace::surroundings_parisStreetTreesStandBesideTheRoad()
 void TstRace::surroundings_buildingPiecesAreSoundShapes_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka"})
+    for (const char *id : {"mont-ventoux", "alpe-dhuez", "longchamp", "central-park", "mont-royal", "milan-sanremo", "flanders", "lake-minnewanka", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -3025,6 +3030,28 @@ void TstRace::surface_cobblesAreSlowerOnEveryLap()
              qPrintable(QStringLiteral("%1 and %2 m/s").arg(cobblesMps).arg(asphaltMps)));
 }
 
+// The mountain stays whole over the road: high above it inside, down to it
+// at the mouths, and nobody stands inside. The same on the way back.
+void TstRace::tunnel_runsUnderTheMountain()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("cap-de-formentor"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    QCOMPARE(land->tunnels().size(), 1);
+    const RaceScenery::Surroundings::Tunnel &tunnel = land->tunnels().constFirst();
+    const qsizetype middle = tunnel.line.size() / 2;
+    QVERIFY(land->underMountain(tunnel.line.at(middle)));
+    QVERIFY(land->unbenchedHeightAt(tunnel.line.at(middle)) > tunnel.levelM.at(middle) + 10.0);
+    QVERIFY(land->heightAt(tunnel.line.at(middle)) < tunnel.levelM.at(middle) + 0.2);
+    constexpr double kInsideM = 14060.0;
+    QVERIFY(course.inTunnel(kInsideM));
+    QVERIFY(!course.inTunnel(kInsideM - 200.0));
+    QCOMPARE(course.crowdAt(kInsideM), 0.0);
+    const RaceCourse upAndBack = course.endless(60000.0);
+    QVERIFY(upAndBack.inTunnel(2.0 * course.lapDistanceM() - kInsideM));
+    QVERIFY(!upAndBack.inTunnel(2.0 * course.lapDistanceM() - kInsideM + 200.0));
+    QVERIFY(!loadCourse(QStringLiteral("alpe-dhuez")).inTunnel(5000.0));
+}
+
 void TstRace::surface_followsTheRoadUpAndBack()
 {
     const RaceCourse upAndBack = flatRoad(R"([{"type":"cobbles","fromM":200,"toM":600}])").endless(8000.0);
@@ -3038,7 +3065,7 @@ void TstRace::surface_followsTheRoadUpAndBack()
 void TstRace::roadWear_variesAlongEveryCourse_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "lake-minnewanka", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"})
+    for (const char *id : {"alpe-dhuez", "central-park", "flanders", "lake-minnewanka", "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux", "cap-de-formentor"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 

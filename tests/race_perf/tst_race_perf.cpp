@@ -336,7 +336,7 @@ private slots:
 
     void nothingStandsOnTheRoad_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka", "cap-de-formentor"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 
@@ -495,7 +495,7 @@ private slots:
 
     void housesHaveAllTheirWalls_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "longchamp", "flanders", "lake-minnewanka", "mont-royal", "central-park"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "longchamp", "flanders", "lake-minnewanka", "mont-royal", "central-park", "cap-de-formentor"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 
@@ -549,7 +549,7 @@ private slots:
 
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
-        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka"})
+        for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka", "cap-de-formentor"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
 
