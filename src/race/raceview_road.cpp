@@ -5384,6 +5384,85 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         });
     }
     setRacecourseAndMill();
+    if (!course.onWater()) {
+        // Barriers in front of the crowd, at the start and up to the finish.
+        constexpr double kBarrierM = 2.4;
+        constexpr double kHomeStraightM = 130.0;
+        constexpr double kAfterStartM = 36.0;
+        constexpr double kArchM = 1.5;   // room for the arch's legs
+        constexpr double kKerbHighM = kKerbM / kElevationScale;
+        const double outM = land->underSnow() ? 1.95 : 0.42;   // behind the ploughed bank
+        const double lineM = course.isLoop() ? lapLength : course.totalDistanceM();
+        auto barriers = [&](double fromM, double untilM) {
+            const auto count = static_cast<int>((untilM - fromM) / kBarrierM);
+            for (int index = 0; index < count; ++index)
+                for (const int side : {-1, 1}) {
+                    const double distance = fromM + (index + 0.5) * kBarrierM;
+                    const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    if (std::abs(distance) < kArchM || std::abs(distance - lineM) < kArchM || vergeRoomM(distance, side) < kRoadHalfWidthM + outM + 0.4
+                        || land->barrierAt(std::clamp(distance, 0.0, lineM), side > 0) != RaceScenery::Surroundings::Barrier::None
+                        || land->nearBuilding(at, 0.4) || land->coverAt(at) == Cover::Water || !clearOfRoad(at, kRoadHalfWidthM - 1.2))   // another leg's road; this one is drawn smoother than it was mapped
+                        continue;
+                    const bool onPavement = outM < pavementWidthBeside(distance, side);
+                    auto footM = [&](double alongM) {
+                        return onPavement ? course.elevationAt(std::clamp(distance + alongM, firstDistance, lastDistance)) + kKerbHighM
+                                          : drawnBeside(distance + alongM, side, outM);
+                    };
+                    const double behindM = footM(-kBarrierM / 2.0);
+                    const double aheadM = footM(kBarrierM / 2.0);
+                    if (std::abs(aheadM - behindM) > 0.4 * kBarrierM)
+                        continue;
+                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>((behindM + aheadM) / 2.0),
+                                       facing(index / 4 % 2 == 0 ? 94 : 93, alongRoad(distance)), static_cast<float>((aheadM - behindM) / kBarrierM)});
+                }
+        };
+        barriers(course.isLoop() ? 0.0 : std::max(firstDistance, -16.0), kAfterStartM);
+        barriers(lineM - kHomeStraightM, course.isLoop() ? lineM : std::min(lastDistance, lineM + 12.0));
+    }
+    // Something in the sky up the road, on a fine day: hot-air balloons, or paragliders off the great climbs.
+    if (country != HouseStyle::NewYork) {
+        constexpr int kParagliders = 97;
+        const bool offTheMountain = !course.isLoop() && (country == HouseStyle::Alpine || country == HouseStyle::Provence);
+        constexpr std::array<double, 2> kFromShares{0.12, 0.6};
+        const double aheadM = offTheMountain ? 260.0 : 400.0;
+        constexpr double kStepM = 30.0;
+        for (std::size_t which = 0; which < kFromShares.size(); ++which) {
+            const double roadM = std::min(toDistance, lapLength);
+            constexpr double kOverShare = 0.38;
+            for (int place = 0; place < static_cast<int>(kOverShare * roadM / kStepM); ++place) {
+                const double distance = kFromShares.at(which) * roadM + place * kStepM;
+                const QPointF from = mapPoint(distance, 0.0);
+                const QPointF toward = mapPoint(std::min(lastDistance, distance + 160.0), 0.0) - from;
+                const double length = std::hypot(toward.x(), toward.y());
+                if (length < 120.0)   // on a bend, where it would soon be behind you
+                    continue;
+                const QPointF ahead = toward / length;
+                const QPointF at = from + ahead * aheadM + QPointF(ahead.y(), -ahead.x()) * (which == 0 ? -0.2 : 0.21) * aheadM;
+                const double upM = course.elevationAt(distance) + (offTheMountain ? 34.0 : 32.0);
+                // Clear of the ground it hangs over, and seen from the road.
+                bool clear = true;
+                constexpr double kOpenM = 200.0;
+                for (int near = 1; clear && near <= 10; ++near) {
+                    const Cover under = land->coverAt(from + (at - from) * (kOpenM * near / (10.0 * aheadM)));
+                    clear = under != Cover::Forest && under != Cover::Conifer && under != Cover::Town;
+                }
+                constexpr int kSteps = 12;
+                for (int step = 1; clear && step <= kSteps; ++step) {
+                    const double share = static_cast<double>(step) / kSteps;
+                    clear = land->heightAt(from + (at - from) * share) < course.elevationAt(distance) + (upM - course.elevationAt(distance)) * share + 2.0;
+                }
+                for (int way = 0; clear && way < 8; ++way) {
+                    const double angle = way * M_PI / 4.0;
+                    clear = land->heightAt(at + QPointF(std::cos(angle), std::sin(angle)) * 50.0) < upM - 8.0;
+                }
+                if (!clear)
+                    continue;
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(upM),
+                                   facing(offTheMountain ? kParagliders : which == 0 ? 95 : 96, 2.0 * M_PI * scatter(static_cast<qint64>(which), 241))});
+                break;
+            }
+        }
+    }
     if (!course.onWater() && (country == HouseStyle::NewYork || country == HouseStyle::Paris)) {
         // Hired boats and swans on the lakes beside the road.
         constexpr double kLakeSlotM = 90.0;
@@ -7146,7 +7225,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QString what = named ? climb.name.toUpper() : tr("CLIMB");
         banners.append({climb.startM, tr("%1 %2 km · %3 %").arg(what).arg(climb.lengthM / 1000.0, 0, 'f', 1)
                                           .arg(climb.grade * 100.0, 0, 'f', 1), kSprint});
-        banners.append({climb.endM(), tr("TOP"), kSprint});
+        constexpr double kSamePlaceM = 5.0;   // the finish says it already
+        if (climb.endM() < finishLine - kSamePlaceM)
+            banners.append({climb.endM(), tr("TOP"), kSprint});
     }
     // On water the lanes the boats race in, side by side: their outer edges.
     double lanesLeftM = 0.0;
@@ -7202,11 +7283,37 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         }
         const double postLateral = kRoadHalfWidthM + 0.4;
-        // Posts and a cloth across the road.
+        // Posts and a cloth across the road; at the line, where there is room, an inflated arch with the course's name.
         RiderMesh posts(m_gpuRiders, 1.0);
-        for (const double side : {-1.0, 1.0})
-            posts.tube(world(banner.distance, side * postLateral), world(banner.distance, side * postLateral, 5.3), 0.09,
-                       0.09, QColor(0xdd, 0xdd, 0xdd), 8);
+        const bool atTheLine = banner.distance <= 0.0 || banner.distance >= finishLine || (course.isLoop() && std::fmod(banner.distance, lapLength) < 0.01);
+        constexpr double kLegM = 0.42;
+        const double legLateral = postLateral + kLegM + 0.1;
+        const bool arch = atTheLine && !(land && (land->nearBuilding(mapPoint(banner.distance, legLateral), kLegM) || land->nearBuilding(mapPoint(banner.distance, -legLateral), kLegM)));
+        if (arch) {
+            const QColor air(0xe8, 0x7a, 0x1e);
+            constexpr double kShoulderHighM = 5.0;
+            constexpr double kBeamHighM = 5.85;
+            const double beamLateral = legLateral - 0.85;
+            for (const double side : {-1.0, 1.0}) {
+                posts.tube(world(banner.distance, side * legLateral, -0.4), world(banner.distance, side * legLateral, kShoulderHighM), kLegM + 0.06, kLegM, air, 12);
+                posts.tube(world(banner.distance, side * legLateral, kShoulderHighM), world(banner.distance, side * beamLateral, kBeamHighM), kLegM, kLegM, air, 12);
+            }
+            posts.tube(world(banner.distance, -beamLateral, kBeamHighM), world(banner.distance, beamLateral, kBeamHighM), kLegM, kLegM, air, 12);
+            const double faceM = banner.distance - kLegM - 0.02;
+            const double halfNameM = beamLateral - 0.1;
+            m_gpuPanels.append({{world(faceM, -halfNameM, kBeamHighM - 0.34), world(faceM, halfNameM, kBeamHighM - 0.34),
+                                 world(faceM, halfNameM, kBeamHighM + 0.34), world(faceM, -halfNameM, kBeamHighM + 0.34)},
+                                QStringLiteral("arch|%1").arg(course.name()), QSizeF(2.0 * halfNameM, 0.68),
+                                [name = course.name().toUpper(), air, archFont = font()](QPainter &face, const QRectF &box) {
+                                    face.fillRect(box, air);
+                                    const QSizeF words(box.width() * 0.94, box.height() * 0.72);
+                                    drawFittedText(face, QRectF(box.center() - QPointF(words.width() / 2, words.height() / 2), words), name, archFont, true, Qt::white);
+                                }});
+        }
+        if (!arch)
+            for (const double side : {-1.0, 1.0})
+                posts.tube(world(banner.distance, side * postLateral), world(banner.distance, side * postLateral, 5.3), 0.09,
+                           0.09, QColor(0xdd, 0xdd, 0xdd), 8);
         const QString key = QStringLiteral("banner|%1|%2").arg(banner.text, banner.colour.name());
         m_gpuPanels.append({{world(banner.distance, -postLateral, 4.0), world(banner.distance, postLateral, 4.0),
                              world(banner.distance, postLateral, 5.2), world(banner.distance, -postLateral, 5.2)},
@@ -7268,6 +7375,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             const double distance = static_cast<double>(slot) * kFanSpacingM;
             const double density = course.crowdAt(distance);
             if (density <= 0.0)
+                continue;
+            // Nobody in the arch's legs.
+            constexpr double kArchLegsM = 1.0;
+            const double fromLineM = course.isLoop() ? std::remainder(distance, lapLength) : std::min(std::abs(distance), std::abs(distance - finishLine));
+            if (std::abs(fromLineM) < kArchLegsM && !course.onWater())
                 continue;
             for (const int side : {-1, 1}) {
                 for (int row = 0; row < 2; ++row) {

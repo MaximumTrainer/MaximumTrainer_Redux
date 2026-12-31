@@ -36,15 +36,16 @@ void main()
     // a dog, with two), 75 to 77 more of 11's vines, 78 to 81 round a frozen lake (a fire by the road, its smoke, skaters, a log cabin, a fishing hut), 82 to
     // 86 racehorses with their jockeys, their rail, a rowing boat, swans, a windmill's sails,
     // 87 a chimney's smoke, 88 cross-country skiers, 89 a snowplough, 90 a lodge's lit windows,
-    // 91 a horse and carriage, 92 an avenue's traffic. Its fraction, if any, the way it faces.
+    // 91 a horse and carriage, 92 an avenue's traffic, 93 and 94 the crowd's barriers
+    // (bars, cloth), 95 and 96 hot-air balloons, 97 paragliders. Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 94.5 ? 3.0 : kind > 92.5 ? 0.35 : kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 && kind != 27.0 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
-    bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0;
+    bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0 || kind > 94.5;
     if (distance > reach * frame.props.x || (fairWeather && frame.weather.y > 0.1 + 0.4 * hash(prop.xy + 3.0))) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vColour = vec3(0.0);
@@ -113,6 +114,23 @@ void main()
             float middle = car < 0.5 ? -78.0 : car < 1.5 ? -52.0 : car < 2.5 ? -30.0 : car < 3.5 ? 6.0 : car < 4.5 ? 34.0 : 58.0;
             at.x += mod(middle + 7.5 * frame.wind.x + 90.0, 180.0) - 90.0 - middle;
         }
+    } else if (kind == 97.0) {
+        // Round and round in the lift, one above the other, leaning into the turn.
+        float pilot = floor(colour.a * 255.0 / 8.0 + 0.1);
+        float round = (pilot < 0.5 ? 0.17 : -0.14) * frame.wind.x + 2.6 * pilot;
+        float way = pilot < 0.5 ? 1.0 : -1.0;
+        at *= 1.6;   // larger than life, to be seen from the road
+        float lean = 0.32 * way;
+        at.yz = vec2(at.y * cos(lean) - at.z * sin(lean), at.z * cos(lean) + at.y * sin(lean));
+        float radius = 34.0 + 16.0 * pilot;
+        mat2 going = mat2(cos(round), sin(round), -sin(round), cos(round));
+        at.xz = going * vec2(at.x * way, at.z - radius);
+        normal2 = going * normal2;
+        at.y += 26.0 * pilot + 4.0 * sin(0.11 * frame.wind.x + 2.0 * pilot);
+    } else if (kind > 94.5) {
+        // Drifting along, up a little, down a little.
+        at.x += 40.0 * sin(0.013 * frame.wind.x + 6.0 * hash(prop.xy));
+        at.y += 5.0 * sin(0.05 * frame.wind.x + 9.0 * hash(prop.yx));
     } else if (kind == 91.0 && colour.a < 0.7) {
         // The horse nods.
         float nod = 0.09 * sin(frame.wind.x * 0.9 + 9.0 * hash(prop.xy)) * smoothstep(-0.2, 0.6, sin(frame.wind.x * 0.23 + 5.0 * hash(prop.xy)));
@@ -170,7 +188,7 @@ void main()
         at.xz = going * at.xz;
         normal2 = going * normal2;
     }
-    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : kind == 92.0 ? at.x : position.x;
+    float slopeAt = kind == 82.0 || kind == 88.0 || kind == 87.0 ? 0.0 : kind == 92.0 ? at.x : kind > 94.5 ? 0.0 : position.x;
     if (kind == 87.0)   // from the top of its chimney
         at.y += rise - 1.2;
     if (walks) {
