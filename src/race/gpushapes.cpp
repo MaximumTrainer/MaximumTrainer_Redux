@@ -108,7 +108,7 @@ void birch(Builder &shapes, bool near)
         shapes.tube(trunkAt(band), trunkAt(to), toRadius * 1.02f, toRadius, mark, 6);
     }
     // One airy, narrow crown: clumps that overlap round the trunk, widest a
-    // third of the way up, each hanging to a point as a birch's twigs do.
+    // third of the way up, each with a softer one drooping under it as a birch's twigs do.
     constexpr int clumps = 11;
     for (int clump = 0; clump < clumps; ++clump) {
         const float share = static_cast<float>(clump) / static_cast<float>(clumps - 1);
@@ -121,8 +121,8 @@ void birch(Builder &shapes, bool near)
         const QColor green = shade(leaves, dice, 14);
         shapes.ball(at, QVector3D(size, size * 1.05f, size), green, near ? 4 : 3, 7);
         if (share < 0.8f)
-            shapes.tube(at + out * (size * 0.45f) - QVector3D(0, size * 0.6f, 0), at + out * (size * 0.75f) - QVector3D(0, size * 1.75f, 0),
-                        size * 0.42f, 0.004f, green.darker(106), near ? 5 : 4);
+            shapes.ball(at + out * (size * 0.4f) - QVector3D(0, size * 0.62f, 0), QVector3D(size * 0.62f, size * 0.8f, size * 0.62f),
+                        green.darker(107), 4, 7);
     }
 }
 

@@ -113,6 +113,18 @@ vec3 landDetail(vec3 colour, vec2 map, float pixelM)
         vec2 strokeSpace = vec2(map.x * 0.8 + map.y * 0.6, -map.x * 0.6 + map.y * 0.8) * vec2(2.6, 0.75);
         painted = mix(painted, painted * vec3(1.12, 1.12, 1.0), paintedStep(0.78, valueNoise(strokeSpace + 13.0)) * strokeShown * 0.8);
     }
+    // Close by, turf: clumps of blades, dark at the root and light at the tip, clover here and there.
+    float turfShown = (1.0 - smoothstep(0.06, 0.3, pixelM)) * greenness;
+    if (turfShown > 0.0) {
+        float clump = 0.6 * valueNoise(map / 0.62 + 33.0) + 0.4 * valueNoise(map / 0.23 + 57.0);
+        float lush = 0.55 + 0.45 * smoothstep(0.35, 0.65, valueNoise(map / 5.3 + 77.0));
+        painted = mix(painted, painted * vec3(0.8, 0.86, 0.84), paintedStep(0.6, clump) * turfShown * lush);
+        painted = mix(painted, painted * vec3(1.15, 1.12, 0.94), paintedStep(0.64, 1.0 - clump) * turfShown * lush);
+        vec2 cloverCell = floor(map / 0.5);
+        vec2 off = map / 0.5 - cloverCell - 0.3 - 0.4 * vec2(hash12(cloverCell + 3.0), hash12(cloverCell + 8.0));
+        float clover = step(0.93, hash12(cloverCell + 13.0)) * smoothstep(0.5, 0.6, valueNoise(map / 7.0 + 63.0));
+        painted = mix(painted, vec3(0.95, 0.95, 0.88), clover * (1.0 - smoothstep(0.08, 0.12, length(off))) * (1.0 - smoothstep(0.03, 0.1, pixelM)));
+    }
     // A faint broad swell under it all, so a field is never one flat colour.
     painted *= 0.96 + 0.08 * valueNoise(map / 90.0);
     // Fields of colour, as a painter blocks them in: grass turns warm
