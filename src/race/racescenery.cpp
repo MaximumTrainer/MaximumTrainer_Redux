@@ -37,6 +37,7 @@ double landmarkClearM(const QString &kind)
         {QStringLiteral("whitechurch"), 13.0}, {QStringLiteral("cathedral"), 26.0},
         {QStringLiteral("brickchurch"), 15.0}, {QStringLiteral("roadchapel"), 4.0}, {QStringLiteral("racetent"), 13.0},
         {QStringLiteral("flandersflags"), 4.0}, {QStringLiteral("cartier"), 14.0},
+        {QStringLiteral("formentorlight"), 19.0}, {QStringLiteral("parietti"), 4.0},
     };
     return kClearM.value(kind, 0.0);
 }
@@ -1747,10 +1748,10 @@ quint32 Surroundings::localRgb(Cover cover) const
         case Cover::Limestone: return 0xc3bba8;
         case Cover::Rock: return 0xaaa394;
         case Cover::Meadow:
-        case Cover::Unknown: return 0xa8a468;
-        case Cover::Scrub: return 0x8f8c56;
+        case Cover::Unknown: return 0xb0a874;
+        case Cover::Scrub: return 0x9c946a;
         case Cover::Forest:
-        case Cover::Conifer: return 0x466a3a;
+        case Cover::Conifer: return 0x767044;
         default: break;
         }
     }

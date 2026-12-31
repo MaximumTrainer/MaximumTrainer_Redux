@@ -122,6 +122,10 @@ float propReach(int kind)
         return 2.0f;
     if (kind == 93 || kind == 94)
         return 0.35f;
+    if (kind == 98 || kind == 99)
+        return 0.35f;
+    if (kind == 100)
+        return 2.0f;
     if (kind > 94)
         return 3.0f;
     if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))
@@ -309,6 +313,31 @@ void CourseGpuView::findNearProps(const QPointF &eyeMap)
         if (east > cell.patch.minEastM - reachM && east < cell.patch.maxEastM + reachM && north > cell.patch.minNorthM - reachM
             && north < cell.patch.maxNorthM + reachM)
             m_nearPropCells.append(index);
+    }
+}
+
+// A soft glow round each lit lamp: the streets' after dark, a tunnel's always,
+// a lighthouse's with its beams (glow.vert).
+void CourseGpuView::drawGlows(QRhiCommandBuffer *commands, QRhiGraphicsPipeline *pipeline, double night) const
+{
+    if (!m_glowQuad || !m_propInstances)
+        return;
+    constexpr std::array<std::size_t, 4> kLit{1, 101, 102, 103};
+    constexpr std::size_t kTunnelLamp = 101;
+    bool ready = false;
+    for (const std::size_t kind : kLit) {
+        const TreeKindDraw &lights = m_propKinds.at(kind);
+        if (lights.instanceCount == 0 || (night <= 0.01 && kind != kTunnelLamp))
+            continue;
+        if (!ready) {
+            commands->setGraphicsPipeline(pipeline);
+            commands->setShaderResources();
+            ready = true;
+        }
+        const QRhiCommandBuffer::VertexInput glowInput[] = {
+            {m_glowQuad.get(), 0}, {m_propInstances.get(), lights.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
+        commands->setVertexInput(0, 2, glowInput);
+        commands->draw(6, lights.instanceCount);
     }
 }
 
@@ -3123,15 +3152,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
             commands->setVertexInput(0, 1, &riderInput);
             commands->draw(riderCount - shadowCount, 1, shadowCount);
         }
-        if (frame.night > 0.01 && m_glowQuad && m_propKinds.at(1).instanceCount > 0) {
-            const TreeKindDraw &lamps = m_propKinds.at(1);
-            commands->setGraphicsPipeline(m_mirrorGlowPipeline.get());
-            commands->setShaderResources();
-            const QRhiCommandBuffer::VertexInput glowInput[] = {
-                {m_glowQuad.get(), 0}, {m_propInstances.get(), lamps.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
-            commands->setVertexInput(0, 2, glowInput);
-            commands->draw(6, lamps.instanceCount);
-        }
+        drawGlows(commands, m_mirrorGlowPipeline.get(), frame.night);
         commands->endPass();
     }
 
@@ -3297,16 +3318,7 @@ void CourseGpuView::render(QRhiCommandBuffer *commands)
         commands->setVertexInput(0, 1, &sky);
         commands->draw(6);
     }
-    // After dark, a soft glow round each street lamp near by.
-    if (frame.night > 0.01 && m_glowQuad && m_propKinds.at(1).instanceCount > 0) {
-        const TreeKindDraw &lamps = m_propKinds.at(1);
-        commands->setGraphicsPipeline(m_glowPipeline.get());
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput glowInput[] = {
-            {m_glowQuad.get(), 0}, {m_propInstances.get(), lamps.firstInstance * static_cast<quint32>(sizeof(RaceView::GpuProp))}};
-        commands->setVertexInput(0, 2, glowInput);
-        commands->draw(6, lamps.instanceCount);
-    }
+    drawGlows(commands, m_glowPipeline.get(), frame.night);
     // The rain, in the world: hidden behind what stands nearer, darkened at night with the rest.
     if (frame.weather.y() > 0.0f && m_rainDropCount > 0) {
         commands->setGraphicsPipeline(m_rainPipeline.get());

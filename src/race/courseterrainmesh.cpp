@@ -62,8 +62,9 @@ void addMountainOver(CourseTerrainMesh &mesh, std::array<QVector<quint32>, Cours
     if (tunnel.line.size() < 3)
         return;
     QVector<double> across;
-    for (double outM = -Land::kTunnelReachM; outM < -Land::kTunnelHalfWidthM - 1.0; outM += kAcrossStepM)
-        across.append(outM);
+    const auto beside = static_cast<int>(std::ceil((Land::kTunnelReachM - Land::kTunnelHalfWidthM - 1.0) / kAcrossStepM));
+    for (int step = 0; step < beside; ++step)
+        across.append(-Land::kTunnelReachM + kAcrossStepM * step);
     for (int step = 0; step <= kArchSteps; ++step)
         across.append(-Land::kTunnelHalfWidthM * std::cos(M_PI * step / kArchSteps));
     for (qsizetype index = across.size() - kArchSteps - 2; index >= 0; --index)

@@ -131,7 +131,8 @@ def riviera_rule(elevation, slope):
 
 
 # What a landmark set out along the road covers: metres across it, metres towards the road.
-LANDMARK_CORNERS = {"flandersflags": [(-3.2, 0.3), (0.0, 0.3), (3.2, 0.3)],
+LANDMARK_CORNERS = {"parietti": [(-2.2, -1.8), (2.2, -1.8), (-2.2, 2.0), (2.2, 2.0)],
+                    "flandersflags": [(-3.2, 0.3), (0.0, 0.3), (3.2, 0.3)],
                     "racetent": [(-12.0, -4.0), (12.0, -4.0), (-12.0, 8.0), (0.0, 8.0), (12.0, 8.0)]}
 CLEAR_OF_HOUSES_M = 4.5
 CLEAR_OF_ROAD_M = 8.0   # from the middle of the road, which the app draws a little inside sharp bends
@@ -375,10 +376,15 @@ COURSES = {
         "near_buildings_m": 220, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "mallorca", "place_signs": True, "guard_rails": True,
         # Es Colomer, the rock in the sea below its viewpoint.
-        "islets": [{"lat": 39.94508, "lon": 3.13118, "radius_m": 115, "height_m": 110}],
+        "islets": [{"lat": 39.94508, "lon": 3.13118, "radius_m": 125, "height_m": 135}],
+        # Open rock at the viewpoint: the map's wood is a few pines among it.
+        "clearings": [{"lat": 39.9296, "lon": 3.1125, "radius_m": 420}],
         "landmarks": [
             # Far de Formentor, on its cliff at the end of the road.
-            {"kind": "lighthouse", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25, "ground_m": 157, "ledge_m": 26},
+            {"kind": "formentorlight", "lat": 39.96137, "lon": 3.21229, "height": 22, "replaces": 25, "ground_m": 157, "ledge_m": 30},
+            # The monument to Antonio Parietti, who built the road:
+            # really 50 m off it at the coll, here beside it past the crowd.
+            {"kind": "parietti", "atM": 5540, "rightM": -11.0, "height": 6},
             # The Talaia d'Albercutx, the old watchtower on the peak above the Coll de la Creueta.
             {"kind": "watchtower", "lat": 39.92876, "lon": 3.11719, "height": 12, "replaces": 8},
         ],
@@ -1271,6 +1277,9 @@ def churches(route_geo, proj, route_xy):
         x, y = proj.to_map(centre["lat"], centre["lon"])
         if min(math.hypot(x - rx, y - ry) for rx, ry in route_xy) < ROAD_CLEARANCE_M + 4.0:
             continue
+        # One church mapped by its parts gets one steeple.
+        if any(other["kind"] == "steeple" and math.hypot(other["x"] - x, other["y"] - y) < 60.0 for other in found):
+            continue
         found.append({"kind": "steeple", "x": round(x, 1), "y": round(y, 1), "height": 28})
     print(f"   {len(found)} churches")
     return found
@@ -1422,6 +1431,13 @@ def build(course_id, spec):
     cj = np.clip(((fgy - y0) / step).astype(int), 0, rows - 1)
     rule_fine = rule(heights[cj, ci], slope[cj, ci])
     fine = np.where(fine > 0, fine, rule_fine).astype(np.uint8)
+    for clearing in spec.get("clearings", []):
+        cx, cy = proj.to_map(clearing["lat"], clearing["lon"])
+        for east, north, cover in ((gx, gy, coarse), (fgx, fgy, fine)):
+            wooded = (cover == FOREST) | (cover == CONIFER)
+            open_rock = np.sin(east / 17.0 + 1.3 * np.sin(north / 23.0)) + np.sin(north / 13.0 + 1.7 * np.sin(east / 31.0)) > 0.1
+            near = wooded & (np.hypot(east - cx, north - cy) < clearing["radius_m"])
+            cover[near] = np.where(open_rock, LIMESTONE, SCRUB)[near]
     if spec.get("winter"):
         coarse, fine = under_snow(coarse), under_snow(fine)
 
@@ -1449,7 +1465,7 @@ def build(course_id, spec):
             around = np.arctan2(dy, dx)
             out = np.hypot(dx, dy) / (islet["radius_m"] * (1.0 + 0.16 * np.sin(3.0 * around + 1.0) + 0.09 * np.sin(5.0 * around)))
             jagged = 0.82 + 0.18 * np.sin(dx / 17.0 + 0.6) * np.cos(dy / 21.0)
-            rock = islet["height_m"] * jagged * np.clip(1.0 - out ** 2.4, 0.0, 1.0)
+            rock = islet["height_m"] * jagged * np.clip(1.0 - out ** 1.3, 0.0, 1.0) ** 0.9
             grid[...] = np.maximum(grid, rock)
             cover[rock > 2.0] = LIMESTONE
 

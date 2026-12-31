@@ -192,7 +192,7 @@ COURSES = {
         "name": "Cap de Formentor",
         "place": "Port de Pollença → lighthouse, Mallorca, Spain",
         "laps": 1,
-        "climbs": [{"name": "Coll de la Creueta", "atM": 4500, "fromM": 2700, "toM": 5700}, {"name": "Es Fumat", "atM": 13500}],
+        "climbs": [{"name": "Coll de la Creueta", "atM": 4240, "fromM": 2440, "toM": 5440}, {"name": "Es Fumat", "atM": 13240}],
         "loop": False,
         "router": "car",
         # Beside the cliffs the model reads the rock, not the road, as on Milan-San Remo.
@@ -200,9 +200,9 @@ COURSES = {
         "smooth_m": 600,
         "max_grade": 0.11,
         # The model has the mountain's height over the tunnel, not the road's.
-        "tunnels": [{"fromM": 13960, "toM": 14160}],
+        "tunnels": [{"fromM": 13700, "toM": 13900}],
         # Along the peninsula's one road to just below the lighthouse.
-        "waypoints": [(39.90560, 3.08350), (39.96041, 3.21185)],
+        "waypoints": [(39.90721, 3.08264), (39.96041, 3.21185)],
     },
     "lake-minnewanka": {
         "name": "Lake Minnewanka loop",

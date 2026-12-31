@@ -44,15 +44,16 @@ void main()
     // 86 racehorses with their jockeys, their rail, a rowing boat, swans, a windmill's sails,
     // 87 a chimney's smoke, 88 cross-country skiers, 89 a snowplough, 90 a lodge's lit windows,
     // 91 a horse and carriage, 92 an avenue's traffic, 93 and 94 the crowd's barriers
-    // (bars, cloth), 95 and 96 hot-air balloons, 97 paragliders. Its fraction, if any, the way it faces.
+    // (bars, cloth), 95 and 96 hot-air balloons, 97 paragliders,
+    // 98 to 100 Mallorca (a tussock of càrritx, a mastic bush, a llaüt at its mooring). Its fraction, if any, the way it faces.
     float kind = floor(prop.w + 0.001);
     float facing = prop.w - kind;
     vec2 fromEye = prop.xy - frame.originEye.zw;
     float distance = length(fromEye);
-    float reach = kind > 94.5 ? 3.0 : kind > 92.5 ? 0.35 : kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
+    float reach = kind > 99.5 ? 2.0 : kind > 97.5 ? 0.35 : kind > 94.5 ? 3.0 : kind > 92.5 ? 0.35 : kind == 86.0 ? 2.0 : kind == 84.0 || kind == 85.0 || kind == 88.0 || kind == 89.0 || kind == 91.0 ? 0.5 : kind > 77.5 ? 1.0 : kind > 74.5 ? 0.5 : kind == 38.0 ? 1.0 : (kind > 62.5 && kind < 69.5) || (kind > 40.5 && kind < 43.5) || kind == 53.0 ? 0.5 : kind > 5.5 && kind < 10.5 ? 2.0 : (kind > 11.5 && kind < 13.5) || kind == 54.0 ? 0.15 : (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 22.5) || kind > 25.5 ? 0.35 : kind > 1.5 && (kind < 14.5 || kind > 15.5) ? 0.5 : 1.0;
     // Who is out for the fine weather goes home as the rain comes, each in their own time: from the benches,
     // the picnics, the beer tables, the pétanque, the drums, the saxophone, the chess and the easel.
-    bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0 || kind > 94.5;
+    bool fairWeather = (kind > 46.5 && kind < 50.5) || kind == 26.0 || kind == 29.0 || kind == 44.0 || kind == 52.0 || kind == 57.0 || kind == 58.0 || kind == 60.0 || kind == 71.0 || (kind > 94.5 && kind < 97.5);
     // The sun's cascades end nearer than the view: each kind shows as far in them, or its shadow came up as you did.
     const float kPropRangeM = 600.0;
     float shownM = frame.shadow.z > 0.5 ? min(reach * kPropRangeM, frame.props.x) : reach * frame.props.x;
@@ -139,7 +140,7 @@ void main()
         at.xz = going * vec2(at.x * way, at.z - radius);
         normal2 = going * normal2;
         at.y += 26.0 * pilot + 4.0 * sin(0.11 * frame.wind.x + 2.0 * pilot);
-    } else if (kind > 94.5) {
+    } else if (kind > 94.5 && kind < 96.5) {
         // Drifting along, up a little, down a little.
         at.x += 40.0 * sin(0.013 * frame.wind.x + 6.0 * hash(prop.xy));
         at.y += 5.0 * sin(0.05 * frame.wind.x + 9.0 * hash(prop.yx));

@@ -514,7 +514,7 @@ quint32 packNormal(const QVector3D &normal)
     return byte(normal.x()) | (byte(normal.y()) << 8) | (byte(normal.z()) << 16) | 0xff000000U;
 }
 
-enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar, Lodgepole, BareAspen, Spruce, DeadTrunk };
+enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Olive, StonePine, Cypress, Palm, Birch, Larch, Lime, Willow, Poplar, Lodgepole, BareAspen, Spruce, DeadTrunk, AleppoPine };
 
 // The trees of the region, from two rolls of the dice: olives, umbrella pines
 // and cypresses low on the Riviera and in Provence (palms in the Riviera's
@@ -524,6 +524,12 @@ enum class TreePicture { BroadleafA, BroadleafB, Plane, ConiferA, ConiferB, Oliv
 TreePicture localTree(HouseStyle style, bool conifer, bool town, double elevationM, double roll, double second)
 {
     const bool mediterranean = (isRiviera(style) || style == HouseStyle::Provence) && elevationM < 600.0;
+    if (style == HouseStyle::Mallorca) {
+        // Aleppo pines everywhere, wild olives among them; palms and a few cypresses in the towns.
+        if (town)
+            return roll < 0.3 ? TreePicture::Palm : roll < 0.6 ? TreePicture::AleppoPine : roll < 0.68 ? TreePicture::Cypress : TreePicture::Olive;
+        return roll < (conifer ? 0.92 : 0.78) ? TreePicture::AleppoPine : TreePicture::Olive;
+    }
     if (conifer) {
         if (mediterranean)
             return roll < 0.7 ? TreePicture::StonePine : TreePicture::Cypress;
@@ -3974,6 +3980,14 @@ void RaceView::setRacecourseAndMill() const
         const Track::Landmark &mark = land.landmarks().at(index);
         if (mark.kind == QLatin1String("windmill") && index < m_landmarkFront.size())
             put(mark.position, mark.baseM, 86, {-m_landmarkFront.at(index).y(), m_landmarkFront.at(index).x()});
+        if (mark.kind == QLatin1String("formentorlight") && index < m_landmarkFront.size()) {
+            // Its lantern (GpuShapes' formentorLight()) and the two beams that turn about it.
+            constexpr double kTowerBackM = 1.6;
+            const auto lanternM = static_cast<float>(mark.heightM + 1.0);
+            const QPointF at = mark.position - m_landmarkFront.at(index) * kTowerBackM;
+            for (const float light : {102.0f, 103.0f, 103.5f})
+                m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(mark.baseM), light, lanternM});
+        }
         if (mark.kind == QLatin1String("lodge") && index < m_landmarkFront.size()) {
             const QPointF front = m_landmarkFront.at(index);
             const QPointF side(-front.y(), front.x());
@@ -6408,6 +6422,40 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 }
             }
     }
+    // Càrritx and mastic over Mallorca's open rock and scrub, thickest by the road.
+    if (country == HouseStyle::Mallorca) {
+        constexpr double kClumpSlotM = 2.4;
+        constexpr int kRowsOut = 3;
+        const auto lastClump = static_cast<qint64>(std::min(toDistance, lapLength) / kClumpSlotM);
+        for (qint64 slot = 0; slot <= lastClump; ++slot)
+            for (const int side : {-1, 1})
+                for (int row = 0; row < kRowsOut; ++row) {
+                    const qint64 key = (slot * 2 + (side > 0 ? 1 : 0)) * kRowsOut + row;
+                    // In drifts, with bare rock between them.
+                    const double drift = scatter((slot / 7 * 2 + (side > 0 ? 1 : 0)) * kRowsOut + row, 171);
+                    if (scatter(key, 172) > 0.18 + 0.6 * drift)
+                        continue;
+                    const double distance = (static_cast<double>(slot) + scatter(key, 173)) * kClumpSlotM;
+                    const double outM = row == 0 ? 1.6 + 5.0 * scatter(key, 174) : row == 1 ? 7.0 + 12.0 * scatter(key, 174) : 19.0 + 26.0 * scatter(key, 174);
+                    const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
+                    const Cover under = land->coverAt(at);
+                    if ((under != Cover::Rock && under != Cover::Limestone && under != Cover::Scrub && under != Cover::Meadow)
+                        || pavementWidthBeside(distance, side) > 0.0 || !clearOfRoad(onFirstLap(distance, at), kRoadHalfWidthM + 1.2)
+                        || land->nearBuilding(at, 1.5) || crowded(at, 0.6) || nearSignPosts(at))
+                        continue;
+                    if (outM < 2.4 && land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None)
+                        continue;
+                    if (steepestNear(*land, at) > kSteepestScree)
+                        continue;
+                    const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
+                    const double groundM = onVerge ? drawnBeside(distance, side, outM) : land->heightAt(at);
+                    if (onVerge && std::abs(groundM - land->heightAt(at)) > 0.4)
+                        continue;
+                    const int kind = scatter(key, 175) < 0.66 ? 98 : 99;
+                    m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(groundM - 0.04),
+                                       facing(kind, scatter(key, 176) * 2.0 * M_PI)});
+                }
+    }
     // Oleanders and agaves along the Riviera's open road, in runs.
     if (riviera) {
         constexpr double kBushSlotM = 7.0;
@@ -6439,7 +6487,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 const double outM = 3.2 + 3.6 * scatter(key, 164);
                 const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
                 const Cover under = land->coverAt(at);
-                if (under == Cover::Water || under == Cover::Rock || pavementWidthBeside(distance, side) > 0.0
+                if (under == Cover::Water || under == Cover::Rock || (country == HouseStyle::Mallorca && land->heightAt(at) > 15.0) || pavementWidthBeside(distance, side) > 0.0
                     || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None
                     || !clearOfRoad(at, kRoadHalfWidthM + outM - 0.8) || land->nearBuilding(at, 2.0) || crowded(at, 1.0) || nearSignPosts(at) || beside(at))
                     continue;
@@ -6532,13 +6580,19 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                         continue;
                     m_gpuProps.append({static_cast<float>(boatMap.x()), static_cast<float>(boatMap.y()),
                                        0.0f,
-                                       facing(6, scatter(key * 4 + boat, 73) * 2.0 * M_PI)});
+                                       facing(houseStyle == HouseStyle::Mallorca && scatter(key * 4 + boat, 75) < 0.7 ? 100 : 6, scatter(key * 4 + boat, 73) * 2.0 * M_PI)});
                 }
             }
     }
     for (const RaceScenery::Surroundings::Lamp &lamp : land->lamps())
         m_gpuProps.append({static_cast<float>(lamp.position.x()), static_cast<float>(lamp.position.y()),
                            static_cast<float>(lamp.baseM), 1.0f});
+    // As the lining's lamps are set (buildRiders()): one every 16 m, 2 m a sample.
+    for (const RaceScenery::Surroundings::Tunnel &tunnel : land->tunnels())
+        for (qsizetype index = 4; index < tunnel.line.size(); index += 8)
+            m_gpuProps.append({static_cast<float>(tunnel.line.at(index).x()), static_cast<float>(tunnel.line.at(index).y()),
+                               static_cast<float>(tunnel.levelM.at(index)), 101.0f,
+                               static_cast<float>(RaceScenery::Surroundings::kTunnelWallM + RaceScenery::Surroundings::kTunnelHalfWidthM - 0.35)});
 
     // Tufts of grass along the road, thicker close to it, on open ground:
     // none on a city's paving, on water, rock or snow. On the verge they stand at the

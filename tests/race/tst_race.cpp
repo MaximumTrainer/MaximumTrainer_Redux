@@ -3042,7 +3042,7 @@ void TstRace::tunnel_runsUnderTheMountain()
     QVERIFY(land->underMountain(tunnel.line.at(middle)));
     QVERIFY(land->unbenchedHeightAt(tunnel.line.at(middle)) > tunnel.levelM.at(middle) + 10.0);
     QVERIFY(land->heightAt(tunnel.line.at(middle)) < tunnel.levelM.at(middle) + 0.2);
-    constexpr double kInsideM = 14060.0;
+    constexpr double kInsideM = 13800.0;
     QVERIFY(course.inTunnel(kInsideM));
     QVERIFY(!course.inTunnel(kInsideM - 200.0));
     QCOMPARE(course.crowdAt(kInsideM), 0.0);
