@@ -18,40 +18,55 @@ layout(binding = 3) uniform sampler2D coverNormals;
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
 // 253 paving, 252 cobbles, 251 old asphalt, 129 a stone wall, 128 a rail or a fence, below that the verge,
 // which takes the ground's own cover and slope from the cover pictures.
-// Cobbles at a point of the map, their joints softened over \a blurM metres.
-vec3 cobbleColour(vec2 map, vec3 colour, float blurM)
+const float kCobbleWay = 3.14159265 / 32.0;   // as kCobbleWays in raceview_road.cpp
+
+// Cobbles at a point of the map, their joints softened over \a blurM metres:
+// rectangular setts in rows across the road, which runs along \a ahead.
+vec3 cobbleColour(vec2 map, vec2 ahead, vec3 colour, float blurM)
 {
-    const vec2 kStoneM = vec2(0.15, 0.125);
-    vec2 grid = map / kStoneM;
-    vec2 cell = floor(grid);
-    float nearest = 9.0;
-    float second = 9.0;
-    vec2 stone = cell;
-    vec2 fromMiddle = vec2(0.0);
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x) {
-            vec2 at = cell + vec2(x, y);
-            vec2 away = grid - (at + 0.5 + 0.5 * (vec2(hash12(at), hash12(at + 37.0)) - 0.5));
-            float apart = length(away);
-            if (apart < nearest) {
-                second = nearest;
-                nearest = apart;
-                stone = at;
-                fromMiddle = away;
-            } else {
-                second = min(second, apart);
-            }
-        }
-    float soft = clamp(blurM / kStoneM.y, 0.04, 0.6);
-    float joint = 1.0 - smoothstep(0.07 - 0.5 * soft, 0.09 + 0.7 * soft, second - nearest);
+    const float kRowM = 0.135;
+    const float kLongM = 0.19;
+    // Laid by hand and sunk since: no row is quite straight.
+    float along = dot(map, ahead) + 0.05 * (valueNoise(map / 0.9 + 17.0) - 0.5);
+    float across = dot(map, vec2(-ahead.y, ahead.x));
+    float row = floor(along / kRowM);
+    float place = across / kLongM + hash12(vec2(row, 3.0));
+    float cell = floor(place);
+    // Each joint a little off its place, so no two setts are the same length.
+    float here = 0.4 * (hash12(vec2(cell, row)) - 0.5);
+    float next = 1.0 + 0.4 * (hash12(vec2(cell + 1.0, row)) - 0.5);
+    float at = place - cell;
+    if (at < here) {
+        cell -= 1.0;
+        at += 1.0;
+        next = 1.0 + here;
+        here = 0.4 * (hash12(vec2(cell, row)) - 0.5);
+    } else if (at > next) {
+        cell += 1.0;
+        at -= 1.0;
+        here = next - 1.0;
+        next = 1.0 + 0.4 * (hash12(vec2(cell + 1.0, row)) - 0.5);
+    }
+    vec2 stone = vec2(cell, row);
+    vec2 halfM = vec2(0.5 * (next - here) * kLongM, 0.5 * kRowM);
+    vec2 fromMiddle = vec2((at - here) * kLongM - halfM.x, along - (row + 0.5) * kRowM);
+    // How far inside its worn, rounded edge, in metres.
+    const float kRoundM = 0.03;
+    vec2 corner = abs(fromMiddle) - (halfM - kRoundM);
+    float insideM = kRoundM - length(max(corner, 0.0)) - min(max(corner.x, corner.y), 0.0);
+    float softM = clamp(0.5 * blurM, 0.003, 0.05);
+    float jointM = 0.007 + 0.005 * hash12(stone + 23.0);
+    float joint = 1.0 - smoothstep(jointM - softM, jointM + softM, insideM);
     float shade = hash12(stone + 11.0);
     float hue = hash12(stone + 5.0);
-    vec3 stoneColour = colour * (0.78 + 0.36 * shade);
-    stoneColour *= hue < 0.18 ? vec3(1.1, 0.98, 0.88) : hue > 0.8 ? vec3(0.9, 0.97, 1.08) : vec3(1.0);
+    vec3 stoneColour = colour * (0.82 + 0.3 * shade);
+    stoneColour *= hue < 0.15 ? vec3(1.06, 0.99, 0.92) : hue > 0.8 ? vec3(0.94, 0.98, 1.05) : vec3(1.0);
     // Each stone's worn dome: lit on the side to the sun, darker down the other.
-    stoneColour *= 1.05 - 0.22 * nearest * nearest + 0.2 * dot(fromMiddle, vec2(frame.toonSun.x, -frame.toonSun.z));
-    float grassy = paintedStep(0.66, valueNoise(map / 1.4 + 60.0));
-    vec3 jointColour = mix(colour * vec3(0.55, 0.52, 0.47), vec3(0.36, 0.44, 0.22), 0.75 * grassy);
+    vec2 dome = fromMiddle / halfM;
+    vec2 sun = vec2(frame.toonSun.x, -frame.toonSun.z);
+    stoneColour *= 1.05 - 0.1 * dot(dome, dome) + 0.11 * dot(dome, vec2(dot(sun, vec2(-ahead.y, ahead.x)), dot(sun, ahead)));
+    float grassy = paintedStep(0.72, valueNoise(map / 1.4 + 60.0));
+    vec3 jointColour = mix(colour * vec3(0.56, 0.51, 0.45), vec3(0.36, 0.42, 0.24), 0.6 * grassy);
     return mix(stoneColour, jointColour, 0.85 * joint);
 }
 
@@ -99,10 +114,13 @@ void main()
         else
             colour = toonColour(groundDetail(colour, vMap, pixelM, wet));
     } else if (kind > 251.5 && kind < 252.5) {
-        // Flemish cobbles: domed stones, no two the same size, sunk joints of
-        // dirt and here and there grass; far off only the lots they were laid in.
+        // Flemish cobbles: domed setts in rows, no two the same size, sunk joints of
+        // dirt and here and there grass. Blue says which way the road runs there; far off only the lots they were laid in.
         // Up the road a pixel covers many stones along the way but few across
         // it: four looks along its length keep them apart much further off.
+        float way = floor(vColour.b * 255.0 + 0.5) * kCobbleWay;
+        vec2 ahead = vec2(cos(way), sin(way));
+        colour.b = colour.g * 1.01;
         bool stretched = pixelM > 0.05;
         float shown = 1.0 - smoothstep(0.25, 0.9, pixelM);
         vec3 distant = colour * 0.9;
@@ -112,11 +130,11 @@ void main()
             if (stretched) {
                 close = vec3(0.0);
                 for (int look = 0; look < 4; ++look)
-                    close += 0.25 * cobbleColour(vMap + pixelLong * ((float(look) + 0.5) / 4.0 - 0.5), colour, blur);
+                    close += 0.25 * cobbleColour(vMap + pixelLong * ((float(look) + 0.5) / 4.0 - 0.5), ahead, colour, blur);
                 // Averaged stones lose their contrast; give some back, so they still read as stone.
                 close = max(mix(distant, close, 1.0 + 0.7 * smoothstep(0.05, 0.3, pixelM)), 0.35 * colour);
             } else {
-                close = cobbleColour(vMap, colour, blur);
+                close = cobbleColour(vMap, ahead, colour, blur);
             }
         }
         // Stones laid in lots, each a little lighter or darker, seen from near and far alike.

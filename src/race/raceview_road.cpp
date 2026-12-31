@@ -7524,6 +7524,21 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             for (const RaceCourse::SurfaceStretch &stretch : course.surfaces())
                 surfaceChanges << lap * lapM + stretch.fromM << lap * lapM + stretch.toM;
     }
+    // The rows of cobbles lie across the road: which way it runs, in a few
+    // steps and over fixed stretches of it, so the stones never shift.
+    constexpr double kCobbleStretchM = 6.0;
+    constexpr int kCobbleWays = 32;   // to half a turn, as kCobbleWay in road.frag
+    auto cobbleWay = [&](double distance) {
+        const double fromM = std::floor(distance / kCobbleStretchM) * kCobbleStretchM;
+        const QPointF ahead = course.mapPointAt(fromM + kCobbleStretchM) - course.mapPointAt(fromM);
+        const int way = qRound(std::atan2(ahead.y(), ahead.x()) / M_PI * kCobbleWays);
+        return ((way % kCobbleWays) + kCobbleWays) % kCobbleWays;
+    };
+    if (!stations.isEmpty() && !course.surfaces().isEmpty())
+        for (double atM = std::ceil(std::max(0.0, stations.constFirst().distance) / kCobbleStretchM) * kCobbleStretchM;
+             atM < stations.constLast().distance; atM += kCobbleStretchM)
+            if (course.surfaceAt(atM) == RaceCourse::Surface::Cobbles && cobbleWay(atM - kCobbleStretchM / 2.0) != cobbleWay(atM + kCobbleStretchM / 2.0))
+                surfaceChanges << atM;
     // What the asphalt's sections and repairs in view look like (their joints
     // in surfaceChanges too, so each starts at the same spot every frame).
     auto sectionColour = [](const RaceCourse::RoadSection &section, double times = 1.0) {
@@ -7646,6 +7661,8 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
             const bool stones = cobbled(distance);
             QColor colour = fade(stones ? kCobbles : sectionColour(section), kHaze, haze * 0.6);
             // Stones, cracks or only grain in the shader.
+            if (stones)
+                colour.setBlue(cobbleWay(distance));
             colour.setAlpha(stones ? 252 : section.wear == RaceCourse::Wear::Old ? 251 : 254);
             return colour;
         };

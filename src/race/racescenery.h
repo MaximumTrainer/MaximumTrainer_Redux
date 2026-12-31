@@ -269,6 +269,7 @@ private:
     static double sampled(const Grid &grid, const QVector<float> &values, const QPointF &mapMetres);
     static QVector<float> readHeights(const QJsonValue &packed, const Grid &grid, double unitM);
     static QVector<float> lightOf(const QVector<float> &heights, const Grid &grid);
+    static void bareTheHeights(const QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
     static void wetUnderBridges(const QJsonArray &landmarks, QVector<quint8> &cover, const Grid &grid);
     /// Opens and levels the turf a racecourse lies on, out to the road in front of it.
     /// Each avenue paved, an even slope from one end to the other.
