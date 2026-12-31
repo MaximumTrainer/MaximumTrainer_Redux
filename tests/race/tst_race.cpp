@@ -200,6 +200,24 @@ private slots:
         QVERIFY(alpe->crowdAt(6000.0) < 0.2);
     }
 
+    void crowd_comesOntoTheRoadOnlyOnClimbsAwayFromTheBarriers()
+    {
+        for (const char *name : {"alpe-dhuez", "mont-ventoux", "milan-sanremo", "flanders", "mont-royal"}) {
+            const auto course = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/%1.json").arg(QLatin1String(name)));
+            QVERIFY(course);
+            QVERIFY2(!course->climbParties().isEmpty(), name);
+            for (const RaceCourse::ClimbParty &party : course->climbParties()) {
+                QVERIFY(course->elevationAt(party.toM) - course->elevationAt(party.fromM) > 0.05 * (party.toM - party.fromM));
+                QVERIFY(party.fromM >= 60.0);
+                QVERIFY(party.toM <= course->totalDistanceM() - 160.0);
+                QVERIFY(course->crowdAt((party.fromM + party.toM) / 2.0) >= 0.45);
+            }
+        }
+        const auto park = RaceCourse::fromFile(QStringLiteral(MT_COURSES_DIR "/central-park.json"));
+        QVERIFY(park);
+        QVERIFY(park->climbParties().isEmpty());
+    }
+
     void camera_goesRoundEveryViewAndIsRemembered()
     {
         RaceCamera::View view = RaceCamera::View::Behind;
