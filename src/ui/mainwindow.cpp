@@ -308,6 +308,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // connect Workout Dialog done with refresh Training Data page
     connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::startWorkout);
+    showWhereWorkoutsGo();
 
 #ifndef GC_WASM_BUILD
     connect(m_coursesPage, &CoursesPage::hostRequested, this, &MainWindow::hostGroupWorkout);
@@ -520,6 +521,7 @@ void MainWindow::workoutOver() {
     this->setDisabled(false);
     isInsideWorkout = false;
     qInfo() << "Workout closed";
+    showWhereWorkoutsGo();   // the graph from now on, if the road could not be drawn
     m_recordSync->schedule();
 
     for (int i=0; i<ftb->getNumberOfTabs(); i++)
@@ -535,6 +537,7 @@ void MainWindow::leftMenuChanged(int tabSelected) {
         return;
     ui->stackedWidget_menu->setCurrentIndex(m_tabToPage.at(tabSelected));
     currentIndexLeftMenu = tabSelected;
+    showWhereWorkoutsGo();   // the setting may have changed
     const std::initializer_list<std::pair<int, const char *>> countedPages{
         {m_tabs.courses, UsageStats::Daily::PageCourses},           {m_tabs.intervals, UsageStats::Daily::PageCalendar},
         {m_tabs.history, UsageStats::Daily::PageStats},             {m_tabs.achievements, UsageStats::Daily::PageAchievements},
@@ -1589,11 +1592,21 @@ void MainWindow::refreshCourseWorkouts() {
     m_coursesPage->setWorkouts(m_courseWorkouts, PowerZones::boundsPct(account->power_zones_pct));
 }
 
+bool MainWindow::workoutsGoToCourses() const {
+    return m_tabs.courses >= 0 && RaceView::gpuWanted() && AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse);
+}
+
+void MainWindow::showWhereWorkoutsGo() {
+    const bool toCourses = workoutsGoToCourses();
+    ui->tab_workout1->setSelectsForCourse(toCourses);
+    ui->tab_intervals_icu->setSelectsForCourse(toCourses);
+}
+
 // A workout to start, from the list or the calendar: the Courses page opens with it picked,
 // to choose a road for it; or its graph, when set so or the road cannot be drawn here.
 void MainWindow::startWorkout(const Workout &workout) {
     if (isInsideWorkout || m_launchingWorkout) return;
-    if (m_tabs.courses < 0 || !RaceView::gpuWanted() || !AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse)) {
+    if (!workoutsGoToCourses()) {
         executeWorkout(workout);
         return;
     }

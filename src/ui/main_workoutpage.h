@@ -100,6 +100,10 @@ private slots:
 
 
 
+public:
+    /// Its button picks the workout for the Courses page rather than starting it.
+    void setSelectsForCourse(bool selects);
+
 private:
     /// Share the list's free width between the graph and the name.
     void fitGraphAndNameColumns();

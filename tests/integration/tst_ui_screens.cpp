@@ -333,6 +333,11 @@ private slots:
         auto *start = tab.findChild<QPushButton *>(QStringLiteral("pushButton_startWorkout"));
         QVERIFY(start && start->isEnabled());
         QCOMPARE(start->text(), QStringLiteral("Start Over && Under"));
+        // Where the Courses page comes first, it says so.
+        tab.setSelectsForCourse(true);
+        QCOMPARE(start->text(), QStringLiteral("Select Over && Under"));
+        tab.setSelectsForCourse(false);
+        QCOMPARE(start->text(), QStringLiteral("Start Over && Under"));
         QVERIFY(start->geometry().right() > tab.width() - 20);   // the corner it has on the other pages
         start->click();
         QCOMPARE(started.size(), 1);

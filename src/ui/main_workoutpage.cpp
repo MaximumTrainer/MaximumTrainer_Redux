@@ -59,7 +59,7 @@ Main_WorkoutPage::Main_WorkoutPage(QWidget *parent) : QWidget(parent), ui(new Ui
     setupWeeklyGoal();
     m_startWorkout = makeStartButton(tr("Start workout"), this);
     m_startWorkout->setObjectName(QStringLiteral("pushButton_startWorkout"));
-    m_startWorkout->setToolTip(tr("Start the selected workout (or double-click it)"));
+    setSelectsForCourse(false);
     m_startWorkout->setEnabled(false);
     ui->horizontalLayout->addWidget(m_startWorkout);
     connect(m_startWorkout, &QPushButton::clicked, this, [this] {
@@ -494,6 +494,14 @@ void Main_WorkoutPage::deleteWorkout() {
     });
 
 
+}
+
+void Main_WorkoutPage::setSelectsForCourse(bool selects)
+{
+    m_startWorkout->setText(selects ? tr("Select workout") : tr("Start workout"));
+    m_startWorkout->setIcon(selects ? QIcon() : startIcon());
+    m_startWorkout->setToolTip(selects ? tr("Ride the selected workout on a course (or double-click it)")
+                                       : tr("Start the selected workout (or double-click it)"));
 }
 
 void Main_WorkoutPage::on_tableView_workout_doubleClicked(const QModelIndex &index) {
