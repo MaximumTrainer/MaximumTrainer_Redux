@@ -84,7 +84,7 @@ race_frames() {
 course_shot() {
   [[ -f "$DEST/screenshot_$1.png" ]] || return 0
   MT_GRAPHICS=high MT_RACE_HOUR=$4 MT_RACE_WEATHER=$5 MT_PREVIEW_DARK=1 \
-    MT_RACE_VIDEO_FPS=${FPS:-1} MT_RACE_VIDEO_FRAMES=$(($9 + 1)) MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_FPS=1 MT_RACE_VIDEO_FRAMES=$(($9 + 1)) MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=$6 MT_RACE_VIDEO_CADENCE=$7 MT_RACE_VIDEO_HR=$8 \
     race_frames "$SHOTS/$1" "$2" "$3"
   cp "$SHOTS/$1/frame-$(printf '%05d' "$9").png" "$DEST/screenshot_$1.png"
@@ -95,12 +95,6 @@ course_shot() {
 MT_RACE_VIDEO_BOTS=50 course_shot course_race alpe-dhuez 6700 15 fair 3.05 82 162 8
 # A workout near the top of Mont Ventoux, in a wheel.
 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 course_shot course_workout mont-ventoux 1500 17 fair 2.7 92 148 8
-# The cobbles of the Oude Kwaremont, between the fans.
-course_shot cobbles flanders 8000 15 grey 2.9 74 164 5
-# The mountains by Lake Minnewanka.
-FPS=2 course_shot snow lake-minnewanka 3000 14 fair 2.9 88 151 11
-# Down to the lighthouse of Formentor.
-course_shot lighthouse cap-de-formentor 1000 17 fair 2.8 86 155 9
 
 # A workout with five friends on the Central Park loop, rendered frame by frame.
 if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
