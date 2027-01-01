@@ -465,6 +465,7 @@ private slots:
     void twoComputers_sideBySideNobodyIsPulledAlong();
     void twoComputers_anAttackGetsAway();
     void joiningLate_onlyWhatYouRodeInFullCounts();
+    void joiningLate_theGroupCarriesYouFor20Seconds();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
     void youAtThreeWattsPerKg_climbWithThePaceGroup();
@@ -1589,6 +1590,54 @@ void TstRace::joiningLate_onlyWhatYouRodeInFullCounts()
     theirs.setRemoteRider(late, 250.0, 500.0, 0.0, 8.0, 0.0);
     QCOMPARE(theirs.fieldSize(), 1);
     QCOMPARE(theirs.yourPosition(), 1);
+}
+
+void TstRace::joiningLate_theGroupCarriesYouFor20Seconds()
+{
+    const auto joinBehindJulie = [](const QString &courseId, double atM, double speedMps) {
+        auto race = std::make_unique<RaceSimulation>(loadCourse(courseId), QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        const int julie = race->addRemoteRider(QStringLiteral("Julie"), 75.0);
+        race->setRemoteRider(julie, 250.0, atM, 0.0, speedMps, 0.0);
+        race->joinLate(atM - 2.5, 0.0, speedMps, julie);
+        return race;
+    };
+    const auto ride = [](RaceSimulation &race, double watts, double seconds, double julieMps) {
+        race.setYourPower(watts);
+        double nextReportSec = 0.0;
+        double widestM = 0.0;
+        const int ticks = qRound(seconds / 0.04);
+        for (int tick = 0; tick < ticks; ++tick) {
+            if (tick * 0.04 >= nextReportSec) {
+                nextReportSec += 1.0;
+                race.setRemoteRider(1, 250.0, race.riders().at(1).distanceM, 0.0, julieMps, 0.0);
+            }
+            race.step(0.04);
+            widestM = std::max(widestM, race.riders().at(1).distanceM - race.you().distanceM - 2.5);   // rolling past her is fine
+        }
+        return widestM;
+    };
+    // Barely turning the pedals, on the flat and up the Alpe: on the wheel until the 20 s are over.
+    for (const auto &[courseId, atM, speedMps] : {std::tuple{QStringLiteral("longchamp"), 1000.0, 10.0}, std::tuple{QStringLiteral("alpe-dhuez"), 3000.0, 4.5}}) {
+        const auto race = joinBehindJulie(courseId, atM, speedMps);
+        QCOMPARE(race->heldForSec(), RaceSimulation::kHoldSec);
+        const double widestM = ride(*race, 40.0, 19.0, speedMps);
+        QVERIFY2(widestM < 1.5, qPrintable(QStringLiteral("%1: %2 m off the wheel").arg(courseId).arg(widestM)));
+        QVERIFY(race->heldForSec() > 0.0);
+        ride(*race, 40.0, 21.0, speedMps);
+        QCOMPARE(race->heldForSec(), 0.0);
+        QVERIFY(race->riders().at(1).distanceM - race->you().distanceM > 10.0);   // then on your own watts
+    }
+    // Strong legs are not held back.
+    const auto strong = joinBehindJulie(QStringLiteral("longchamp"), 1000.0, 10.0);
+    ride(*strong, 600.0, 15.0, 10.0);
+    QVERIFY(strong->you().distanceM > strong->riders().at(1).distanceM);
+    // Carried over its foot, a climb is no time of yours.
+    const RaceCourse::NamedClimb climb = loadCourse(QStringLiteral("mont-royal")).climbs().constFirst();
+    const auto carried = joinBehindJulie(QStringLiteral("mont-royal"), climb.startM - 50.0, 8.0);
+    carried->setYourPower(300.0);
+    while (carried->you().distanceM < climb.endM() + 20.0)
+        carried->step(0.25);
+    QVERIFY(carried->climbEfforts().isEmpty());
 }
 
 void TstRace::wholeRoom_everyoneSeesTheSameRide_data()

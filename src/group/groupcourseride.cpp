@@ -115,7 +115,7 @@ bool GroupCourseRide::joinFriends()
 {
     constexpr double kBunchM = 30.0;
     constexpr double kOnTheWheelM = 2.5;
-    struct Friend { double distanceM; double lateralM; double speedMps; bool riding; };
+    struct Friend { int index; double distanceM; double lateralM; double speedMps; bool riding; };
     QList<Friend> outThere;
     for (int row = 0; row < m_riders->rowCount(); ++row) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
@@ -129,7 +129,7 @@ bool GroupCourseRide::joinFriends()
         putOnRoad(told);   // again: their last report is a moment older now
         const double ageSec = riding ? static_cast<double>(nowMs() - rider.lastTelemetryLocalMs) / 1000.0 : 0.0;
         const double speedMps = riding ? told.speedMps.value_or(0.0) : 0.0;
-        outThere.append({*told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
+        outThere.append({m_onRoad.value(rider.riderId, -1), *told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
     }
     const Friend *wheel = nullptr;
     int mostAround = 0;
@@ -147,7 +147,7 @@ bool GroupCourseRide::joinFriends()
     }
     if (!wheel || wheel->distanceM <= kOnTheWheelM)
         return false;
-    m_race->joinLate(wheel->distanceM - kOnTheWheelM, wheel->lateralM, wheel->speedMps);
+    m_race->joinLate(wheel->distanceM - kOnTheWheelM, wheel->lateralM, wheel->speedMps, wheel->riding ? wheel->index : -1);
     showNote(m_race->course().onWater() ? tr("You join at %1 km, level with the others.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1)
                                         : tr("You join at %1 km, on the last wheel.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1));
     return true;

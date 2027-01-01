@@ -9,6 +9,7 @@
 #include <QString>
 #include <QVector>
 
+#include <algorithm>
 #include <optional>
 
 /// You and a field of bots on a course. The app feeds your live power and
@@ -97,7 +98,11 @@ public:
     void setRemoteJoinedLate(int index) { m_riders[index].joinedLate = true; }
     /// You join a ride under way: on the road there, at that speed, before your first step. No finish
     /// time, place or best of yours counts then; a climb ridden from its foot does.
-    void joinLate(double distanceM, double lateralM, double speedMps);
+    /// For kHoldSec the wheel of rider \a behind carries you at its speed, while you get up to yours.
+    void joinLate(double distanceM, double lateralM, double speedMps, int behind = -1);
+    static constexpr double kHoldSec = 20.0;
+    /// How much longer you are held there; 0 once on your own watts.
+    double heldForSec() const { return m_heldBehind > 0 ? std::max(0.0, kHoldSec - m_elapsedSec) : 0.0; }
     bool joinedLate() const { return you().joinedLate; }
     /// Where your ride began: 0 from the start line.
     double joinedAtM() const { return m_joinedAtM; }
@@ -232,6 +237,8 @@ private:
     void putInPlace(Rider &rider, RemoteReport &report) const;
     bool m_keepTogether = false;
     double m_joinedAtM = 0.0;
+    int m_heldBehind = -1;      // the wheel you joined late on
+    double m_heldGapM = 0.0;
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;

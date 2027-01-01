@@ -213,7 +213,7 @@ void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, d
         putInPlace(rider, *report);
 }
 
-void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps)
+void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps, int behind)
 {
     // Everyone else where they are now, not still on their way there.
     for (auto report = m_remote.begin(); report != m_remote.end(); ++report)
@@ -225,6 +225,9 @@ void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps
     you.speedMps = speedMps;
     you.joinedLate = true;
     m_joinedAtM = distanceM;
+    m_heldBehind = behind;
+    if (behind > 0)
+        m_heldGapM = m_riders.at(behind).distanceM - distanceM;
     m_bestRide.reset();
 }
 
@@ -779,6 +782,13 @@ void RaceSimulation::step(double dtSec)
         int heldBehind = -1;
         bool strongEnough = false;
         double nextSpeed = speedAfter(index, watts, dtSec, grade, &heldBehind, &strongEnough);
+        if (rider.isYou && heldForSec() > 0.0 && !m_riders.at(m_heldBehind).away) {
+            // Never slower than that wheel; with the watts for more you ride on through.
+            constexpr double kPullPerSec = 0.5;
+            const Rider &wheel = m_riders.at(m_heldBehind);
+            const double openedM = wheel.distanceM - rider.distanceM - m_heldGapM;
+            nextSpeed = std::max(nextSpeed, wheel.speedMps + std::clamp(kPullPerSec * openedM, -1.0, 1.0));
+        }
         m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
         if (m_tuckingIn.at(index) && heldBehind < 0)
             nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
@@ -864,7 +874,7 @@ void RaceSimulation::noteYourProgress(double fromM, double toM, double fromSec, 
     m_climbStartSec.resize(climbs.size());
     for (int index = 0; index < climbs.size(); ++index) {
         const RaceCourse::NamedClimb &climb = climbs.at(index);
-        if (fromM < climb.startM && toM >= climb.startM)
+        if (fromM < climb.startM && toM >= climb.startM && heldForSec() <= 0.0)   // on your own watts from the foot
             m_climbStartSec[index] = when(climb.startM);
         const std::optional<double> startedAt = m_climbStartSec.at(index);
         if (startedAt && fromM < climb.endM() && toM >= climb.endM()) {

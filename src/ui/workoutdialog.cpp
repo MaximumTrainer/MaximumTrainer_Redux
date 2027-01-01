@@ -4024,6 +4024,7 @@ void WorkoutDialog::stepRace() {
         m_raceView->addRideTime((std::min)(dtSec, 1.0));
     }
     hearCourse(true);
+    showHeldInGroup();
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
         m_raceView->nextFrame();
         return;
@@ -4059,6 +4060,15 @@ void WorkoutDialog::stepRace() {
         });
     }
     m_raceView->nextFrame();
+}
+
+// Joined late: how long the group still carries you.
+void WorkoutDialog::showHeldInGroup() {
+    const int seconds = static_cast<int>(std::ceil(m_race->heldForSec()));
+    if (seconds == m_heldShownSec)
+        return;
+    m_heldShownSec = seconds;
+    m_raceView->setMessage(seconds > 0 ? tr("The group carries you for %1 s: get up to speed").arg(seconds) : QString());
 }
 
 void WorkoutDialog::showFinishPlace() {
