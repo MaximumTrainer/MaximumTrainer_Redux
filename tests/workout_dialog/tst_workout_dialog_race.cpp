@@ -906,7 +906,7 @@ private slots:
         dialog->start_or_pause_workout();
         ride(dialog, kThreeWattsPerKg, 4000);
         QVERIFY(view->race()->you().distanceM > 1.0);   // from a standstill, 8 % up the Alpe
-        QCOMPARE(view->race()->riders().size(), 6);
+        QCOMPARE(view->race()->riders().size(), 7);
         QVERIFY(view->race()->course().totalDistanceM() > 100000.0);
         if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));

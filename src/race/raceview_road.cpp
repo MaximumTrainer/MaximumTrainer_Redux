@@ -9657,7 +9657,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                 face.drawRoundedRect(place, place.height() * 0.12, place.height() * 0.12);
                 QFont bibFont;
                 bibFont.setBold(true);
-                bibFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (screen ? 0.56 : 0.8))));
+                bibFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (screen ? 0.44 : 0.8))));
                 face.setFont(bibFont);
                 face.setPen(screen ? RaceColours::kRobotLight : QColor(Qt::black));
                 face.drawText(place, Qt::AlignCenter, text);
