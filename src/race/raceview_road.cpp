@@ -7560,10 +7560,12 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         return ((way % kCobbleWays) + kCobbleWays) % kCobbleWays;
     };
     if (!stations.isEmpty() && !course.surfaces().isEmpty())
-        for (double atM = std::ceil(std::max(0.0, stations.constFirst().distance) / kCobbleStretchM) * kCobbleStretchM;
-             atM < stations.constLast().distance; atM += kCobbleStretchM)
+        for (int stretch = qCeil(std::max(0.0, stations.constFirst().distance) / kCobbleStretchM);
+             stretch * kCobbleStretchM < stations.constLast().distance; ++stretch) {
+            const double atM = stretch * kCobbleStretchM;
             if (course.surfaceAt(atM) == RaceCourse::Surface::Cobbles && cobbleWay(atM - kCobbleStretchM / 2.0) != cobbleWay(atM + kCobbleStretchM / 2.0))
                 surfaceChanges << atM;
+        }
     // What the asphalt's sections and repairs in view look like (their joints
     // in surfaceChanges too, so each starts at the same spot every frame).
     auto sectionColour = [](const RaceCourse::RoadSection &section, double times = 1.0) {
