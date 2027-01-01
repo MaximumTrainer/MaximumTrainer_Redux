@@ -2872,7 +2872,7 @@ void WorkoutDialog::setMessagePlot() {
         QString groupMessage;
         std::optional<int> secondsToStart;
         if (m_groupRide->joiningLate()) {
-            groupMessage = tr("Your friends are on the road: start pedalling to join them");
+            groupMessage = tr("Joining your friends on the road: start pedalling");
         } else if (m_groupRide->scheduledStartLocalMs() > 0) {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
             secondsToStart = static_cast<int>((qMax<qint64>(0, remainingMs) + 999) / 1000);
@@ -3990,6 +3990,8 @@ void WorkoutDialog::writeCourseLap(bool last) {
 void WorkoutDialog::stepRace() {
     // Dropped sensor: no power for 3 s counts as freewheeling.
     constexpr qint64 kPowerStaleMs = 3000;
+    if (m_groupRide && m_groupRide->joiningLate() && m_raceView->readyToJoin())
+        m_groupRide->joinNow();
     const double dtSec = m_raceClock.restart() / 1000.0;
     // Your W/kg shows while you warm up, before the race moves.
     const bool fresh = QDateTime::currentMSecsSinceEpoch() - m_racePowerAtMs <= kPowerStaleMs;
@@ -4120,6 +4122,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
         if (m_groupRide->cameLate())
             m_groupCourse->joinFriends();
+        m_raceView->setJoining(false);
         m_raceClock.restart();   // from here: not the seconds the course took to load
         m_groupCourse->setRideStarted();
         if (m_groupSession && m_groupSession->isDaily())
@@ -4129,6 +4132,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     });
     connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupCourse, &GroupCourseRide::setOwnTelemetry);
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
+    connect(m_groupRide, &GroupRideCoordinator::statusChanged, m_raceView, [this]() { m_raceView->setJoining(m_groupRide->joiningLate()); });
     const auto offerPause = [this]() { ui->widget_topMenu->setPauseOffered(!groupKeepsGoing()); };
     connect(session, &GroupSession::rosterChanged, this, offerPause);
     connect(session, &GroupSession::stateChanged, this, offerPause);

@@ -68,10 +68,10 @@ double GroupRideCoordinator::secondsSinceRoomStart() const
     return m_startLocalMs > 0 ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
 }
 
-void GroupRideCoordinator::pedalled(int value)
+void GroupRideCoordinator::joinNow()
 {
     const qint64 waitedMs = QDateTime::currentMSecsSinceEpoch() - m_begunMs;
-    if (value > 0 && joiningLate() && waitedMs >= (m_session && m_session->clockSettled() ? kHearRoomMs : kClockAtMostMs))
+    if (joiningLate() && waitedMs >= (m_session && m_session->clockSettled() ? kHearRoomMs : kClockAtMostMs))
         beginRide();
 }
 
@@ -90,14 +90,12 @@ void GroupRideCoordinator::record(Sample &sample, int value)
 void GroupRideCoordinator::recordPower(int watts)
 {
     record(m_power, watts);
-    pedalled(watts);
 }
 
 void GroupRideCoordinator::recordHeartRate(int bpm) { record(m_heartRate, bpm); }
 void GroupRideCoordinator::recordCadence(int rpm)
 {
     record(m_cadence, rpm);
-    pedalled(rpm);
 }
 
 void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)

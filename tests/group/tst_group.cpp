@@ -40,7 +40,7 @@ private slots:
     void coordinatorFutureStartCountsDownThenRides();
     void coordinatorOmitsMissingSensorsAndStopsWhenDone();
     void coordinatorIgnoresStartAfterRideBegan();
-    void joiningLateWaitsForYourFirstPedalStroke();
+    void joiningLateWaitsForEveryonesPlace();
     void courseAndKeepTogetherAreShared();
     void aFreeRideIsACourseWithoutAWorkout();
     void coordinatorKeepsSendingPastTheFinish();
@@ -499,7 +499,7 @@ void TstGroup::coordinatorIgnoresStartAfterRideBegan()
     QCOMPARE(started.count(), 1);
 }
 
-void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
+void TstGroup::joiningLateWaitsForEveryonesPlace()
 {
     GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:9")));
     GroupRideCoordinator coordinator(&session, []() { return GroupRideCoordinator::RideSnapshot{}; });
@@ -509,15 +509,14 @@ void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 600000);
     QVERIFY(coordinator.joiningLate() && coordinator.awaitingStart());
     QVERIFY(std::abs(coordinator.secondsSinceRoomStart() - 600.0) < 1.0);
-    coordinator.recordPower(200);   // the others' places are still on their way
+    coordinator.joinNow();   // the others' places are still on their way
     QCOMPARE(started.count(), 0);
     QTest::qWait(GroupRideCoordinator::kHearRoomMs + 100);
-    coordinator.recordPower(200);   // no clock yet to date them by
+    coordinator.joinNow();   // no clock yet to date them by
     QCOMPARE(started.count(), 0);
     QTest::qWait(GroupRideCoordinator::kClockAtMostMs - GroupRideCoordinator::kHearRoomMs);
-    coordinator.recordPower(0);
-    QCOMPARE(started.count(), 0);
-    coordinator.recordCadence(60);
+    QCOMPARE(started.count(), 0);   // your course may still be loading
+    coordinator.joinNow();
     QCOMPARE(started.count(), 1);
     QVERIFY(coordinator.cameLate() && !coordinator.joiningLate());
 

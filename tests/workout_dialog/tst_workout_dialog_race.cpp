@@ -1513,10 +1513,12 @@ private slots:
         dialog->setGroupSession(&session, false);
         QSignalSpy fitReady(dialog.get(), SIGNAL(fitFileReady(QString,QString,QString)));
         dialog->show();
-        ride(dialog.get(), 0, 3000);
-        QVERIFY(!dialog->race()->joinedLate());   // not pedalling yet: still getting ready
-        ride(dialog.get(), 900, 300);
-        QVERIFY(dialog->race()->joinedLate());
+        ride(dialog.get(), 0, 1000);
+        QVERIFY(!dialog->race()->joinedLate());   // everyone's place is still coming in
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view && view->courseLoading());   // and the loading card stays, no empty start line
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->race()->joinedLate(), 5000);   // without a pedal stroke
+        QVERIFY(!view->courseLoading());
         QVERIFY2(std::abs(dialog->race()->joinedAtM() - 67.5) < 0.5, qPrintable(QString::number(dialog->race()->joinedAtM())));
         QElapsedTimer clock;
         clock.start();
