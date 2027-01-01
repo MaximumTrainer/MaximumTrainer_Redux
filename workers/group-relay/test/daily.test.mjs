@@ -10,7 +10,8 @@ for (const sport of ["cycling", "rowing"]) {
   const days = Array.from({ length: 2000 }, (_, day) => dailyCourse(sport, 20000 + day));
   const used = new Set(days);
   for (const course of used) assert.ok(bundled.includes(course), `${course} is not in the app`);
-  if (used.size > 1) for (let day = 1; day < days.length; ++day) assert.notEqual(days[day], days[day - 1]);
+  // Every course once before any comes back.
+  for (let day = 0; day + used.size <= days.length; ++day) assert.equal(new Set(days.slice(day, day + used.size)).size, used.size);
   console.log(sport, used.size, "courses;", days.slice(0, 9).join(", "));
 }
 assert.equal(new Set([...Array(2000).keys()].map((day) => dailyCourse("cycling", day))).size

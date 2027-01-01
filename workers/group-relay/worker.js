@@ -30,33 +30,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_TURNS_MS = 8 * 60 * 60 * 1000;
 const MAX_DAILY_ROOMS = 10; // one more opens when the day's others are full
 const DAILY_COURSES = {
-  cycling: ["alpe-dhuez", "cap-de-formentor", "central-park", "flanders", "lake-minnewanka",
-            "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"],
+  // Flat and hilly in turn.
+  cycling: ["longchamp", "alpe-dhuez", "central-park", "flanders", "milan-sanremo",
+            "mont-ventoux", "lake-minnewanka", "mont-royal", "cap-de-formentor"],
   rowing: ["montreal-olympic-basin"],
 };
 
 function dailyNumber(now) { return Math.floor((now - DAY_TURNS_MS) / DAY_MS); }
 
-// Every course once, in a new order each round, never the same one two days running.
+// Round and round in the list's order: every course once before any comes back.
 export function dailyCourse(sport, day) {
   const courses = DAILY_COURSES[sport];
-  const round = (number) => {
-    const order = [...courses];
-    let seed = (number * 2654435761 + 1) >>> 0;
-    for (let i = order.length - 1; i > 0; --i) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const j = Math.floor((seed / 4294967296) * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    return order;
-  };
-  const number = Math.floor(day / courses.length);
-  const order = round(number);
-  if (order.length > 1 && order[0] === round(number - 1).at(-1)) {
-    // The last place stays as it is: the next round looks at it.
-    [order[0], order[1]] = [order[1], order[0]];
-  }
-  return order[day - number * courses.length];
+  return courses[day % courses.length];
 }
 
 // Back into the room you lost the connection to: today's, or yesterday's ride still going.
