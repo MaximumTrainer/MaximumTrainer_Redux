@@ -84,6 +84,26 @@ QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
     return wsUrl(relayBaseUrl, query);
 }
 
+QUrl dailyRoomUrl(const QUrl &relayBaseUrl, bool rowing, const QString &displayName, const QString &look,
+                  const QString &roomCode, const QString &rejoinToken) {
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
+    query.addQueryItem(QStringLiteral("daily"), rowing ? QStringLiteral("rowing") : QStringLiteral("cycling"));
+    query.addQueryItem(QStringLiteral("name"), displayName);
+    if (!rejoinToken.isEmpty()) {
+        query.addQueryItem(QStringLiteral("code"), roomCode);
+        query.addQueryItem(QStringLiteral("token"), rejoinToken);
+    }
+    if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
+    return wsUrl(relayBaseUrl, query);
+}
+
+QString shortName(const QString &name) {
+    const QStringList words = name.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (words.size() < 2) return words.value(0);
+    return words.constFirst() + QLatin1Char(' ') + words.constLast().left(1).toUpper() + QLatin1Char('.');
+}
+
 QByteArray encodePing(qint64 localSendMs) {
     return toFrame({{QStringLiteral("type"), QStringLiteral("ping")},
                     {QStringLiteral("t0"), double(localSendMs)}});

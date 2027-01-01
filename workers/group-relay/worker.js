@@ -23,6 +23,52 @@ const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
 const CODE_LENGTH = 4;
 const CREATE_ATTEMPTS = 8;
 
+// The daily room: open to everyone, no host and no shared start, on a course that changes each day.
+// The day turns at 08:00 UTC, when the fewest people ride on either side of the Atlantic. A ride
+// under way then stays in the room it began in, which closes once the last of its riders has left.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_TURNS_MS = 8 * 60 * 60 * 1000;
+const MAX_DAILY_ROOMS = 10; // one more opens when the day's others are full
+const DAILY_COURSES = {
+  cycling: ["alpe-dhuez", "cap-de-formentor", "central-park", "flanders", "lake-minnewanka",
+            "longchamp", "milan-sanremo", "mont-royal", "mont-ventoux"],
+  rowing: ["montreal-olympic-basin"],
+};
+
+function dailyNumber(now) { return Math.floor((now - DAY_TURNS_MS) / DAY_MS); }
+
+// Every course once, in a new order each round, never the same one two days running.
+export function dailyCourse(sport, day) {
+  const courses = DAILY_COURSES[sport];
+  const round = (number) => {
+    const order = [...courses];
+    let seed = (number * 2654435761 + 1) >>> 0;
+    for (let i = order.length - 1; i > 0; --i) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const j = Math.floor((seed / 4294967296) * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    return order;
+  };
+  const number = Math.floor(day / courses.length);
+  const order = round(number);
+  if (order.length > 1 && order[0] === round(number - 1).at(-1)) {
+    // The last place stays as it is: the next round looks at it.
+    [order[0], order[1]] = [order[1], order[0]];
+  }
+  return order[day - number * courses.length];
+}
+
+// Back into the room you lost the connection to: today's, or yesterday's ride still going.
+function parseDailyRoom(raw, today) {
+  const match = /^DAILY-(cycling|rowing)-(\d{1,6})-(\d{1,2})$/.exec(raw || "");
+  if (!match) return null;
+  const day = Number(match[2]);
+  const number = Number(match[3]);
+  if (day > today || day < today - 1 || number < 1 || number > MAX_DAILY_ROOMS) return null;
+  return { sport: match[1], day, number };
+}
+
 // Trimmed, single-line, at most MAX_CHAT_LENGTH characters; "" when unusable.
 function cleanChatText(raw) {
   if (typeof raw !== "string") return "";
@@ -98,6 +144,18 @@ export default {
       return json(200, { ok: true, protocol: PROTOCOL_VERSION });
     }
 
+    const today = dailyNumber(Date.now());
+    if (url.pathname === "/daily") {
+      const sport = url.searchParams.get("sport") === "rowing" ? "rowing" : "cycling";
+      let riders = 0;
+      for (let number = 1; number <= MAX_DAILY_ROOMS; ++number) {
+        const counted = await (await forwardToDailyRoom(env, request, { sport, day: today, number })).json();
+        riders += counted.riders;
+        if (counted.riders < MAX_RIDERS) break;
+      }
+      return json(200, { course: dailyCourse(sport, today), riders });
+    }
+
     if (url.pathname !== "/ws") return json(404, { error: "not_found" });
     if (request.headers.get("Upgrade") !== "websocket") {
       return json(426, { error: "websocket_required" });
@@ -115,6 +173,17 @@ export default {
       return refuse("no_free_code");
     }
 
+    if (url.searchParams.has("daily")) {
+      const back = url.searchParams.get("token") ? parseDailyRoom(url.searchParams.get("code"), today) : null;
+      if (back) return forwardToDailyRoom(env, request, back);
+      const sport = url.searchParams.get("daily") === "rowing" ? "rowing" : "cycling";
+      for (let number = 1; number <= MAX_DAILY_ROOMS; ++number) {
+        const response = await forwardToDailyRoom(env, request, { sport, day: today, number });
+        if (response.status !== 409) return response;
+      }
+      return refuse("room_full", { max: MAX_RIDERS });
+    }
+
     const code = normalizeCode(url.searchParams.get("code"));
     if (!code) return refuse("bad_code");
     return forwardToRoom(env, request, code, false);
@@ -127,6 +196,14 @@ function forwardToRoom(env, request, code, create) {
   url.searchParams.set("create", create ? "1" : "0");
   const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
   return stub.fetch(new Request(url.toString(), request));
+}
+
+function forwardToDailyRoom(env, request, { sport, day, number }) {
+  const url = new URL(request.url);
+  const code = `DAILY-${sport}-${day}-${number}`;
+  url.searchParams.set("code", code);
+  url.searchParams.set("dailyCourse", dailyCourse(sport, day));
+  return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request(url.toString(), request));
 }
 
 export class GroupRoom {
@@ -165,14 +242,16 @@ export class GroupRoom {
   async fetch(request) {
     await this.load();
     const url = new URL(request.url);
+    if (url.pathname === "/daily") return json(200, { riders: this.connectedRiderIds().length });
     const code = url.searchParams.get("code");
-    const create = url.searchParams.get("create") === "1";
+    const daily = url.searchParams.has("daily");
+    const create = !daily && url.searchParams.get("create") === "1";
     const name = sanitizeName(url.searchParams.get("name"));
     const look = sanitizeLook(url.searchParams.get("look"));
     const rejoinToken = url.searchParams.get("token") || "";
     const now = Date.now();
 
-    if (this.meta && now - this.meta.createdAt > MAX_ROOM_AGE_MS) {
+    if (this.meta && !this.meta.daily && now - this.meta.createdAt > MAX_ROOM_AGE_MS) {
       await this.wipe();
     }
 
@@ -181,6 +260,11 @@ export class GroupRoom {
       this.meta = { code, createdAt: now, hostId: null, startAt: null, nextId: 1 };
       this.riders = {};
       this.workout = null;
+    } else if (daily && !this.meta) {
+      this.meta = { code, createdAt: now, hostId: null, startAt: null, nextId: 1, daily: true };
+      this.riders = {};
+      this.workout = { name: "Daily room", xml: "", course: url.searchParams.get("dailyCourse"), together: true };
+      await this.ctx.storage.put("workout", this.workout);
     } else if (!this.meta) {
       return refuse("room_not_found");
     }
@@ -193,7 +277,7 @@ export class GroupRoom {
     let chat = null;
     if (!riderId) {
       if (this.connectedRiderIds().length >= MAX_RIDERS) {
-        return refuse("room_full", { max: MAX_RIDERS });
+        return daily ? json(409, { error: "room_full" }) : refuse("room_full", { max: MAX_RIDERS });
       }
       riderId = "r" + this.meta.nextId++;
       this.riders[riderId] = { token: randomToken(), name, look, joinedAt: now };
@@ -207,7 +291,7 @@ export class GroupRoom {
       }
     }
 
-    if (!this.meta.hostId) this.meta.hostId = riderId;
+    if (!this.meta.hostId && !this.meta.daily) this.meta.hostId = riderId;
     await this.saveMeta();
     await this.saveRiders();
     await this.ctx.storage.setAlarm(now + this.idleMs());
@@ -222,7 +306,7 @@ export class GroupRoom {
     this.send(server, {
       type: "welcome",
       protocol: PROTOCOL_VERSION,
-      code: "GRP-" + this.meta.code,
+      code: this.meta.daily ? this.meta.code : "GRP-" + this.meta.code,
       you: riderId,
       token: this.riders[riderId].token,
       host: this.meta.hostId === riderId,
@@ -315,6 +399,7 @@ export class GroupRoom {
         att.lastTelemetryAt = now;
         ws.serializeAttachment(att);
         const { type, ...fields } = message;
+        if (this.meta.daily) delete fields.hr; // not for strangers
         this.broadcast({ ...fields, type: "tel", id: att.riderId }, ws);
         return;
       }
@@ -359,6 +444,7 @@ export class GroupRoom {
       }
 
       case "chat": {
+        if (this.meta.daily) { this.error(ws, "chat_off"); return; } // strangers, and nobody to moderate
         const text = cleanChatText(message.text);
         if (!text) { this.error(ws, "bad_chat"); return; }
         const rider = this.riders[att.riderId];

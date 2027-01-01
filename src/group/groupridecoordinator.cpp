@@ -4,6 +4,7 @@
 #include <QDebug>
 
 #include <cmath>
+#include <utility>
 
 #include "groupsession.h"
 
@@ -37,6 +38,11 @@ void GroupRideCoordinator::begin()
         return;
     m_begunMs = QDateTime::currentMSecsSinceEpoch();
     m_session->setReady(true, GroupProtocol::SharedSensors{true, true, true});
+    if (m_session->isDaily()) {   // everyone starts when they like: nothing goes out until you do
+        m_awaitingStart = false;
+        m_telemetryTimer.start();
+        return;
+    }
     if (const std::optional<qint64> alreadyScheduled = m_session->scheduledStartLocalMs())
         onStartScheduled(*alreadyScheduled);
 }
@@ -134,6 +140,8 @@ void GroupRideCoordinator::sendTelemetry()
     const RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
     if (!ride.started)
         return;
+    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true))
+        emit rideStarted();
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const auto fresh = [nowMs](const Sample &sample) -> std::optional<int> {
         if (sample.atMs == 0 || nowMs - sample.atMs > kSensorFreshMs)

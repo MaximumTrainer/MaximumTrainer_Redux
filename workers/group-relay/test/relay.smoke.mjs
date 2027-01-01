@@ -141,6 +141,44 @@ if (process.env.IDLE_ROOM_MS) {
   await late.closed;
 }
 
+// The daily room: no host, no start, no chat, no heart rate, and the same one for everybody.
+const http = base.replace(/^ws/, "http");
+const before = await (await fetch(`${http}/daily`)).json();
+const ada = new Client({ daily: "cycling", name: "Ada" });
+const adaWelcome = await ada.welcome;
+assert.match(adaWelcome.code, /^DAILY-cycling-\d+-\d+$/);
+assert.equal(adaWelcome.host, false);
+assert.equal(adaWelcome.startAt, null);
+assert.deepEqual([adaWelcome.workout.xml, adaWelcome.workout.course, adaWelcome.workout.together], ["", before.course, true]);
+const bob = new Client({ daily: "cycling", name: "Bob" });
+const bobWelcome = await bob.welcome;
+if (bobWelcome.code === adaWelcome.code) {
+  ada.send({ type: "tel", t: 1, p: 200, hr: 150 });
+  const seen = await bob.next((m) => m.type === "tel" && m.id === adaWelcome.you);
+  assert.deepEqual([seen.p, seen.hr], [200, undefined]);
+}
+assert.ok((await (await fetch(`${http}/daily`)).json()).riders >= before.riders + 2);
+ada.send({ type: "start", at: Date.now() + 1000 });
+assert.equal((await ada.next((m) => m.type === "error")).code, "host_only");
+ada.send({ type: "chat", text: "hello" });
+assert.equal((await ada.next((m) => m.type === "error")).code, "chat_off");
+ada.ws.close(4000);
+await ada.closed;
+await sleep(200);
+const adaAgain = new Client({ daily: "cycling", name: "Ada", code: adaWelcome.code, token: adaWelcome.token });
+assert.equal((await adaAgain.welcome).you, adaWelcome.you);
+// Full: the next one is taken to another room of the day. Only on a local relay, which has nobody else in it.
+if (/127\.0\.0\.1|localhost/.test(base)) {
+  const crowd = [];
+  for (let i = 0; i < 18; ++i) crowd.push(new Client({ daily: "cycling", name: `Crowd ${i + 1}` }));
+  await Promise.all(crowd.map((c) => c.welcome));
+  const next = new Client({ daily: "cycling", name: "Next" });
+  assert.match((await next.welcome).code, /-2$/);
+  assert.equal((await (await fetch(`${http}/daily`)).json()).riders, 21);
+  await Promise.all([next, ...crowd].map((c) => c.close()));
+}
+await Promise.all([adaAgain.close(), bob.close()]);
+
 const badVersion = new Client({ code, name: "Old", v: "0" });
 assert.equal((await badVersion.next((m) => m.type === "error")).code, "protocol_mismatch");
 

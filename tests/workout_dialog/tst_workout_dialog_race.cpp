@@ -603,6 +603,41 @@ private slots:
         QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
     }
 
+    void coursesPage_theDailyRoomPicksTheCourse()
+    {
+        CoursesPage page;
+        QSignalSpy looked(&page, &CoursesPage::dailyRoomShown);
+        QSignalSpy joining(&page, &CoursesPage::dailyRoomRequested);
+        QSignalSpy solo(&page, &CoursesPage::rideRequested);
+        auto *daily = page.findChild<QPushButton *>(QStringLiteral("coursesDaily"));
+        auto *start = page.findChild<QPushButton *>(QStringLiteral("coursesStart"));
+        auto *list = page.findChild<QTreeWidget *>();
+        QVERIFY(daily && start && list);
+        const QTreeWidgetItem *own = list->currentItem();
+
+        daily->click();
+        QCOMPARE(looked.size(), 1);
+        QVERIFY(!start->isEnabled() && !list->isEnabled());
+        page.setDailyRoom({}, QStringLiteral("Sign in"));
+        QVERIFY(!start->isEnabled());
+
+        const QString other = page.courses().constLast().id();
+        page.setDailyRoom(other, QStringLiteral("Today"));
+        QVERIFY(start->isEnabled());
+        QVERIFY(list->currentItem() != own);
+        for (const char *soloOnly : {"coursesBots", "coursesRobot", "coursesTimeTrial", "coursesJoinRoom"})
+            QVERIFY(page.findChild<QPushButton *>(QLatin1String(soloOnly))->isHidden());
+        start->click();
+        QCOMPARE(joining.size(), 1);
+        QCOMPARE(solo.size(), 0);
+
+        // Back to yours; an answer that comes late changes nothing.
+        page.findChild<QPushButton *>(QStringLiteral("coursesSolo"))->click();
+        page.setDailyRoom(other, QStringLiteral("Today"));
+        QCOMPARE(list->currentItem(), own);
+        QVERIFY(list->isEnabled() && start->isEnabled());
+    }
+
     // Signed in, the name is the account's; otherwise it is typed once and kept.
     void hostDialog_asksTheNameOnlyWhenNotSignedIn()
     {

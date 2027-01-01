@@ -63,6 +63,13 @@ void GroupSession::joinRoom(const QString &roomCode, const QString &displayName)
     openSocket(joinRoomUrl(m_relayBaseUrl, roomCode, displayName, QString(), m_look));
 }
 
+void GroupSession::joinDailyRoom(bool rowing, const QString &displayName) {
+    m_isDaily = true;
+    m_rowing = rowing;
+    m_displayName = displayName;
+    openSocket(dailyRoomUrl(m_relayBaseUrl, rowing, displayName, m_look));
+}
+
 void GroupSession::leave() {
     m_leaving = true;
     m_reconnectTimer.stop();
@@ -100,6 +107,7 @@ void GroupSession::startIn(int delayMs) {
 void GroupSession::sendTelemetry(const RiderTelemetry &telemetry) {
     if (m_state != State::Connected) return;
     RiderTelemetry stamped = telemetry;
+    if (m_isDaily) stamped.heartRateBpm.reset();   // not for strangers
     if (hasClockOffset()) stamped.sentServerMs = localToServerMs(nowMs());
     send(encodeTelemetry(stamped));
 }
@@ -170,7 +178,8 @@ void GroupSession::checkAlive() {
 }
 
 void GroupSession::onReconnectTimer() {
-    openSocket(joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken, m_look));
+    openSocket(m_isDaily ? dailyRoomUrl(m_relayBaseUrl, m_rowing, m_displayName, m_look, m_roomCode, m_rejoinToken)
+                         : joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken, m_look));
 }
 
 void GroupSession::onTextMessage(const QString &frame) {

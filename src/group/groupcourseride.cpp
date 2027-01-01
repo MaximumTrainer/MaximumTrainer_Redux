@@ -49,7 +49,8 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
     m_chatEdit->installEventFilter(this);
     m_chatEdit->hide();
 
-    connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
+    if (!isDaily())
+        connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
     m_refreshTimer.setInterval(kRefreshMs);
     connect(&m_refreshTimer, &QTimer::timeout, this, &GroupCourseRide::refresh);
     m_refreshTimer.start();
@@ -188,7 +189,7 @@ void GroupCourseRide::placeRiders()
             shown = m_keepTogether && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
             break;
         case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
-            shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
+            shown = !isDaily() && (!m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs);
             break;
         case RowState::Finished:   // across a course's line: riding on, for as long as they are heard from
             shown = !rider.isYou && rider.telemetry && hasFinished(*rider.telemetry)
@@ -215,6 +216,8 @@ QString GroupCourseRide::statusLine() const
         default: break;
         }
     }
+    if (isDaily())
+        return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
     return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
@@ -226,7 +229,7 @@ void GroupCourseRide::refresh()
     const qint64 now = nowMs();
     RaceView::GroupCard card = m_view->groupCard();
     card.shown = true;
-    card.code = m_session ? m_session->roomCode() : m_previewCode;
+    card.code = isDaily() ? tr("Daily room") : m_session ? m_session->roomCode() : m_previewCode;
     card.status = statusLine();
     card.rows.clear();
     for (int row = 0; row < m_riders->rowCount(); ++row) {
@@ -262,6 +265,11 @@ void GroupCourseRide::refresh()
     m_view->setGroupCard(card);
 }
 
+bool GroupCourseRide::isDaily() const
+{
+    return m_session && m_session->isDaily();
+}
+
 void GroupCourseRide::showChat(const ChatMessage &message)
 {
     const bool mine = m_session && message.riderId == m_session->riderId();
@@ -289,6 +297,8 @@ void GroupCourseRide::copyRoomCode()
 
 void GroupCourseRide::openChat()
 {
+    if (isDaily())
+        return;
     constexpr int kWidth = 440;
     constexpr int kHeight = 36;
     constexpr int kFromBottom = 140;   // clear of the prompts under it

@@ -27,6 +27,9 @@ public:
     void joinRoom(const QString &roomCode, const QString &displayName);
     /// How the others see you on the road (RiderShape::toWire()); before hosting or joining.
     void setLook(const QString &look) { m_look = look; }
+    /// Today's open room: no host, no shared start, everyone on their own ride.
+    void joinDailyRoom(bool rowing, const QString &displayName);
+    bool isDaily() const { return m_isDaily; }
     void leave();
 
     void setReady(bool isReady, const GroupProtocol::SharedSensors &sensors);
@@ -95,6 +98,8 @@ private:
     QString m_riderId;
     QString m_rejoinToken;
     bool m_isHost = false;
+    bool m_isDaily = false;
+    bool m_rowing = false;
     bool m_leaving = false;
     bool m_everJoined = false;
     int m_reconnectAttempt = 0;

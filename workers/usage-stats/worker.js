@@ -32,7 +32,7 @@ export const EVENTS = [
   // every upload
   'upload_strava', 'upload_intervals', 'upload_concept2',
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good
-  'group_host', 'group_host_free', 'group_join', 'group_failed', 'group_lost',
+  'group_host', 'group_host_free', 'group_join', 'group_daily', 'group_failed', 'group_lost',
   // brought from another computer
   'achievements_received', 'settings_received', 'records_received',
   // the choice at the first launch

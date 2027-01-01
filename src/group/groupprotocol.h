@@ -115,6 +115,11 @@ QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const Q
 QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
                  const QString &displayName, const QString &rejoinToken = QString(),
                  const QString &look = QString());
+/// Today's open room; \a roomCode and \a rejoinToken to get back into the one you were in.
+QUrl dailyRoomUrl(const QUrl &relayBaseUrl, bool rowing, const QString &displayName, const QString &look = QString(),
+                  const QString &roomCode = QString(), const QString &rejoinToken = QString());
+/// "Maxime B." of a whole name: in a room open to everyone.
+QString shortName(const QString &name);
 
 QByteArray encodePing(qint64 localSendMs);
 QByteArray encodeReady(bool isReady, const SharedSensors &sensors);

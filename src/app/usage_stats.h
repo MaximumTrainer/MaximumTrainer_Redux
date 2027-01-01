@@ -61,6 +61,7 @@ inline constexpr const char *UploadConcept2 = "upload_concept2";
 inline constexpr const char *GroupHost      = "group_host";
 inline constexpr const char *GroupHostFree  = "group_host_free";
 inline constexpr const char *GroupJoin      = "group_join";
+inline constexpr const char *GroupDaily     = "group_daily";
 inline constexpr const char *GroupFailed    = "group_failed";   // the relay did not answer or refused
 inline constexpr const char *GroupLost      = "group_lost";     // no connection by the end of the ride
 inline constexpr const char *AchievementsReceived = "achievements_received";   // from another computer

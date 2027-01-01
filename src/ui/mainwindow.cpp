@@ -313,6 +313,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 #ifndef GC_WASM_BUILD
     connect(m_coursesPage, &CoursesPage::hostRequested, this, &MainWindow::hostGroupWorkout);
     connect(m_coursesPage, &CoursesPage::joinRequested, this, &MainWindow::showJoinGroupDialog);
+    connect(m_coursesPage, &CoursesPage::dailyRoomShown, this, &MainWindow::showDailyRoom);
+    connect(m_coursesPage, &CoursesPage::dailyRoomRequested, this, &MainWindow::joinDailyRoom);
     m_joinGroupAction = new QAction(tr("Join friends…"), this);
     m_joinGroupAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
     connect(m_joinGroupAction, &QAction::triggered, this, &MainWindow::showJoinGroupDialog);
@@ -1543,6 +1545,75 @@ void MainWindow::showJoinGroupDialog() {
     }, Qt::QueuedConnection);
     dialog->setRowing(account->rowing_mode);
     dialog->open();
+}
+
+// Today's course and how many are on it, for the Courses page.
+void MainWindow::showDailyRoom() {
+    if (!isSignedIn()) {
+        m_coursesPage->setDailyRoom({}, tr("Sign in with Intervals.icu to join the daily room."));
+        return;
+    }
+    QUrl url = GroupConfig::relayBaseUrl();
+    url.setScheme(url.scheme() == QLatin1String("ws") ? QStringLiteral("http") : QStringLiteral("https"));
+    url.setPath(QStringLiteral("/daily"));
+    url.setQuery(QStringLiteral("sport=%1").arg(account->rowing_mode ? QLatin1String("rowing") : QLatin1String("cycling")));
+    QNetworkRequest request(url);
+    constexpr int kTooLongMs = 8000;
+    request.setTransferTimeout(kTooLongMs);
+    QNetworkReply *reply = qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>()->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        const QJsonObject room = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString courseId = room.value(QStringLiteral("course")).toString();
+        if (reply->error() != QNetworkReply::NoError || courseId.isEmpty()) {
+            m_coursesPage->setDailyRoom({}, tr("The daily room cannot be reached right now."));
+            return;
+        }
+        GroupProtocol::SharedWorkout shared;
+        shared.courseId = courseId;
+        std::optional<RaceCourse> course;
+        if (const QString why = JoinGroupDialog::whyNot(shared, account->rowing_mode, &course); !why.isEmpty()) {
+            m_coursesPage->setDailyRoom({}, why);
+            return;
+        }
+        const int riders = room.value(QStringLiteral("riders")).toInt();
+        m_coursesPage->setDailyRoom(courseId, riders == 0   ? tr("Today: %1 · nobody there yet").arg(course->name())
+                                              : riders == 1 ? tr("Today: %1 · 1 rider there now").arg(course->name())
+                                                            : tr("Today: %1 · %2 riders there now").arg(course->name()).arg(riders));
+    });
+}
+
+void MainWindow::joinDailyRoom() {
+    if (isInsideWorkout || m_launchingWorkout) return;
+    const int workoutIndex = m_coursesPage->selectedWorkout();
+    std::optional<Workout> workout;
+    if (workoutIndex >= 0 && workoutIndex < m_courseWorkouts.size())
+        workout = m_courseWorkouts.at(workoutIndex);
+    auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
+    ui->widget_bottomMenu->setGeneralMessage(tr("Joining the daily room…"), 10000);
+    const auto failed = [this, session](const QString &why) {
+        session->disconnect(this);
+        session->leave();
+        session->deleteLater();
+        UsageStats::note(UsageStats::Each::GroupFailed);
+        AsyncDialogs::warning(this, tr("Daily room"), why);
+    };
+    connect(session, &GroupSession::relayError, this, [failed](const QString &errorCode) {
+        failed(JoinGroupDialog::describeRelayError(errorCode));
+    }, Qt::QueuedConnection);
+    connect(session, &GroupSession::workoutReceived, this, [this, session, workout, failed](const GroupProtocol::SharedWorkout &shared) {
+        std::optional<RaceCourse> course;
+        if (const QString why = JoinGroupDialog::whyNot(shared, account->rowing_mode, &course); !why.isEmpty()) {
+            failed(why);
+            return;
+        }
+        session->disconnect(this);
+        UsageStats::note(UsageStats::Each::GroupDaily);
+        // In a workout the others ride beside you, wherever they are in theirs; on a free ride each at their own place.
+        startGroupWorkout(workout, *course, session, workout.has_value());
+    }, Qt::QueuedConnection);
+    session->setLook(RiderSettings::yourShape().toWire());
+    session->joinDailyRoom(account->rowing_mode, GroupProtocol::shortName(groupDisplayName()));
 }
 
 Workout MainWindow::openRideOn(const RaceCourse &course) {

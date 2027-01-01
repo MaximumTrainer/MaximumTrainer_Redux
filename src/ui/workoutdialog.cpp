@@ -4121,6 +4121,8 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         if (m_groupRide->cameLate())
             m_groupCourse->joinFriends();
         m_groupCourse->setRideStarted();
+        if (m_groupSession && m_groupSession->isDaily())
+            return;
         m_raceView->setStartCountdown(0);
         if (!isWorkoutStarted) start_or_pause_workout();
     });
@@ -4130,14 +4132,15 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     connect(session, &GroupSession::rosterChanged, this, offerPause);
     connect(session, &GroupSession::stateChanged, this, offerPause);
     offerPause();
-    ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
+    if (!session->isDaily())
+        ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
     m_groupRide->begin();
     setMessagePlot();
 }
 
 // With others in the room the workout never pauses or skips, so everyone stays on the same second of it.
 bool WorkoutDialog::groupKeepsGoing() const {
-    return m_groupSession && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
+    return m_groupSession && !m_groupSession->isDaily() && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
         && m_groupSession->roster().size() > 1;
 }
 

@@ -20,6 +20,8 @@ private slots:
     void normalizeRoomCode();
     void joinUrlCarriesVersionCodeNameAndToken();
     void createUrlKeepsRelayPathPrefix();
+    void dailyRoom_urlAndShortName();
+    void dailyRoom_startsWhenYouDo();
     void telemetryRoundTripsAndOmitsMissingSensors();
     void decodeWelcomeWithWorkoutAndStart();
     void decodeRoster();
@@ -103,6 +105,42 @@ void TstGroup::createUrlKeepsRelayPathPrefix() {
     const QUrl url = createRoomUrl(QUrl("wss://example.com/relay"), "Host");
     QCOMPARE(url.path(), QStringLiteral("/relay/ws"));
     QCOMPARE(QUrlQuery(url).queryItemValue("create"), QStringLiteral("1"));
+}
+
+void TstGroup::dailyRoom_urlAndShortName() {
+    const QUrl base(QStringLiteral("wss://relay.test"));
+    const QUrlQuery first(dailyRoomUrl(base, false, QStringLiteral("Julie R.")));
+    QCOMPARE(first.queryItemValue(QStringLiteral("daily")), QStringLiteral("cycling"));
+    QVERIFY(!first.hasQueryItem(QStringLiteral("token")) && !first.hasQueryItem(QStringLiteral("create")));
+    const QUrlQuery back(dailyRoomUrl(base, true, QStringLiteral("Julie R."), {}, QStringLiteral("DAILY-rowing-20819-1"), QStringLiteral("abc")));
+    QCOMPARE(back.queryItemValue(QStringLiteral("daily")), QStringLiteral("rowing"));
+    QCOMPARE(back.queryItemValue(QStringLiteral("code")), QStringLiteral("DAILY-rowing-20819-1"));
+    QCOMPARE(back.queryItemValue(QStringLiteral("token")), QStringLiteral("abc"));
+    QCOMPARE(shortName(QStringLiteral("Julie Roy")), QStringLiteral("Julie R."));
+    QCOMPARE(shortName(QStringLiteral(" Anne Marie de la tour ")), QStringLiteral("Anne T."));
+    QCOMPARE(shortName(QStringLiteral("Julie")), QStringLiteral("Julie"));
+    QCOMPARE(shortName(QString()), QString());
+}
+
+// Nothing goes out, and the ride has not begun, until you start yours.
+void TstGroup::dailyRoom_startsWhenYouDo() {
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:1")));
+    session.joinDailyRoom(false, QStringLiteral("Julie"));
+    bool started = false;
+    GroupRideCoordinator coordinator(&session, [&started] {
+        GroupRideCoordinator::RideSnapshot ride;
+        ride.started = started;
+        return ride;
+    });
+    QSignalSpy began(&coordinator, &GroupRideCoordinator::rideStarted);
+    QSignalSpy sent(&coordinator, &GroupRideCoordinator::telemetrySent);
+    coordinator.begin();
+    QVERIFY(!coordinator.awaitingStart());
+    QTest::qWait(1300);
+    QCOMPARE(began.size() + sent.size(), 0);
+    started = true;
+    QTRY_VERIFY_WITH_TIMEOUT(sent.size() >= 2, 4000);
+    QCOMPARE(began.size(), 1);
 }
 
 void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {

@@ -106,6 +106,7 @@ private:
     qint64 m_startLocalMs = 0;
     int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
     bool m_startedWithRoom = false;
+    bool m_dailyStarted = false;
     qint64 m_lastSentMs = 0;
     double m_lastSentDistanceM = 0.0;
     GroupProtocol::RiderStatus m_lastSentStatus = GroupProtocol::RiderStatus::Riding;
