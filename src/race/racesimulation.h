@@ -136,6 +136,9 @@ public:
     /// (resultSec()). Every ghost stays behind.
     void rideOn(RaceCourse road);
 
+    /// No finish: a workout's endless road, which grows as anyone nears its end, as it does riding on after one.
+    void setNeverEnds() { m_neverEnds = true; }
+
     /// Advance the race by \a dtSec of riding.
     void step(double dtSec);
 
@@ -267,6 +270,8 @@ private:
     bool m_timeTrial = false;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
     std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line
+    bool m_neverEnds = false;
+    void growRoad();
     bool m_rollingOn = false;                // past your finish: everyone rides on, the results stand
     QHash<QString, RaceGhost> m_climbGhosts;
     QVector<ClimbEffort> m_climbEfforts;

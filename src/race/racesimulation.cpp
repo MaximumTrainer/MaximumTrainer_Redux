@@ -740,6 +740,8 @@ void RaceSimulation::step(double dtSec)
         for (int index = 0; index < m_riders.size(); ++index)
             m_smoothedSpeedMps[index] = m_riders.at(index).speedMps;
     }
+    if (m_neverEnds || m_rollingOn)
+        growRoad();
     const double yourDistanceBefore = you().distanceM;
     const double total = m_finishLineM;
     // Past the line a bot rides easy; you ride as you like.
@@ -855,6 +857,20 @@ void RaceSimulation::step(double dtSec)
         placeGroup(dtSec);
     }
     m_elapsedSec += dtSec;
+}
+
+void RaceSimulation::growRoad()
+{
+    constexpr double kAheadM = 5000.0;
+    double furthestM = 0.0;
+    for (const Rider &rider : std::as_const(m_riders))
+        furthestM = std::max(furthestM, rider.distanceM);
+    if (!m_course.isLoop() || furthestM + kAheadM < m_course.totalDistanceM())
+        return;
+    const int moreLaps = static_cast<int>(std::ceil((furthestM + kAheadM) / m_course.lapDistanceM()));
+    m_course = m_course.withLaps(std::max(2 * m_course.laps(), moreLaps));
+    if (m_neverEnds)   // riding on, the finish stays where it was
+        m_finishLineM = m_course.totalDistanceM();
 }
 
 void RaceSimulation::noteYourProgress(double fromM, double toM, double fromSec, double toSec)

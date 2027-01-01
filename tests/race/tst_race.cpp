@@ -465,6 +465,7 @@ private slots:
     void twoComputers_sideBySideNobodyIsPulledAlong();
     void twoComputers_anAttackGetsAway();
     void joiningLate_onlyWhatYouRodeInFullCounts();
+    void endlessRoad_neverEnds();
     void joiningLate_theGroupCarriesYouFor20Seconds();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
@@ -1590,6 +1591,29 @@ void TstRace::joiningLate_onlyWhatYouRodeInFullCounts()
     theirs.setRemoteRider(late, 250.0, 500.0, 0.0, 8.0, 0.0);
     QCOMPARE(theirs.fieldSize(), 1);
     QCOMPARE(theirs.yourPosition(), 1);
+}
+
+// A workout's road grows before anyone reaches its end, whatever the length of the ride.
+void TstRace::endlessRoad_neverEnds()
+{
+    for (const QString &courseId : {QStringLiteral("alpe-dhuez"), QStringLiteral("longchamp")}) {
+        const RaceCourse road = loadCourse(courseId).endless(30000.0);
+        const double firstEndM = road.totalDistanceM();
+        RaceSimulation race(road, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        race.setNeverEnds();
+        race.setYourPower(400.0);
+        double slowestMps = 100.0;
+        for (int tick = 0; tick < 200000 && race.you().distanceM < 3.0 * firstEndM; ++tick) {
+            race.step(0.25);
+            if (race.elapsedSec() > 60.0)
+                slowestMps = std::min(slowestMps, race.you().speedMps);
+        }
+        QVERIFY2(race.you().distanceM >= 3.0 * firstEndM, qPrintable(courseId));
+        QVERIFY(!race.youFinished() && slowestMps > 1.0);
+        QVERIFY(race.course().totalDistanceM() > race.you().distanceM);
+        if (!road.climbs().isEmpty())
+            QVERIFY(race.climbEfforts().size() > road.climbs().size());   // the climb again each time up
+    }
 }
 
 void TstRace::joiningLate_theGroupCarriesYouFor20Seconds()

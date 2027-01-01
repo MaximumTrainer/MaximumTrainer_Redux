@@ -866,6 +866,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         QTimer::singleShot(0, qApp, []() { qApp->exit(2); });
         return;
     }
+    // MT_COURSE_CHECK_NAME: how the others see this copy in a group.
     // MT_COURSE_CHECK_LAPS=n: that many laps of a loop.
     if (const int laps = qEnvironmentVariableIntValue("MT_COURSE_CHECK_LAPS"); laps > 0)
         course = course->withLaps(laps);
@@ -883,7 +884,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
         const bool noWorkout = qEnvironmentVariableIsSet("MT_COURSE_CHECK_NO_WORKOUT");
         const std::optional<Workout> workout = noWorkout ? std::nullopt
             : std::optional<Workout>(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout());
-        openGroupRoom(workout, *course, QStringLiteral("Host"), !noWorkout && !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
+        openGroupRoom(workout, *course, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("Host")), !noWorkout && !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
     // MT_COURSE_CHECK_DAILY=1: the demo workout in today's ride, on the day's course.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_DAILY")) {
@@ -895,7 +896,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 startGroupWorkout(makeDemoWorkout(), *todays, session, true);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
-        session->joinDailyRoom(false, QStringLiteral("You"));
+        session->joinDailyRoom(false, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("You")));
     } else
     // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
     if (const QString code = qEnvironmentVariable("MT_COURSE_CHECK_JOIN"); !code.isEmpty()) {
@@ -906,7 +907,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 startGroupWorkout(workout, course, session, shared.keepTogether);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
-        session->joinRoom(code, QStringLiteral("Friend"));
+        session->joinRoom(code, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("Friend")));
     } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_WORKOUT")) {

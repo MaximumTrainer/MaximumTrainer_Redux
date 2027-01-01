@@ -3855,8 +3855,7 @@ void WorkoutDialog::showRaceView() {
 }
 
 void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots) {
-    // About five hours at 50 km/h: no workout reaches the end of the road.
-    constexpr double kWorkoutRoadM = 250000.0;
+    constexpr double kWorkoutRoadM = 250000.0;   // to begin with: it grows as you near its end
     constexpr quint32 kFieldSeed = 2026;
     const double riderKg = account->weight_kg;
     const QString name = account->display_name.trimmed().isEmpty() ? tr("You") : account->display_name.trimmed();
@@ -3864,6 +3863,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_botsFollowWorkout = bots.followWorkout;
     m_race = std::make_unique<RaceSimulation>(course.endless(kWorkoutRoadM), name, riderKg,
                                               account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
+    m_race->setNeverEnds();
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
     passTargetToCourse();   // the first interval was set before the course
