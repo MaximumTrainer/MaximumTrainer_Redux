@@ -30,6 +30,8 @@ public:
         int targetPowerWatts = 0;   // <= 0: no power target
         int ftpWatts = 0;
         std::optional<double> distanceM;   // along the course
+        std::optional<double> speedMps;
+        std::optional<double> lateralM;
         std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 

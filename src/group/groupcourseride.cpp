@@ -99,7 +99,8 @@ void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
     if (finished)
         m_race->setRemoteFinish(*index, telemetry.elapsedWorkoutSeconds - m_yourStartLagSec);
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
-                           riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0);
+                           riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0,
+                           riding ? telemetry.speedMps : std::nullopt, telemetry.lateralM);
     placeRiders();
 }
 

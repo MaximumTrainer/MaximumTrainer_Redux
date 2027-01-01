@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <limits>
 
 namespace GroupProtocol {
@@ -122,6 +123,8 @@ QByteArray encodeTelemetry(const RiderTelemetry &telemetry) {
     if (telemetry.percentFtp) object.insert(QStringLiteral("pf"), *telemetry.percentFtp);
     if (telemetry.sentServerMs) object.insert(QStringLiteral("at"), static_cast<double>(*telemetry.sentServerMs));
     if (telemetry.distanceM) object.insert(QStringLiteral("d"), qRound(*telemetry.distanceM * 10.0) / 10.0);
+    if (telemetry.speedMps) object.insert(QStringLiteral("v"), qRound(*telemetry.speedMps * 100.0) / 100.0);
+    if (telemetry.lateralM) object.insert(QStringLiteral("x"), qRound(*telemetry.lateralM * 100.0) / 100.0);
     return toFrame(object);
 }
 
@@ -205,6 +208,10 @@ IncomingMessage decode(const QByteArray &frame) {
         telemetry.percentFtp = optionalInt(object, QStringLiteral("pf"));
         if (const QJsonValue distance = object.value(QStringLiteral("d")); distance.isDouble())
             telemetry.distanceM = distance.toDouble();
+        if (const QJsonValue speed = object.value(QStringLiteral("v")); speed.isDouble())
+            telemetry.speedMps = std::clamp(speed.toDouble(), 0.0, 40.0);
+        if (const QJsonValue across = object.value(QStringLiteral("x")); across.isDouble())
+            telemetry.lateralM = std::clamp(across.toDouble(), -5.0, 5.0);
         if (const QJsonValue sentAt = object.value(QStringLiteral("at")); sentAt.isDouble())
             telemetry.sentServerMs = static_cast<qint64>(sentAt.toDouble());
         telemetry.intervalIndex = object.value(QStringLiteral("iv")).toInt();

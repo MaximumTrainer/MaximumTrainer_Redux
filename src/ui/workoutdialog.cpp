@@ -4076,6 +4076,8 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.targetPowerWatts = currentTargetPower;
         ride.ftpWatts = account->FTP;
         ride.distanceM = m_race->you().distanceM;
+        ride.speedMps = m_race->you().speedMps;
+        ride.lateralM = m_race->you().lateralM;
         if (!m_workoutOnCourse)
             if (const std::optional<double> finish = m_race->resultSec(0))
                 ride.finishedInSec = *finish + m_groupStartLagSec;

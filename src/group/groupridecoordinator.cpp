@@ -130,6 +130,8 @@ void GroupRideCoordinator::sendTelemetry()
         telemetry.percentFtp = qRound(100.0 * *telemetry.powerWatts / ride.ftpWatts);
 
     telemetry.distanceM = ride.distanceM;
+    telemetry.speedMps = ride.speedMps;
+    telemetry.lateralM = ride.lateralM;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;
