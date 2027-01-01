@@ -332,6 +332,43 @@ private slots:
         QVERIFY(view.groupCard().rows.at(0).gap.isEmpty());
     }
 
+    // Joining late: the last wheel of the biggest bunch; nobody out there, and you start from the line.
+    void joiningLate_goesToTheBiggestBunch()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, false);
+        QList<GroupProtocol::RosterEntry> room{inRoom(QStringLiteral("me"), QStringLiteral("Me"))};
+        for (const QString &id : {QStringLiteral("alone"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("done")})
+            room.append(inRoom(id, id));
+        group->setRoster(room, QStringLiteral("me"));
+        const double onTheLineM = race.you().distanceM;
+        GroupProtocol::RiderTelemetry done = numbers(QStringLiteral("done"), 100, race.finishLineM() + 50.0);
+        done.status = GroupProtocol::RiderStatus::Done;
+        group->setTelemetry(done);
+        QVERIFY(!group->joinFriends());
+        QCOMPARE(race.you().distanceM, onTheLineM);
+        QVERIFY(!race.joinedLate());
+
+        const auto at = [group](const char *id, double distanceM) {
+            GroupProtocol::RiderTelemetry telemetry = numbers(QLatin1String(id), 250, distanceM);
+            telemetry.speedMps = 4.0;
+            telemetry.lateralM = 0.5;
+            group->setTelemetry(telemetry);
+        };
+        at("alone", 5000.0);
+        at("a", 2010.0);
+        at("b", 2000.0);
+        at("c", 2004.0);
+        QVERIFY(group->joinFriends());
+        QVERIFY2(std::abs(race.you().distanceM - 1997.5) < 0.5, qPrintable(QString::number(race.you().distanceM)));
+        QCOMPARE(race.you().speedMps, 4.0);
+        group->setRideStarted();
+        QCOMPARE(view.groupCard().rows.at(1).gap, QStringLiteral("+3.0 km"));
+    }
+
     // A friend over the line rides on, back down towards you, with their time on the card; gone once they leave.
     void freeRide_aFinisherComesBackDownTheRoad()
     {
@@ -1366,6 +1403,93 @@ private slots:
         if (const QByteArray shot = qgetenv("MT_COURSE_SPLITS_SHOT"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));
         delete dialog;
+    }
+
+    // Joining friends half way round: beside them once you pedal, the distance you rode in the file, and your
+    // best on the course untouched however soon you reach the line.
+    void joiningLate_savesTheRideAndNoCourseBest()
+    {
+        m_account->start_trigger = 3;
+        m_account->isOffline = true;
+        m_account->display_video = 0;
+        QTemporaryDir records;
+        CourseRecords::setDirectoryForTesting(records.path());
+        const auto restore = qScopeGuard([] { CourseRecords::setDirectoryForTesting(QString()); });
+        const auto course = RaceCourse::fromJson(R"({"id": "test-block", "name": "Test block", "place": "Montreal", "loop": true,
+            "laps": 3, "points": [[0, 45.50000, -73.60000, 50], [12.5, 45.50011, -73.60000, 50],
+            [25, 45.50011, -73.59984, 50], [37.5, 45.50000, -73.59984, 50], [50, 45.50000, -73.60000, 50]]})");
+        QVERIFY(course.has_value());
+        CourseRecords mine = CourseRecords::load(course->id());
+        QVERIFY(mine.offerRide({4000.0, QDateTime::currentDateTime(), course->lapDistanceM(), {0.0f}, course->laps()}));
+        QVERIFY(mine.save());
+
+        QWebSocketServer relay(QStringLiteral("relay"), QWebSocketServer::NonSecureMode);
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        QWebSocket *toApp = nullptr;
+        QList<QJsonObject> sent;
+        const auto say = [&toApp](const QJsonObject &message) {
+            toApp->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+        };
+        QTimer julie;
+        connect(&julie, &QTimer::timeout, this, [&say]() {
+            say({{"type", "tel"}, {"id", "r1"}, {"t", 600}, {"st", "riding"}, {"p", 200}, {"d", 70.0}, {"v", 0.0}, {"x", 0.5},
+                 {"at", static_cast<double>(QDateTime::currentMSecsSinceEpoch())}});
+        });
+        connect(&relay, &QWebSocketServer::newConnection, this, [&]() {
+            toApp = relay.nextPendingConnection();
+            connect(toApp, &QWebSocket::textMessageReceived, this, [&sent](const QString &text) {
+                if (const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object(); message.value(QLatin1String("type")) == QLatin1String("tel"))
+                    sent.append(message);
+            });
+            const auto now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+            say({{"type", "welcome"}, {"code", "7KQ2"}, {"you", "r2"}, {"token", "t"}, {"host", false}, {"serverMs", now}, {"startAt", now - 600000}});
+            say({{"type", "roster"}, {"hostId", "r1"}, {"riders", QJsonArray{QJsonObject{{"id", "r1"}, {"name", "Julie"}, {"host", true}, {"ready", true}},
+                                                                             QJsonObject{{"id", "r2"}, {"name", "Me"}, {"ready", true}}}}});
+            julie.start(1000);
+        });
+        GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(relay.serverPort())));
+        session.joinRoom(QStringLiteral("7KQ2"), QStringLiteral("Me"));
+        QTRY_COMPARE(session.roster().size(), 2);
+
+        const std::unique_ptr<WorkoutDialog> dialog(new WorkoutDialog(freeRide(), QList<Radio>(), nullptr));
+        dialog->setRace(*course, RaceBot::FieldSettings{0, 1.0, 1.0});
+        dialog->setGroupSession(&session, false);
+        QSignalSpy fitReady(dialog.get(), SIGNAL(fitFileReady(QString,QString,QString)));
+        dialog->show();
+        ride(dialog.get(), 0, 3000);
+        QVERIFY(!dialog->race()->joinedLate());   // not pedalling yet: still getting ready
+        ride(dialog.get(), 900, 300);
+        QVERIFY(dialog->race()->joinedLate());
+        QVERIFY2(std::abs(dialog->race()->joinedAtM() - 67.5) < 0.5, qPrintable(QString::number(dialog->race()->joinedAtM())));
+        QElapsedTimer clock;
+        clock.start();
+        while (!dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide")) && clock.elapsed() < 60000)
+            ride(dialog.get(), 900, 100);
+        auto *save = dialog->findChild<QPushButton *>(QStringLiteral("btnSaveRide"));
+        QVERIFY2(save, "the ride never reached the finish");
+        ride(dialog.get(), 900, 1500);
+
+        const CourseRecords after = CourseRecords::load(course->id());
+        QCOMPARE(after.rides().size(), 1);
+        QCOMPARE(after.rides().cbegin()->seconds, 4000.0);
+        QVERIFY(!sent.isEmpty());
+        for (const QJsonObject &message : std::as_const(sent))
+            QVERIFY(message.value(QLatin1String("late")).toBool());
+        // To an app from before this, the time since the room's start: never the first place.
+        QCOMPARE(sent.constLast().value(QLatin1String("st")).toString(), QStringLiteral("done"));
+        QVERIFY(sent.constLast().value(QLatin1String("t")).toDouble() > 600.0);
+
+        save->click();
+        QTRY_VERIFY(!fitReady.isEmpty());
+        const QString fitPath = fitReady.first().at(0).toString();
+        const auto cleanup = qScopeGuard([&] {
+            QFile::remove(fitPath);
+            QFile::remove(CourseRideSummary::pathFor(fitPath));
+        });
+        const double riddenM = FitActivityReader::readFile(fitPath).totalDistanceKm * 1000.0;
+        QVERIFY2(riddenM > 60.0 && riddenM < 100.0, qPrintable(QStringLiteral("%1 m in the file").arg(riddenM)));
+        const auto splits = CourseRideSummary::load(CourseRideSummary::pathFor(fitPath));
+        QVERIFY(!splits || (!splits->finishSec && splits->lapSeconds.isEmpty()));
     }
 
     // Past the finish of a point-to-point road, "Keep riding" turns you round:

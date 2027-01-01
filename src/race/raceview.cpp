@@ -2470,12 +2470,13 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
     painter.setFont(big);
     painter.setPen(palette().color(QPalette::Text));
     painter.drawText(box.adjusted(0, 14, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-                     tr("Finished %1").arg(ordinal(m_race->yourPosition())));
+                     m_race->joinedLate() ? tr("Finished") : tr("Finished %1").arg(ordinal(m_race->yourPosition())));
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::PlaceholderText));
     const double finish = you.finishTimeSec.value_or(0.0);
     painter.drawText(box.adjusted(0, 0, 0, m_finishCompared ? -42 : -18), Qt::AlignHCenter | Qt::AlignBottom,
-                     tr("%1 of %2 riders · %3").arg(ordinal(m_race->yourPosition()))
+                     m_race->joinedLate() ? tr("Joined at %1 km").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1)
+                                          : tr("%1 of %2 riders · %3").arg(ordinal(m_race->yourPosition()))
                          .arg(m_race->fieldSize())
                          .arg(raceClock(finish)));
     if (!m_finishCompared)

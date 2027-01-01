@@ -125,6 +125,7 @@ QByteArray encodeTelemetry(const RiderTelemetry &telemetry) {
     if (telemetry.distanceM) object.insert(QStringLiteral("d"), qRound(*telemetry.distanceM * 10.0) / 10.0);
     if (telemetry.speedMps) object.insert(QStringLiteral("v"), qRound(*telemetry.speedMps * 100.0) / 100.0);
     if (telemetry.lateralM) object.insert(QStringLiteral("x"), qRound(*telemetry.lateralM * 100.0) / 100.0);
+    if (telemetry.joinedLate) object.insert(QStringLiteral("late"), true);
     return toFrame(object);
 }
 
@@ -201,6 +202,7 @@ IncomingMessage decode(const QByteArray &frame) {
         RiderTelemetry &telemetry = message.telemetry;
         telemetry.riderId = object.value(QStringLiteral("id")).toString();
         telemetry.elapsedWorkoutSeconds = object.value(QStringLiteral("t")).toDouble();
+        telemetry.joinedLate = object.value(QStringLiteral("late")).toBool();
         telemetry.powerWatts = optionalInt(object, QStringLiteral("p"));
         telemetry.targetPowerWatts = optionalInt(object, QStringLiteral("tgt"));
         telemetry.heartRateBpm = optionalInt(object, QStringLiteral("hr"));

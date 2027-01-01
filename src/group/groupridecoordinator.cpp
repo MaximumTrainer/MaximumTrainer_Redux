@@ -35,6 +35,7 @@ void GroupRideCoordinator::begin()
 {
     if (!m_session)
         return;
+    m_begunMs = QDateTime::currentMSecsSinceEpoch();
     m_session->setReady(true, GroupProtocol::SharedSensors{true, true, true});
     if (const std::optional<qint64> alreadyScheduled = m_session->scheduledStartLocalMs())
         onStartScheduled(*alreadyScheduled);
@@ -56,6 +57,17 @@ double GroupRideCoordinator::secondsSinceSharedStart() const
     return m_startedWithRoom ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
 }
 
+double GroupRideCoordinator::secondsSinceRoomStart() const
+{
+    return m_startLocalMs > 0 ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
+}
+
+void GroupRideCoordinator::pedalled(int value)
+{
+    if (value > 0 && joiningLate() && QDateTime::currentMSecsSinceEpoch() - m_begunMs >= kHearRoomMs)
+        beginRide();
+}
+
 double GroupRideCoordinator::startLagSec(double sharedSec, double ownSec)
 {
     constexpr double kMostSec = 10.0;
@@ -68,9 +80,18 @@ void GroupRideCoordinator::record(Sample &sample, int value)
     sample = { value, QDateTime::currentMSecsSinceEpoch() };
 }
 
-void GroupRideCoordinator::recordPower(int watts) { record(m_power, watts); }
+void GroupRideCoordinator::recordPower(int watts)
+{
+    record(m_power, watts);
+    pedalled(watts);
+}
+
 void GroupRideCoordinator::recordHeartRate(int bpm) { record(m_heartRate, bpm); }
-void GroupRideCoordinator::recordCadence(int rpm) { record(m_cadence, rpm); }
+void GroupRideCoordinator::recordCadence(int rpm)
+{
+    record(m_cadence, rpm);
+    pedalled(rpm);
+}
 
 void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)
 {
@@ -80,6 +101,11 @@ void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)
     emit startScheduled(localStartMs);
 
     const qint64 delayMs = localStartMs - QDateTime::currentMSecsSinceEpoch();
+    if (m_lateJoinBesideOthers && delayMs <= -kLateAfterMs) {
+        m_joiningLate = true;
+        emit statusChanged();
+        return;
+    }
     if (delayMs <= 0) {
         // Joined after the start: ride from the beginning of the workout.
         beginRide();
@@ -132,6 +158,7 @@ void GroupRideCoordinator::sendTelemetry()
     telemetry.distanceM = ride.distanceM;
     telemetry.speedMps = ride.speedMps;
     telemetry.lateralM = ride.lateralM;
+    telemetry.joinedLate = ride.joinedLate;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;

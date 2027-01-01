@@ -36,6 +36,7 @@ private slots:
     void coordinatorFutureStartCountsDownThenRides();
     void coordinatorOmitsMissingSensorsAndStopsWhenDone();
     void coordinatorIgnoresStartAfterRideBegan();
+    void joiningLateWaitsForYourFirstPedalStroke();
     void courseAndKeepTogetherAreShared();
     void aFreeRideIsACourseWithoutAWorkout();
     void coordinatorKeepsSendingPastTheFinish();
@@ -455,6 +456,40 @@ void TstGroup::coordinatorIgnoresStartAfterRideBegan()
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 1);
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 1);
     QCOMPARE(started.count(), 1);
+}
+
+void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
+{
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:9")));
+    GroupRideCoordinator coordinator(&session, []() { return GroupRideCoordinator::RideSnapshot{}; });
+    coordinator.setLateJoinBesideOthers(true);
+    QSignalSpy started(&coordinator, &GroupRideCoordinator::rideStarted);
+    coordinator.begin();
+    emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 600000);
+    QVERIFY(coordinator.joiningLate() && coordinator.awaitingStart());
+    QVERIFY(std::abs(coordinator.secondsSinceRoomStart() - 600.0) < 1.0);
+    coordinator.recordPower(200);   // the others' places are still on their way
+    QCOMPARE(started.count(), 0);
+    QTest::qWait(GroupRideCoordinator::kHearRoomMs + 100);
+    coordinator.recordPower(0);
+    QCOMPARE(started.count(), 0);
+    coordinator.recordCadence(60);
+    QCOMPARE(started.count(), 1);
+    QVERIFY(coordinator.cameLate() && !coordinator.joiningLate());
+
+    // A few seconds after the start is not late: from the line, just behind.
+    GroupRideCoordinator justAfter(&session, []() { return GroupRideCoordinator::RideSnapshot{}; });
+    justAfter.setLateJoinBesideOthers(true);
+    QSignalSpy startedAtOnce(&justAfter, &GroupRideCoordinator::rideStarted);
+    justAfter.begin();
+    emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 3000);
+    QCOMPARE(startedAtOnce.count(), 1);
+    QVERIFY(!justAfter.cameLate());
+
+    RiderTelemetry late;
+    late.joinedLate = true;
+    QVERIFY(decode(encodeTelemetry(late)).telemetry.joinedLate);
+    QVERIFY(!decode(encodeTelemetry({})).telemetry.joinedLate);
 }
 
 void TstGroup::courseAndKeepTogetherAreShared()

@@ -32,18 +32,28 @@ public:
         std::optional<double> distanceM;   // along the course
         std::optional<double> speedMps;
         std::optional<double> lateralM;
+        bool joinedLate = false;
         std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 
     static constexpr int kStartDelayMs = 10000;
     static constexpr qint64 kSensorFreshMs = 3000;
     static constexpr int kCountdownTickMs = 250;
+    static constexpr qint64 kLateAfterMs = 10000;   // sooner than that you start from the line, just behind
+    static constexpr qint64 kHearRoomMs = 2500;     // time for everyone's place to come in
 
     GroupRideCoordinator(GroupSession *session, std::function<RideSnapshot()> snapshot,
                          QObject *parent = nullptr);
 
     /// How often this rider's numbers go out while riding.
     void setTelemetryIntervalMs(int intervalMs) { m_rideIntervalMs = intervalMs; }
+
+    /// Joining a ride under way waits for your first pedal stroke (joiningLate()), to put you beside the others then.
+    void setLateJoinBesideOthers(bool beside) { m_lateJoinBesideOthers = beside; }
+    bool joiningLate() const { return m_awaitingStart && m_joiningLate; }
+    bool cameLate() const { return m_joiningLate; }
+    /// Seconds on the room's clock since its start, whenever you joined.
+    double secondsSinceRoomStart() const;
 
     /// Marks this rider ready and catches up with a start that is already
     /// scheduled. Call once the signals below are connected.
@@ -87,7 +97,12 @@ private:
     QTimer m_startTimer;
     QTimer m_countdownTimer;
     QTimer m_telemetryTimer;
+    void pedalled(int value);
+
     bool m_awaitingStart = true;
+    bool m_lateJoinBesideOthers = false;
+    bool m_joiningLate = false;
+    qint64 m_begunMs = 0;
     qint64 m_startLocalMs = 0;
     int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
     bool m_startedWithRoom = false;

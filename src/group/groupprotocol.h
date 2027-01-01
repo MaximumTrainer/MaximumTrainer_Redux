@@ -35,6 +35,7 @@ struct RiderTelemetry {
     std::optional<double> lateralM;
     std::optional<qint64> sentServerMs;  // on the relay's clock, which every rider knows
     std::optional<int> percentFtp;       // power as % of the rider's FTP; FTP itself is never sent
+    bool joinedLate = false;             // a ride under way, beside the others: no finish time
     int intervalIndex = 0;
     RiderStatus status = RiderStatus::Riding;
 };

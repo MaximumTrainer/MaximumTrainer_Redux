@@ -43,6 +43,7 @@ inline constexpr const char *EndedEarly     = "ride_ended_early";
 inline constexpr const char *Simulated      = "ride_simulated";
 inline constexpr const char *Rowing         = "ride_rowing";
 inline constexpr const char *Group          = "ride_group";
+inline constexpr const char *GroupLate      = "ride_group_late";   // joined under way, beside the others
 inline constexpr const char *GroupFree      = "ride_group_free";   // a group ride without a workout
 inline constexpr const char *Test           = "ride_test";
 inline constexpr const char *Gears          = "ride_gears";
@@ -80,6 +81,7 @@ struct Ride {
     bool rowing = false;
     bool group = false;
     bool groupFree = false;
+    bool groupLate = false;
     bool groupLost = false;
     bool test = false;
     bool gears = false;

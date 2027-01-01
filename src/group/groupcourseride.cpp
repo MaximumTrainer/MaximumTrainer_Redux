@@ -84,6 +84,12 @@ void GroupCourseRide::setRoster(const QList<RosterEntry> &roster, const QString 
 void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
 {
     m_riders->updateTelemetry(telemetry, nowMs());
+    putOnRoad(telemetry);
+    placeRiders();
+}
+
+void GroupCourseRide::putOnRoad(const RiderTelemetry &telemetry)
+{
     const auto index = m_onRoad.constFind(telemetry.riderId);
     if (index == m_onRoad.cend())
         return;
@@ -96,12 +102,55 @@ void GroupCourseRide::setTelemetry(const RiderTelemetry &telemetry)
         ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
     const bool finished = hasFinished(telemetry);
     const bool riding = telemetry.status == RiderStatus::Riding || finished;
-    if (finished)
+    if (telemetry.joinedLate)
+        m_race->setRemoteJoinedLate(*index);
+    if (finished && !telemetry.joinedLate)
         m_race->setRemoteFinish(*index, telemetry.elapsedWorkoutSeconds - m_yourStartLagSec);
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
                            riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0,
                            riding ? telemetry.speedMps : std::nullopt, telemetry.lateralM);
-    placeRiders();
+}
+
+bool GroupCourseRide::joinFriends()
+{
+    constexpr double kBunchM = 30.0;
+    constexpr double kOnTheWheelM = 2.5;
+    struct Friend { double distanceM; double lateralM; double speedMps; bool riding; };
+    QList<Friend> outThere;
+    for (int row = 0; row < m_riders->rowCount(); ++row) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        const RowState state = m_riders->stateOf(rider, nowMs());
+        const bool riding = state == RowState::OnTarget || state == RowState::OffTarget;
+        if (rider.isYou || !(riding || state == RowState::Paused) || !rider.telemetry)
+            continue;
+        const RiderTelemetry &told = *rider.telemetry;
+        if (!told.distanceM)
+            continue;
+        putOnRoad(told);   // again: their last report is a moment older now
+        const double ageSec = riding ? static_cast<double>(nowMs() - rider.lastTelemetryLocalMs) / 1000.0 : 0.0;
+        const double speedMps = riding ? told.speedMps.value_or(0.0) : 0.0;
+        outThere.append({*told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
+    }
+    const Friend *wheel = nullptr;
+    int mostAround = 0;
+    for (const Friend &at : std::as_const(outThere)) {
+        const auto around = static_cast<int>(std::count_if(outThere.cbegin(), outThere.cend(), [&at](const Friend &other) {
+            return other.riding == at.riding && std::abs(other.distanceM - at.distanceM) <= kBunchM;
+        }));
+        const bool better = !wheel || (at.riding != wheel->riding ? at.riding
+                                       : around != mostAround     ? around > mostAround
+                                                                  : at.distanceM < wheel->distanceM);
+        if (better) {
+            wheel = &at;
+            mostAround = around;
+        }
+    }
+    if (!wheel || wheel->distanceM <= kOnTheWheelM)
+        return false;
+    m_race->joinLate(wheel->distanceM - kOnTheWheelM, wheel->lateralM, wheel->speedMps);
+    showNote(m_race->course().onWater() ? tr("You join at %1 km, level with the others.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1)
+                                        : tr("You join at %1 km, on the last wheel.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1));
+    return true;
 }
 
 void GroupCourseRide::setOwnTelemetry(const RiderTelemetry &telemetry)
@@ -192,7 +241,7 @@ void GroupCourseRide::refresh()
                                                        : m_riders->detailLine(rider, now);
         if (rider.telemetry && hasFinished(*rider.telemetry)) {
             shown.numbers = tr("finished");
-            shown.gap = RaceView::clockText(rider.telemetry->elapsedWorkoutSeconds);
+            shown.gap = rider.telemetry->joinedLate ? tr("joined late") : RaceView::clockText(rider.telemetry->elapsedWorkoutSeconds);
         }
         const auto index = m_onRoad.constFind(rider.riderId);
         if (shown.gap.isEmpty() && !m_keepTogether && m_rideStarted && index != m_onRoad.cend() && !m_race->riders().at(*index).away) {
