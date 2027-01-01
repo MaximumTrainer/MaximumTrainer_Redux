@@ -81,7 +81,7 @@ For everything about **using** the app - pairing sensors, finding / importing / 
 
 | Courses - ride real roads like Alpe d'Huez and Mont-Royal |
 |-----------------------------------------------------------|
-| ![Course in progress - climbing Alpe d'Huez over GO painted on the road, fans along the climb, with the live metrics, the standings, and the map and profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
+| ![Course in progress - climbing Alpe d'Huez out of the saddle beside another rider, over ALLEZ painted on the road, with the live metrics, the standings, and the map and profile coloured by gradient](docs/assets/screenshots/screenshot_course_race.png) |
 
 ## Building
 
