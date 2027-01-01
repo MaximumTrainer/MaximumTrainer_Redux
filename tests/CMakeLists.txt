@@ -130,6 +130,7 @@ mt_add_test(achievements_tests
         "${SRC}/fitness/achievements/achievementcatalog.cpp"
         "${SRC}/fitness/achievements/achievementlivetracker.cpp"
         "${SRC}/fitness/achievements/achievementstore.cpp"
+        "${SRC}/fitness/achievements/periodgoals.cpp"
         achievements/tst_achievements.cpp
     INCLUDES "${SRC}/fitness/achievements" "${SRC}/model" "${SRC}/app")
 

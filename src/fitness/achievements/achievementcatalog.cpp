@@ -5,6 +5,7 @@
 #include <QMap>
 #include <algorithm>
 
+#include "periodgoals.h"
 #include "workouthistorysummary.h"
 
 namespace AchievementCatalog {
@@ -57,6 +58,12 @@ QList<Definition> buildList()
         {"goal_weeks_4",  tr("Month on Target"),     tr("Reach your weekly goal 4 weeks in a row."), C::Consistency, K::GoalWeeks, 4},
         {"goal_weeks_12", tr("Quarter Strong"),      tr("Reach your weekly goal 12 weeks in a row."), C::Consistency, K::GoalWeeks, 12},
         {"goal_weeks_26", tr("Half-Year Hero"),      tr("Reach your weekly goal 26 weeks in a row."), C::Consistency, K::GoalWeeks, 26},
+        {"full_weeks_1",  tr("Full Week"),           tr("Reach the three goals of a week."),       C::Consistency, K::FullWeeks, 1},
+        {"full_weeks_10", tr("Ten Full Weeks"),      tr("Reach the three goals of the week 10 times."), C::Consistency, K::FullWeeks, 10},
+        {"full_weeks_50", tr("Fifty Full Weeks"),    tr("Reach the three goals of the week 50 times."), C::Consistency, K::FullWeeks, 50},
+        {"full_months_1", tr("Full Month"),          tr("Reach the three goals of a month."),      C::Consistency, K::FullMonths, 1},
+        {"full_months_3", tr("Full Season"),         tr("Reach the three goals of the month 3 times."), C::Consistency, K::FullMonths, 3},
+        {"full_months_12", tr("Full Year"),          tr("Reach the three goals of the month 12 times."), C::Consistency, K::FullMonths, 12},
         {"week_rides_5",  tr("Five a Week"),         tr("Complete 5 workouts within 7 days."),      C::Consistency, K::WeekRides, 5},
         {"month_rides_20",tr("Habit Formed"),        tr("Complete 20 workouts within 30 days."),    C::Consistency, K::MonthRides, 20},
         {"weekend_double",tr("Weekend Warrior"),     tr("Ride on the Saturday and Sunday of the same weekend."), C::Consistency, K::WeekendDouble, 1},
@@ -174,6 +181,9 @@ HistoryStats statsFrom(const QList<WorkoutHistorySummary> &history)
         if (it.key().dayOfWeek() == Qt::Saturday && byDay.contains(it.key().addDays(1)))
             stats.weekendDouble = true;
 
+    stats.fullWeeks  = PeriodGoals::fullPeriods(history, PeriodGoals::Period::Week);
+    stats.fullMonths = PeriodGoals::fullPeriods(history, PeriodGoals::Period::Month);
+
     int run = 0;
     QDate previous;
     for (auto it = byDay.cbegin(); it != byDay.cend(); ++it) {
@@ -225,6 +235,8 @@ double progress(const Definition &definition, const HistoryStats &stats)
     case Kind::WeekRides:   return stats.bestWeekRides;
     case Kind::StreakDays:  return stats.bestStreakDays;
     case Kind::GoalWeeks:   return stats.bestGoalWeeks;
+    case Kind::FullWeeks:   return stats.fullWeeks;
+    case Kind::FullMonths:  return stats.fullMonths;
     case Kind::WeekHours:   return stats.bestWeekHours;
     case Kind::MonthRides:  return stats.bestMonthRides;
     case Kind::WeekendDouble: return stats.weekendDouble ? 1 : 0;

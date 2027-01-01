@@ -33,6 +33,7 @@ target_sources(mt_core PRIVATE
     fitness/achievements/achievement.cpp fitness/achievements/managerachievement.cpp
     fitness/achievements/achievementchecker.cpp fitness/achievements/achievementcatalog.cpp
     fitness/achievements/achievementstore.cpp fitness/achievements/achievementsync.cpp fitness/achievements/achievementlivetracker.cpp
+    fitness/achievements/periodgoals.cpp
     # model
     model/interval.cpp model/workout.cpp model/sortfilterproxymodel.cpp model/workouttablemodel.cpp
     model/sensor.cpp model/settings.cpp model/dataworkout.cpp model/intervaldata.cpp

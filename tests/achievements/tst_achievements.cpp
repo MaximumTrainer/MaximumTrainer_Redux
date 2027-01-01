@@ -7,6 +7,7 @@
 #include "achievementcatalog.h"
 #include "achievementlivetracker.h"
 #include "achievementstore.h"
+#include "periodgoals.h"
 #include "workouthistorysummary.h"
 
 using namespace AchievementCatalog;
@@ -154,6 +155,58 @@ private slots:
         QVERIFY(!reached(*find(QStringLiteral("wkg_4")), profile));
         QVERIFY(isYesNo(*find(QStringLiteral("weekend_double"))));
         QVERIFY(!isYesNo(*find(QStringLiteral("wkg_3"))));
+    }
+
+    void goals_startAgainEveryWeekAndMonth()
+    {
+        using namespace PeriodGoals;
+        // 2026-03-02 is a Monday; Saturday 28 February to Sunday 1 March is the week before.
+        QList<WorkoutHistorySummary> history{ride(QDateTime(QDate(2026, 2, 28), QTime(9, 0), QTimeZone::LocalTime), 120, 0, 50),
+                                             ride(at(1, 9), 30, 0, 15), ride(at(2, 0, 5), 60, 0, 25), ride(at(4, 9), 45, 0, 20)};
+        Progress week = progressOf(history, Period::Week, QDate(2026, 3, 5));
+        QCOMPARE(week.rides, 2);
+        QCOMPARE(week.km, 45.0);
+        QCOMPARE(week.longestMinutes, 60);
+        QVERIFY(PeriodGoals::reached(Period::Week, Goal::LongRide, week));
+        QVERIFY(!allReached(Period::Week, week));
+        const Progress month = progressOf(history, Period::Month, QDate(2026, 3, 31));
+        QCOMPARE(month.rides, 3);
+        QCOMPARE(month.longestMinutes, 60);
+        QCOMPARE(progressOf(history, Period::Week, QDate(2026, 3, 9)).rides, 0);
+        QCOMPARE(progressOf(history, Period::Month, QDate(2026, 4, 1)).rides, 0);
+        QCOMPARE(fullPeriods(history, Period::Week), 0);
+
+        history.append(ride(at(8, 23, 50), 30, 0, 15));   // late on Sunday
+        QVERIFY(allReached(Period::Week, progressOf(history, Period::Week, QDate(2026, 3, 8))));
+        QCOMPARE(fullPeriods(history, Period::Week), 1);
+        QCOMPARE(statsFrom(history).fullWeeks, 1);
+        QCOMPARE(statsFrom(history).fullMonths, 0);
+        QVERIFY(AchievementCatalog::reached(*find(QStringLiteral("full_weeks_1")), statsFrom(history)));
+    }
+
+    void goals_fullMonthsNeedNotFollowEachOther()
+    {
+        using namespace PeriodGoals;
+        QList<WorkoutHistorySummary> history;
+        for (int month : {1, 2, 5})
+            for (int day = 1; day <= 10; ++day)
+                history.append(ride(QDateTime(QDate(2026, month, day), QTime(18, 0), QTimeZone::LocalTime),
+                                    day == 1 ? 90 : 45, 0, month == 2 ? 24.9 : 25));
+        QCOMPARE(fullPeriods(history, Period::Month), 2);   // February: 249 km
+    }
+
+    void goals_daysLeftAndRowing()
+    {
+        using namespace PeriodGoals;
+        QCOMPARE(daysLeft(Period::Week, QDate(2026, 3, 2)), 7);
+        QCOMPARE(daysLeft(Period::Week, QDate(2026, 3, 8)), 1);
+        QCOMPARE(daysLeft(Period::Month, QDate(2028, 2, 1)), 29);
+        QCOMPARE(daysLeft(Period::Month, QDate(2026, 12, 31)), 1);
+        QCOMPARE(firstDay(Period::Week, QDate(2027, 1, 1)), QDate(2026, 12, 28));
+
+        WorkoutHistorySummary rowed = ride(at(4, 9), 60, 0, 12);
+        rowed.rowing = true;
+        QVERIFY(PeriodGoals::reached(Period::Week, Goal::Distance, progressOf({rowed}, Period::Week, QDate(2026, 3, 4))));
     }
 
     void reached_followsTargets()

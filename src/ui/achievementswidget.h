@@ -25,6 +25,8 @@ private:
     QWidget *buildCard(const QString &key, QWidget *parent);
     /// "Rider Rating"; null in rowing mode and while weight or FTP is unknown.
     QWidget *buildRatingSection(QWidget *parent);
+    /// This week and this month: three goals each, with their progress.
+    QWidget *buildGoalsSection(QWidget *parent);
     /// "Personal records": best 5 s to 20 min power, all time and 90 days.
     QWidget *buildRecordsSection(QWidget *parent);
 
