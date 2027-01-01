@@ -275,7 +275,7 @@ private:
     std::optional<RaceCourse> m_pendingRaceCourse;
     RaceBot::FieldSettings m_pendingRaceBots;
     bool m_pendingWorkoutOnCourse = false;
-    void askRideOn(const Workout &workout);
+    void startWorkout(const Workout &workout);
     /// Simulated sensors for the next ride only, whatever the Devices page says.
     bool m_simulateNextRide = false;
     bool m_pairAfterRide = false;      // the trial ride ended on "Pair my trainer"

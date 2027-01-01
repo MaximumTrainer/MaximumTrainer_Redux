@@ -19,6 +19,7 @@
 #include <QHBoxLayout>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QRadioButton>
 #include <QFrame>
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -162,7 +163,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent), ui(new Ui::Settin
                {titled(tr("Video"), ride.at(DialogConfig::VideoPage)),
                 titled(tr("Radio stations"), ride.at(DialogConfig::RadioPage))}, true);
     if (RaceView::gpuWanted())
-        addSection(Section::Courses, CoursesPage::tabIcon(), tr("Courses"), {new RiderSettings(), new GraphicsSettings()});
+        addSection(Section::Courses, CoursesPage::tabIcon(), tr("Courses"), {createWorkoutsOnGroup(), new RiderSettings(), new GraphicsSettings()});
     addGroupTitle(tr("APP"));
     addSection(Section::General, QIcon(QStringLiteral(":/image/icon/general")), tr("General"), {generalPage});
     addSection(Section::Logs, QIcon(QStringLiteral(":/image/icon/gear")), tr("Files && logs"), {createFoldersGroup(), createLoggingPage()});
@@ -493,6 +494,21 @@ void SettingsPage::disconnectConcept2()
 {
     Concept2::clearCredentials();
     refreshConcept2Group();
+}
+
+QWidget *SettingsPage::createWorkoutsOnGroup()
+{
+    auto *group = new QGroupBox(tr("Ride workouts on"));
+    auto *layout = new QVBoxLayout(group);
+    auto *course = new QRadioButton(tr("A course: the last one you rode, or another you pick"), group);
+    auto *graph = new QRadioButton(tr("The graph: the workout starts right away"), group);
+    course->setObjectName(QStringLiteral("workoutsOnCourse"));
+    graph->setObjectName(QStringLiteral("workoutsOnGraph"));
+    (AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse) ? course : graph)->setChecked(true);
+    layout->addWidget(course);
+    layout->addWidget(graph);
+    connect(course, &QRadioButton::toggled, this, [](bool on) { AppSettings::write(SettingKeys::Courses::WorkoutsOnCourse, on); });
+    return group;
 }
 
 QWidget *SettingsPage::createSensorAlertsGroup()

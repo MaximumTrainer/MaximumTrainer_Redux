@@ -36,8 +36,9 @@ inline void set(const Scope &scope) { current() = scope; }
 /// Settings that belong to the rider rather than to the computer.
 inline bool isAccountSetting(QStringView path)
 {
-    static constexpr std::array<const char *, 3> kComputerWide{
-        "account/app_theme", "account/forced_dark_default_applied", "courses/graphics"};
+    static constexpr std::array<const char *, 4> kComputerWide{
+        "account/app_theme", "account/forced_dark_default_applied", "courses/graphics",
+        "courses/workouts_on_course"};   // a computer may not draw the road
     for (const char *key : kComputerWide)
         if (path == QLatin1String(key))
             return false;

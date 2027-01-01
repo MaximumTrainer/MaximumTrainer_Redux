@@ -104,6 +104,13 @@ Workout freeRide()
     return Workout("null", Workout::OPEN_RIDE, intervals, "Race: Alpe d'Huez", "MaximumTrainer",
                    "Bot race", "-", Workout::T_OTHERS);
 }
+
+// 20 minutes at 80 % of FTP.
+Workout workoutNamed(const QString &name)
+{
+    const Interval steady(QTime(0, 20, 0), QString(), Interval::FLAT, 0.8, 0.8, 10, 50, Interval::NONE, 0, 0, 0, Interval::NONE, 0, 0, 0, false, 0, 0, 0);
+    return Workout(QStringLiteral("null"), Workout::USER_MADE, {steady}, name, QString(), QString(), QString(), Workout::T_OTHERS);
+}
 }
 
 class TstWorkoutDialogRace : public QObject
@@ -547,7 +554,7 @@ private slots:
         friends->click();
         QVERIFY(!join->isHidden() && bots->isHidden() && timeTrial->isHidden());
         QVERIFY(!robot->isHidden() && robot->isEnabled());
-        page.setWorkoutNames({QStringLiteral("Steady 20")});
+        page.setWorkouts({workoutNamed(QStringLiteral("Steady 20"))}, {});
         page.selectWorkout(0);
         QVERIFY(!robot->isEnabled());
 
@@ -1237,7 +1244,8 @@ private slots:
         page.resize(1000, 700);
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
-        page.setWorkoutNames({QStringLiteral("Steady 20"), QStringLiteral("Sweet spot 3x15"), QStringLiteral("VO2 5x5")});
+        page.setWorkouts({workoutNamed(QStringLiteral("Steady 20")), workoutNamed(QStringLiteral("Sweet spot 3x15")),
+                          workoutNamed(QStringLiteral("VO2 5x5"))}, {});
         page.selectWorkout(1);
         auto *combo = page.findChild<QComboBox *>(QStringLiteral("coursesWorkout"));
         auto *clear = page.findChild<QToolButton *>(QStringLiteral("coursesClearWorkout"));
@@ -1247,8 +1255,18 @@ private slots:
         QVERIFY(clear->isVisible());
         QVERIFY(!follow->isHidden());   // only a workout has targets for the bots to follow
 
+        // The page says it is for the workout, and shows it.
+        auto *title = page.findChild<QLabel *>(QStringLiteral("coursesTitle"));
+        auto *graph = page.findChild<QLabel *>(QStringLiteral("coursesWorkoutGraph"));
+        auto *note = page.findChild<QLabel *>(QStringLiteral("coursesWorkoutNote"));
+        QVERIFY(title && graph && note);
+        const QString forTheWorkout = title->text();
+        QVERIFY(graph->isVisible() && !graph->pixmap().isNull());
+        QCOMPARE(note->text(), QStringLiteral("20 min"));
+
         QTest::mouseClick(clear, Qt::LeftButton);
         QCOMPARE(page.selectedWorkout(), -1);
+        QVERIFY(title->text() != forTheWorkout && !graph->isVisible());
         QVERIFY(!clear->isVisible());
         QVERIFY(follow->isHidden());
         QVERIFY(!combo->isEditable());   // a click anywhere on it opens the list
@@ -1956,7 +1974,7 @@ private slots:
             QCOMPARE(asked.count, 0);
             QCOMPARE(asked.paceRiderWatts, 0);
             // But never in a workout.
-            page.setWorkoutNames({QStringLiteral("Steady 20")});
+            page.setWorkouts({workoutNamed(QStringLiteral("Steady 20"))}, {});
             page.selectWorkout(0);
             QVERIFY(!timeTrial->isEnabled() && bots->isEnabled() && robot->isEnabled());
             QVERIFY(!page.fieldSettings().timeTrial);
@@ -1968,6 +1986,26 @@ private slots:
         QVERIFY(later.findChild<QPushButton *>(QStringLiteral("coursesTimeTrial"))->isChecked());
         for (const QString &key : touched)
             settings.remove(key);
+    }
+
+    void coursesPage_opensOnTheCourseLastStarted()
+    {
+        QSettings settings;
+        const QString key = SettingKeys::Courses::LastCourse.pathString();
+        settings.remove(key);
+        QString picked;
+        {
+            CoursesPage page;
+            auto *list = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"));
+            QTreeWidgetItem *third = list->topLevelItem(2);
+            picked = third->text(1);
+            QVERIFY(!third->isHidden() && picked != list->currentItem()->text(1));
+            list->setCurrentItem(third);
+            page.findChild<QPushButton *>(QStringLiteral("coursesStart"))->click();
+        }
+        const CoursesPage later;
+        QCOMPARE(later.findChild<QTreeWidget *>(QStringLiteral("coursesList"))->currentItem()->text(1), picked);
+        settings.remove(key);
     }
 
     // The column of bests shows the time trials while one is picked.

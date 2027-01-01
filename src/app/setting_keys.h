@@ -249,6 +249,10 @@ inline constexpr SettingKey<bool>   PaceRider      {"courses/pace_rider",       
 inline constexpr SettingKey<int>    PaceRiderWatts {"courses/pace_rider_watts", 0};
 /// Alone against your best time trial of the course.
 inline constexpr SettingKey<bool>   TimeTrial     {"courses/time_trial",      false};
+/// Starting a workout opens the Courses page to pick a road for it; off, it starts on its graph.
+inline constexpr SettingKey<bool>   WorkoutsOnCourse {"courses/workouts_on_course", true};
+/// The course last started, selected again next time.
+inline const SettingKey<QString> LastCourse {"courses/last_course", QString()};
 /// random (each course its own each day), fair, grey or rain.
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 /// The course view's graphics: low, medium or high; empty until first guessed from the card.

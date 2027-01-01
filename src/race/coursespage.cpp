@@ -8,6 +8,7 @@
 #include "courserecords.h"
 #include "racesimulation.h"
 #include "raceview.h"
+#include "workoutprofile.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -50,6 +51,12 @@ constexpr int kMostLaps = 20;
 constexpr double kEstimateShareOfFtp = 0.70;
 constexpr int kCourseIndexRole = Qt::UserRole;
 constexpr int kSortValueRole = Qt::UserRole + 1;
+
+QString durationText(int minutes)
+{
+    return minutes >= 60 ? CoursesPage::tr("%1h%2min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
+                         : CoursesPage::tr("%1 min").arg(minutes);
+}
 
 /// Sorts the number columns by value, not by their text.
 class CourseItem : public QTreeWidgetItem
@@ -264,41 +271,50 @@ CoursesPage::CoursesPage(QWidget *parent)
     layout->setContentsMargins(16, 16, 16, 16);
     layout->setSpacing(10);
 
-    auto *title = new QLabel(tr("Courses"), this);
-    QFont titleFont = title->font();
+    m_title = new QLabel(this);
+    m_title->setObjectName(QStringLiteral("coursesTitle"));
+    QFont titleFont = m_title->font();
     titleFont.setPointSizeF(titleFont.pointSizeF() + 3);
     titleFont.setBold(true);
-    title->setFont(titleFont);
-    layout->addWidget(title);
+    m_title->setFont(titleFont);
+    layout->addWidget(m_title);
 
-    m_intro = new QLabel(tr("Ride a real road against bots, or with friends."), this);
-    layout->addWidget(m_intro);
+    auto *introRow = new QHBoxLayout();
+    m_intro = new QLabel(this);
+    introRow->addWidget(m_intro, 1);
+    layout->addLayout(introRow);
 
-    // A workout to ride on the course: the workout sets the trainer (ERG).
-    auto *workoutRow = new QHBoxLayout();
-    auto *workoutLabel = new QLabel(tr("Workout"), this);
-    QFont workoutLabelFont = workoutLabel->font();
+    // A workout to ride on the course: lit, with its graph, while one is picked.
+    m_workoutBanner = new QWidget(this);
+    m_workoutBanner->setObjectName(QStringLiteral("coursesWorkoutBanner"));
+    m_workoutBanner->setAttribute(Qt::WA_StyledBackground);
+    auto *workoutRow = new QHBoxLayout(m_workoutBanner);
+    m_workoutLabel = new QLabel(m_workoutBanner);
+    QFont workoutLabelFont = m_workoutLabel->font();
     workoutLabelFont.setBold(true);
-    workoutLabel->setFont(workoutLabelFont);
-    m_workout = new QComboBox(this);
+    m_workoutLabel->setFont(workoutLabelFont);
+    m_workout = new QComboBox(m_workoutBanner);
     m_workout->setObjectName(QStringLiteral("coursesWorkout"));
     m_workout->setMinimumWidth(320);
     m_workout->setMaxVisibleItems(20);
     m_workout->addItem(tr("None - ride the course"), -1);
-    m_workoutNote = new QLabel(this);
+    m_workoutNote = new QLabel(m_workoutBanner);
     m_workoutNote->setObjectName(QStringLiteral("coursesWorkoutNote"));
-    m_workoutNote->setWordWrap(true);
-    m_clearWorkout = new QToolButton(this);
+    m_workoutGraph = new QLabel(m_workoutBanner);
+    m_workoutGraph->setObjectName(QStringLiteral("coursesWorkoutGraph"));
+    m_clearWorkout = new QToolButton(m_workoutBanner);
     m_clearWorkout->setObjectName(QStringLiteral("coursesClearWorkout"));
     m_clearWorkout->setText(QStringLiteral("\u2715"));
     m_clearWorkout->setToolTip(tr("No workout: ride the course"));
     m_clearWorkout->setAutoRaise(true);
     connect(m_clearWorkout, &QToolButton::clicked, this, [this]() { selectWorkout(-1); });
-    workoutRow->addWidget(workoutLabel);
+    workoutRow->addWidget(m_workoutLabel);
     workoutRow->addWidget(m_workout);
+    workoutRow->addWidget(m_workoutNote);
+    workoutRow->addWidget(m_workoutGraph);
+    workoutRow->addStretch(1);
     workoutRow->addWidget(m_clearWorkout);
-    workoutRow->addWidget(m_workoutNote, 1);
-    layout->addLayout(workoutRow);
+    layout->addWidget(m_workoutBanner);
     connect(m_workout, &QComboBox::currentIndexChanged, this, [this](int) { showWorkoutChoice(); });
 
     m_search = new QLineEdit(this);
@@ -307,7 +323,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_search->setPlaceholderText(tr("Search courses"));
     m_search->setClearButtonEnabled(true);
     m_search->setFixedWidth(200);
-    workoutRow->addWidget(m_search);
+    introRow->addWidget(m_search);
 
     m_courseList = new QTreeWidget(this);
     m_courseList->setObjectName(QStringLiteral("coursesList"));
@@ -384,6 +400,10 @@ CoursesPage::CoursesPage(QWidget *parent)
     layout->addWidget(m_preview, 1);
     connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this]() { showPreview(); });
     m_courseList->setCurrentItem(m_courseList->topLevelItem(0));
+    for (int row = 0; row < m_courseList->topLevelItemCount(); ++row)
+        if (m_courses.at(m_courseList->topLevelItem(row)->data(ProfileColumn, kCourseIndexRole).toInt()).id()
+            == AppSettings::read(SettingKeys::Courses::LastCourse))
+            m_courseList->setCurrentItem(m_courseList->topLevelItem(row));
 
     namespace Keys = SettingKeys::Courses;
     const QSettings settings;
@@ -613,6 +633,7 @@ void CoursesPage::startCourse(QTreeWidgetItem *item)
     if (row < 0 || row >= m_courses.size())
         return;
     saveRiders();
+    AppSettings::write(SettingKeys::Courses::LastCourse, m_courses.at(row).id());
     if (withFriends()) {
         emit hostRequested(m_courses.at(row));
         return;
@@ -707,7 +728,7 @@ void CoursesPage::showRiders()
                                     : tr("Alone on the road: no bots, no draft. Your best time trial of the course rides with you as a purple ghost."));
 
     m_join->setVisible(friends);
-    m_start->setText(friends ? tr("Open a room…") : workout ? tr("Start workout on course") : tr("Start course"));
+    m_start->setText(friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
     m_start->setToolTip(friends ? tr("Ride the selected course with friends: they join with the room's code")
                                 : tr("Start the selected course (or double-click it)"));
     showBests();
@@ -718,6 +739,12 @@ bool CoursesPage::eventFilter(QObject *watched, QEvent *event)
     if (watched == m_courseList->viewport() && event->type() == QEvent::Resize)
         fitProfileColumn();
     return QWidget::eventFilter(watched, event);
+}
+
+void CoursesPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    m_courseList->scrollToItem(m_courseList->currentItem());
 }
 
 void CoursesPage::fitProfileColumn()
@@ -737,7 +764,6 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
     const bool rowing = sport == RaceCourse::Sport::Rowing;
     const bool changed = sport != m_sport;
     m_sport = sport;
-    m_intro->setText(rowing ? tr("Row a real course against other boats, or with friends.") : tr("Ride a real road against bots, or with friends."));
     m_workout->setItemText(0, rowing ? tr("None - row the course") : tr("None - ride the course"));
     if (changed) {
         const QSignalBlocker quiet(m_botCount);
@@ -748,6 +774,7 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
         showRiders();
         setProfile(m_ftpWatts, m_weightKg, m_bikeKg, m_cda);
     }
+    showWorkoutChoice();
     filterCourses();
 }
 
@@ -858,8 +885,7 @@ void CoursesPage::showEstimate(QTreeWidgetItem *item)
         return;
     }
     const int minutes = qRound(estimatedSeconds(course, kEstimateShareOfFtp * m_ftpWatts, m_weightKg, m_bikeKg, m_cda) / 60.0);
-    item->setText(TimeColumn, minutes >= 60 ? tr("%1h%2min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
-                                            : tr("%1 min").arg(minutes));
+    item->setText(TimeColumn, durationText(minutes));
     item->setData(TimeColumn, kSortValueRole, minutes);
 }
 
@@ -914,15 +940,17 @@ void CoursesPage::showBests()
 }
 
 
-void CoursesPage::setWorkoutNames(const QStringList &names)
+void CoursesPage::setWorkouts(const QVector<Workout> &workouts, const QVector<int> &zoneBoundsPct)
 {
     const int selected = selectedWorkout();
+    m_workouts = workouts;
+    m_zoneBoundsPct = zoneBoundsPct;
     const QSignalBlocker blocker(m_workout);
     while (m_workout->count() > 1)
         m_workout->removeItem(1);
-    for (int index = 0; index < names.size(); ++index)
-        m_workout->addItem(names.at(index), index);
-    m_workout->setCurrentIndex(selected >= 0 && selected < names.size() ? selected + 1 : 0);
+    for (int index = 0; index < workouts.size(); ++index)
+        m_workout->addItem(workouts.at(index).getName(), index);
+    m_workout->setCurrentIndex(selected >= 0 && selected < workouts.size() ? selected + 1 : 0);
     showWorkoutChoice();
 }
 
@@ -941,7 +969,23 @@ void CoursesPage::showWorkoutChoice()
 {
     const bool workout = selectedWorkout() >= 0;
     m_clearWorkout->setVisible(workout);
-    m_workoutNote->setText(workout ? tr("ERG follows the workout.") : QString());
+    const bool rowing = m_sport == RaceCourse::Sport::Rowing;
+    m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
+    m_intro->setText(workout  ? tr("Click Start workout, or pick another course first.")
+                     : rowing ? tr("Row a real course against other boats, or with friends.")
+                              : tr("Ride a real road against bots, or with friends."));
+    m_workoutLabel->setText(workout ? tr("Your workout") : tr("Workout"));
+    m_workoutBanner->setStyleSheet(workout ? QStringLiteral("#coursesWorkoutBanner { background: rgba(63, 134, 208, 60); border: 1px solid #3f86d0; border-radius: 6px; }")
+                                           : QString());
+    m_workoutBanner->layout()->setContentsMargins(workout ? 12 : 0, workout ? 8 : 0, workout ? 8 : 0, workout ? 8 : 0);
+    m_workoutNote->setVisible(workout);
+    m_workoutGraph->setVisible(workout);
+    if (workout) {
+        constexpr QSize kGraphSize(260, 34);
+        const Workout &picked = m_workouts.at(selectedWorkout());
+        m_workoutNote->setText(durationText(qRound(QTime(0, 0).secsTo(picked.getDurationQTime()) / 60.0)));
+        m_workoutGraph->setPixmap(WorkoutProfile::pixmap(picked, m_zoneBoundsPct, kGraphSize, devicePixelRatioF()));
+    }
     showRiders();
 }
 

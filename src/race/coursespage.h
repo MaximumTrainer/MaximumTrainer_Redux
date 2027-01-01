@@ -3,6 +3,7 @@
 
 #include "racebot.h"
 #include "racecourse.h"
+#include "workout.h"
 
 #include <QIcon>
 #include <QVector>
@@ -42,9 +43,10 @@ public:
     /// Who rides along, as the page has it set.
     RaceBot::FieldSettings fieldSettings() const;
 
-    /// The workouts offered under "Workout" (by name, in this order).
-    void setWorkoutNames(const QStringList &names);
+    /// The workouts to choose from, in this order; \a zoneBoundsPct colours the chosen one's graph.
+    void setWorkouts(const QVector<Workout> &workouts, const QVector<int> &zoneBoundsPct);
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     /// Pick a workout (an index into the names) to ride on the next course;
     /// -1 for none, a plain course ride.
     void selectWorkout(int index);
@@ -92,8 +94,14 @@ private:
 
     QVector<RaceCourse> m_courses;
     RaceCourse::Sport m_sport = RaceCourse::Sport::Cycling;
+    QLabel *m_title = nullptr;
     QLabel *m_intro = nullptr;
+    QWidget *m_workoutBanner = nullptr;
+    QLabel *m_workoutGraph = nullptr;
+    QVector<Workout> m_workouts;
+    QVector<int> m_zoneBoundsPct;
     QComboBox *m_workout = nullptr;
+    QLabel *m_workoutLabel = nullptr;
     class QToolButton *m_clearWorkout = nullptr;
     QLabel *m_workoutNote = nullptr;
     QLineEdit *m_search = nullptr;
