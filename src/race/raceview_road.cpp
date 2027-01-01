@@ -54,7 +54,6 @@ using RaceColours::kRoad;
 using RaceColours::kSprint;
 using RaceColours::kYou;
 const QColor kJersey(0x5f, 0x86, 0xcc);   // darker than the top view's dots, to read on the road
-const QColor kRivalJersey(0xc4, 0x3c, 0x3c);
 const QColor kSkyTop(0x4a, 0x7f, 0xbf);
 const QColor kSkyHorizon(0xb8, 0xd4, 0xec);
 const QColor kGrassNear(0x4f, 0x8a, 0x3c);
@@ -258,7 +257,6 @@ struct RiderLook {
     int number = 0;            // the place, on the bib: it changes during the race
     int rider = 0;             // which rider, for what never changes (the helmet, the skin)
     int team = 0;              // whose kit: teamOf()
-    bool rival = false;
     bool you = false;
     bool robot = false;        // the pace rider
     RiderShape shape;
@@ -1454,8 +1452,7 @@ struct RiderKit {
 };
 
 // The bots ride for a handful of made-up teams, each its own kit and bikes, so
-// you know a wheel from afar: never your orange, the rival's red, or a
-// leader's yellow.
+// you know a wheel from afar: never your orange or a leader's yellow.
 struct Team {
     QColor jersey, second, sleeves, shorts, helmet, socks, frame;
     Pattern pattern;
@@ -1500,7 +1497,7 @@ RiderKit riderKit(const RiderLook &look)
         kit.band = RaceColours::kRobotLight;
         return kit;
     }
-    if (look.you || look.rival)
+    if (look.you)
         return kit;
     const Team &team = teamOf(look.team);
     kit.frame = team.frame;
@@ -9406,12 +9403,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
         if (course.onWater()) {
             RiderLook look;
-            look.jersey = rider.isYou ? kYou : rider.isPaceRider ? RaceColours::kRobotShell : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
+            look.jersey = rider.isYou ? kYou : rider.isPaceRider ? RaceColours::kRobotShell : teamOf(teamNumber(rider, index)).jersey;
             look.number = positionOf.at(index);
             look.rider = index;
             look.team = teamNumber(rider, index);
             look.you = rider.isYou;
-            look.rival = rider.isRival;
             look.robot = rider.isPaceRider;
             look.shape = rider.isYou ? m_yourShape : rider.shape;
             // Your rower's stroke rate; without one (and for the bots) the
@@ -9444,12 +9440,11 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             continue;
         }
         RiderLook look;
-        look.jersey = rider.isYou ? kYou : rider.isPaceRider ? RaceColours::kRobotShell : rider.isRival ? kRivalJersey : teamOf(teamNumber(rider, index)).jersey;
+        look.jersey = rider.isYou ? kYou : rider.isPaceRider ? RaceColours::kRobotShell : teamOf(teamNumber(rider, index)).jersey;
         look.number = positionOf.at(index);
         look.rider = index;
         look.team = teamNumber(rider, index);
         look.you = rider.isYou;
-        look.rival = rider.isRival;
         look.robot = rider.isPaceRider;
         look.shape = rider.isYou ? m_yourShape : rider.shape;
         look.pose = sprinting(index) ? Pose::Sprinting : climbingOutOfTheSaddle(index) ? Pose::Climbing : Pose::Seated;

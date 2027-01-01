@@ -50,7 +50,6 @@ public:
     struct Rider {
         QString name;
         bool isYou = false;
-        bool isRival = false;          // RaceBot::isRival()
         bool isPaceRider = false;      // RaceBot::isPaceRider(): shelters others, takes no shelter, so its speed is its watts
         RiderShape shape;              // the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())

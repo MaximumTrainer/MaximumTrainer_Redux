@@ -58,7 +58,7 @@ class TestAccounts : public QObject
         settings.setValue(QStringLiteral("account/FTP"), 287);
         settings.setValue(QStringLiteral("account/weight_kg"), 71.5);
         settings.setValue(QStringLiteral("displayPrefs/show_grid"), true);
-        settings.setValue(QStringLiteral("courses/rival"), true);
+        settings.setValue(QStringLiteral("courses/bots_follow_workout"), true);
         settings.setValue(QStringLiteral("courses/graphics"), QStringLiteral("high"));
         settings.setValue(QStringLiteral("MainWindow/maximized"), true);
         CredentialStore::store(QStringLiteral("intervals_icu"), QStringLiteral("access_token"), QStringLiteral("token-1001"));
@@ -135,7 +135,7 @@ private slots:
             Account account;
             account.saveProfileFields(240, 165, 64.0);
             QVERIFY(AchievementStore::unlock(QStringLiteral("hundred_km"), QDateTime::currentDateTime()));
-            AppSettings::write(SettingKeys::Courses::Rival, false);
+            AppSettings::write(SettingKeys::Courses::BotsFollowWorkout, false);
         }
 
         AccountProfiles::activate(QStringLiteral("icu_i1001"));
@@ -144,7 +144,7 @@ private slots:
             QCOMPARE(account.FTP, 287);
             QVERIFY(!AchievementStore::isUnlocked(QStringLiteral("hundred_km")));
             QVERIFY(AchievementStore::isUnlocked(QStringLiteral("first_ride")));
-            QCOMPARE(AppSettings::read(SettingKeys::Courses::Rival), true);
+            QCOMPARE(AppSettings::read(SettingKeys::Courses::BotsFollowWorkout), true);
         }
 
         AccountProfiles::activate(QStringLiteral("icu_i2002"));
@@ -153,7 +153,7 @@ private slots:
             QCOMPARE(account.FTP, 240);
             QVERIFY(AchievementStore::isUnlocked(QStringLiteral("hundred_km")));
             QVERIFY(!AchievementStore::isUnlocked(QStringLiteral("first_ride")));
-            QCOMPARE(AppSettings::read(SettingKeys::Courses::Rival), false);
+            QCOMPARE(AppSettings::read(SettingKeys::Courses::BotsFollowWorkout), false);
         }
     }
 

@@ -2219,7 +2219,7 @@ private slots:
             timeTrial->click();
             QVERIFY(!bots->isEnabled() && !robot->isEnabled());
             start->click();
-            QVERIFY(asked.timeTrial && !asked.rival);
+            QVERIFY(asked.timeTrial);
             QCOMPARE(asked.count, 0);
             QCOMPARE(asked.paceRiderWatts, 0);
             // But never in a workout.

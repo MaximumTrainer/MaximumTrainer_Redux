@@ -50,7 +50,7 @@ const QVector<Synced> &syncedSettings()
              D::ShowSeperatorInterval, D::ShowGrid, D::ShowHrTarget, D::ShowPowerTarget, D::ShowCadenceTarget, D::ShowHrCurve, D::ShowPowerCurve,
              D::ShowCadenceCurve, D::EnableSound, D::SoundInterval, D::SoundPauseResumeWorkout, D::SoundAchievement, D::SoundEndWorkout,
              D::SoundAlertPowerUnderTarget, D::SoundAlertPowerAboveTarget, D::SoundAlertCadenceUnderTarget, D::SoundAlertCadenceAboveTarget,
-             C::Bots, C::BotsOn, C::PaceRider, C::PaceRiderWatts, C::TimeTrial, C::BoatsOnWater, C::MinWattsPerKg, C::MaxWattsPerKg, C::BotsFollowWorkout, C::Field, C::Rival, C::Weather, C::Camera,
+             C::Bots, C::BotsOn, C::PaceRider, C::PaceRiderWatts, C::TimeTrial, C::BoatsOnWater, C::MinWattsPerKg, C::MaxWattsPerKg, C::BotsFollowWorkout, C::Field, C::Weather, C::Camera,
              C::SoundBike, C::SoundWeather, C::SoundNature, C::Avatar, C::Skin, C::HairColour, C::Hair, C::Helmet, C::Glasses, C::Laps,
              SettingKeys::WorkoutFilter::Favourites, SettingKeys::Training::WeeklyGoalHours, SettingKeys::Training::FtpSuggestionDismissedW,
              SettingKeys::Calendar::MonthView);
