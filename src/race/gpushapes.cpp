@@ -4665,6 +4665,12 @@ QVector<Vertex> prop(int kind)
         shapes.box({-1.5f, 0, 0}, {0.13f, 1.15f, 0.13f}, wood);
         shapes.box({0, 0.42f, 0.07f}, {3.0f, 0.11f, 0.05f}, weathered);
         shapes.box({0, 0.88f, 0.07f}, {3.0f, 0.11f, 0.05f}, weathered);
+    } else if (kind == 104) {
+        // A 3 m length of a paddock's white fence along x: one post, three boards.
+        const QColor white(0xee, 0xee, 0xe8);
+        shapes.box({-1.5f, 0, 0}, {0.14f, 1.3f, 0.14f}, white);
+        for (const float upM : {0.3f, 0.68f, 1.06f})
+            shapes.box({0, upM, 0.08f}, {3.0f, 0.14f, 0.04f}, white);
     } else if (kind == 3) {
         // A round bale of hay on its side, its rolled ends darker.
         const QColor straw(0xd8, 0xb6, 0x58);

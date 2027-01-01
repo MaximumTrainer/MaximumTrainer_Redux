@@ -12,7 +12,7 @@
 #include <optional>
 
 /// The rock a road is cut into, as one broken face along it that runs back
-/// into the hill, and the cliff round a tunnel's mouths.
+/// into the hill (or the earth banks of a sunken lane), and the cliff round a tunnel's mouths.
 class RockFaces
 {
 public:
@@ -35,6 +35,7 @@ public:
     struct Site {
         double lengthM = 0.0;
         bool brown = false;   // gneiss, not limestone
+        bool earth = false;   // no rock at all: a sunken lane's bank, grown over
         std::function<QPointF(double distanceM, double lateralM)> mapPoint;   // lateral from the road's middle, right positive
         std::function<double(double distanceM)> roadLevelM;
         std::function<double(double distanceM, bool right)> topM;             // the rock over the road, real metres; 0 none

@@ -501,6 +501,7 @@ private slots:
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_hillGoesOnFromTheTopOfACutting();
+    void surroundings_kwaremontIsASunkenLane();
     void rock_runsFromTheRoadsEdgeUnderTheHill();
     void ground_hasNoGapRoundTheDetailedPart();
     void surroundings_lakeStaysLevelUpToItsShore();
@@ -2371,6 +2372,30 @@ void TstRace::surroundings_hillGoesOnFromTheTopOfACutting()
         QVERIFY(cut > 40);
         QVERIFY2(hills > 0.95 * cut, qPrintable(QStringLiteral("%1: a hill behind %2 of %3").arg(id).arg(hills).arg(cut)));
     }
+}
+
+void TstRace::surroundings_kwaremontIsASunkenLane()
+{
+    // Earth banks on both sides of the lower Kwaremont, and fields over them, not hills.
+    const RaceCourse course = loadCourse(QStringLiteral("flanders"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto mapAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    for (double distanceM = 1960.0; distanceM < 2230.0; distanceM += 10.0)
+        for (const bool right : {false, true}) {
+            QVERIFY(land->cutTopAt(distanceM, right) > 0.3 && land->cutTopAt(distanceM, right) < 2.2);
+            const QPointF way = mapAt(distanceM + 1.0) - mapAt(distanceM - 1.0);
+            const QPointF out = QPointF(way.y(), -way.x()) / std::hypot(way.x(), way.y()) * (right ? 1.0 : -1.0);
+            for (const double outM : {17.0, 24.0, 40.0}) {
+                const double overRoadM = land->heightAt(mapAt(distanceM) + out * outM) - course.elevationAt(distanceM);
+                QVERIFY2(overRoadM > -2.0 && overRoadM < 4.0, qPrintable(QStringLiteral("%1 m over the road, %2 m out at %3 m").arg(overRoadM).arg(outM).arg(distanceM)));
+            }
+        }
+    QVERIFY(land->whiteFenceAt(6600.0) && !land->whiteFenceAt(7000.0));
 }
 
 void TstRace::rock_runsFromTheRoadsEdgeUnderTheHill()

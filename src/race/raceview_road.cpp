@@ -5003,6 +5003,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
         RockFaces::Site site;
         site.lengthM = std::min(lapLength, course.totalDistanceM());
         site.brown = houseStyle == HouseStyle::Alpine;
+        site.earth = houseStyle == HouseStyle::Flemish;
         site.mapPoint = mapPoint;
         site.roadLevelM = [&](double distance) { return course.elevationAt(std::clamp(distance, firstDistance, lastDistance)); };
         site.topM = [&](double distance, bool right) { return land->cutTopAt(distance, right); };
@@ -5566,7 +5567,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 if (distance > toDistance)
                     break;
                 const QPointF railMap = mapPoint(distance, side * (kRoadHalfWidthM + 2.4));
-                if (!clearOfRoad(onFirstLap(distance, railMap), kRoadHalfWidthM + 1.6) || land->nearBuilding(railMap, 2.0)
+                if (land->whiteFenceAt(distance) || !clearOfRoad(onFirstLap(distance, railMap), kRoadHalfWidthM + 1.6) || land->nearBuilding(railMap, 2.0)
                     || pavementWidthBeside(distance, side) > 0.0)
                     continue;
                 // Each end on the ground (or the verge) under it, the rails sloping between.
@@ -5581,6 +5582,23 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                                    static_cast<float>((endM - startM) / kFenceRailM)});
             }
         }
+    // The white fence of the paddocks up the Paterberg, behind the people who line it.
+    for (qint64 rail = 0; rail < static_cast<qint64>(std::min(toDistance, lapLength) / kFenceRailM); ++rail) {
+        const double distance = (static_cast<double>(rail) + 0.5) * kFenceRailM;
+        if (!land->whiteFenceAt(distance))
+            continue;
+        constexpr double kPaddockOutM = 3.3;
+        for (const int side : {-1, 1}) {
+            const QPointF railMap = mapPoint(distance, side * (kRoadHalfWidthM + kPaddockOutM));
+            if (!clearOfRoad(railMap, kRoadHalfWidthM + kPaddockOutM - 0.8) || land->nearBuilding(railMap, 2.0) || pavementWidthBeside(distance, side) > 0.0)
+                continue;
+            const double startM = drawnBeside(distance - kFenceRailM / 2.0, side, kPaddockOutM);
+            const double endM = drawnBeside(distance + kFenceRailM / 2.0, side, kPaddockOutM);
+            m_gpuProps.append({static_cast<float>(railMap.x()), static_cast<float>(railMap.y()),
+                               static_cast<float>(std::min((startM + endM) / 2.0, drawnBeside(distance, side, kPaddockOutM))), facing(104, alongRoad(distance)),
+                               static_cast<float>((endM - startM) / kFenceRailM)});
+        }
+    }
     // Vines in rows beside the road where the map has a vineyard (the plain
     // below the Ventoux): rows along the road, a lane between them, from a
     // few metres off the verge to where a row is too small to tell from the
@@ -6600,7 +6618,7 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                 for (int row = 0; row < 3; ++row) {
                     const qint64 key = (slot * 2 + (side > 0 ? 1 : 0)) * 3 + row;
                     const double distance = (static_cast<double>(slot) + scatter(key, 211)) * kSlotM;
-                    if (scatter(key, 212) > 0.62 || distance > lapLength
+                    if (country == HouseStyle::Flemish || scatter(key, 212) > 0.62 || distance > lapLength
                         || land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::RockCutting)
                         continue;
                     const double outM = 10.5 + 9.0 * row + 8.0 * scatter(key, 213);
@@ -6619,8 +6637,10 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
     }
     // Càrritx and mastic over Mallorca's open rock and scrub, thickest by the road;
     // the Riviera's maquis and the garrigue at Mont Ventoux's foot are bushes, and fewer.
+    // On Alpe d'Huez's steep pastures too, with rock showing through.
     const bool mallorcan = country == HouseStyle::Mallorca;
-    if (mallorcan || riviera || provence) {
+    const bool alpe = country == HouseStyle::Alpine && !land->underSnow();
+    if (mallorcan || riviera || provence || alpe) {
         constexpr double kGarrigueToM = 900.0;
         constexpr double kClumpSlotM = 2.4;
         constexpr int kRowsOut = 3;
@@ -6631,25 +6651,35 @@ const QVector<RaceView::GpuTree> &RaceView::gpuTrees() const
                     const qint64 key = (slot * 2 + (side > 0 ? 1 : 0)) * kRowsOut + row;
                     // In drifts, with bare rock between them.
                     const double drift = scatter((slot / 7 * 2 + (side > 0 ? 1 : 0)) * kRowsOut + row, 171);
-                    if (scatter(key, 172) > (mallorcan ? 0.18 + 0.6 * drift : 0.04 + 0.3 * drift * drift))
+                    if (scatter(key, 172) > (mallorcan ? 0.18 + 0.6 * drift : alpe ? 0.1 + 0.75 * drift * drift : 0.04 + 0.3 * drift * drift))
                         continue;
                     const double distance = (static_cast<double>(slot) + scatter(key, 173)) * kClumpSlotM;
                     const double outM = row == 0 ? 1.6 + 5.0 * scatter(key, 174) : row == 1 ? 7.0 + 12.0 * scatter(key, 174) : 19.0 + 26.0 * scatter(key, 174);
                     const QPointF at = mapPoint(distance, side * (kRoadHalfWidthM + outM));
                     const Cover under = land->coverAt(at);
-                    if ((under != Cover::Scrub && (!mallorcan || (under != Cover::Rock && under != Cover::Limestone && under != Cover::Meadow)))
-                        || (!mallorcan && land->heightAt(at) > kGarrigueToM)
+                    const double steepestM = steepestNear(*land, at);
+                    constexpr double kSteepPasture = 0.22;
+                    if ((alpe && (steepestM < kSteepPasture || (under != Cover::Meadow && under != Cover::Scrub)))
+                        || (!alpe && under != Cover::Scrub && (!mallorcan || (under != Cover::Rock && under != Cover::Limestone && under != Cover::Meadow)))
+                        || (!mallorcan && !alpe && land->heightAt(at) > kGarrigueToM)
                         || pavementWidthBeside(distance, side) > 0.0 || !clearOfRoad(onFirstLap(distance, at), kRoadHalfWidthM + 1.2)
                         || land->nearBuilding(at, 1.5) || crowded(at, 0.6) || nearSignPosts(at))
                         continue;
                     if (outM < 2.4 && land->barrierAt(distance, side > 0) != RaceScenery::Surroundings::Barrier::None)
                         continue;
-                    if (steepestNear(*land, at) > kSteepestScree)
+                    constexpr double kSteepestBush = 0.8;
+                    if (steepestM > (alpe ? kSteepestBush : kSteepestScree))
                         continue;
                     const bool onVerge = outM < kRealVergeWidthM - kRoadHalfWidthM;
                     const double groundM = onVerge ? drawnBeside(distance, side, outM) : rockOrGround(distance, side, outM, at);
                     if (onVerge && std::abs(groundM - land->heightAt(at)) > 0.4)
                         continue;
+                    if (alpe && !onVerge && scatter(key, 177) < 0.3) {
+                        const QPointF slope = groundSlope(*land, at);
+                        m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(groundM - 0.3),
+                                           facing(10, std::atan2(-slope.y(), slope.x())), static_cast<float>(std::hypot(slope.x(), slope.y()))});
+                        continue;
+                    }
                     const int kind = scatter(key, 175) < (mallorcan ? 0.66 : riviera ? 0.2 : 0.0) ? 98 : 99;
                     m_gpuProps.append({static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(groundM - 0.04),
                                        facing(kind, scatter(key, 176) * 2.0 * M_PI)});
