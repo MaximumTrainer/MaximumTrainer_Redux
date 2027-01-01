@@ -514,13 +514,15 @@ CoursesPage::CoursesPage(QWidget *parent)
                              "Just you and your friends, no bots."));
     auto *solo = new QPushButton(tr("Solo"), this);
     solo->setObjectName(QStringLiteral("coursesSolo"));
-    m_daily = new QPushButton(tr("Daily room"), this);
+    m_daily = new QPushButton(tr("Today's ride"), this);
     m_daily->setObjectName(QStringLiteral("coursesDaily"));
-    m_daily->setToolTip(tr("Ride your workout with whoever else is riding today. Always open, on a new course each day."));
+    m_daily->setToolTip(tr("One course for everyone, a new one each day. Do your workout on it beside whoever is riding now."));
     for (QPushButton *button : {solo, m_friends, m_daily}) {
         button->setCheckable(true);
         button->setAutoExclusive(true);
         button->setStyleSheet(kLitButton);
+        constexpr int kLitPaddingPx = 28;   // kLitButton's, which an unlit button's width does not count
+        button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + kLitPaddingPx);
     }
     solo->setChecked(true);
     m_botsButton = panelButton(QStringLiteral("coursesBots"), tr("Other riders on the road: how many and how strong"), botsPanel);
@@ -617,7 +619,7 @@ CoursesPage::CoursesPage(QWidget *parent)
             startCourse(item);
     });
     connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-        m_start->setEnabled(inDailyRoom() ? !m_dailyCourseId.isEmpty() : item && !item->isHidden());
+        m_start->setEnabled(inDailyRoom() ? !m_dailyCourseId.isEmpty() && selectedWorkout() >= 0 : item && !item->isHidden());
     });
     m_start->setEnabled(m_courseList->currentItem() != nullptr);
     showWorkoutChoice();
@@ -699,21 +701,26 @@ bool CoursesPage::selectCourse(const QString &courseId)
     return false;
 }
 
-// The day's course takes over the list, and yours comes back after.
+// Only the day's course on the page, and the whole list back after.
 void CoursesPage::showDailyRoom()
 {
     const bool daily = inDailyRoom();
     m_courseList->setEnabled(!daily);
-    m_search->setEnabled(!daily);
+    m_search->setVisible(!daily);
+    m_dailyCourseId.clear();
     if (daily) {
         m_search->clear();
         const QTreeWidgetItem *item = m_courseList->currentItem();
         const int row = item ? item->data(ProfileColumn, kCourseIndexRole).toInt() : -1;
         m_ownCourseId = row >= 0 && row < m_courses.size() ? m_courses.at(row).id() : QString();
+        const int frame = 2 * m_courseList->frameWidth();
+        m_courseList->setMaximumHeight(m_courseList->header()->sizeHint().height() + std::max(m_courseList->visualItemRect(item).height(), kProfileThumb.height()) + frame);
         showWorkoutChoice();
-        setDailyRoom({}, tr("Looking up today's room…"));
+        setDailyRoom({}, tr("Looking up today's course…"));
         emit dailyRoomShown();
     } else {
+        m_courseList->setMaximumHeight(QWIDGETSIZE_MAX);
+        filterCourses();
         selectCourse(m_ownCourseId);
         m_start->setEnabled(m_courseList->currentItem() && !m_courseList->currentItem()->isHidden());
         showWorkoutChoice();
@@ -726,9 +733,7 @@ void CoursesPage::setDailyRoom(const QString &courseId, const QString &note)
         return;
     m_dailyCourseId = courseId;
     m_dailyNote->setText(note);
-    if (!courseId.isEmpty())
-        selectCourse(courseId);
-    m_start->setEnabled(!courseId.isEmpty());
+    filterCourses();
     showRiders();
 }
 
@@ -760,6 +765,8 @@ void CoursesPage::showRiders()
     const bool daily = inDailyRoom();
     const bool timeTrial = isTimeTrial();
 
+    if (daily)
+        m_start->setEnabled(!m_dailyCourseId.isEmpty() && workout);
     m_dailyNote->setVisible(daily);
     m_robotButton->setVisible(!daily);
     m_botsButton->setVisible(!friends && !daily);
@@ -795,8 +802,8 @@ void CoursesPage::showRiders()
                                     : tr("Alone on the road: no bots, no draft. Your best time trial of the course rides with you as a purple ghost."));
 
     m_join->setVisible(friends);
-    m_start->setText(daily ? tr("Join the daily room") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
-    m_start->setToolTip(daily ? tr("Start when you like, and ride with whoever is there")
+    m_start->setText(daily ? tr("Join today's ride") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
+    m_start->setToolTip(daily ? (workout ? tr("Start when you like, beside whoever is there") : tr("Pick a workout first"))
                         : friends ? tr("Ride the selected course with friends: they join with the room's code")
                                 : tr("Start the selected course (or double-click it)"));
     showBests();
@@ -849,11 +856,13 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
 void CoursesPage::filterCourses()
 {
     const QString needle = m_search->text().trimmed();
+    const bool daily = inDailyRoom();
     QTreeWidgetItem *firstShown = nullptr;
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
         const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-        const bool match = course.sport() == m_sport
+        const bool match = daily ? course.id() == m_dailyCourseId
+            : course.sport() == m_sport
             && (needle.isEmpty() || course.name().contains(needle, Qt::CaseInsensitive)
                 || course.place().contains(needle, Qt::CaseInsensitive));
         item->setHidden(!match);
@@ -1039,8 +1048,8 @@ void CoursesPage::showWorkoutChoice()
     m_clearWorkout->setVisible(workout);
     const bool rowing = m_sport == RaceCourse::Sport::Rowing;
     m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
-    m_intro->setText(inDailyRoom() ? (workout ? tr("The course is picked for the day. Start when you like, and ride with whoever is there.")
-                                              : tr("The course is picked for the day. Pick a workout to ride beside the others, or ride it at your own pace."))
+    m_intro->setText(inDailyRoom() ? (workout ? tr("Everyone rides the same course today. Start when you like: you ride beside whoever is there, each on their own workout.")
+                                              : tr("Everyone rides the same course today. Pick your workout above to join them."))
                      : workout ? tr("Click Start workout, or pick another course first.")
                      : rowing ? tr("Row a real course against other boats, or with friends.")
                               : tr("Ride a real road against bots, or with friends."));

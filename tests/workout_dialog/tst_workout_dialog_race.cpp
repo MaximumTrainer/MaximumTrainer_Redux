@@ -603,9 +603,12 @@ private slots:
         QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
     }
 
-    void coursesPage_theDailyRoomPicksTheCourse()
+    void coursesPage_todaysRideIsOneCourseForEveryone()
     {
         CoursesPage page;
+        page.resize(1180, 700);
+        page.setWorkouts({workoutNamed(QStringLiteral("Tempo"))}, {55, 75, 90, 105, 120, 150});
+        page.show();
         QSignalSpy looked(&page, &CoursesPage::dailyRoomShown);
         QSignalSpy joining(&page, &CoursesPage::dailyRoomRequested);
         QSignalSpy solo(&page, &CoursesPage::rideRequested);
@@ -622,9 +625,20 @@ private slots:
         QVERIFY(!start->isEnabled());
 
         const QString other = page.courses().constLast().id();
-        page.setDailyRoom(other, QStringLiteral("Today"));
+        page.setDailyRoom(other, QStringLiteral("3 riders there now"));
+        QVERIFY(!start->isEnabled());   // with a workout only: nobody is left behind
+        page.selectWorkout(0);
         QVERIFY(start->isEnabled());
         QVERIFY(list->currentItem() != own);
+        int shown = 0;
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            shown += list->topLevelItem(row)->isHidden() ? 0 : 1;
+        QCOMPARE(shown, 1);
+        QVERIFY(page.findChild<QLineEdit *>(QStringLiteral("coursesSearch"))->isHidden());
+        if (const QByteArray shot = qgetenv("MT_TODAYS_RIDE_SHOT"); !shot.isEmpty()) {
+            QTest::qWait(300);
+            page.grab().save(QString::fromLocal8Bit(shot));
+        }
         for (const char *soloOnly : {"coursesBots", "coursesRobot", "coursesTimeTrial", "coursesJoinRoom"})
             QVERIFY(page.findChild<QPushButton *>(QLatin1String(soloOnly))->isHidden());
         start->click();
@@ -636,6 +650,11 @@ private slots:
         page.setDailyRoom(other, QStringLiteral("Today"));
         QCOMPARE(list->currentItem(), own);
         QVERIFY(list->isEnabled() && start->isEnabled());
+        shown = 0;
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            shown += list->topLevelItem(row)->isHidden() ? 0 : 1;
+        QVERIFY(shown > 5);
+        QVERIFY(list->maximumHeight() > 10000);
     }
 
     // Signed in, the name is the account's; otherwise it is typed once and kept.

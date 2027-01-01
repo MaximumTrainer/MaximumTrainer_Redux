@@ -217,7 +217,7 @@ QString GroupCourseRide::statusLine() const
         }
     }
     if (isDaily())
-        return m_rideStarted ? (m_keepTogether ? tr("Everyone on their own workout") : tr("Everyone at their own pace")) : tr("Start when you are ready");
+        return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
     return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
@@ -229,7 +229,7 @@ void GroupCourseRide::refresh()
     const qint64 now = nowMs();
     RaceView::GroupCard card = m_view->groupCard();
     card.shown = true;
-    card.code = isDaily() ? tr("Daily room") : m_session ? m_session->roomCode() : m_previewCode;
+    card.code = isDaily() ? tr("Today's ride") : m_session ? m_session->roomCode() : m_previewCode;
     card.status = statusLine();
     card.rows.clear();
     for (int row = 0; row < m_riders->rowCount(); ++row) {

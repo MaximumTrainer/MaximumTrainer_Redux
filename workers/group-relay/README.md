@@ -16,7 +16,7 @@ to join or rejoin. The relay answers with `welcome` (room code, your rider id,
 rejoin token, server time, and the workout/start time if already set) or with
 an `error` frame and a close (`room_not_found`, `room_full`, `protocol_mismatch`, …).
 
-The daily room is `/ws?v=1&daily=cycling|rowing&name=…` (with `code` and `token` to rejoin): open to
+Today's ride, one course for everyone and a new one each day, is `/ws?v=1&daily=cycling|rowing&name=…` (with `code` and `token` to rejoin): open to
 everyone, no host, no shared start, no chat, and heart rates are not passed on. `GET /daily?sport=…`
 gives its `course` and how many `riders` are in it. The day turns at 08:00 UTC; riders still going stay
 in the room they began in.

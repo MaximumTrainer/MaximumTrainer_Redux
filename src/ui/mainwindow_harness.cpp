@@ -885,16 +885,14 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             : std::optional<Workout>(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout());
         openGroupRoom(workout, *course, QStringLiteral("Host"), !noWorkout && !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
-    // MT_COURSE_CHECK_DAILY=1: the demo workout in the daily room, or a free ride with MT_COURSE_CHECK_NO_WORKOUT=1.
+    // MT_COURSE_CHECK_DAILY=1: the demo workout in today's ride, on the day's course.
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_DAILY")) {
         auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
         connect(session, &GroupSession::workoutReceived, this, [this, session](const GroupProtocol::SharedWorkout &shared) {
             session->disconnect(this);
             const std::optional<RaceCourse> todays = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(shared.courseId));
-            const std::optional<Workout> workout = qEnvironmentVariableIsSet("MT_COURSE_CHECK_NO_WORKOUT")
-                ? std::nullopt : std::optional<Workout>(makeDemoWorkout());
             if (todays)
-                startGroupWorkout(workout, *todays, session, workout.has_value());
+                startGroupWorkout(makeDemoWorkout(), *todays, session, true);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
         session->joinDailyRoom(false, QStringLiteral("You"));

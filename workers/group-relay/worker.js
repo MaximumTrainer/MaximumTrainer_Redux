@@ -263,7 +263,7 @@ export class GroupRoom {
     } else if (daily && !this.meta) {
       this.meta = { code, createdAt: now, hostId: null, startAt: null, nextId: 1, daily: true };
       this.riders = {};
-      this.workout = { name: "Daily room", xml: "", course: url.searchParams.get("dailyCourse"), together: true };
+      this.workout = { name: "Today's ride", xml: "", course: url.searchParams.get("dailyCourse"), together: true };
       await this.ctx.storage.put("workout", this.workout);
     } else if (!this.meta) {
       return refuse("room_not_found");
