@@ -226,6 +226,32 @@ private slots:
         view.grab();   // nobody else left: nothing to trip over
     }
 
+    // Today's ride: everyone started when they liked, so each row says how long they have been riding.
+    void todaysRide_saysHowLongEachHasRidden()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:1")));
+        session.joinDailyRoom(false, QStringLiteral("Me"));
+        auto *group = new GroupCourseRide(&session, &race, &view, true);
+        const auto you = inRoom(QStringLiteral("r1"), QStringLiteral("Me"));
+        const auto friendly = inRoom(QStringLiteral("r2"), QStringLiteral("Julie"));
+        group->setRoster({you, friendly}, you.riderId);
+        group->setRideStarted();
+        GroupProtocol::RiderTelemetry yours = numbers(you.riderId, 200, 40.0);
+        yours.elapsedWorkoutSeconds = 40.0;
+        GroupProtocol::RiderTelemetry theirs = numbers(friendly.riderId, 210, 40.0);
+        theirs.elapsedWorkoutSeconds = 24 * 60.0 + 50.0;
+        group->setOwnTelemetry(yours);
+        group->setTelemetry(theirs);
+        group->refresh();
+        QVERIFY(view.groupCard().rows.at(0).gap.isEmpty());   // not a minute yet
+        QCOMPARE(view.groupCard().rows.at(1).gap, QStringLiteral("24 min"));
+        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("210 / 210 W"));
+    }
+
     // The "In the draft" line goes the moment you are past, not a second later.
     void draftLine_goesAsYouPass()
     {

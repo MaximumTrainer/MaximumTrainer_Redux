@@ -11,7 +11,7 @@ run the *Deploy usage-stats Worker* workflow.
 
 One table: day, event, system (`windows`, `mac`, `linux`, `web`), count. No identifier, IP address,
 account, workout name or time of day, and Worker logs are off. "People per day" works without an
-identifier because each install sends `app_open` and the page events at most once a day.
+identifier because each install sends `app_open` and the page events (and `group_rider`, in a group ride) at most once a day.
 
 - **Completed** rides: `workout_graph`, `workout_course` and `course_ride` (course without a
   workout). A ride cut short and saved is `ride_ended_early`; one thrown away or
