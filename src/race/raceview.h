@@ -630,7 +630,7 @@ private:
     bool m_courseLoading = false;   // the card shows: the scene is loading, or you are joining
     bool m_sceneLoading = false;
     bool m_joining = false;
-    qint64 m_framesWhenLoaded = 0;
+    quint64 m_framesWhenLoaded = 0;
     void showLoading(bool loading);
     QElapsedTimer m_loadingClock;
     mutable std::atomic<int> m_loadedPercent{0};

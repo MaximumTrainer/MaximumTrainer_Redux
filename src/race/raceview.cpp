@@ -306,7 +306,7 @@ void RaceView::setCourseLoading(bool loading)
 
 bool RaceView::readyToJoin() const
 {
-    constexpr int kWarmFrames = 5;
+    constexpr quint64 kWarmFrames = 5;
     return !m_sceneLoading && (!m_gpuView || gpuFrames() >= m_framesWhenLoaded + kWarmFrames);
 }
 
