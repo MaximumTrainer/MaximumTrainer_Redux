@@ -217,7 +217,7 @@ QString GroupCourseRide::statusLine() const
         }
     }
     if (isDaily())
-        return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
+        return m_rideStarted ? (m_keepTogether ? tr("Everyone on their own workout") : tr("Everyone at their own pace")) : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
     return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");

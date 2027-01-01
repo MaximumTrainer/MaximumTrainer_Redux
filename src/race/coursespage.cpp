@@ -710,12 +710,13 @@ void CoursesPage::showDailyRoom()
         const QTreeWidgetItem *item = m_courseList->currentItem();
         const int row = item ? item->data(ProfileColumn, kCourseIndexRole).toInt() : -1;
         m_ownCourseId = row >= 0 && row < m_courses.size() ? m_courses.at(row).id() : QString();
+        showWorkoutChoice();
         setDailyRoom({}, tr("Looking up today's room…"));
         emit dailyRoomShown();
     } else {
         selectCourse(m_ownCourseId);
         m_start->setEnabled(m_courseList->currentItem() && !m_courseList->currentItem()->isHidden());
-        showRiders();
+        showWorkoutChoice();
     }
 }
 
@@ -1038,7 +1039,9 @@ void CoursesPage::showWorkoutChoice()
     m_clearWorkout->setVisible(workout);
     const bool rowing = m_sport == RaceCourse::Sport::Rowing;
     m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
-    m_intro->setText(workout  ? tr("Click Start workout, or pick another course first.")
+    m_intro->setText(inDailyRoom() ? (workout ? tr("The course is picked for the day. Start when you like, and ride with whoever is there.")
+                                              : tr("The course is picked for the day. Pick a workout to ride beside the others, or ride it at your own pace."))
+                     : workout ? tr("Click Start workout, or pick another course first.")
                      : rowing ? tr("Row a real course against other boats, or with friends.")
                               : tr("Ride a real road against bots, or with friends."));
     m_workoutLabel->setText(workout ? tr("Your workout") : tr("Workout"));
