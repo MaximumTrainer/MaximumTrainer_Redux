@@ -3760,13 +3760,13 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_courseSummary.courseId = course.id();
     m_courseSummary.courseName = course.name();
     m_courseSummary.laps = course.laps();
-    if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps())) {
+    m_race->setTimeTrial(bots.timeTrial);
+    if (const auto best = bestOnCourse()) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());
         if (ride.isValid())
             m_race->setBestRide(ride);
     }
-    m_race->setRideGhostShown(AppSettings::read(SettingKeys::Courses::RideGhost));
-    m_used.rideGhost = m_race->rideGhostDistanceM().has_value();
+    m_used.timeTrial = bots.timeTrial;
     for (const RaceCourse::NamedClimb &climb : course.climbs()) {
         if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM)) {
             const RaceGhost ghost(best->track, best->seconds, climb.lengthM);
@@ -3895,6 +3895,13 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
+// The time to beat: a time trial is only held against time trials.
+std::optional<CourseRecords::Ride> WorkoutDialog::bestOnCourse() const {
+    const RaceCourse &course = m_race->course();
+    return m_race->isTimeTrial() ? m_courseRecords->bestTimeTrialOn(course.lapDistanceM(), course.laps())
+                                 : m_courseRecords->bestOn(course.lapDistanceM(), course.laps());
+}
+
 void WorkoutDialog::noteCourseRecords() {
     const QVector<RaceSimulation::ClimbEffort> &efforts = m_race->climbEfforts();
     const QDateTime now = QDateTime::currentDateTime();
@@ -3921,9 +3928,14 @@ void WorkoutDialog::noteCourseRecords() {
         m_courseRecordsFinished = true;
         const RaceCourse &course = m_race->course();
         std::optional<double> previous;
-        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps()); best && !m_simulatedDataNotice)
+        if (const auto best = bestOnCourse(); best && !m_simulatedDataNotice)
             previous = best->seconds;
-        changed |= !m_simulatedDataNotice && m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()});
+        if (!m_simulatedDataNotice) {
+            const CourseRecords::Ride ride{*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()};
+            changed |= m_courseRecords->offerRide(ride);
+            if (m_race->isTimeTrial())
+                changed |= m_courseRecords->offerTimeTrial(ride);
+        }
         m_raceView->setFinishBest(previous);
         m_courseSummary.finishSec = finish;
         m_courseSummary.previousBestFinishSec = previous;

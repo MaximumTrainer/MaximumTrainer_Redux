@@ -9226,23 +9226,17 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // A name tag over a solid rider, facing the camera, as many pixels tall
     // as the painted ones: \a over is the top of the helmet.
     const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
-    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, const std::optional<QColor> &ghostColour = std::nullopt) {
-        const bool ghostTag = ghostColour.has_value();
+    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label) {
         QFont tagFont = font();
         tagFont.setBold(true);
-        const double heightPx = ghostTag ? 19.0 : 18.0;
-        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + (ghostTag ? 14.0 : 12.0);
+        const double heightPx = 18.0;
+        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + 12.0;
         const auto overOnScreen = lens.project(over);
         if (!overOnScreen)
             return;
-        double liftPx = 4.0;
-        QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - liftPx - heightPx, widthPx, heightPx);
-        auto covered = [&]() { return std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }); };
-        if (ghostTag && covered()) {   // two ghosts side by side: one tag above the other
-            liftPx += heightPx + 3.0;
-            onScreen.translate(0.0, -(heightPx + 3.0));
-        }
-        if (covered())
+        constexpr double liftPx = 4.0;
+        const QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - liftPx - heightPx, widthPx, heightPx);
+        if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }))
             return;
         tags.append(onScreen);
         const auto halfWidth = static_cast<float>(widthPx / 2.0 / pxPerM);
@@ -9253,25 +9247,18 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         panel.casts = false;
         panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
                          over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
-        panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
+        panel.key = QStringLiteral("tag|") + label;
         // Painted at twice its size on screen, so it stays sharp.
         panel.sizeM = QSizeF(2.0 * widthPx / 160.0, 2.0 * heightPx / 160.0);
-        panel.paintFace = [label, ghostTag, colour = ghostColour.value_or(Qt::white), tagFont](QPainter &face, const QRectF &place) {
+        panel.paintFace = [label, tagFont](QPainter &face, const QRectF &place) {
             QFont faceFont = tagFont;
-            faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (ghostTag ? 0.6 : 0.62))));
+            faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * 0.62)));
             face.setFont(faceFont);
-            const double radius = place.height() * (ghostTag ? 0.47 : 0.22);
-            if (ghostTag) {
-                face.setPen(QPen(colour, place.height() / 10.0));
-                face.setBrush(QColor(20, 26, 42));
-                face.drawRoundedRect(place.adjusted(1, 1, -1, -1), radius, radius);
-                face.setPen(colour.lighter(115));
-            } else {
-                face.setPen(Qt::NoPen);
-                face.setBrush(QColor(38, 38, 38));
-                face.drawRoundedRect(place, radius, radius);
-                face.setPen(Qt::white);
-            }
+            const double radius = place.height() * 0.22;
+            face.setPen(Qt::NoPen);
+            face.setBrush(QColor(38, 38, 38));
+            face.drawRoundedRect(place, radius, radius);
+            face.setPen(Qt::white);
             face.drawText(place, Qt::AlignCenter, label);
         };
         m_gpuPanels.append(panel);
@@ -9597,7 +9584,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         build.tagged = tagged;
         build.hiddenByYou = hiddenByYou;
         build.watts = rider.isPaceRider ? m_race->paceRiderShownWatts(index) : 0;
-        build.name = rider.isPaceRider ? tr("%1 %2 W").arg(rider.name).arg(build.watts) : rider.name;
+        build.name = rider.name;
         if (m_riderBodyRooms.size() <= riderBuilds.size())
             m_riderBodyRooms.append(QVector<GpuVertex>());
         build.body = std::exchange(m_riderBodyRooms[riderBuilds.size()], {});
@@ -9606,6 +9593,49 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         if (raining && pxPerM > 4.0)
             wetRiders.append({ground, forward, right, rider.speedMps, opacity, index});
     }
+    // What a rider wears on the back: a number, or a bigger screen with a few letters and maybe a small unit.
+    auto backPanel = [&](const RiderMarks &marks, double pxPerM, double opacity, const QString &text, const QColor &ground,
+                         const QColor &ink, bool screen, const QString &unit = QString()) {
+        // Edge on, the flat number would stand off the round back.
+        constexpr float kEdgeOn = 0.3f;
+        if (opacity <= 0.02 || 0.16 * pxPerM < 9.0
+            || QVector3D::dotProduct((eye - marks.backCentre).normalized(), marks.backOut.normalized()) <= kEdgeOn)
+            return;
+        const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;
+        const QVector3D across = marks.across * (screen ? 0.145f : 0.1f);
+        const QVector3D along = marks.backUp * (screen ? 0.085f : 0.072f);
+        GpuPanel panel;
+        panel.casts = false;
+        panel.opacity = static_cast<float>(opacity);
+        panel.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
+        panel.key = QStringLiteral("back|") + ground.name() + ink.name() + text + unit;
+        panel.sizeM = screen ? QSizeF(0.99, 0.58) : QSizeF(0.7, 0.5);
+        panel.paintFace = [text, unit, ground, ink](QPainter &face, const QRectF &place) {
+            face.setPen(Qt::NoPen);
+            face.setBrush(ground);
+            face.drawRoundedRect(place, place.height() * 0.12, place.height() * 0.12);
+            QFont backFont;
+            backFont.setBold(true);
+            backFont.setPixelSize(std::max(6, static_cast<int>(place.height() * 0.8)));
+            QFont unitFont = backFont;
+            unitFont.setPixelSize(std::max(6, backFont.pixelSize() / 2));
+            const QFontMetricsF textMetrics(backFont);
+            const double textWidth = textMetrics.horizontalAdvance(text);
+            const double unitWidth = unit.isEmpty() ? 0.0 : QFontMetricsF(unitFont).horizontalAdvance(unit) + place.width() * 0.02;
+            // As big as fits across.
+            const double scale = std::min(1.0, place.width() * 0.92 / (textWidth + unitWidth));
+            face.translate(place.center());
+            face.scale(scale, scale);
+            face.setPen(ink);
+            face.setFont(backFont);
+            const double left = -(textWidth + unitWidth) / 2.0;
+            const double baseline = textMetrics.capHeight() / 2.0;
+            face.drawText(QPointF(left, baseline), text);
+            face.setFont(unitFont);
+            face.drawText(QPointF(left + textWidth + place.width() * 0.02, baseline), unit);
+        };
+        m_gpuPanels.append(panel);
+    };
     auto buildOne = [&](RiderBuild &build) {
         build.marks = buildRider(build.body, build.ground, build.forward, build.right, build.up, build.look, build.opacity,
                                  build.pxPerM > 25.0, &build.shadows, sunShare, eye,
@@ -9633,38 +9663,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             if (left && right && area.contains(left->first) && area.contains(right->first))
                 m_yourBars = YourBars{{left->first, right->first}, back ? back->first : (left->first + right->first) / 2.0, pxPerM};
         }
-        // Edge on, the flat number would stand off the round back.
-        constexpr float kEdgeOn = 0.3f;
-        if (opacity > 0.02 && 0.16 * pxPerM >= 9.0
-            && QVector3D::dotProduct((eye - marks.backCentre).normalized(), marks.backOut.normalized()) > kEdgeOn) {
-            constexpr float kHalfWidthM = 0.1f;
-            constexpr float kHalfHeightM = 0.072f;
-            const QVector3D centre = marks.backCentre + marks.backOut * 0.02f;
-            const QVector3D across = marks.across * kHalfWidthM;
-            const QVector3D along = marks.backUp * kHalfHeightM;
-            GpuPanel bib;
-            bib.casts = false;
-            bib.opacity = static_cast<float>(opacity);
-            bib.corners = {centre - across - along, centre + across - along, centre + across + along, centre - across + along};
-            // On the pace rider, a screen with its watts.
-            const bool screen = look.robot;
-            const QString text = screen ? tr("%1 W").arg(build.watts) : QString::number(look.number);
-            bib.key = (screen ? QStringLiteral("screen|") : QStringLiteral("bib|")) + text;
-            bib.sizeM = QSizeF(0.7, 0.5);
-            bib.paintFace = [text, screen](QPainter &face, const QRectF &place) {
-                face.setPen(Qt::NoPen);
-                face.setBrush(screen ? QColor(0x10, 0x1c, 0x1a) : QColor(Qt::white));
-                face.drawRoundedRect(place, place.height() * 0.12, place.height() * 0.12);
-                QFont bibFont;
-                bibFont.setBold(true);
-                bibFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (screen ? 0.44 : 0.8))));
-                face.setFont(bibFont);
-                face.setPen(screen ? RaceColours::kRobotLight : QColor(Qt::black));
-                face.drawText(place, Qt::AlignCenter, text);
-            };
-            m_gpuPanels.append(bib);
-        }
-        if (tagged && pxPerM >= 6.0)
+        // On the robot, a screen with its watts.
+        if (look.robot)
+            backPanel(marks, pxPerM, opacity, QString::number(build.watts), QColor(0x10, 0x1c, 0x1a), RaceColours::kRobotLight, true, tr("W"));
+        else
+            backPanel(marks, pxPerM, opacity, QString::number(look.number), Qt::white, Qt::black, false);
+        if (tagged && !look.robot && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name);
         if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
             placeSpeaker(look.rider, head->first, pxPerM, build.aheadM, !build.hiddenByYou && opacity > 0.5);
@@ -9750,8 +9754,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
     }
 
-    // Your best time up this climb one lane over from you, your best ride of the
-    // whole course on the other side: none of you ever merge.
+    // Your best time up this climb one lane over from you, in a time trial your
+    // best one on the other side: none of you ever merge.
     const double yourLane = you.lateralM / kLaneSpacingM + (kLanes - 1) / 2.0;
     constexpr double kBesideLanes = 1.5;
     // Changes side only once you are well over, so the ghosts don't swap on every wobble.
@@ -9761,7 +9765,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     const double otherLane = yourLane - m_climbGhostSide * kBesideLanes;
     const double rideLane = otherLane >= 0.0 && otherLane <= kLanes - 1.0 ? otherLane : yourLane + 2.0 * m_climbGhostSide * kBesideLanes;
     auto drawGhost = [&](GhostOnRoad &ghost, std::optional<double> ghostAt, std::optional<double> inASecond, double targetLane,
-                         const QColor &glow, const QColor &colour, const QString &tag) {
+                         const QColor &glow, const QColor &ink, const QString &label) {
         if (!ghostAt || std::abs(*ghostAt - yourDistance) > kViewDistanceM)
             return;
         ghost.lane = ghost.lane < 0.0 ? targetLane : glideLane(ghost.lane, targetLane, laneStep);
@@ -9803,16 +9807,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.pose = course.gradeAt(distance) >= 0.08 ? Pose::Climbing : Pose::Seated;
             look.climbShare = look.pose == Pose::Climbing ? 1.0 : 0.0;
             marks = buildRider(m_gpuRidersSeeThrough, ground, forward, right, QVector3D(0, 1, 0), look, shimmer, pxPerM > 25.0);
+            backPanel(marks, pxPerM, nearCamera, label, QColor(20, 26, 42), ink, true);
         }
-        // Tagged only once clear ahead of you, so the tag never sits on you.
-        constexpr double kTagAheadM = 3.0;
-        if (*ghostAt - yourDistance > kTagAheadM && pxPerM >= 6.0)
-            tagPanel(marks.headTop, pxPerM, tag, colour);
     };
     drawGhost(m_climbGhost, m_race->ghostDistanceM(), m_race->ghostDistanceM(1.0), climbLane, RaceColours::kGhost,
-              RaceColours::kGhost, tr("Best climb"));
+              RaceColours::kGhost, tr("PR"));
     drawGhost(m_rideGhost, m_race->rideGhostDistanceM(), m_race->rideGhostDistanceM(1.0), rideLane,
-              RaceColours::kRideGhostGlow, RaceColours::kRideGhost, tr("Best ride"));
+              RaceColours::kRideGhostGlow, RaceColours::kRideGhost, tr("TT"));
     m_draftFeet = yourFeet;
     m_draftPxPerM = yourPxPerM;
 }

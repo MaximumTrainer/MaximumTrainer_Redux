@@ -150,8 +150,8 @@ private slots:
         ride.camera = ride.courseSound = true;
         QCOMPARE(UsageStats::rideEvents(ride), (QStringList{QStringLiteral("course_ride"), QStringLiteral("ride_rowing"), QStringLiteral("ride_camera"), QStringLiteral("ride_course_sound")}));
         ride.camera = ride.courseSound = false;
-        ride.rideGhost = true;
-        QCOMPARE(UsageStats::rideEvents(ride).constLast(), QStringLiteral("ride_ghost"));
+        ride.timeTrial = true;
+        QCOMPARE(UsageStats::rideEvents(ride).constLast(), QStringLiteral("ride_time_trial"));
         ride.paceRider = true;
         QCOMPARE(UsageStats::rideEvents(ride).constLast(), QStringLiteral("ride_pace_rider"));
         ride = {};

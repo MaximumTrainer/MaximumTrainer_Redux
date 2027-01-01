@@ -6,7 +6,6 @@
 
 #include "coursepreview.h"
 #include "courserecords.h"
-#include "courserecords.h"
 #include "racesimulation.h"
 #include "raceview.h"
 
@@ -15,6 +14,7 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QFrame>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -26,7 +26,6 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QButtonGroup>
-#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -43,6 +42,8 @@
 namespace {
 
 constexpr QSize kProfileThumb(200, 48);
+
+const QString kLitButton = QStringLiteral("QPushButton:checked { background: #3f86d0; color: white; border: none; border-radius: 4px; padding: 5px 12px; }");
 
 enum Column { ProfileColumn, NameColumn, LapsColumn, LengthColumn, ClimbColumn, TimeColumn, BestColumn, PlaceColumn };
 constexpr int kMostLaps = 20;
@@ -376,8 +377,6 @@ CoursesPage::CoursesPage(QWidget *parent)
     // Wide enough to centre a best in, clear of the place after it.
     header->setSectionResizeMode(BestColumn, QHeaderView::Interactive);
     header->resizeSection(BestColumn, QFontMetrics(header->font()).horizontalAdvance(tr("Your best")) + 48);
-    m_courseList->headerItem()->setToolTip(BestColumn, tr("Your fastest finish. Ride the course again to race it as a ghost."));
-    showBests();
     m_courseList->setSortingEnabled(true);
     m_courseList->sortByColumn(ClimbColumn, Qt::AscendingOrder);
     layout->addWidget(m_courseList, 3);
@@ -388,6 +387,16 @@ CoursesPage::CoursesPage(QWidget *parent)
 
     namespace Keys = SettingKeys::Courses;
     const QSettings settings;
+    auto makePanel = [this]() {
+        auto *panel = new QFrame(this, Qt::Popup);
+        panel->setFrameShape(QFrame::StyledPanel);
+        panel->setAttribute(Qt::WA_NoMouseReplay);   // a click on its button closes it, and does not open it again
+        return panel;
+    };
+    QFrame *botsPanel = makePanel();
+    m_botsOn = new QCheckBox(tr("Ride with bots"), botsPanel);
+    m_botsOn->setObjectName(QStringLiteral("coursesBotsOn"));
+    m_botsOn->setChecked(AppSettings::read(settings, Keys::BotsOn));
     m_botCount = new QSpinBox(this);
     m_botCount->setObjectName(QStringLiteral("coursesBotCount"));
     m_botCount->setRange(1, RaceBot::kMaxBots);
@@ -418,7 +427,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_field->addItem(tr("Stronger than me"), QStringLiteral("stronger"));
     m_field->addItem(tr("Easier than me"), QStringLiteral("easier"));
     m_field->addItem(tr("Custom"), QStringLiteral("custom"));
-    m_field->setToolTip(tr("How strong the bots are, from your FTP and weight. A group always rides at your level for you to follow."));
+    m_field->setToolTip(tr("How strong the bots are, from your FTP and weight."));
     m_field->setCurrentIndex(std::max(0, m_field->findData(AppSettings::read(settings, Keys::Field))));
     m_fieldRange = new QLabel(this);
     m_fieldRange->setObjectName(QStringLiteral("coursesFieldRange"));
@@ -431,19 +440,9 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_rival->setToolTip(tr("A bot with your FTP and your weight who rides to stay with you: "
                            "it answers your attacks until it runs out of punch, and sprints for the line."));
     m_rival->setChecked(AppSettings::read(settings, Keys::Rival));
-    m_rideGhost = new QCheckBox(tr("Race your best ride"), this);
-    m_rideGhost->setObjectName(QStringLiteral("coursesRideGhost"));
-    m_rideGhost->setToolTip(tr("Your fastest ride of the course rides with you as a purple ghost, from the start to the finish. "
-                               "Not in workouts."));
-    m_rideGhost->setChecked(AppSettings::read(settings, Keys::RideGhost));
-    connect(m_rideGhost, &QCheckBox::toggled, this, [](bool on) {
-        QSettings kept;
-        AppSettings::write(kept, SettingKeys::Courses::RideGhost, on);
-    });
-    m_paceRider = new QCheckBox(tr("Follow a pace rider at"), this);
+    QFrame *robotPanel = makePanel();
+    m_paceRider = new QCheckBox(tr("Follow a robot"), robotPanel);
     m_paceRider->setObjectName(QStringLiteral("coursesPaceRider"));
-    m_paceRider->setToolTip(tr("A robot that holds these watts the whole way, uphill and down. In a workout it rides the workout's targets with you. "
-                               "With friends only you see it, on rides without a workout."));
     m_paceRider->setChecked(AppSettings::read(settings, Keys::PaceRider));
     m_paceWatts = new QSpinBox(this);
     m_paceWatts->setObjectName(QStringLiteral("coursesPaceWatts"));
@@ -458,37 +457,75 @@ CoursesPage::CoursesPage(QWidget *parent)
         m_paceWatts->setValue(paceWatts);
     else
         suggestPaceWatts();
-    connect(m_paceRider, &QCheckBox::toggled, m_paceWatts, &QWidget::setEnabled);
-    connect(m_paceWatts, &QSpinBox::valueChanged, this, [this]() { m_paceWattsPicked = true; });
+    connect(m_paceWatts, &QSpinBox::valueChanged, this, [this]() {
+        m_paceWattsPicked = true;
+        showRiders();
+    });
+    m_paceNote = new QLabel(robotPanel);
+    m_paceNote->setObjectName(QStringLiteral("coursesPaceNote"));
     m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
     m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
     m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
                                        "at 60 % of FTP a 3.0 W/kg bot rides 1.8 W/kg. "
                                        "Off, the bots ride their own steady pace."));
     m_botsFollowWorkout->setChecked(AppSettings::read(settings, Keys::BotsFollowWorkout));
-    // Only with a workout picked; it keeps its room so nothing moves.
-    QSizePolicy followPolicy = m_botsFollowWorkout->sizePolicy();
-    followPolicy.setRetainSizeWhenHidden(true);
-    m_botsFollowWorkout->setSizePolicy(followPolicy);
-    m_botsFollowWorkout->setVisible(selectedWorkout() >= 0);
-    // One line, so the list above keeps the room.
-    auto *botsRow = new QHBoxLayout();
-    botsRow->addWidget(m_botCount);
-    botsRow->addLayout(rangeRow);
-    botsRow->addSpacing(16);
-    botsRow->addWidget(m_rival);
-    botsRow->addSpacing(16);
-    botsRow->addWidget(m_botsFollowWorkout);
-    botsRow->addStretch(1);
+    m_botOptions = new QWidget(botsPanel);
+    auto *botsForm = new QFormLayout(m_botOptions);
+    botsForm->setContentsMargins(0, 0, 0, 0);
+    botsForm->addRow(tr("How many"), m_botCount);
+    botsForm->addRow(tr("How strong"), rangeRow);
+    botsForm->addRow(m_rival);
+    botsForm->addRow(m_botsFollowWorkout);
+    auto *botsLayout = new QVBoxLayout(botsPanel);
+    botsLayout->addWidget(m_botsOn);
+    botsLayout->addWidget(m_botOptions);
+    auto *paceRow = new QHBoxLayout();
+    paceRow->addWidget(m_paceWatts);
+    paceRow->addWidget(m_paceNote, 1);
+    auto *robotLayout = new QVBoxLayout(robotPanel);
+    robotLayout->addWidget(m_paceRider);
+    robotLayout->addLayout(paceRow);
+
+    // Solo or with friends, then what goes with that, on one line.
+    m_friends = new QPushButton(tr("With friends"), this);
+    m_friends->setObjectName(QStringLiteral("coursesFriends"));
+    m_friends->setToolTip(tr("Ride this course with friends over the internet: the workout, each at your own targets, or a free ride. "
+                             "Just you and your friends, no bots."));
+    auto *solo = new QPushButton(tr("Solo"), this);
+    solo->setObjectName(QStringLiteral("coursesSolo"));
+    for (QPushButton *button : {solo, m_friends}) {
+        button->setCheckable(true);
+        button->setAutoExclusive(true);
+        button->setStyleSheet(kLitButton);
+    }
+    solo->setChecked(true);
+    m_botsButton = panelButton(QStringLiteral("coursesBots"), tr("Other riders on the road: how many and how strong"), botsPanel);
+    m_robotButton = panelButton(QStringLiteral("coursesRobot"), QString(), robotPanel);
+    m_timeTrial = new QPushButton(this);
+    m_timeTrial->setObjectName(QStringLiteral("coursesTimeTrial"));
+    m_timeTrial->setCheckable(true);
+    m_timeTrial->setStyleSheet(kLitButton);
+    m_timeTrial->setChecked(AppSettings::read(settings, Keys::TimeTrial));
     auto *ridersRow = new QHBoxLayout();
-    ridersRow->addWidget(m_paceRider);
-    ridersRow->addWidget(m_paceWatts);
-    ridersRow->addSpacing(16);
-    ridersRow->addWidget(m_rideGhost);
+    auto *companyRow = new QHBoxLayout();
+    companyRow->setSpacing(0);
+    companyRow->addWidget(solo);
+    companyRow->addWidget(m_friends);
+    ridersRow->addLayout(companyRow);
+    ridersRow->addSpacing(20);
+    ridersRow->addWidget(m_botsButton);
+    ridersRow->addWidget(m_robotButton);
+    ridersRow->addWidget(m_timeTrial);
     ridersRow->addStretch(1);
+#ifdef GC_WASM_BUILD
+    solo->hide();
+    m_friends->hide();
+#endif
+    for (QAbstractButton *button : std::initializer_list<QAbstractButton *>{m_friends, m_timeTrial, m_botsOn, m_paceRider})
+        connect(button, &QAbstractButton::toggled, this, [this]() { showRiders(); });
+    connect(m_botCount, &QSpinBox::valueChanged, this, [this]() { showRiders(); });
     auto *settingsForm = new QFormLayout();
-    settingsForm->addRow(tr("Bots (solo rides)"), botsRow);
-    settingsForm->addRow(tr("Ride with"), ridersRow);
+    settingsForm->addRow(tr("Ride"), ridersRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
     // Kept as soon as it is picked, for every ride after, restarts included.
@@ -525,35 +562,21 @@ CoursesPage::CoursesPage(QWidget *parent)
         weatherGroup->buttons().constFirst()->setChecked(true);
     weatherRow->addStretch(1);
     settingsForm->addRow(tr("Weather"), weatherRow);
-    // The bottom row: the bots, the weather, and the button that starts the picked course.
+    // The bottom row: who rides along, the weather, and the button that starts the picked course.
     auto *bottomRow = new QHBoxLayout();
     bottomRow->addLayout(settingsForm, 1);
     m_start = makeStartButton(tr("Start course"), this);
     m_start->setObjectName(QStringLiteral("coursesStart"));
-    m_start->setToolTip(tr("Start the selected course (or double-click it)"));
-#ifndef GC_WASM_BUILD
-    auto *friends = new QPushButton(this);
-    friends->setObjectName(QStringLiteral("coursesFriends"));
-    friends->setText(tr("Ride with friends"));
-    friends->setToolTip(tr("Ride this course with friends over the internet: the workout, each at your own targets, or a free ride. "
-                            "Just you and your friends, no bots."));
-    friends->setFocusPolicy(Qt::NoFocus);   // as the Start button beside it
-    friends->setMinimumHeight(m_start->minimumHeight());
-    auto *friendsMenu = new QMenu(friends);
-    QAction *host = friendsMenu->addAction(tr("Open a room…"));
-    host->setObjectName(QStringLiteral("coursesHostRoom"));
-    connect(host, &QAction::triggered, this, [this]() {
-        const QTreeWidgetItem *item = m_courseList->currentItem();
-        if (item && !item->isHidden())
-            emit hostRequested(m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt()));
+    m_join = new QPushButton(tr("Join with a code…"), this);
+    m_join->setObjectName(QStringLiteral("coursesJoinRoom"));
+    m_join->setFocusPolicy(Qt::NoFocus);   // as the Start button beside it
+    m_join->setMinimumHeight(m_start->minimumHeight());
+    connect(m_join, &QPushButton::clicked, this, [this]() {
+        saveRiders();
+        emit joinRequested();
     });
-    QAction *join = friendsMenu->addAction(tr("Join with a code…"));
-    join->setObjectName(QStringLiteral("coursesJoinRoom"));
-    connect(join, &QAction::triggered, this, &CoursesPage::joinRequested);
-    friends->setMenu(friendsMenu);
-    bottomRow->addWidget(friends, 0, Qt::AlignBottom);
+    bottomRow->addWidget(m_join, 0, Qt::AlignBottom);
     bottomRow->addSpacing(8);
-#endif
     bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
     layout->addLayout(bottomRow);
     connect(m_start, &QPushButton::clicked, this, [this]() {
@@ -589,19 +612,105 @@ void CoursesPage::startCourse(QTreeWidgetItem *item)
     const int row = item->data(ProfileColumn, kCourseIndexRole).toInt();
     if (row < 0 || row >= m_courses.size())
         return;
-    const RaceBot::FieldSettings bots = fieldSettings();
+    saveRiders();
+    if (withFriends()) {
+        emit hostRequested(m_courses.at(row));
+        return;
+    }
+    emit rideRequested(m_courses.at(row), fieldSettings());
+}
+
+void CoursesPage::saveRiders()
+{
+    namespace Keys = SettingKeys::Courses;
     QSettings settings;
-    AppSettings::write(settings, SettingKeys::Courses::BotsFollowWorkout, bots.followWorkout);
-    AppSettings::write(settings, m_sport == RaceCourse::Sport::Rowing ? SettingKeys::Courses::BoatsOnWater : SettingKeys::Courses::Bots,
-                       m_botCount->value());
-    AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
-    AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
-    AppSettings::write(settings, SettingKeys::Courses::PaceRider, m_paceRider->isChecked());
+    AppSettings::write(settings, Keys::BotsOn, m_botsOn->isChecked());
+    AppSettings::write(settings, m_sport == RaceCourse::Sport::Rowing ? Keys::BoatsOnWater : Keys::Bots, m_botCount->value());
+    AppSettings::write(settings, Keys::Field, m_field->currentData().toString());
+    AppSettings::write(settings, Keys::MinWattsPerKg, m_minWattsPerKg->value());
+    AppSettings::write(settings, Keys::MaxWattsPerKg, m_maxWattsPerKg->value());
+    AppSettings::write(settings, Keys::Rival, m_rival->isChecked());
+    AppSettings::write(settings, Keys::BotsFollowWorkout, m_botsFollowWorkout->isChecked());
+    AppSettings::write(settings, Keys::PaceRider, m_paceRider->isChecked());
     if (m_paceWattsPicked)
-        AppSettings::write(settings, SettingKeys::Courses::PaceRiderWatts, m_paceWatts->value());
-    AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
-    AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
-    emit rideRequested(m_courses.at(row), bots);
+        AppSettings::write(settings, Keys::PaceRiderWatts, m_paceWatts->value());
+    AppSettings::write(settings, Keys::TimeTrial, m_timeTrial->isChecked());
+}
+
+bool CoursesPage::withFriends() const
+{
+    return m_friends && m_friends->isChecked();
+}
+
+bool CoursesPage::isTimeTrial() const
+{
+    return m_timeTrial && m_timeTrial->isChecked() && !withFriends() && selectedWorkout() < 0;
+}
+
+QPushButton *CoursesPage::panelButton(const QString &objectName, const QString &toolTip, QWidget *panel)
+{
+    auto *button = new QPushButton(this);
+    button->setObjectName(objectName);
+    button->setToolTip(toolTip);
+    button->setStyleSheet(kLitButton);
+    button->setCheckable(true);   // lit when on: showRiders() decides, not the click
+    panel->setObjectName(objectName + QStringLiteral("Panel"));
+    panel->setStyleSheet(QStringLiteral("#%1 { border: 1px solid #3f86d0; }").arg(panel->objectName()));
+    connect(button, &QPushButton::clicked, this, [this, button, panel]() {
+        showRiders();
+        panel->adjustSize();
+        const QPoint corner = button->mapToGlobal(QPoint(0, -panel->height() - 4));   // above: the row is at the foot of the page
+        panel->move(corner);
+        panel->show();
+    });
+    return button;
+}
+
+void CoursesPage::showRiders()
+{
+    if (!m_join)   // still being built
+        return;
+    const bool workout = selectedWorkout() >= 0;
+    const bool friends = withFriends();
+    const bool timeTrial = isTimeTrial();
+
+    m_botsButton->setVisible(!friends);
+    m_botsButton->setEnabled(!timeTrial);
+    const bool bots = m_botsOn->isChecked();
+    m_botsButton->setText(bots ? tr("Bots: %1 ▾").arg(m_botCount->value()) : tr("Bots: Off ▾"));
+    m_botsButton->setChecked(bots && !timeTrial);
+    m_botOptions->setEnabled(bots);
+    m_botsFollowWorkout->setVisible(workout);
+
+    const bool robotRides = !timeTrial && !(friends && workout);
+    const bool robot = m_paceRider->isChecked();
+    m_robotButton->setEnabled(robotRides);
+    m_robotButton->setChecked(robot && robotRides);
+    m_robotButton->setText(!robot    ? tr("Robot: Off ▾")
+                           : workout ? tr("Robot: On ▾")
+                                     : tr("Robot: %1 W ▾").arg(m_paceWatts->value()));
+    m_robotButton->setToolTip(!friends  ? tr("A robot that holds the watts you choose the whole way, uphill and down. "
+                                             "In a workout it rides the workout's targets with you.")
+                              : workout ? tr("No robot in a workout with friends.")
+                                        : tr("A robot that holds the watts you choose. Only you see it, when the group doesn't stay together."));
+    m_paceWatts->setVisible(!workout);
+    m_paceWatts->setEnabled(robot);
+    m_paceNote->setEnabled(robot);
+    m_paceNote->setText(workout              ? tr("It rides the workout's targets with you.")
+                        : m_weightKg > 0.0 ? tr("%1 W/kg").arg(m_paceWatts->value() / m_weightKg, 0, 'f', 1)
+                                             : QString());
+
+    m_timeTrial->setVisible(!friends);
+    m_timeTrial->setEnabled(!workout);
+    m_timeTrial->setText(m_timeTrial->isChecked() && !workout ? tr("Time trial: On") : tr("Time trial: Off"));
+    m_timeTrial->setToolTip(workout ? tr("No time trial in a workout.")
+                                    : tr("Alone on the road: no bots, no draft. Your best time trial of the course rides with you as a purple ghost."));
+
+    m_join->setVisible(friends);
+    m_start->setText(friends ? tr("Open a room…") : workout ? tr("Start workout on course") : tr("Start course"));
+    m_start->setToolTip(friends ? tr("Ride the selected course with friends: they join with the room's code")
+                                : tr("Start the selected course (or double-click it)"));
+    showBests();
 }
 
 bool CoursesPage::eventFilter(QObject *watched, QEvent *event)
@@ -636,6 +745,7 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
         m_botCount->setMaximum(rowing ? RaceSimulation::kMaxLanes - 1 : RaceBot::kMaxBots);
         m_botCount->setValue(rowing ? AppSettings::read(settings, SettingKeys::Courses::BoatsOnWater)
                                     : AppSettings::read(settings, SettingKeys::Courses::Bots));
+        showRiders();
         setProfile(m_ftpWatts, m_weightKg, m_bikeKg, m_cda);
     }
     filterCourses();
@@ -669,10 +779,16 @@ RaceBot::FieldSettings CoursesPage::fieldSettings() const
 {
     RaceBot::FieldSettings field = RaceBot::fieldFor(m_field->currentData().toString(), yourWattsPerKg(), m_minWattsPerKg->value(),
                                             m_maxWattsPerKg->value());
-    field.count = m_botCount->value();
+    field.count = m_botsOn->isChecked() ? m_botCount->value() : 0;
     field.followWorkout = m_botsFollowWorkout->isChecked();
-    field.rival = m_rival->isChecked();
+    field.rival = m_botsOn->isChecked() && m_rival->isChecked();
     field.paceRiderWatts = m_paceRider->isChecked() ? m_paceWatts->value() : 0;
+    field.timeTrial = isTimeTrial();
+    if (field.timeTrial) {
+        field.count = 0;
+        field.rival = false;
+        field.paceRiderWatts = 0;
+    }
     if (m_sport == RaceCourse::Sport::Rowing)   // a lane each
         field.count = std::min(field.count, RaceSimulation::kMaxLanes - 1 - (field.rival ? 1 : 0) - (field.paceRiderWatts > 0 ? 1 : 0));
     return field;
@@ -717,6 +833,7 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
         showField();
         if (!m_paceWattsPicked)
             suggestPaceWatts();
+        showRiders();   // the robot's W/kg
     }
     const double watts = kEstimateShareOfFtp * ftpWatts;
     const QString how = m_sport == RaceCourse::Sport::Rowing
@@ -783,10 +900,14 @@ void CoursesPage::refreshBests()
 
 void CoursesPage::showBests()
 {
+    const bool timeTrial = isTimeTrial();
+    m_courseList->headerItem()->setToolTip(BestColumn, timeTrial ? tr("Your fastest time trial") : tr("Your fastest finish"));
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
         const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-        const auto best = CourseRecords::load(course.id()).bestOn(course.lapDistanceM(), course.laps());
+        const CourseRecords records = CourseRecords::load(course.id());
+        const auto best = timeTrial ? records.bestTimeTrialOn(course.lapDistanceM(), course.laps())
+                                    : records.bestOn(course.lapDistanceM(), course.laps());
         item->setText(BestColumn, best ? RaceView::clockText(best->seconds) : QStringLiteral("-"));
         item->setData(BestColumn, kSortValueRole, best ? best->seconds : 1e9);
     }
@@ -820,14 +941,8 @@ void CoursesPage::showWorkoutChoice()
 {
     const bool workout = selectedWorkout() >= 0;
     m_clearWorkout->setVisible(workout);
-    if (m_botsFollowWorkout) {
-        m_botsFollowWorkout->setVisible(workout);
-        m_paceRider->setText(workout ? tr("Follow a pace rider on the workout's targets") : tr("Follow a pace rider at"));
-        m_paceWatts->setVisible(!workout);
-    }
     m_workoutNote->setText(workout ? tr("ERG follows the workout.") : QString());
-    if (m_start)
-        m_start->setText(workout ? tr("Start workout on course") : tr("Start course"));
+    showRiders();
 }
 
 

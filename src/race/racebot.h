@@ -54,6 +54,8 @@ public:
         bool rival = false;
         /// Add the pace rider (isPaceRider()) at these watts, on top of \a count; 0: none.
         int paceRiderWatts = 0;
+        /// Nobody else on the road, against your best time trial of the course.
+        bool timeTrial = false;
     };
     static constexpr int kMinPaceWatts = 50, kMaxPaceWatts = 600;
     static constexpr double kPaceWattsPerKg = 3.0;

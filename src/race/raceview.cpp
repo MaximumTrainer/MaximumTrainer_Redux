@@ -909,7 +909,7 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
         painter.setPen(*behind > 0.5 ? kSprint : kDraft);
         painter.drawText(bottomRow, Qt::AlignRight | Qt::AlignVCenter, gap);
         painter.setFont(font());
-        painter.setPen(kRideGhost);
+        painter.setPen(m_race->isTimeTrial() ? kRideGhost : kGhost);
         const double gapWidth = QFontMetricsF(gapFont).horizontalAdvance(gap);
         painter.drawText(bottomRow.adjusted(0, 0, -gapWidth - 6, 0), Qt::AlignRight | Qt::AlignVCenter, tr("Your best"));
     }
@@ -2481,9 +2481,9 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
     if (!m_finishCompared)
         return;
     QString verdict;
-    QColor colour = kRideGhost;
+    QColor colour = m_race->isTimeTrial() ? kRideGhost : kGhost;
     if (!m_finishPreviousBest) {
-        verdict = tr("Your first ride here: next time it is your ghost");
+        verdict = m_race->isTimeTrial() ? tr("Your first time trial here: next time it is your ghost") : tr("Your first ride here");
     } else if (finish < *m_finishPreviousBest) {
         verdict = tr("New course best! %1").arg(gapText(finish - *m_finishPreviousBest));
         colour = kDraft;

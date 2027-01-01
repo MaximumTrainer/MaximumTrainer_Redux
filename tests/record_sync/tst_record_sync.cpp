@@ -117,6 +117,7 @@ class TstRecordSync : public QObject
         ride(1800.25);
         CourseRecords mine = CourseRecords::load(kCourse);
         mine.offerClimb(kClimb, {400.0, kMarch, 2200.0, {0.0f, 4.0f, 8.3f}});
+        mine.offerTimeTrial({1900.0, kMarch, 11000.0, {0.0f, 5.0f}, 2});
         QVERIFY(mine.save());
         RecordSync first(&m_network, url, token);
         const QSignalSpy receivedHere(&first, &RecordSync::received);
@@ -138,6 +139,8 @@ class TstRecordSync : public QObject
         const CourseRecords there = CourseRecords::load(kCourse);
         QCOMPARE(there.bestOn(11000.0, 2)->seconds, 1700.5);
         QCOMPARE(there.climb(kClimb)->seconds, 400.0);
+        QCOMPARE(there.bestTimeTrialOn(11000.0, 2)->seconds, 1900.0);   // apart from the best ride
+        QCOMPARE(there.bestTimeTrialOn(11000.0, 2)->track, (QVector<float>{0.0f, 5.0f}));
         QCOMPARE(there.climb(kClimb)->track, (QVector<float>{0.0f, 4.0f, 8.3f}));   // the ghost comes too
         QCOMPARE(there.climb(kClimb)->date, kMarch);
 
@@ -182,7 +185,7 @@ private slots:
         Worker worker;
         bothComputersEndWithTheBest(worker.url());
         QVERIFY(worker.lastHead.contains("Bearer token-anna"));
-        QCOMPARE(worker.tracksGot, 3);   // each only when it was asked for
+        QCOMPARE(worker.tracksGot, 4);   // two rides, a climb and a time trial
     }
 
     void theRealWorkerAgrees()

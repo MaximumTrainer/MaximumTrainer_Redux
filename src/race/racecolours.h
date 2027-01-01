@@ -28,7 +28,7 @@ inline const std::array<QColor, 4> kGlasses{QColor(), QColor(0x20, 0x22, 0x28), 
 inline const QColor kRobotLight(0x5c, 0xff, 0xa8);   // the pace rider's eyes and chest
 inline const QColor kRobotShell(0xdc, 0xe2, 0xe8), kRobotMetal(0x8e, 0x98, 0xa4), kRobotDark(0x2c, 0x32, 0x3a);
 inline const QColor kGhost(0x8f, 0xd8, 0xf5);       // your best time up a climb, raced as a ghost
-inline const QColor kRideGhost(0xd6, 0x8c, 0xff);   // your best ride of the whole course
+inline const QColor kRideGhost(0xd6, 0x8c, 0xff);   // your best time trial, raced as a ghost
 inline const QColor kRideGhostGlow(0x9a, 0x1e, 0xff);   // its light, deep enough to stay purple over a sunlit road
 
 /// Green (flat) to red (over 9 %).

@@ -3612,9 +3612,19 @@ void TstRace::records_keepABestForEachNumberOfLaps()
     QVERIFY(records.offerRide({2700.0, when, 5000.0, {0.0f}, 3}));
     QVERIFY(!records.offerRide({1900.0, when, 5000.0, {0.0f}, 2}));
     QVERIFY(records.save());
-    const CourseRecords reloaded = CourseRecords::load(QStringLiteral("loop"));
+    CourseRecords reloaded = CourseRecords::load(QStringLiteral("loop"));
     QCOMPARE(reloaded.bestOn(5000.0, 2)->seconds, 1800.0);
     QCOMPARE(reloaded.bestOn(5000.0, 3)->seconds, 2700.0);
+
+    // Time trials have their own bests.
+    QVERIFY(!records.bestTimeTrialOn(5000.0, 2));
+    QVERIFY(records.offerTimeTrial({1950.0, when, 5000.0, {0.0f, 2.5f}, 2}));
+    QVERIFY(!records.offerTimeTrial({1960.0, when, 5000.0, {0.0f}, 2}));
+    QVERIFY(records.save());
+    reloaded = CourseRecords::load(records.courseId());
+    QCOMPARE(reloaded.bestOn(5000.0, 2)->seconds, 1800.0);
+    QCOMPARE(reloaded.bestTimeTrialOn(5000.0, 2)->seconds, 1950.0);
+    QCOMPARE(reloaded.bestTimeTrialOn(5000.0, 2)->track, (QVector<float>{0.0f, 2.5f}));
     CourseRecords::setDirectoryForTesting(QString());
 }
 
@@ -3656,18 +3666,19 @@ void TstRace::race_recordsYourTrackAndClimbTimes()
     RaceSimulation again(course, QStringLiteral("You"), 72.0, 8.0, 0.30);
     again.setBestRide(RaceGhost(race.yourTrack(), finish, course.totalDistanceM()));
     again.setClimbGhost(alpe.key, RaceGhost(effort.track, effort.seconds, alpe.lengthM));
+    again.setTimeTrial(true);
     again.setYourPower(300.0);
     for (int step = 0; step < 4 * 60; ++step)
         again.step(0.25);
     QVERIFY(again.you().distanceM < alpe.startM);
     QVERIFY(!again.ghostDistanceM());
     QVERIFY(qAbs(*again.bestRideGapSec()) < 0.5);
-    // The ride's own ghost is out from the start, and off the road when switched off.
+    // The ride's own ghost is out from the start, in a time trial only.
     QVERIFY(qAbs(*again.rideGhostDistanceM() - again.you().distanceM) < 3.0);
-    again.setRideGhostShown(false);
+    again.setTimeTrial(false);
     QVERIFY(!again.rideGhostDistanceM());
     QVERIFY(again.bestRideGapSec());
-    again.setRideGhostShown(true);
+    again.setTimeTrial(true);
     for (int step = 0; step < 4 * 600; ++step)
         again.step(0.25);
     QVERIFY(again.onClimb());

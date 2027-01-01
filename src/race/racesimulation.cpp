@@ -859,7 +859,7 @@ std::optional<double> RaceSimulation::bestRideGapSec() const
 
 std::optional<double> RaceSimulation::rideGhostDistanceM(double aheadSec) const
 {
-    if (!m_bestRide || !m_rideGhostShown || m_elapsedSec >= m_bestRide->finishSec())
+    if (!m_bestRide || !m_timeTrial || m_elapsedSec >= m_bestRide->finishSec())
         return std::nullopt;
     return m_bestRide->distanceAt(m_elapsedSec + aheadSec);
 }

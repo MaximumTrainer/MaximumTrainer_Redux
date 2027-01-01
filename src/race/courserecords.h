@@ -10,8 +10,8 @@
 #include <optional>
 
 /// Your bests on one course, kept between rides: the fastest finish for
-/// each number of laps, and the fastest time up each climb with the whole
-/// climb, to come back as a ghost.
+/// each number of laps (and the fastest time trial, ridden alone with no draft), and
+/// the fastest time up each climb with the whole climb, to come back as a ghost.
 class CourseRecords
 {
 public:
@@ -37,6 +37,7 @@ public:
     bool hasRides() const { return !m_bests.isEmpty(); }
     /// The best ride of \a laps laps, if it was ridden on this version of the road.
     std::optional<Ride> bestOn(double lapDistanceM, int laps = 1) const;
+    std::optional<Ride> bestTimeTrialOn(double lapDistanceM, int laps = 1) const;
     std::optional<Climb> climb(const QString &key) const;
     /// The best up \a key, if ridden on a climb of this length (the same road).
     std::optional<Climb> climbOn(const QString &key, double lengthM) const;
@@ -44,13 +45,16 @@ public:
     /// Keeps \a ride if it is faster than the best (or the first). Returns
     /// whether it became the best.
     bool offerRide(const Ride &ride);
+    bool offerTimeTrial(const Ride &ride);
     /// Same for a time up the climb \a key.
     bool offerClimb(const QString &key, const Climb &climb);
 
     /// A time that came from another computer: kept if it is better than ours.
     bool mergeRide(const Ride &ride);
+    bool mergeTimeTrial(const Ride &ride);
     bool mergeClimb(const QString &key, const Climb &climb);
     const QHash<int, Ride> &rides() const { return m_bests; }   // by laps
+    const QHash<int, Ride> &timeTrials() const { return m_timeTrials; }
     const QHash<QString, Climb> &climbs() const { return m_climbs; }
 
     /// Is \a a the one to keep: faster, or later on a road that changed. The same rule as workers/rider-data.
@@ -64,7 +68,8 @@ public:
 
 private:
     QString m_courseId;
-    QHash<int, Ride> m_bests;   // by laps
+    QHash<int, Ride> m_bests;        // by laps
+    QHash<int, Ride> m_timeTrials;   // by laps
     QHash<QString, Climb> m_climbs;
 };
 

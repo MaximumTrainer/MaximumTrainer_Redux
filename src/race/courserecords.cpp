@@ -54,6 +54,63 @@ CourseRecords::Ride readRide(const QJsonObject &object)
     return ride;
 }
 
+QHash<int, CourseRecords::Ride> readRides(const QJsonArray &array)
+{
+    QHash<int, CourseRecords::Ride> rides;
+    for (const auto &value : array)
+        if (const CourseRecords::Ride ride = readRide(value.toObject()); ride.seconds > 0.0)
+            rides.insert(ride.laps, ride);
+    return rides;
+}
+
+QJsonArray writeRides(const QHash<int, CourseRecords::Ride> &rides)
+{
+    QJsonArray array;
+    for (const CourseRecords::Ride &ride : rides)
+        array.append(QJsonObject{
+            {QStringLiteral("seconds"), ride.seconds},
+            {QStringLiteral("date"), ride.date.toString(Qt::ISODate)},
+            {QStringLiteral("lapDistanceM"), ride.lapDistanceM},
+            {QStringLiteral("laps"), ride.laps},
+            {QStringLiteral("track"), writeTrack(ride.track)},
+        });
+    return array;
+}
+
+std::optional<CourseRecords::Ride> bestIn(const QHash<int, CourseRecords::Ride> &rides, double lapDistanceM, int laps)
+{
+    const auto found = rides.constFind(laps);
+    if (found == rides.constEnd() || std::abs(found->lapDistanceM - lapDistanceM) > kSameRoadM)
+        return std::nullopt;
+    return *found;
+}
+
+bool offerTo(QHash<int, CourseRecords::Ride> &rides, const CourseRecords::Ride &ride)
+{
+    if (ride.seconds <= 0.0)
+        return false;
+    CourseRecords::Ride kept = ride;
+    kept.laps = lapsOf(ride);
+    if (const auto current = bestIn(rides, kept.lapDistanceM, kept.laps); current && current->seconds <= kept.seconds)
+        return false;
+    // A ride on a new version of the road: the old one's bests are gone.
+    rides.removeIf([&kept](const QHash<int, CourseRecords::Ride>::iterator &it) {
+        return std::abs(it->lapDistanceM - kept.lapDistanceM) > kSameRoadM;
+    });
+    rides.insert(kept.laps, kept);
+    return true;
+}
+
+bool mergeInto(QHash<int, CourseRecords::Ride> &rides, const CourseRecords::Ride &ride)
+{
+    if (ride.seconds <= 0.0 || ride.laps <= 0)
+        return false;
+    if (const auto ours = rides.constFind(ride.laps); ours != rides.constEnd() && !CourseRecords::isBetter(ride, *ours))
+        return false;
+    rides.insert(ride.laps, ride);
+    return true;
+}
+
 struct Mark {
     double seconds;
     double roadM;
@@ -112,12 +169,8 @@ CourseRecords CourseRecords::load(const QString &courseId)
     if (!file.open(QIODevice::ReadOnly))
         return records;
     const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
-    const QJsonArray bests = root.value(QStringLiteral("bests")).toArray();
-    for (const auto &value : bests) {
-        const Ride ride = readRide(value.toObject());
-        if (ride.seconds > 0.0)
-            records.m_bests.insert(ride.laps, ride);
-    }
+    records.m_bests = readRides(root.value(QStringLiteral("bests")).toArray());
+    records.m_timeTrials = readRides(root.value(QStringLiteral("timeTrials")).toArray());
     // Before a best was kept for each number of laps.
     if (const Ride ride = readRide(root.value(QStringLiteral("best")).toObject());
         ride.seconds > 0.0 && !records.m_bests.contains(ride.laps))
@@ -141,16 +194,8 @@ bool CourseRecords::save() const
         return false;
     QJsonObject root;
     root.insert(QStringLiteral("version"), 2);
-    QJsonArray bests;
-    for (const Ride &ride : m_bests)
-        bests.append(QJsonObject{
-            {QStringLiteral("seconds"), ride.seconds},
-            {QStringLiteral("date"), ride.date.toString(Qt::ISODate)},
-            {QStringLiteral("lapDistanceM"), ride.lapDistanceM},
-            {QStringLiteral("laps"), ride.laps},
-            {QStringLiteral("track"), writeTrack(ride.track)},
-        });
-    root.insert(QStringLiteral("bests"), bests);
+    root.insert(QStringLiteral("bests"), writeRides(m_bests));
+    root.insert(QStringLiteral("timeTrials"), writeRides(m_timeTrials));
     QJsonObject climbs;
     for (auto it = m_climbs.constBegin(); it != m_climbs.constEnd(); ++it)
         climbs.insert(it.key(), QJsonObject{{QStringLiteral("seconds"), it->seconds},
@@ -167,10 +212,12 @@ bool CourseRecords::save() const
 
 std::optional<CourseRecords::Ride> CourseRecords::bestOn(double lapDistanceM, int laps) const
 {
-    const auto found = m_bests.constFind(laps);
-    if (found == m_bests.constEnd() || std::abs(found->lapDistanceM - lapDistanceM) > kSameRoadM)
-        return std::nullopt;
-    return *found;
+    return bestIn(m_bests, lapDistanceM, laps);
+}
+
+std::optional<CourseRecords::Ride> CourseRecords::bestTimeTrialOn(double lapDistanceM, int laps) const
+{
+    return bestIn(m_timeTrials, lapDistanceM, laps);
 }
 
 std::optional<CourseRecords::Climb> CourseRecords::climb(const QString &key) const
@@ -189,18 +236,12 @@ std::optional<CourseRecords::Climb> CourseRecords::climbOn(const QString &key, d
 
 bool CourseRecords::offerRide(const Ride &ride)
 {
-    if (ride.seconds <= 0.0)
-        return false;
-    Ride kept = ride;
-    kept.laps = lapsOf(ride);
-    if (const auto current = bestOn(kept.lapDistanceM, kept.laps); current && current->seconds <= kept.seconds)
-        return false;
-    // A ride on a new version of the road: the old one's bests are gone.
-    m_bests.removeIf([&kept](const QHash<int, Ride>::iterator &it) {
-        return std::abs(it->lapDistanceM - kept.lapDistanceM) > kSameRoadM;
-    });
-    m_bests.insert(kept.laps, kept);
-    return true;
+    return offerTo(m_bests, ride);
+}
+
+bool CourseRecords::offerTimeTrial(const Ride &ride)
+{
+    return offerTo(m_timeTrials, ride);
 }
 
 bool CourseRecords::offerClimb(const QString &key, const Climb &climb)
@@ -215,12 +256,12 @@ bool CourseRecords::offerClimb(const QString &key, const Climb &climb)
 
 bool CourseRecords::mergeRide(const Ride &ride)
 {
-    if (ride.seconds <= 0.0 || ride.laps <= 0)
-        return false;
-    if (const auto ours = m_bests.constFind(ride.laps); ours != m_bests.constEnd() && !isBetter(ride, *ours))
-        return false;
-    m_bests.insert(ride.laps, ride);
-    return true;
+    return mergeInto(m_bests, ride);
+}
+
+bool CourseRecords::mergeTimeTrial(const Ride &ride)
+{
+    return mergeInto(m_timeTrials, ride);
 }
 
 bool CourseRecords::mergeClimb(const QString &key, const Climb &climb)
