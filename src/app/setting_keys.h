@@ -243,6 +243,9 @@ inline constexpr SettingKey<bool>   BotsFollowWorkout {"courses/bots_follow_work
 inline const SettingKey<QString> Field {"courses/field", QStringLiteral("level")};
 /// A rival rides with you: your FTP, your weight, out to stay with you.
 inline constexpr SettingKey<bool>   Rival         {"courses/rival",           false};
+/// A pace rider holds steady watts for you to follow; 0 W: not picked, an easy pace from your FTP.
+inline constexpr SettingKey<bool>   PaceRider      {"courses/pace_rider",       false};
+inline constexpr SettingKey<int>    PaceRiderWatts {"courses/pace_rider_watts", 0};
 /// Your best ride of the course rides with you as a ghost.
 inline constexpr SettingKey<bool>   RideGhost     {"courses/ride_ghost",      true};
 /// random (each course its own each day), fair, grey or rain.

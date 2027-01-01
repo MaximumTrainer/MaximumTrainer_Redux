@@ -445,6 +445,10 @@ private slots:
     void rival_staysWithYou();
     void rival_cracksUnderALongAttack();
     void rival_ridesOnWhenYouStop();
+    void paceRider_holdsItsWattsWhateverIsAround();
+    void paceRider_isEasierToFollowThanToLead();
+    void paceRider_ridesAWorkoutsTargetsWithYou();
+    void paceRider_isOnlyYoursAmongFriends();
     void remoteRider_ridesAtTheirReportedPower();
     void remoteRider_isPulledSmoothlyToWhereTheySay();
     void remoteRider_sheltersYouLikeABot();
@@ -1028,6 +1032,100 @@ void TstRace::rival_cracksUnderALongAttack()
         race.step(0.25);
     const double gapM = race.riders().at(0).distanceM - race.riders().at(1).distanceM;
     QVERIFY2(gapM > 100.0, qPrintable(QStringLiteral("rival only %1 m back").arg(gapM)));
+}
+
+// Alone or through a whole field, up a hill and down it, the pace rider does the
+// time its watts give: no shelter, no holding up, no sprint.
+void TstRace::paceRider_holdsItsWattsWhateverIsAround()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-royal")).withLaps(1);
+    auto ride = [&](int bots) {
+        RaceBot::FieldSettings field;
+        field.count = bots;
+        field.paceRiderWatts = 200;
+        RaceSimulation race(course, QStringLiteral("You"), 72.0, 8.0, 0.30);
+        for (const RaceBot &bot : RaceBot::field(field, 42, 72.0))
+            race.addBot(bot);
+        race.setBotEffort(0.5);   // bots riding a workout's targets; the pace rider doesn't
+        race.setYourPower(150.0);
+        const int pace = static_cast<int>(race.riders().size()) - 1;
+        if (!race.riders().at(pace).isPaceRider)
+            return 0.0;
+        while (!race.riders().at(pace).finishTimeSec && race.elapsedSec() < 7200.0)
+            race.step(0.25);
+        return *race.riders().at(pace).finishTimeSec;
+    };
+    const double alone = ride(0);
+    const double inTheField = ride(20);
+    QVERIFY(alone > 0.0);
+    QVERIFY2(std::abs(alone - inTheField) < 5.0, qPrintable(QStringLiteral("%1 s alone, %2 s in the field").arg(alone).arg(inTheField)));
+    RaceSimulation you(course, QStringLiteral("You"), 72.0, 8.0, 0.30);
+    you.setYourPower(200.0);
+    while (!you.youFinished())
+        you.step(0.25);
+    QVERIFY2(std::abs(alone - *you.you().finishTimeSec) < 5.0, qPrintable(QStringLiteral("%1 s, you alone %2 s").arg(alone).arg(*you.you().finishTimeSec)));
+}
+
+// On a flat road a little less than its watts holds its wheel.
+void TstRace::paceRider_isEasierToFollowThanToLead()
+{
+    RaceBot::FieldSettings field;
+    field.count = 0;
+    field.paceRiderWatts = 200;
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 72.0, 8.0, 0.30);
+    for (const RaceBot &bot : RaceBot::field(field, 42, 72.0))
+        race.addBot(bot);
+    for (int step = 0; step < 4 * 300; ++step) {
+        race.setYourPower(race.elapsedSec() < 20.0 ? 220.0 : 180.0);
+        race.step(0.25);
+    }
+    const double gapM = race.riders().at(1).distanceM - race.you().distanceM;
+    QVERIFY2(gapM < 10.0, qPrintable(QStringLiteral("dropped by %1 m").arg(gapM)));
+}
+
+// Through intervals, a few watts under the targets, it is still there.
+void TstRace::paceRider_ridesAWorkoutsTargetsWithYou()
+{
+    RaceBot::FieldSettings field;
+    field.count = 0;
+    field.paceRiderWatts = 120;
+    RaceSimulation race(loadCourse(QStringLiteral("mont-royal")), QStringLiteral("You"), 72.0, 8.0, 0.30);
+    for (const RaceBot &bot : RaceBot::field(field, 42, 72.0))
+        race.addBot(bot);
+    for (int minute = 0; minute < 20; ++minute) {
+        const double target = minute % 2 == 0 ? 280.0 : 130.0;
+        race.setPaceRiderTarget(target);
+        QCOMPARE(race.paceRiderShownWatts(1), qRound(target));
+        race.setYourPower(target - 8.0);
+        for (int step = 0; step < 4 * 60; ++step)
+            race.step(0.25);
+        const double gapM = race.riders().at(1).distanceM - race.you().distanceM;
+        QVERIFY2(std::abs(gapM) < 20.0, qPrintable(QStringLiteral("%1 m after minute %2").arg(gapM).arg(minute)));
+    }
+    race.setPaceRiderTarget(0.0);
+    QCOMPARE(race.paceRiderShownWatts(1), 120);
+}
+
+// With friends it gives no draft and takes no place.
+void TstRace::paceRider_isOnlyYoursAmongFriends()
+{
+    RaceBot::FieldSettings field;
+    field.count = 0;
+    field.paceRiderWatts = 205;
+    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 72.0, 8.0, 0.30);
+    for (const RaceBot &bot : RaceBot::field(field, 42, 72.0))
+        race.addBot(bot);
+    const int friendIndex = race.addRemoteRider(QStringLiteral("Friend"), 72.0);
+    race.setYourPower(200.0);
+    for (int step = 0; step < 4 * 60; ++step) {
+        race.setRemoteRider(friendIndex, 50.0, race.riders().at(friendIndex).distanceM);
+        race.step(0.25);
+        if (step > 40)
+            QCOMPARE(race.you().draftReduction, 0.0);
+    }
+    QVERIFY(race.riders().at(1).distanceM > race.you().distanceM);
+    QCOMPARE(race.fieldSize(), 2);
+    QCOMPARE(race.yourPosition(), 1);
 }
 
 void TstRace::rival_ridesOnWhenYouStop()

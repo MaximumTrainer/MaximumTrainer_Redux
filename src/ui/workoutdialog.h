@@ -600,6 +600,7 @@ private:
     GroupCourseRide *m_groupCourse = nullptr;   // goes with the course view
     GroupRideCoordinator *m_groupRide = nullptr;
 
+    void passTargetToCourse();
     void stepRace();
     void noteCourseRecords();   // climb times at each top, the ride at the finish
     void showFinishPlace();

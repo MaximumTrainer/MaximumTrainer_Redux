@@ -50,6 +50,7 @@ public:
         QString name;
         bool isYou = false;
         bool isRival = false;          // RaceBot::isRival()
+        bool isPaceRider = false;      // RaceBot::isPaceRider(): shelters others, takes no shelter, so its speed is its watts
         RiderShape shape;              // the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())
         bool away = false;             // a remote rider not on the road now (setRemoteAway()): not drawn, shelters nobody
@@ -110,6 +111,10 @@ public:
     void setYourPower(double watts);
     /// Every bot rides at \a share of its own power (1 = its usual pace).
     void setBotEffort(double share) { m_botEffort = share; }
+    /// In a workout the pace rider rides its target, \a watts, a little more or less to stay just
+    /// ahead of you; 0: no target now, back to its own steady watts.
+    void setPaceRiderTarget(double watts);
+    int paceRiderShownWatts(int riderIndex) const;
 
     /// After your finish: everyone rides on along \a road (the course's
     /// endless road: more laps, or back the way you came). Bots who finished
@@ -134,7 +139,8 @@ public:
     QVector<int> standings() const;
     /// How many are in the ride: whoever left before finishing is not.
     int fieldSize() const;
-    /// Your position in the race, 1-based.
+    /// Your position in the race, 1-based; among people only when there are others
+    /// (your pace rider is on no one else's road).
     int yourPosition() const;
     /// Time gap from you to \a riderIndex in seconds: negative = ahead of you.
     double gapToYouSec(int riderIndex) const;
@@ -188,6 +194,8 @@ public:
 
 private:
     void updateDrafting();
+    double paceRiderWatts(const Rider &rider) const;
+    bool isOnlyYours(const Rider &rider) const { return rider.isPaceRider && !m_remote.isEmpty(); }
     void placeGroup(double dtSec);
     /// Of the road under \a rider: more on cobbles.
     double rollingResistanceOf(const Rider &rider) const;
@@ -213,6 +221,7 @@ private:
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;
+    double m_paceTargetW = 0.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel

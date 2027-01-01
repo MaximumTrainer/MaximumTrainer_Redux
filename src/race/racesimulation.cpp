@@ -122,11 +122,35 @@ void RaceSimulation::setYourPower(double watts)
         m_riders.first().powerW = watts;
 }
 
+void RaceSimulation::setPaceRiderTarget(double watts)
+{
+    m_paceTargetW = watts;
+}
+
+double RaceSimulation::paceRiderWatts(const Rider &rider) const
+{
+    const double ownWatts = rider.ftpWattsPerKg * rider.riderKg;
+    if (m_paceTargetW <= 0.0)
+        return ownWatts;
+    constexpr double kAheadM = 3.0;
+    constexpr double kPerM = 0.01;
+    constexpr double kMostCorrection = 0.15;
+    const double tooFarM = rider.distanceM - you().distanceM - kAheadM;
+    return m_paceTargetW * (1.0 - std::clamp(tooFarM * kPerM, -kMostCorrection, kMostCorrection));
+}
+
+int RaceSimulation::paceRiderShownWatts(int riderIndex) const
+{
+    const Rider &rider = m_riders.at(riderIndex);
+    return qRound(m_paceTargetW > 0.0 ? m_paceTargetW : rider.ftpWattsPerKg * rider.riderKg);
+}
+
 void RaceSimulation::addBot(const RaceBot &bot)
 {
     Rider rider;
     rider.name = bot.name();
     rider.isRival = bot.isRival();
+    rider.isPaceRider = bot.isPaceRider();
     rider.shape = bot.shape();
     rider.riderKg = bot.massKg();
     rider.ftpWattsPerKg = bot.wattsPerKg();
@@ -340,7 +364,7 @@ void RaceSimulation::updateDrafting()
         rider.ridersSheltering = 0;
         for (int other = 0; other < m_riders.size(); ++other) {
             const Rider &ahead = m_riders.at(other);
-            if (&ahead == &rider || outOfRace(ahead))
+            if (&ahead == &rider || outOfRace(ahead) || isOnlyYours(ahead))   // no help your friends don't have
                 continue;
             const double gap = roadGapM(rider, ahead);
             if (gap <= 0.0)
@@ -368,7 +392,7 @@ void RaceSimulation::updateDrafting()
                 rider.draftingBehind = other;
             }
         }
-        rider.draftReduction = RacePhysics::draftFromShelters(shelters);
+        rider.draftReduction = rider.isPaceRider ? 0.0 : RacePhysics::draftFromShelters(shelters);
     }
     // Someone on your wheel helps you along a little. Between people only: races against bots are tuned without it.
     const auto isPerson = [](const Rider &rider) { return rider.isYou || rider.isRemote; };
@@ -417,7 +441,7 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
             && !m_riders.at(index).isYou && inLine(riderIndex, index))
             wheelsAhead.append(index);
     }
-    if (wheelsAhead.isEmpty())
+    if (wheelsAhead.isEmpty() || me.isPaceRider)
         return plain;
     std::sort(wheelsAhead.begin(), wheelsAhead.end(), [this, &me](int left, int right) {
         return roadGapM(me, m_riders.at(left)) < roadGapM(me, m_riders.at(right));
@@ -702,10 +726,11 @@ void RaceSimulation::step(double dtSec)
             : pastLine             ? kEasyShareOfFtp * rider.ftpWattsPerKg * rider.riderKg
             : rival                ? m_bots[index - 1].rivalPower(m_smoothedPowerW.at(0), you().distanceM - rider.distanceM, dtSec,
                                                                   total - rider.distanceM)
+            : rider.isPaceRider    ? paceRiderWatts(rider)
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!m_course.onWater() && !rider.isYou && !rider.isRemote && !rival && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!m_course.onWater() && !rider.isYou && !rider.isRemote && !rival && !rider.isPaceRider && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;
@@ -908,12 +933,14 @@ QVector<int> RaceSimulation::standings() const
 int RaceSimulation::fieldSize() const
 {
     return static_cast<int>(std::count_if(m_riders.cbegin(), m_riders.cend(),
-                                          [](const Rider &rider) { return !rider.away || rider.finishTimeSec; }));
+                                          [this](const Rider &rider) { return (!rider.away || rider.finishTimeSec) && !isOnlyYours(rider); }));
 }
 
 int RaceSimulation::yourPosition() const
 {
-    return static_cast<int>(standings().indexOf(0)) + 1;
+    const QVector<int> order = standings();
+    const auto you = std::find(order.cbegin(), order.cend(), 0);
+    return 1 + static_cast<int>(std::count_if(order.cbegin(), you, [this](int index) { return !isOnlyYours(m_riders.at(index)); }));
 }
 
 int RaceSimulation::lapsToYou(int riderIndex) const

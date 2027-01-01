@@ -1640,9 +1640,12 @@ void MainWindow::startGroupWorkout(const std::optional<Workout> &workout, const 
     session->setParent(this);
     m_pendingGroupSession = session;
     m_pendingKeepTogether = keepTogether;
-    // Only people: each computer would ride its bots differently.
+    // Only people: each computer would ride its bots differently. Your own pace
+    // rider comes along on a free ride, on your screen only.
     m_pendingRaceBots = {};
     m_pendingRaceBots.count = 0;
+    if (!workout && !keepTogether)
+        m_pendingRaceBots.paceRiderWatts = m_coursesPage->fieldSettings().paceRiderWatts;
     m_pendingRaceCourse = course;
     m_pendingWorkoutOnCourse = workout.has_value();
     executeWorkout(workout ? *workout : openRideOn(course));

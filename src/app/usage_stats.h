@@ -50,6 +50,7 @@ inline constexpr const char *VideoFile      = "ride_video_file";
 inline constexpr const char *Radio          = "ride_radio";
 inline constexpr const char *Camera         = "ride_camera";    // changed the course's camera
 inline constexpr const char *CourseSound    = "ride_course_sound";
+inline constexpr const char *PaceRider      = "ride_pace_rider";
 inline constexpr const char *RideGhost      = "ride_ghost";     // against your best ride of the course
 inline constexpr const char *UploadStrava   = "upload_strava";
 inline constexpr const char *UploadIntervals = "upload_intervals";
@@ -87,6 +88,7 @@ struct Ride {
     bool camera = false;
     bool courseSound = false;
     bool rideGhost = false;
+    bool paceRider = false;
 };
 QStringList rideEvents(const Ride &ride);
 

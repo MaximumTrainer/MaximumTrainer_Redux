@@ -434,12 +434,32 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_rideGhost = new QCheckBox(tr("Race your best ride"), this);
     m_rideGhost->setObjectName(QStringLiteral("coursesRideGhost"));
     m_rideGhost->setToolTip(tr("Your fastest ride of the course rides with you as a purple ghost, from the start to the finish. "
-                               "Not in workouts or with friends."));
+                               "Not in workouts."));
     m_rideGhost->setChecked(AppSettings::read(settings, Keys::RideGhost));
     connect(m_rideGhost, &QCheckBox::toggled, this, [](bool on) {
         QSettings kept;
         AppSettings::write(kept, SettingKeys::Courses::RideGhost, on);
     });
+    m_paceRider = new QCheckBox(tr("Follow a pace rider at"), this);
+    m_paceRider->setObjectName(QStringLiteral("coursesPaceRider"));
+    m_paceRider->setToolTip(tr("A robot that holds these watts the whole way, uphill and down. In a workout it rides the workout's targets with you. "
+                               "With friends only you see it, on rides without a workout."));
+    m_paceRider->setChecked(AppSettings::read(settings, Keys::PaceRider));
+    m_paceWatts = new QSpinBox(this);
+    m_paceWatts->setObjectName(QStringLiteral("coursesPaceWatts"));
+    m_paceWatts->setRange(RaceBot::kMinPaceWatts, RaceBot::kMaxPaceWatts);
+    m_paceWatts->setSingleStep(5);
+    m_paceWatts->setSuffix(tr(" W"));
+    m_paceWatts->setMinimumWidth(100);
+    m_paceWatts->setEnabled(m_paceRider->isChecked());
+    const int paceWatts = AppSettings::read(settings, Keys::PaceRiderWatts);
+    m_paceWattsPicked = paceWatts > 0;
+    if (m_paceWattsPicked)
+        m_paceWatts->setValue(paceWatts);
+    else
+        suggestPaceWatts();
+    connect(m_paceRider, &QCheckBox::toggled, m_paceWatts, &QWidget::setEnabled);
+    connect(m_paceWatts, &QSpinBox::valueChanged, this, [this]() { m_paceWattsPicked = true; });
     m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
     m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
     m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
@@ -456,14 +476,19 @@ CoursesPage::CoursesPage(QWidget *parent)
     botsRow->addWidget(m_botCount);
     botsRow->addLayout(rangeRow);
     botsRow->addSpacing(16);
-    botsRow->addWidget(m_rival);
-    botsRow->addSpacing(16);
-    botsRow->addWidget(m_rideGhost);
-    botsRow->addSpacing(16);
     botsRow->addWidget(m_botsFollowWorkout);
     botsRow->addStretch(1);
+    auto *ridersRow = new QHBoxLayout();
+    ridersRow->addWidget(m_rival);
+    ridersRow->addSpacing(16);
+    ridersRow->addWidget(m_paceRider);
+    ridersRow->addWidget(m_paceWatts);
+    ridersRow->addSpacing(16);
+    ridersRow->addWidget(m_rideGhost);
+    ridersRow->addStretch(1);
     auto *settingsForm = new QFormLayout();
     settingsForm->addRow(tr("Bots (solo rides)"), botsRow);
+    settingsForm->addRow(QString(), ridersRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
     // Kept as soon as it is picked, for every ride after, restarts included.
@@ -571,6 +596,9 @@ void CoursesPage::startCourse(QTreeWidgetItem *item)
                        m_botCount->value());
     AppSettings::write(settings, SettingKeys::Courses::Field, m_field->currentData().toString());
     AppSettings::write(settings, SettingKeys::Courses::Rival, bots.rival);
+    AppSettings::write(settings, SettingKeys::Courses::PaceRider, m_paceRider->isChecked());
+    if (m_paceWattsPicked)
+        AppSettings::write(settings, SettingKeys::Courses::PaceRiderWatts, m_paceWatts->value());
     AppSettings::write(settings, SettingKeys::Courses::MinWattsPerKg, m_minWattsPerKg->value());
     AppSettings::write(settings, SettingKeys::Courses::MaxWattsPerKg, m_maxWattsPerKg->value());
     emit rideRequested(m_courses.at(row), bots);
@@ -644,7 +672,19 @@ RaceBot::FieldSettings CoursesPage::fieldSettings() const
     field.count = m_botCount->value();
     field.followWorkout = m_botsFollowWorkout->isChecked();
     field.rival = m_rival->isChecked();
+    field.paceRiderWatts = m_paceRider->isChecked() ? m_paceWatts->value() : 0;
+    if (m_sport == RaceCourse::Sport::Rowing)   // a lane each
+        field.count = std::min(field.count, RaceSimulation::kMaxLanes - 1 - (field.rival ? 1 : 0) - (field.paceRiderWatts > 0 ? 1 : 0));
     return field;
+}
+
+// An easy pace to hold for the whole course.
+void CoursesPage::suggestPaceWatts()
+{
+    constexpr double kShareOfFtp = 0.7;
+    constexpr int kWithoutFtpWatts = 150;
+    const QSignalBlocker quiet(m_paceWatts);
+    m_paceWatts->setValue(m_ftpWatts > 0 ? qRound(m_ftpWatts * kShareOfFtp / 5.0) * 5 : kWithoutFtpWatts);
 }
 
 void CoursesPage::showField()
@@ -673,8 +713,11 @@ void CoursesPage::setProfile(int ftpWatts, double weightKg, double bikeKg, doubl
     m_weightKg = weightKg;
     m_bikeKg = bikeKg;
     m_cda = cda;
-    if (m_field)
+    if (m_field) {
         showField();
+        if (!m_paceWattsPicked)
+            suggestPaceWatts();
+    }
     const double watts = kEstimateShareOfFtp * ftpWatts;
     const QString how = m_sport == RaceCourse::Sport::Rowing
         ? tr("Your time rowing alone at 70 % of your FTP (%1 W) in a single scull.").arg(qRound(watts))
@@ -777,8 +820,11 @@ void CoursesPage::showWorkoutChoice()
 {
     const bool workout = selectedWorkout() >= 0;
     m_clearWorkout->setVisible(workout);
-    if (m_botsFollowWorkout)
+    if (m_botsFollowWorkout) {
         m_botsFollowWorkout->setVisible(workout);
+        m_paceRider->setText(workout ? tr("Follow a pace rider on the workout's targets") : tr("Follow a pace rider at"));
+        m_paceWatts->setVisible(!workout);
+    }
     m_workoutNote->setText(workout ? tr("ERG follows the workout.") : QString());
     if (m_start)
         m_start->setText(workout ? tr("Start workout on course") : tr("Start course"));

@@ -97,7 +97,11 @@ private:
     QWidget *m_customRange = nullptr;
     QCheckBox *m_rival = nullptr;
     QCheckBox *m_rideGhost = nullptr;
+    QCheckBox *m_paceRider = nullptr;
+    QSpinBox *m_paceWatts = nullptr;
+    bool m_paceWattsPicked = false;   // else it follows your FTP
     double yourWattsPerKg() const;
+    void suggestPaceWatts();
     void showField();
 };
 

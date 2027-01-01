@@ -2523,14 +2523,22 @@ void WorkoutDialog::ergSmoothStep()
 }
 
 
+// Bots doing the workout too: its target, as a share of each one's strength; your
+// pace rider: the target itself. With none (or once it is over), their own pace.
+void WorkoutDialog::passTargetToCourse() {
+    if (!m_race || !m_workoutOnCourse)
+        return;
+    const double target = m_freeRideAfterWorkout ? 0.0 : std::max(0.0, m_lastPowerTargetPct);
+    if (m_botsFollowWorkout)
+        m_race->setBotEffort(target > 0.0 ? target : 1.0);
+    m_race->setPaceRiderTarget(target * account->FTP);
+}
+
 void WorkoutDialog::targetPowerChanged_f(double percentageTarget, int range) {
 
     m_lastPowerTargetPct = percentageTarget;
     m_lastPowerTargetRange = range;
-    // Bots doing the workout too: its target, as a share of each one's
-    // strength; with no power target (or once it is over), their own pace.
-    if (m_race && m_botsFollowWorkout)
-        m_race->setBotEffort(percentageTarget > 0 && !m_freeRideAfterWorkout ? percentageTarget : 1.0);
+    passTargetToCourse();
 
     if (percentageTarget <= 0 || isUsingSlopeMode || !account->control_trainer_resistance
             || m_freeRideAfterWorkout) {
@@ -3746,6 +3754,7 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    m_used.paceRider = bots.paceRiderWatts > 0;
     m_dataWorkout->setVirtualRoute(true);
     m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
     m_courseSummary.courseId = course.id();
@@ -3854,6 +3863,8 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
                                               account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    passTargetToCourse();   // the first interval was set before the course
+    m_used.paceRider = bots.paceRiderWatts > 0;
     m_dataWorkout->setVirtualRoute(true);
     showRaceView();
     m_raceView->setWorkoutMode(true);
@@ -4038,8 +4049,6 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     if (!session || !m_raceView)
         return;
     m_groupSession = session;
-    m_race->setRideGhostShown(false);   // the friends are the race
-    m_used.rideGhost = false;
     m_groupCourse = new GroupCourseRide(session, m_race.get(), m_raceView, keepTogether);
 
     m_groupRide = new GroupRideCoordinator(session, [this]() {

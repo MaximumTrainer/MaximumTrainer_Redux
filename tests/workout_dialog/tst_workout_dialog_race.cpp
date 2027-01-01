@@ -877,7 +877,12 @@ private slots:
         auto *dialog = new WorkoutDialog(workout, QList<Radio>(), nullptr);
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
         QVERIFY(course.has_value());
-        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{5, 2.0, 3.0});
+        RaceBot::FieldSettings field{5, 2.0, 3.0};
+        field.paceRiderWatts = 400;
+        dialog->setWorkoutCourse(*course, field);
+        // The pace rider rides the workout's first target, not its own watts.
+        QVERIFY(dialog->race()->riders().constLast().isPaceRider);
+        QCOMPARE(dialog->race()->paceRiderShownWatts(6), qRound(0.75 * m_account->FTP));
         dialog->resize(1350, 800);
         dialog->show();
         QVERIFY(QTest::qWaitForWindowExposed(dialog));
@@ -1882,6 +1887,47 @@ private slots:
 
         m_account->start_trigger = Account::StartByButton;
         delete dialog;
+    }
+
+    // The pace rider's watts follow your FTP until you pick your own; the pick
+    // and the switch for your ghost are kept.
+    void coursesPage_paceRiderAndGhostSwitch()
+    {
+        QSettings settings;
+        for (const QString &key : {SettingKeys::Courses::PaceRider.pathString(), SettingKeys::Courses::PaceRiderWatts.pathString(),
+                                   SettingKeys::Courses::RideGhost.pathString()})
+            settings.remove(key);
+        RaceBot::FieldSettings asked;
+        {
+            CoursesPage page;
+            page.setProfile(250, 72.0, 8.0, 0.30);
+            auto *pace = page.findChild<QCheckBox *>(QStringLiteral("coursesPaceRider"));
+            auto *watts = page.findChild<QSpinBox *>(QStringLiteral("coursesPaceWatts"));
+            auto *ghost = page.findChild<QCheckBox *>(QStringLiteral("coursesRideGhost"));
+            QVERIFY(pace && watts && ghost);
+            QVERIFY(!pace->isChecked() && !watts->isEnabled() && ghost->isChecked());
+            QCOMPARE(watts->value(), 175);
+            page.setProfile(300, 72.0, 8.0, 0.30);
+            QCOMPARE(watts->value(), 210);
+            pace->setChecked(true);
+            QVERIFY(watts->isEnabled());
+            watts->setValue(190);
+            page.setProfile(250, 72.0, 8.0, 0.30);
+            QCOMPARE(watts->value(), 190);
+            ghost->setChecked(false);
+            connect(&page, &CoursesPage::rideRequested, &page, [&asked](const RaceCourse &, const RaceBot::FieldSettings &bots) { asked = bots; });
+            auto *start = page.findChild<QPushButton *>(QStringLiteral("coursesStart"));
+            QVERIFY(start);
+            start->click();
+        }
+        QCOMPARE(asked.paceRiderWatts, 190);
+        CoursesPage later;
+        QVERIFY(later.findChild<QCheckBox *>(QStringLiteral("coursesPaceRider"))->isChecked());
+        QCOMPARE(later.findChild<QSpinBox *>(QStringLiteral("coursesPaceWatts"))->value(), 190);
+        QVERIFY(!later.findChild<QCheckBox *>(QStringLiteral("coursesRideGhost"))->isChecked());
+        for (const QString &key : {SettingKeys::Courses::PaceRider.pathString(), SettingKeys::Courses::PaceRiderWatts.pathString(),
+                                   SettingKeys::Courses::RideGhost.pathString()})
+            settings.remove(key);
     }
 
     // Your best time up a climb comes back as a ghost the next time you ride
