@@ -286,7 +286,7 @@ export class GroupRoom {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ riderId, ready: false, sensors: {}, lastTelemetryAt: 0, chat,
                                  lastActiveAt: now, messages: 0 });
-    this.reportUse({ rooms: create ? 1 : 0, riders: 1 });
+    this.reportUse({ rooms: create ? 1 : 0, riders: 1, now: this.ridersNow() });
 
     this.send(server, {
       type: "welcome",
@@ -307,6 +307,11 @@ export class GroupRoom {
 
   // Shorter in the smoke test (wrangler dev --var IDLE_ROOM_MS:...).
   idleMs() { return Number(this.env.IDLE_ROOM_MS) || IDLE_ROOM_MS; }
+
+  // Who is here right now, for the dashboard: an id nobody can join with, never the room's code.
+  ridersNow() {
+    return { room: this.ctx.id.toString(), riders: this.connectedRiderIds().length, at: Date.now() };
+  }
 
   // Totals for the usage dashboard: how much of the free plan the rooms use.
   // Never in the way of a ride: without the usage worker nothing is counted.
@@ -478,7 +483,7 @@ export class GroupRoom {
     const att = ws.deserializeAttachment();
     if (!att?.riderId) return;
     ws.serializeAttachment({});
-    this.reportUse({ messages: att.messages || 0 });
+    this.reportUse({ messages: att.messages || 0, now: this.ridersNow() });
 
     const stillConnected = this.socketsFor(att.riderId).length > 0;
     if (!stillConnected && leftOnPurpose) {
@@ -502,16 +507,25 @@ export class GroupRoom {
   async alarm() {
     await this.load();
     const sockets = this.connectedSockets();
-    if (sockets.length === 0) { await this.wipe(); return; }
+    if (sockets.length === 0) {
+      this.reportUse({ now: this.ridersNow() });
+      await this.wipe();
+      return;
+    }
     const lastActiveAt = Math.max(...sockets.map((ws) => ws.deserializeAttachment().lastActiveAt || 0));
     const quietUntil = lastActiveAt + this.idleMs();
-    if (Date.now() < quietUntil) { await this.ctx.storage.setAlarm(quietUntil); return; }
+    if (Date.now() < quietUntil) {
+      await this.ctx.storage.setAlarm(quietUntil);
+      this.reportUse({ now: this.ridersNow() }); // still here: the dashboard forgets rooms it stops hearing of
+      return;
+    }
     for (const ws of sockets) {
       this.error(ws, "room_idle");
       this.reportUse({ messages: ws.deserializeAttachment().messages || 0 });
       ws.serializeAttachment({});
       ws.close(4005, "room_idle");
     }
+    this.reportUse({ now: this.ridersNow() });
     await this.wipe();
   }
 

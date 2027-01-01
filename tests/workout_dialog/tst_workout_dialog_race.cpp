@@ -626,8 +626,19 @@ private slots:
 
         const QString other = page.courses().constLast().id();
         page.setDailyRoom(other, QStringLiteral("3 riders there now"));
-        QVERIFY(!start->isEnabled());   // with a workout only: nobody is left behind
+        // With a workout only, nobody is left behind: without one the button opens the list of them.
+        auto *workouts = page.findChild<QComboBox *>(QStringLiteral("coursesWorkout"));
+        QCOMPARE(start->text().trimmed(), QStringLiteral("Pick a workout to join"));
+        if (const QByteArray shot = qgetenv("MT_TODAYS_RIDE_PICK_SHOT"); !shot.isEmpty()) {
+            QTest::qWait(300);
+            page.grab().save(QString::fromLocal8Bit(shot));
+        }
+        start->click();
+        QVERIFY(workouts->view()->isVisible());
+        workouts->hidePopup();
+        QCOMPARE(joining.size(), 0);
         page.selectWorkout(0);
+        QCOMPARE(start->text().trimmed(), QStringLiteral("Join today's ride"));
         QVERIFY(start->isEnabled());
         QVERIFY(list->currentItem() != own);
         int shown = 0;
@@ -650,6 +661,8 @@ private slots:
         page.setDailyRoom(other, QStringLiteral("Today"));
         QCOMPARE(list->currentItem(), own);
         QVERIFY(list->isEnabled() && start->isEnabled());
+        page.selectWorkout(-1);
+        QCOMPARE(workouts->itemText(0), QStringLiteral("None - ride the course"));
         shown = 0;
         for (int row = 0; row < list->topLevelItemCount(); ++row)
             shown += list->topLevelItem(row)->isHidden() ? 0 : 1;

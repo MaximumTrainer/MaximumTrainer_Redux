@@ -617,14 +617,17 @@ CoursesPage::CoursesPage(QWidget *parent)
     bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
     layout->addLayout(bottomRow);
     connect(m_start, &QPushButton::clicked, this, [this]() {
-        if (inDailyRoom()) {
+        if (needsWorkout()) {
+            m_workout->setFocus();
+            m_workout->showPopup();
+        } else if (inDailyRoom()) {
             saveRiders();
             emit dailyRoomRequested();
         } else if (QTreeWidgetItem *item = m_courseList->currentItem(); item && !item->isHidden())
             startCourse(item);
     });
     connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-        m_start->setEnabled(inDailyRoom() ? !m_dailyCourseId.isEmpty() && selectedWorkout() >= 0 : item && !item->isHidden());
+        m_start->setEnabled(inDailyRoom() ? !m_dailyCourseId.isEmpty() : item && !item->isHidden());
     });
     m_start->setEnabled(m_courseList->currentItem() != nullptr);
     showWorkoutChoice();
@@ -691,6 +694,11 @@ bool CoursesPage::isTimeTrial() const
 bool CoursesPage::inDailyRoom() const
 {
     return m_daily && m_daily->isChecked();
+}
+
+bool CoursesPage::needsWorkout() const
+{
+    return inDailyRoom() && selectedWorkout() < 0;
 }
 
 bool CoursesPage::selectCourse(const QString &courseId)
@@ -772,7 +780,7 @@ void CoursesPage::showRiders()
     const bool timeTrial = isTimeTrial();
 
     if (daily)
-        m_start->setEnabled(!m_dailyCourseId.isEmpty() && workout);
+        m_start->setEnabled(!m_dailyCourseId.isEmpty());
     m_dailyNote->setVisible(daily);
     m_robotButton->setVisible(!daily);
     m_botsButton->setVisible(!friends && !daily);
@@ -808,8 +816,9 @@ void CoursesPage::showRiders()
                                     : tr("Alone on the road: no bots, no draft. Your best time trial of the course rides with you as a purple ghost."));
 
     m_join->setVisible(friends);
-    m_start->setText(daily ? tr("Join today's ride") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
-    m_start->setToolTip(daily ? (workout ? tr("Start when you like, beside whoever is there") : tr("Pick a workout first"))
+    m_start->setText(needsWorkout() ? tr("Pick a workout to join") : daily ? tr("Join today's ride") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
+    m_start->setToolTip(needsWorkout() ? tr("Everyone in today's ride does a workout of their own")
+                        : daily ? tr("Start when you like, beside whoever is there")
                         : friends ? tr("Ride the selected course with friends: they join with the room's code")
                                 : tr("Start the selected course (or double-click it)"));
     showBests();
@@ -845,7 +854,6 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
     const bool rowing = sport == RaceCourse::Sport::Rowing;
     const bool changed = sport != m_sport;
     m_sport = sport;
-    m_workout->setItemText(0, rowing ? tr("None - row the course") : tr("None - ride the course"));
     if (changed) {
         const QSignalBlocker quiet(m_botCount);
         const QSettings settings;
@@ -1055,14 +1063,18 @@ void CoursesPage::showWorkoutChoice()
     const bool rowing = m_sport == RaceCourse::Sport::Rowing;
     m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
     m_intro->setText(inDailyRoom() ? (workout ? tr("Everyone rides the same course today. Start when you like: you ride beside whoever is there, each on their own workout.")
-                                              : tr("Everyone rides the same course today. Pick your workout above to join them."))
+                                              : tr("Everyone rides the same course today, each on their own workout. Pick yours to join them."))
                      : workout ? tr("Click Start workout, or pick another course first.")
                      : rowing ? tr("Row a real course against other boats, or with friends.")
                               : tr("Ride a real road against bots, or with friends."));
-    m_workoutLabel->setText(workout ? tr("Your workout") : tr("Workout"));
-    m_workoutBanner->setStyleSheet(workout ? QStringLiteral("#coursesWorkoutBanner { background: rgba(63, 134, 208, 60); border: 1px solid #3f86d0; border-radius: 6px; }")
-                                           : QString());
-    m_workoutBanner->layout()->setContentsMargins(workout ? 12 : 0, workout ? 8 : 0, workout ? 8 : 0, workout ? 8 : 0);
+    const bool needed = needsWorkout();
+    m_workout->setItemText(0, needed ? tr("Pick a workout…") : rowing ? tr("None - row the course") : tr("None - ride the course"));
+    m_workoutLabel->setText(workout || needed ? tr("Your workout") : tr("Workout"));
+    m_workoutBanner->setStyleSheet(workout  ? QStringLiteral("#coursesWorkoutBanner { background: rgba(63, 134, 208, 60); border: 1px solid #3f86d0; border-radius: 6px; }")
+                                   : needed ? QStringLiteral("#coursesWorkoutBanner { background: rgba(240, 140, 40, 50); border: 1px solid #f08c28; border-radius: 6px; }")
+                                            : QString());
+    const bool lit = workout || needed;
+    m_workoutBanner->layout()->setContentsMargins(lit ? 12 : 0, lit ? 8 : 0, lit ? 8 : 0, lit ? 8 : 0);
     m_workoutNote->setVisible(workout);
     m_workoutGraph->setVisible(workout);
     if (workout) {

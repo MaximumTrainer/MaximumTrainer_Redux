@@ -31,6 +31,9 @@ binding (`RelayUsage`), stored as system `relay`. Not reachable from outside. Th
 requests. The dashboard shows their share of the account's 100,000 Durable Object requests a day.
 **A new worker with a Durable Object reports here too.**
 
+The relay also says how many riders each room has (under an id nobody can join with), for the two
+"right now" numbers on the dashboard. Only the latest number is kept.
+
 ## Local copy
 
 ```bash
