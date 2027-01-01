@@ -28,16 +28,6 @@ public:
     double nextPower(double grade, double dtSec, double metresToFinish = 1e9);
     static constexpr double kMaxSprintWattsPerKg = 15.0;
 
-    /// Your rival: your FTP and your weight, riding to stay with you.
-    bool isRival() const { return m_rival; }
-    /// The rival's power for the next \a dtSec: what you push (\a yourWatts,
-    /// smoothed), more to close a gap (\a gapM, + when you are ahead), less
-    /// to let you come back. Above its FTP it spends a reserve of about
-    /// 250 J/kg that riding below refills; with that gone, FTP is all it has.
-    /// Sprints for the line as the other bots do. Call once per step.
-    double rivalPower(double yourWatts, double gapM, double dtSec, double metresToFinish);
-    static constexpr double kRivalReserveJPerKg = 250.0;
-
     /// The pace rider: holds its watts on any road, flat, up or down, and never sprints (RaceSimulation rides it).
     bool isPaceRider() const { return m_paceRider; }
 
@@ -50,8 +40,6 @@ public:
         bool followWorkout = false;
         /// What the group you can follow rides at (held inside the range): your FTP's W/kg.
         double paceWattsPerKg = kPaceWattsPerKg;
-        /// Add your rival (isRival()), on top of \a count.
-        bool rival = false;
         /// Add the pace rider (isPaceRider()) at these watts, on top of \a count; 0: none.
         int paceRiderWatts = 0;
         /// Nobody else on the road, against your best time trial of the course.
@@ -63,7 +51,7 @@ public:
 
     /// A field of bots with real first names: about 30 % ride together at
     /// the pace W/kg (held inside the range) for you to follow, the rest are
-    /// spread evenly from the minimum to the maximum W/kg; then your rival.
+    /// spread evenly from the minimum to the maximum W/kg.
     /// Bots weigh about what you do (\a riderKg): at equal W/kg a heavier rider
     /// is faster on the flat, so a "3.0 W/kg" bot would not be one you can follow.
     static QVector<RaceBot> field(const FieldSettings &settings, quint32 seed, double riderKg = 72.0);
@@ -82,9 +70,7 @@ private:
     double m_sprintFromM = 250.0;
     double m_sprintFactor = 2.3;   // slow random offset, as a fraction of target power
     QRandomGenerator m_random;
-    bool m_rival = false;
     bool m_paceRider = false;
-    double m_reserveJ = 0.0;   // the rival's, above its FTP
 };
 
 #endif // RACEBOT_H

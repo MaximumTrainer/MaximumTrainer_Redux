@@ -443,9 +443,6 @@ private slots:
     void customField_followsCountAndRange();
     void bots_atTheSameWattsPerKgRideTogether();
     void bots_fieldAroundYourLevel();
-    void rival_staysWithYou();
-    void rival_cracksUnderALongAttack();
-    void rival_ridesOnWhenYouStop();
     void paceRider_holdsItsWattsWhateverIsAround();
     void paceRider_isEasierToFollowThanToLead();
     void paceRider_ridesAWorkoutsTargetsWithYou();
@@ -991,56 +988,12 @@ void TstRace::bots_fieldAroundYourLevel()
     // FTP not known: the old 3.0 W/kg pace.
     QCOMPARE(RaceBot::fieldFor(QStringLiteral("level"), 0.0, 1.0, 2.0).paceWattsPerKg, RaceBot::kPaceWattsPerKg);
 
-    // The pace group rides at your level, and the rival comes on top of the count.
-    RaceBot::FieldSettings withRival = level;
-    withRival.count = 10;
-    withRival.rival = true;
-    const QVector<RaceBot> bots = RaceBot::field(withRival, 5, 70.0);
-    QCOMPARE(bots.size(), 11);
-    QVERIFY(bots.constLast().isRival());
-    QCOMPARE(bots.constLast().wattsPerKg(), 3.5);
-    QCOMPARE(bots.constLast().massKg(), 70.0);
-    QCOMPARE(std::count_if(bots.cbegin(), bots.cend(), [](const RaceBot &bot) { return bot.wattsPerKg() == 3.5; }), 4);
-}
-
-namespace {
-// You at \a watts for \a minutes, then whatever comes; your rival with an FTP of \a ftpWatts.
-RaceSimulation rivalRace(double ftpWatts)
-{
-    RaceSimulation race(loadCourse(QStringLiteral("longchamp")), QStringLiteral("You"), 70, RaceSimulation::kBotBikeMassKg, 0.30);
-    RaceBot::FieldSettings field;
-    field.count = 0;
-    field.rival = true;
-    field.paceWattsPerKg = ftpWatts / 70.0;
-    for (const RaceBot &bot : RaceBot::field(field, 3, 70.0))
-        race.addBot(bot);
-    race.lineUp(0);
-    return race;
-}
-}
-
-void TstRace::rival_staysWithYou()
-{
-    // Steady at 90 % of FTP for ten minutes, with a surge in the middle: it is still there.
-    RaceSimulation race = rivalRace(250.0);
-    for (int tick = 0; tick < 10 * 60 * 4; ++tick) {
-        const double sec = tick / 4.0;
-        race.setYourPower(sec > 240.0 && sec < 270.0 ? 400.0 : 225.0);
-        race.step(0.25);
-    }
-    const double gapM = race.riders().at(0).distanceM - race.riders().at(1).distanceM;
-    QVERIFY2(std::abs(gapM) < 15.0, qPrintable(QStringLiteral("rival %1 m back").arg(gapM)));
-}
-
-void TstRace::rival_cracksUnderALongAttack()
-{
-    // Ten minutes at 130 % of its FTP is more than it has: it drops.
-    RaceSimulation race = rivalRace(250.0);
-    race.setYourPower(325.0);
-    for (int tick = 0; tick < 10 * 60 * 4; ++tick)
-        race.step(0.25);
-    const double gapM = race.riders().at(0).distanceM - race.riders().at(1).distanceM;
-    QVERIFY2(gapM > 100.0, qPrintable(QStringLiteral("rival only %1 m back").arg(gapM)));
+    // The pace group rides at your level, three in ten of the field.
+    RaceBot::FieldSettings ten = level;
+    ten.count = 10;
+    const QVector<RaceBot> bots = RaceBot::field(ten, 5, 70.0);
+    QCOMPARE(bots.size(), 10);
+    QCOMPARE(std::count_if(bots.cbegin(), bots.cend(), [](const RaceBot &bot) { return bot.wattsPerKg() == 3.5; }), 3);
 }
 
 // Alone or through a whole field, up a hill and down it, the pace rider does the
@@ -1135,20 +1088,6 @@ void TstRace::paceRider_isOnlyYoursAmongFriends()
     QVERIFY(race.riders().at(1).distanceM > race.you().distanceM);
     QCOMPARE(race.fieldSize(), 2);
     QCOMPARE(race.yourPosition(), 1);
-}
-
-void TstRace::rival_ridesOnWhenYouStop()
-{
-    // You stop pedalling for two minutes: the rival does not wait beside you.
-    RaceSimulation race = rivalRace(250.0);
-    race.setYourPower(250.0);
-    for (int tick = 0; tick < 60 * 4; ++tick)
-        race.step(0.25);
-    race.setYourPower(0.0);
-    for (int tick = 0; tick < 2 * 60 * 4; ++tick)
-        race.step(0.25);
-    const double aheadM = race.riders().at(1).distanceM - race.riders().at(0).distanceM;
-    QVERIFY2(aheadM > 200.0, qPrintable(QStringLiteral("rival only %1 m ahead").arg(aheadM)));
 }
 
 void TstRace::remoteRider_ridesAtTheirReportedPower()

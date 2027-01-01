@@ -149,7 +149,6 @@ void RaceSimulation::addBot(const RaceBot &bot)
 {
     Rider rider;
     rider.name = bot.name();
-    rider.isRival = bot.isRival();
     rider.isPaceRider = bot.isPaceRider();
     rider.shape = bot.shape();
     rider.riderKg = bot.massKg();
@@ -781,17 +780,14 @@ void RaceSimulation::step(double dtSec)
         const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > total;
         const double grade = onRoadOn ? m_roadOn->gradeAt(rider.distanceM) : m_course.gradeAt(std::max(0.0, rider.distanceM));
         const double crr = rollingResistanceOf(rider);
-        const bool rival = rider.isRival;
         double watts = rider.isYou ? m_yourPowerW
             : rider.isRemote       ? m_remote.value(index).watts
             : pastLine             ? kEasyShareOfFtp * rider.ftpWattsPerKg * rider.riderKg
-            : rival                ? m_bots[index - 1].rivalPower(m_smoothedPowerW.at(0), you().distanceM - rider.distanceM, dtSec,
-                                                                  total - rider.distanceM)
             : rider.isPaceRider    ? paceRiderWatts(rider)
                                    : m_bots[index - 1].nextPower(grade, dtSec, total - rider.distanceM) * m_botEffort;
         // What the rider is willing to push for long: digging in to get back on does not count.
         m_smoothedPowerW[index] += (watts - m_smoothedPowerW.at(index)) * std::min(1.0, dtSec / kPowerSmoothingSec);
-        if (!m_course.onWater() && !rider.isYou && !rider.isRemote && !rival && !rider.isPaceRider && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
+        if (!m_course.onWater() && !rider.isYou && !rider.isRemote && !rider.isPaceRider && !pastLine && rider.draftReduction < kBridgeBelowDraft && grade > -0.02 && total - rider.distanceM > 1000.0) {
             // Just off the back of a group, on its own: a bot digs in to get back on.
             // (Not while others ride with it or on its wheel: that is a group of its own.)
             bool alone = true;

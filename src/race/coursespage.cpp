@@ -456,11 +456,6 @@ CoursesPage::CoursesPage(QWidget *parent)
     rangeRow->addWidget(m_field);
     rangeRow->addWidget(m_fieldRange);
     rangeRow->addWidget(m_customRange);
-    m_rival = new QCheckBox(tr("Add a rival"), this);
-    m_rival->setObjectName(QStringLiteral("coursesRival"));
-    m_rival->setToolTip(tr("A bot with your FTP and your weight who rides to stay with you: "
-                           "it answers your attacks until it runs out of punch, and sprints for the line."));
-    m_rival->setChecked(AppSettings::read(settings, Keys::Rival));
     QFrame *robotPanel = makePanel();
     m_paceRider = new QCheckBox(tr("Follow a robot"), robotPanel);
     m_paceRider->setObjectName(QStringLiteral("coursesPaceRider"));
@@ -495,7 +490,6 @@ CoursesPage::CoursesPage(QWidget *parent)
     botsForm->setContentsMargins(0, 0, 0, 0);
     botsForm->addRow(tr("How many"), m_botCount);
     botsForm->addRow(tr("How strong"), rangeRow);
-    botsForm->addRow(m_rival);
     botsForm->addRow(m_botsFollowWorkout);
     auto *botsLayout = new QVBoxLayout(botsPanel);
     botsLayout->addWidget(m_botsOn);
@@ -673,7 +667,6 @@ void CoursesPage::saveRiders()
     AppSettings::write(settings, Keys::Field, m_field->currentData().toString());
     AppSettings::write(settings, Keys::MinWattsPerKg, m_minWattsPerKg->value());
     AppSettings::write(settings, Keys::MaxWattsPerKg, m_maxWattsPerKg->value());
-    AppSettings::write(settings, Keys::Rival, m_rival->isChecked());
     AppSettings::write(settings, Keys::BotsFollowWorkout, m_botsFollowWorkout->isChecked());
     AppSettings::write(settings, Keys::PaceRider, m_paceRider->isChecked());
     if (m_paceWattsPicked)
@@ -899,16 +892,14 @@ RaceBot::FieldSettings CoursesPage::fieldSettings() const
                                             m_maxWattsPerKg->value());
     field.count = m_botsOn->isChecked() ? m_botCount->value() : 0;
     field.followWorkout = m_botsFollowWorkout->isChecked();
-    field.rival = m_botsOn->isChecked() && m_rival->isChecked();
     field.paceRiderWatts = m_paceRider->isChecked() ? m_paceWatts->value() : 0;
     field.timeTrial = isTimeTrial();
     if (field.timeTrial) {
         field.count = 0;
-        field.rival = false;
         field.paceRiderWatts = 0;
     }
     if (m_sport == RaceCourse::Sport::Rowing)   // a lane each
-        field.count = std::min(field.count, RaceSimulation::kMaxLanes - 1 - (field.rival ? 1 : 0) - (field.paceRiderWatts > 0 ? 1 : 0));
+        field.count = std::min(field.count, RaceSimulation::kMaxLanes - 1 - (field.paceRiderWatts > 0 ? 1 : 0));
     return field;
 }
 

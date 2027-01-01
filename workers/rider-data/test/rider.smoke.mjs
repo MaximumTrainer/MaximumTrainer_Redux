@@ -51,8 +51,8 @@ if (process.argv.includes('--local')) {
   assert.equal((await set('token-anna-2', { 'courses/bots': { v: 9, at: april } }))['courses/bots'].v, 9, 'the last change wins');
   assert.equal((await set('token-anna', { 'courses/bots': { v: 5, at: march } }))['courses/bots'].v, 9, 'an older one does not');
   assert.deepEqual(await set('token-ben', {}), {}, 'each rider their own');
-  const ahead = await set('token-ben', { 'courses/rival': { v: true, at: '2999-01-01T00:00:00Z' } });
-  assert.ok(Date.parse(ahead['courses/rival'].at) <= Date.now() + 5000, 'a clock ahead does not win for ever');
+  const ahead = await set('token-ben', { 'courses/bots_follow_workout': { v: true, at: '2999-01-01T00:00:00Z' } });
+  assert.ok(Date.parse(ahead['courses/bots_follow_workout'].at) <= Date.now() + 5000, 'a clock ahead does not win for ever');
   const best = async (token, have, records) => { const { records: better, wanted } = await call('POST', '/v1/records', { token, body: { have, records } }); return { better, wanted }; };
   const climb = 'flanders/climb/Oude Kwaremont@9000-11200';
   const slow = { seconds: 400, roadM: 2200, at: march }, fast = { seconds: 390.5, roadM: 2200, at: april };
