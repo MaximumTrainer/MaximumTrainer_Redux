@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Renders the landing page's two videos. "Ride Real Roads": a sprint to the
-# line at Longchamp, a workout in a group in the sun on Alpe d'Huez, two
-# gear shifts in first person by snowy Lake Minnewanka, then the rain in Central
-# Park, 18 s at 60 fps, 1280x720. "Ride Together": a workout with five friends by the sea
-# on Milan-San Remo, then in first person on their wheels through the crowd on Alpe
-# d'Huez, messages coming in, 13 s.
+# Renders the landing page's two videos, 1280x720 at 60 fps. "Ride Real Roads":
+# a sprint to the line at Longchamp, a workout in a group in the sun on Alpe
+# d'Huez, the cobbles of Flanders, two gear shifts in first person by snowy Lake
+# Minnewanka, then the rain in Central Park, 23 s. "Ride Together": five friends
+# by the sea on Milan-San Remo, in the snow, in Central Park at night, then
+# through the crowd on Alpe d'Huez, messages coming in, 23 s.
 # The frames come from --race-video (stepped frame by frame, the same on any
 # computer); ffmpeg encodes them to H.264 (every browser plays it).
 #
@@ -43,36 +43,48 @@ clip() {
 # From the 200 m banner on three wheels, past them, to just before the line.
 MT_RACE_VIDEO_SPRINT="0.3|9.3" FRAMES=985 clip sprint longchamp 220 fair 17 2.98 108 181 & sprint=$!
 MT_PREVIEW_CAMERA=first_person MT_PREVIEW_SHIFT="2.2|1;3.8|1" FRAMES=330 clip snow lake-minnewanka 14300 fair 13 3.0 88 149 & snow=$!
+# The Oude Kwaremont, 8 km from the line.
+clip cobbles flanders 8060 fair 15 2.9 74 164 & cobbles=$!
+wait "$sprint"
+wait "$snow"
+wait "$cobbles"
 export MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1
 # 5.9 km from the top, the church ahead: 2.98 W/kg sits on the front group's wheels.
 clip sun alpe-dhuez 5945 fair 16 2.98 88 158 & sun=$!
 # 1.2 km in, the front group still together.
 clip rain central-park 17981 rain 14 3.0 91 151 & rain=$!
-wait "$sprint"
-wait "$snow"
 wait "$sun"
 wait "$rain"
 # 4.1 km in, the village on the hill ahead.
 MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.5|Julie|Look at that view!" FRAMES=390 \
   clip together milan-sanremo 27450 fair 10 3.0 90 149 & together=$!
+MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.4|Sam|My bottle is frozen" FRAMES=390 \
+  clip white lake-minnewanka 23000 fair 14 2.9 88 151 & white=$!
+MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="2.4|Alex|One more lap?" FRAMES=390 \
+  clip night central-park 16700 fair 21 2.9 91 147 & night=$!
+wait "$together"
+wait "$white"
+wait "$night"
 # Where the fans come onto the road, 3.5 km in.
 MT_PREVIEW_GROUP=5 MT_RACE_VIDEO_NAME=Leo MT_PREVIEW_CAMERA=first_person MT_PREVIEW_CHAT="2.6|Julie|This crowd!!;6|Marc|Allez allez!" FRAMES=570 \
   clip crowd alpe-dhuez 10774 fair 16 3.0 85 155 & crowd=$!
-wait "$together"
 wait "$crowd"
 
 # The first second of each left out: the sensors' first readings come in during it.
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 685 -i "$WORK/sprint/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/sun/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/cobbles/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/snow/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/rain/frame-%05d.png" \
-  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9[b];[b][3]xfade=transition=fade:duration=0.5:offset=13" \
-  -c:v libx264 -preset slow -t 18 -crf 28 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
+  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9[b];[b][3]xfade=transition=fade:duration=0.5:offset=13.5[c];[c][4]xfade=transition=fade:duration=0.5:offset=17.5" \
+  -c:v libx264 -preset slow -t 23 -crf 28 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
 "$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00700.png" -q:v 3 "$DEST/course_workout.jpg"
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/white/frame-%05d.png" \
+  -framerate 60 -start_number 60 -i "$WORK/night/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/crowd/frame-%05d.png" \
-  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=5" \
-  -t 13 -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
+  -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=5[a];[a][2]xfade=transition=fade:duration=0.5:offset=10[b];[b][3]xfade=transition=fade:duration=0.5:offset=15" \
+  -t 23 -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart "$DEST/group_workout.mp4"
 # Its poster with a message on it.
 "$FFMPEG" -y -loglevel error -i "$WORK/crowd/frame-00260.png" -q:v 3 "$DEST/group_workout.jpg"
 ls -l "$DEST"
