@@ -14,6 +14,10 @@ permissions:
 jobs:
   deploy:
     name: Deploy to Cloudflare Workers
+    # Both workflows deploy the usage worker: one at a time.
+    concurrency:
+      group: usage-worker-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
