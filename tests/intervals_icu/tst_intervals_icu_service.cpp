@@ -26,9 +26,13 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QDate>
+#include <QTemporaryFile>
 #include <QTimer>
+#include <QUrlQuery>
 
 #include "intervals_icu_api.h"
+#include "intervalsicuservice.h"
+#include "upload_description.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FinishedReply — a stub QNetworkReply that is immediately finished and never
@@ -139,6 +143,9 @@ private slots:
 
     // ── getEvents query parameters ──────────────────────────────────────────
     void testGetEvents_queryParams();
+
+    // ── Upload ──────────────────────────────────────────────────────────────
+    void testUploadActivity_saysWhereItWasRidden();
 
     // ── Null manager guard ──────────────────────────────────────────────────
     void testNullManager_returnsNullptr();
@@ -431,6 +438,26 @@ void TstIntervalsIcuService::testNullManager_returnsNullptr()
     // Restore
     qApp->setProperty("NetworkManagerWS",
                       QVariant::fromValue<QNetworkAccessManager*>(m_manager));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+void TstIntervalsIcuService::testUploadActivity_saysWhereItWasRidden()
+{
+    QTemporaryFile ride;
+    QVERIFY(ride.open());
+    IntervalsIcuService service;
+    service.setCredentials(API_KEY, ATHLETE_ID);
+    QVERIFY(service.uploadActivity(ride.fileName(), QStringLiteral("4x4 + sprints"), QStringLiteral("ride-1"),
+                                   uploadDescription(QStringLiteral("Hard & short"), QStringLiteral("Course"))));
+
+    const QUrl url = m_manager->lastRequest.url();
+    QVERIFY2(!url.toEncoded().contains('+'), "a + would arrive as a space");
+    const QUrlQuery query(url);
+    QCOMPARE(query.queryItemValue("name", QUrl::FullyDecoded), QStringLiteral("4x4 + sprints"));
+    QCOMPARE(query.queryItemValue("external_id"), QStringLiteral("ride-1"));
+    QCOMPARE(query.queryItemValue("description", QUrl::FullyDecoded),
+             QStringLiteral("Hard & short\n\nCourse logged with MaximumTrainer - a free and open source cycling app: "
+                            "https://maximumtrainer.github.io/MaximumTrainer_Redux/"));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

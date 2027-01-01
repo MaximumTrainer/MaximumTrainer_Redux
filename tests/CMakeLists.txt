@@ -220,6 +220,7 @@ mt_add_test(race_tests
 # ── Intervals.icu / ZWO ──────────────────────────────────────────────────────
 mt_add_test(intervals_icu_tests
     SOURCES ${LOGGER} "${SRC}/persistence/db/intervals_icu_api.cpp"
+        "${SRC}/persistence/db/intervalsicuservice.cpp"
         intervals_icu/tst_intervals_icu_service.cpp
     QT Network
     INCLUDES "${TST}/intervals_icu" "${SRC}/persistence/db" "${SRC}/app")

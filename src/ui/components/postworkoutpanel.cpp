@@ -34,6 +34,7 @@
 #include "intervalsicuservice.h"
 #include "logger.h"
 #include "strava_service.h"
+#include "upload_description.h"
 #include "concept2_client.h"
 #include "concept2_uploader.h"
 #include "util.h"
@@ -986,7 +987,8 @@ void PostWorkoutPanel::uploadToIntervalsIcu()
              .arg(fitFilePath, account->intervals_icu_athlete_id,
                   account->intervals_icu_access_token.isEmpty() ? QStringLiteral("API key")
                                                                 : QStringLiteral("OAuth")));
-    replyPostIntervalsIcuUpload = svc->uploadActivity(fitFilePath, fitFileName, externalId);
+    replyPostIntervalsIcuUpload = svc->uploadActivity(fitFilePath, fitFileName, externalId,
+                                                      uploadDescription(fitFileDescription, m_activityKind));
     svc->deleteLater();
 
     if (!replyPostIntervalsIcuUpload) {

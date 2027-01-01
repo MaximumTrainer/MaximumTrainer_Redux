@@ -1,4 +1,5 @@
 #include "strava_service.h"
+#include "upload_description.h"
 #include "logger.h"
 #include "environnement.h"   // URL_TOKEN_STRAVA, INTERVALS_PROXY_CLIENT_HEADER
 
@@ -55,13 +56,7 @@ QNetworkReply* StravaService::uploadActivity(const QString &filePath,
     const QString fileName = fileInfo.fileName();
     LOG_INFO("StravaService", QStringLiteral("uploadActivity: ") + filePath);
 
-    // "Workout logged with ..." or "Course logged with ...".
-    const QString attribution = kind + QStringLiteral(
-        " logged with MaximumTrainer - a free and open source cycling app: "
-        "https://maximumtrainer.github.io/MaximumTrainer_Redux/");
-    const QString fullDescription = description.isEmpty()
-        ? attribution
-        : description + QStringLiteral("\n\n") + attribution;
+    const QString fullDescription = uploadDescription(description, kind);
 
     auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
