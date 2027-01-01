@@ -23,7 +23,7 @@ CoursesDesktopPage::CoursesDesktopPage(QWidget *parent) : QWidget(parent)
     picture->setPixmap(QPixmap(QStringLiteral(":/image/icon/courses_desktop")));
     layout->addWidget(picture, 0, Qt::AlignHCenter);
 
-    auto *text = new QLabel(tr("Ride your workouts on real roads like Alpe d'Huez, alone or with others online.\n"
+    auto *text = new QLabel(tr("Ride your workouts on real roads, from Lake Minnewanka to Alpe d'Huez, alone or with others online.\n"
                                "Free, for Windows, macOS and Linux."), this);
     text->setAlignment(Qt::AlignHCenter);
     layout->addWidget(text, 0, Qt::AlignHCenter);
