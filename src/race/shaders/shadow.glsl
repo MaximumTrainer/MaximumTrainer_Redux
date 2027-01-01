@@ -91,3 +91,13 @@ float groundTakesShadow(vec3 normal)
     return smoothstep(0.3, 0.6, dot(normal, frame.toonSun.xyz) / max(frame.toonSun.y, 0.2))
         * smoothstep(0.04, 0.18, dot(normal, frame.sun.xyz));
 }
+
+// How much of its cast shadow a flat face shows, for the one drawn at
+// \a world: none where the sun only skims it or it looks away, as the map's own
+// texels would cut it into teeth that slide as you ride. The ground's light shades it there.
+float faceTakesShadow(vec3 world)
+{
+    vec3 face = normalize(cross(dFdx(world), dFdy(world)));
+    face *= dot(face, frame.eyeWorld.xyz - world) < 0.0 ? -1.0 : 1.0;
+    return smoothstep(0.04, 0.2, dot(face, frame.sun.xyz));
+}

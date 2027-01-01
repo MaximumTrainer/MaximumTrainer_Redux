@@ -1969,6 +1969,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         mesh.tube(at(fitAlong(-0.32), 0, fitUp(0.88)), at(fitAlong(-0.1), 0, fitUp(0.88)), 0.035, 0.025, tape, 4);   // the saddle
     }
     mesh.tube(at(0.48 + reachM, -0.2, barM), at(0.48 + reachM, 0.2, barM), 0.016, 0.016, tape, sides);
+    // A gear lever, swept inwards by the hand on that side; with the bottle in that hand it stays put.
+    auto shiftPush = [&](int side) {
+        return side > 0 && look.drink.toCage * seatedShare > 0.0 ? 0.0 : look.shiftPush.at(side > 0 ? 1 : 0);
+    };
+    auto leverAt = [&](int side, double down) {
+        return at(0.585 + 0.015 * down + reachM, side * (0.2 + (0.005 - 0.045 * shiftPush(side)) * down), barM + 0.025 - 0.085 * down);
+    };
     for (const int side : {-1, 1}) {
         const QVector3D drop[] = {at(0.48 + reachM, side * 0.2, barM), at(0.54 + reachM, side * 0.2, barM + 0.02), at(0.57 + reachM, side * 0.2, barM - 0.05),
                                   at(0.54 + reachM, side * 0.2, barM - 0.12), at(0.47 + reachM, side * 0.2, barM - 0.11)};
@@ -1980,8 +1987,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             mesh.loft({{at(0.52 + reachM, side * 0.2, barM + 0.012), 0.016, 0.018, tape}, {at(0.565 + reachM, side * 0.2, barM + 0.025), 0.016, 0.02, tape},
                        {at(0.59 + reachM, side * 0.2, barM + 0.055), 0.013, 0.016, tape}, {at(0.592 + reachM, side * 0.2, barM + 0.07), 0.004, 0.005, tape}},
                       acrossBike, 8);
-            const double pushed = look.shiftPush.at(side > 0 ? 1 : 0);
-            mesh.tube(at(0.585 + reachM, side * 0.2, barM + 0.025), at(0.6 + reachM, side * (0.205 - 0.045 * pushed), barM - 0.06), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
+            mesh.tube(leverAt(side, 0.0), leverAt(side, 1.0), 0.006, 0.005, QColor(0x5a, 0x5e, 0x66), 5);
         }
     }
     if (near) {
@@ -2239,7 +2245,7 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
         // A shift seen from behind, where the body hides the hands: the elbow gives a little with the push.
-        const auto push = static_cast<float>(side > 0 && drinkShare > 0.0f ? 0.0 : look.shiftPush.at(side > 0 ? 1 : 0));
+        const auto push = static_cast<float>(shiftPush(side));
         elbow += (outward * 0.025f + bodyUp * 0.006f) * push;
         if (look.handsOnly) {   // the arms come up from the corners of the picture, not end on out of the lens
             // However far the bike leans they hang straight down: tilted with it, a sleeve ending in no body came into view.
@@ -2369,8 +2375,13 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                     QVector3D bend = middle + along * 0.012f + wraps * (0.045f + 0.007f * lift) + handBack * (0.007f + 0.014f * lift);
                     QVector3D tip = middle + along * 0.016f + wraps * (0.02f + 0.028f * lift) + handBack * (-0.024f + 0.03f * lift);
                     if (finger < 2) {   // a shift: these two sweep the lever inwards
-                        bend += (forward * 0.022f - handBack * 0.004f) * push;
-                        tip += (forward * 0.04f - outward * 0.045f - handBack * 0.006f) * push;
+                        const QVector3D onLever = leverAt(side, 0.5 + 0.3 * finger) + forward * 0.014f;
+                        const QVector3D bendOnHood = onLever + outward * 0.032f + bikeUp * 0.012f;
+                        const QVector3D tipOnHood = onLever - outward * 0.012f;
+                        const QVector3D bendInDrops = bend + forward * 0.022f - handBack * 0.004f;
+                        const QVector3D tipInDrops = tip + forward * 0.04f - outward * 0.045f - handBack * 0.006f;
+                        bend += (bendOnHood * (1.0f - low) + bendInDrops * low - bend) * push;
+                        tip += (tipOnHood * (1.0f - low) + tipInDrops * low - tip) * push;
                     }
                     mesh.ball(knuckle, thick * 1.12, glove, handBack, 1.0, false);
                     const QVector3D cuffEnd = knuckle + (bend - knuckle) * 0.45f;
@@ -7477,7 +7488,7 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
     // ground, then on the ground itself, so it never stands out from the
     // land as a shelf or drops off it as a ledge.
     auto vergeQuad = [&](const Station &near, const Station &far, double fromLateralM, double toNearM, double toFarM,
-                         const QColor &colour, double shoulderM) {
+                         const QColor &colour, double shoulderFromM, double shoulderToM) {
         constexpr double kOverM = 0.02;
         auto groundUp = [&](const Station &station, double lateralM) {
             if (!land)
@@ -7501,9 +7512,9 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
         double fromNearM = fromLateralM;
         double fromFarM = fromLateralM;
         // A guard rail or wall stands on a level shoulder at the road's height.
-        if (shoulderM > 0.0) {
-            const double shoulderNearM = fromLateralM + side * std::min(shoulderM, std::abs(toNearM - fromLateralM));
-            const double shoulderFarM = fromLateralM + side * std::min(shoulderM, std::abs(toFarM - fromLateralM));
+        if (shoulderFromM > 0.0 || shoulderToM > 0.0) {
+            const double shoulderNearM = fromLateralM + side * std::min(shoulderFromM, std::abs(toNearM - fromLateralM));
+            const double shoulderFarM = fromLateralM + side * std::min(shoulderToM, std::abs(toFarM - fromLateralM));
             strip(fromLateralM, shoulderNearM, fromLateralM, shoulderFarM, true, true);
             fromNearM = shoulderNearM;
             fromFarM = shoulderFarM;
@@ -7744,10 +7755,20 @@ RaceView::GpuFrame RaceView::gpuFrame(const QSizeF &areaPx) const
                 const double lapPosition = course.isLoop() ? std::fmod(std::max(0.0, distance), course.lapDistanceM()) : std::max(0.0, distance);
                 return land && land->barrierAt(lapPosition, side > 0) != RaceScenery::Surroundings::Barrier::None;
             };
+            // Level under the whole of a barrier, then narrowing over one slice:
+            // ending between two, it left a gap to see through on a steep bank.
             constexpr double kBarrierShoulderM = 1.2;
-            const double shoulderM = !merged && (barrierBeside(near.distance) || barrierBeside(far.distance)) ? kBarrierShoulderM : 0.0;
-            vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeNearM, side * vergeFarM, verge, shoulderM);
-            if (ploughed && !merged && shoulderM <= 0.0)
+            auto shoulderAt = [&](qsizetype station) {
+                const qsizetype last = std::min(stations.size() - 1, station + 1);
+                for (qsizetype beside = std::max<qsizetype>(0, station - 1); beside <= last; ++beside)
+                    if (barrierBeside(stations.at(beside).distance))
+                        return kBarrierShoulderM;
+                return 0.0;
+            };
+            const double shoulderNearM = merged ? 0.0 : shoulderAt(index - 1);
+            const double shoulderFarM = merged ? 0.0 : shoulderAt(index);
+            vergeQuad(near, far, side * kRoadHalfWidthM, side * vergeNearM, side * vergeFarM, verge, shoulderNearM, shoulderFarM);
+            if (ploughed && !merged && !barrierBeside(near.distance) && !barrierBeside(far.distance))
                 snowBank(near, far, side, std::abs(vergeNearM), std::abs(vergeFarM));
             if (!merged)
                 quad(near, far, side * kRoadHalfWidthM, side * (kRoadHalfWidthM - kEdgeLineM), 0.05,

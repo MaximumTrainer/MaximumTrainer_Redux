@@ -15,6 +15,12 @@ layout(binding = 3) uniform sampler2D coverNormals;
 #include "toon.glsl"
 #include "mirror.glsl"
 
+float groundUp()
+{
+    return vWorld.y + frame.params.x * frame.params.y;
+}
+#include "rock.glsl"
+
 // Alpha says what the colour is: 255 paint (lines, rails), 254 asphalt,
 // 253 paving, 252 cobbles, 251 old asphalt, 129 a stone wall, 128 a rail or a fence, below that the verge,
 // which takes the ground's own cover and slope from the cover pictures.
@@ -113,14 +119,12 @@ void main()
             colour = toonColour(winterGround(vMap, pixelM, 0.0) * groundLight(slope));
         else
             colour = toonColour(groundDetail(colour, vMap, pixelM, wet));
-        // Falling sheer to another leg of a hairpin, it is the wall that holds the road up.
+        // Falling sheer to another leg of a hairpin, it is the same rock as the ground it lies over.
         vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-        float walled = frame.birds.w > 0.5 ? 0.0 : 1.0 - smoothstep(0.42, 0.5, abs(face.y));
-        if (walled > 0.0) {
-            vec2 at = vec2(abs(face.x) > abs(face.z) ? vMap.y : vMap.x, vWorld.y + frame.params.x * frame.params.y);
-            vec3 wall = rubbleColour(at / 1.6, vec3(0.57, 0.55, 0.5), length(fwidth(at)) / 1.6);
-            wall = mix(wall, wall * vec3(0.66, 0.74, 0.5), 0.5 * paintedStep(0.62, valueNoise(at / vec2(1.3, 2.1) + 8.0)));   // moss
-            colour = mix(colour, toonColour(wall * groundLight(normalize(vec3(face.x, abs(face.y), face.z) * vec3(sign(face.y), 1.0, sign(face.y))))), walled);
+        float sheer = 1.0 - smoothstep(0.42, 0.5, abs(face.y));
+        if (sheer > 0.0) {
+            colour = mix(colour, toonColour(rockFace(slope, length(fwidth(vWorld))) * groundLight(slope)), sheer);
+            shadowed *= mix(1.0, faceTakesShadow(vWorld), sheer);
         }
     } else if (kind > 251.5 && kind < 252.5) {
         // Flemish cobbles: domed setts in rows, no two the same size, sunk joints of
