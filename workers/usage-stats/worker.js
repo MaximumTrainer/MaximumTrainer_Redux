@@ -24,6 +24,7 @@ export const EVENTS = [
   'page_courses', 'page_calendar', 'page_stats', 'page_achievements', 'page_devices', 'page_settings',
   'rider_rating',   // looked at one their rides confirm
   'workout_editor', 'workout_import', 'rider_look',
+  'get_desktop',   // from the browser version's Courses page
   // every ride
   'workout_graph', 'workout_course', 'course_ride', 'ride_ended_early', 'ride_simulated',
   // what a ride used
