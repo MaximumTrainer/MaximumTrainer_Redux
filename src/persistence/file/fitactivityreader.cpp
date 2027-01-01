@@ -36,6 +36,7 @@ WorkoutHistorySummary FitActivityReader::readFile(const QString &filePath)
     fit::MesgBroadcaster broadcaster;
     broadcaster.AddListener(static_cast<fit::SessionMesgListener &>(reader));
     broadcaster.AddListener(static_cast<fit::DeviceInfoMesgListener &>(reader));
+    broadcaster.AddListener(static_cast<fit::RecordMesgListener &>(reader));
 
     try {
         decoder.Read(stream, broadcaster, broadcaster);
@@ -72,6 +73,19 @@ void FitActivityReader::OnMesg(fit::DeviceInfoMesg &mesg)
 {
     if (mesg.IsProductNameValid() && mesg.GetProductName() == FitActivityCreator::kSimulatedSensorsName)
         m_summary.simulated = true;
+}
+
+void FitActivityReader::OnMesg(fit::RecordMesg &mesg)
+{
+    if (!mesg.IsEnhancedAltitudeValid())
+        return;
+    // More than anyone climbs between two records: put beside the group, not ridden.
+    constexpr double kMostBetweenRecordsM = 10.0;
+    const double altitudeM = mesg.GetEnhancedAltitude();
+    const double riseM = altitudeM - m_lastAltitudeM.value_or(altitudeM);
+    if (riseM > 0.0 && riseM < kMostBetweenRecordsM)
+        m_summary.climbM += riseM;
+    m_lastAltitudeM = altitudeM;
 }
 
 void FitActivityReader::OnMesg(fit::SessionMesg &mesg)

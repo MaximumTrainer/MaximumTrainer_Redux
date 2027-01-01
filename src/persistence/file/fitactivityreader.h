@@ -5,9 +5,13 @@
 #include <QString>
 #include "workouthistorysummary.h"
 #include "fit_device_info_mesg_listener.hpp"
+#include "fit_record_mesg_listener.hpp"
 #include "fit_session_mesg_listener.hpp"
 
-class FitActivityReader : public fit::SessionMesgListener, public fit::DeviceInfoMesgListener
+#include <optional>
+
+class FitActivityReader : public fit::SessionMesgListener, public fit::DeviceInfoMesgListener,
+                          public fit::RecordMesgListener
 {
 public:
     static WorkoutHistorySummary readFile(const QString &filePath);
@@ -19,8 +23,10 @@ public:
 private:
     void OnMesg(fit::SessionMesg &mesg) override;
     void OnMesg(fit::DeviceInfoMesg &mesg) override;
+    void OnMesg(fit::RecordMesg &mesg) override;
 
     WorkoutHistorySummary m_summary;
+    std::optional<double> m_lastAltitudeM;
 };
 
 #endif // FITACTIVITYREADER_H

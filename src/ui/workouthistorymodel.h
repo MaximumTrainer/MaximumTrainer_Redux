@@ -21,6 +21,7 @@ public:
         ColCadence,
         ColTSS,
         ColDistance,
+        ColClimb,
         ColCalories,
         ColCount
     };

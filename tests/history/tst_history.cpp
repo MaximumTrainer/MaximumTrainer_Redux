@@ -566,6 +566,31 @@ private slots:
                  QDateTime(QDate(2024, 1, 15), QTime(10, 0, 0), QTimeZone::UTC));
     }
 
+    void summaryAddsUpTheClimbing()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("activity.fit");
+        // Up 20 m, down 5, up 3, then put beside a group 400 m higher, up 2.
+        QList<double> altitudes;
+        for (int i = 0; i <= 20; ++i) altitudes << 100 + i;
+        altitudes << 115 << 118 << 518 << 520;
+        std::fstream file(path.toStdString(), std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
+        fit::Encode encode(fit::ProtocolVersion::V10);
+        encode.Open(file);
+        for (int i = 0; i < altitudes.size(); ++i) {
+            fit::RecordMesg record;
+            record.SetTimestamp(1000000000 + i);
+            record.SetEnhancedAltitude(static_cast<FIT_FLOAT32>(altitudes[i]));
+            encode.Write(record);
+        }
+        QVERIFY(encode.Close());
+        file.close();
+        QCOMPARE(qRound(FitActivityReader::readFile(path).climbM), 25);
+
+        writeSampleFit(path, 60);   // no road
+        QCOMPARE(FitActivityReader::readFile(path).climbM, 0.0);
+    }
+
     void summaryHandlesMissingFile()
     {
         const WorkoutHistorySummary s = FitActivityReader::readFile("/no/such/file.fit");

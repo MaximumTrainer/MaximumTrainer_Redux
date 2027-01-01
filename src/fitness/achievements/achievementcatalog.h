@@ -22,6 +22,8 @@ enum class Kind {
     RideTss,         ///< one ride with TSS >= N
     RideKcal,        ///< one ride with >= N kcal
     RideKm,          ///< one ride of at least N km
+    TotalClimbM,     ///< metres climbed on courses, in total
+    RideClimbM,      ///< one ride with at least N metres climbed
     WeekTss,         ///< >= N TSS within any 7 days
     WeekRides,       ///< >= N rides within any 7 days
     WeekHours,       ///< >= N hours within any 7 days
@@ -64,6 +66,8 @@ struct HistoryStats {
     double maxRideTss     = 0.0;
     int    maxRideKcal    = 0;
     double maxRideKm      = 0.0;
+    double climbM         = 0.0;
+    double maxRideClimbM  = 0.0;
     double bestWeekTss    = 0.0;
     int    bestWeekRides  = 0;
     double bestWeekHours  = 0.0;
