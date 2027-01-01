@@ -40,8 +40,8 @@ clip() {
     MT_RACE_VIDEO_WKG=$6 MT_RACE_VIDEO_CADENCE=$7 MT_RACE_VIDEO_HR=$8 \
     "${RUN[@]}" --race-video "$WORK/$1" "$2" "$3"
 }
-# From the 200 m banner on three wheels, past them, to just before the line.
-MT_RACE_VIDEO_SPRINT="0.3|9.3" FRAMES=985 clip sprint longchamp 220 fair 17 2.98 108 181 & sprint=$!
+# From the 200 m banner on a wheel, out of the draft and past it, to just before the line.
+MT_RACE_VIDEO_SPRINT="3.5|9.9" FRAMES=1000 clip sprint longchamp 220 fair 17 2.98 108 181 & sprint=$!
 MT_PREVIEW_CAMERA=first_person MT_PREVIEW_SHIFT="2.2|1;3.8|1" FRAMES=330 clip snow lake-minnewanka 14300 fair 13 3.0 88 149 & snow=$!
 # The Oude Kwaremont, 8 km from the line.
 clip cobbles flanders 8060 fair 15 2.9 74 164 & cobbles=$!
@@ -71,14 +71,14 @@ MT_PREVIEW_GROUP=5 MT_RACE_VIDEO_NAME=Leo MT_PREVIEW_CAMERA=first_person MT_PREV
 wait "$crowd"
 
 # The first second of each left out: the sensors' first readings come in during it.
-"$FFMPEG" -y -loglevel error -framerate 60 -start_number 685 -i "$WORK/sprint/frame-%05d.png" \
+"$FFMPEG" -y -loglevel error -framerate 60 -start_number 695 -i "$WORK/sprint/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/sun/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/cobbles/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/snow/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/rain/frame-%05d.png" \
   -filter_complex "[0][1]xfade=transition=fade:duration=0.5:offset=4.5[a];[a][2]xfade=transition=fade:duration=0.5:offset=9[b];[b][3]xfade=transition=fade:duration=0.5:offset=13.5[c];[c][4]xfade=transition=fade:duration=0.5:offset=17.5" \
   -c:v libx264 -preset slow -t 23 -crf 28 -pix_fmt yuv420p -movflags +faststart "$DEST/course_workout.mp4"
-"$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00700.png" -q:v 3 "$DEST/course_workout.jpg"
+"$FFMPEG" -y -loglevel error -i "$WORK/sprint/frame-00720.png" -q:v 3 "$DEST/course_workout.jpg"
 "$FFMPEG" -y -loglevel error -framerate 60 -start_number 60 -i "$WORK/together/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/white/frame-%05d.png" \
   -framerate 60 -start_number 60 -i "$WORK/night/frame-%05d.png" \
