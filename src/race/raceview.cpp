@@ -1584,7 +1584,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         const bool alongside = nearest >= 0 && gapM(nearest) < kAlongsideM;
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
-                         m_race->keepsTogether() ? tr("Riding together \u00b7 no draft")
+                         m_race->keepsTogether() ? tr("Kept together")
                          : onWheel      ? tr("On %1's wheel \u00b7 little draft at this speed").arg(m_race->riders().at(wheel).name)
                          : nearest < 0  ? tr("No draft")
                          : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
@@ -1616,7 +1616,7 @@ void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
     const QString toGo = m_workoutMode ? QString() : tr("%1 m to go").arg(qRound(toGoM));
     QString gap;
     if (m_race->keepsTogether())
-        gap = tr("Rowing together");
+        gap = tr("Kept together");
     else if (ahead >= 0 && gapM(ahead) < 0.5)
         gap = tr("Level with %1").arg(m_race->riders().at(ahead).name);
     else if (ahead >= 0)
