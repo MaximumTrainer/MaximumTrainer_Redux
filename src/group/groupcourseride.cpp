@@ -225,7 +225,7 @@ QString GroupCourseRide::statusLine() const
         return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
-    return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
+    return m_keepTogether ? tr("Kept together · T to chat") : tr("Own pace · T to chat");
 }
 
 void GroupCourseRide::refresh()
