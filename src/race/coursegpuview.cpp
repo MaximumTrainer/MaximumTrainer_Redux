@@ -127,8 +127,8 @@ float propReach(int kind)
         return 0.35f;
     if (kind == 100)
         return 2.0f;
-    if (kind > 103)
-        return 1.0f;
+    if (kind == 104)
+        return 0.5f;
     if (kind > 94)
         return 3.0f;
     if (kind == 14 || (kind > 15 && kind < 23) || (kind > 25 && kind < 75 && kind != 38 && (kind < 41 || kind > 43) && kind != 53 && (kind < 63 || kind > 69)))

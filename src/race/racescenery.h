@@ -141,7 +141,7 @@ public:
     /// \a road is the centre line every couple of metres, \a roadHeightsM
     /// its heights. Call after fitToRoad().
     void benchRoad(const QVector<QPointF> &road, const QVector<double> &roadHeightsM);
-    /// Where the road is cut into rock (Barrier::RockCutting), the hill goes
+    /// Where the road is cut into rock (Barrier::RockCutting; in Flanders, earth), the hill goes
     /// on from the top of the rock: the height data is too coarse to have it,
     /// and the rock stood alone, a wall before level ground. \a lapStart is
     /// the index in \a road of the start line, \a sampleM the metres
@@ -212,6 +212,8 @@ public:
     const QVector<Lamp> &lamps() const { return m_lamps; }
     /// Where along the course snow poles line the road (from, to); none if from > to.
     std::pair<double, double> snowPolesM() const { return m_snowPolesM; }
+    /// Whether a white paddock fence follows the road there.
+    bool whiteFenceAt(double lapDistanceM) const;
     const QVector<MappedTree> &mappedTrees() const { return m_mappedTrees; }
     double highestM() const { return m_highestM; }
     /// Where a height grid's samples are: sample (col, row) sits at
@@ -283,6 +285,8 @@ private:
     /// The land's first cell beside water back down to just over it: higher, the water's painted edge climbs the bank.
     void lowerShores();
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
+    bool earthBanks() const;
+    double hillSlope() const;   // up from the top of a cutting
     void bakeColours();
     /// Sets what stands on the ground (landmarks, lamps, trees, houses) on it;
     /// \a outOfTheHill: a house deep in a slope is raised out of it.
@@ -323,6 +327,7 @@ private:
     double m_roadStepM = 20.0;
     QVector<Lamp> m_lamps;
     std::pair<double, double> m_snowPolesM{1.0, 0.0};
+    QVector<std::pair<double, double>> m_whiteFencesM;
     QVector<MappedTree> m_mappedTrees;
     QVector<std::pair<QPointF, int>> m_shops;   // where the map has a shop, and its kind
     QVector<quint32> m_coarseColours;

@@ -49,8 +49,10 @@ struct Stone {
     QColor plain, stained, streaked;
 };
 
-Stone stoneOf(bool brown)
+Stone stoneOf(bool brown, bool earth)
 {
+    if (earth)
+        return {QColor(0x86, 0x6c, 0x4c), QColor(0x9a, 0x80, 0x58), QColor(0x68, 0x54, 0x3c)};
     // Pale limestone by the sea; the brown gneiss of the Oisans at Alpe d'Huez.
     return brown ? Stone{QColor(0x94, 0x84, 0x78), QColor(0xa0, 0x78, 0x5c), QColor(0x70, 0x68, 0x64)}
                  : Stone{QColor(0xb6, 0xaf, 0xa2), QColor(0xbc, 0x98, 0x6e), QColor(0x8c, 0x8a, 0x86)};
@@ -188,10 +190,12 @@ void RockFaces::addSide(const Site &site, bool right)
             const double upM = std::max(lowM + 0.07 * highM, (kBedTops.at(bed) + drift + 0.12 * jitter(number, 6)) * highM);
             const double blockM = 1.3 + 1.3 * hash(number, 0, salt + 7);
             const auto block = static_cast<qint64>(std::floor((distanceM + 1.5 * noise(distanceM / 5.0, number, salt + 8)) / blockM));
-            const double jutM = taper * (0.75 * (hash(block, number, salt + 9) - 0.5) + 0.5 * jitter(number, 24));
-            const double edgeM = outM + 0.12 * (upM - lowM) + jutM;
+            // Earth lies back at the slope it holds, rounded; rock stands in blocks.
+            const double leanShare = site.earth ? 0.72 : 0.12;
+            const double jutM = (site.earth ? 0.3 : 1.0) * taper * (0.75 * (hash(block, number, salt + 9) - 0.5) + 0.5 * jitter(number, 24));
+            const double edgeM = outM + leanShare * (upM - lowM) + jutM;
             put(std::max(edgeM, footM - 0.1), upM);
-            outM += 0.12 * (upM - lowM) + taper * (0.08 + 0.6 * noise(distanceM / 4.5, 9.0 + number, salt + 11));
+            outM += leanShare * (upM - lowM) + (site.earth ? 0.2 : 1.0) * taper * (0.08 + 0.6 * noise(distanceM / 4.5, 9.0 + number, salt + 11));
             lowM = upM;
             if (bed + 1 < kBedTops.size())
                 put(std::max(edgeM + 0.12, outM), upM + 0.12 * highM * 0.3 * hash(index, number, salt + 12));
@@ -210,7 +214,7 @@ void RockFaces::addSide(const Site &site, bool right)
         }
     }
 
-    const Stone stone = stoneOf(site.brown);
+    const Stone stone = stoneOf(site.brown, site.earth);
     constexpr qsizetype kChunkColumns = 50;
     auto first = static_cast<quint32>(m_vertices.size());
     for (qsizetype index = 0; index + 1 < count; ++index) {
@@ -239,7 +243,9 @@ void RockFaces::addSide(const Site &site, bool right)
             rock = QColor::fromRgb(mixed(rock, stone.streaked, streak, 1.0));
             // Earth and grass on the ledges, and more of them the further back into the hill.
             const double back = row <= kTopRow ? 0.0 : (bedRow - kTopRow) / kBackRows;
-            const double grown = face ? 0.0
+            // Roots and bare earth low down, rough grass over the rest.
+            const double grown = site.earth ? smooth((noise(distanceM / 2.8, bedRow * 0.5, salt + 19) + 0.17 * bedRow - 0.45) / 0.3)
+                : face ? 0.0
                 : row <= kTopRow ? 0.6 * smooth((noise(distanceM / 2.6, bedRow, salt + 19) - 0.6) / 0.15)
                           : smooth((noise(distanceM / 4.5, bedRow * 0.6, salt + 20) + 1.25 * back - 0.75) / 0.25);
             const QColor ground = QColor::fromRgb(site.groundColour(QPointF(d.x(), d.y())));
@@ -254,7 +260,7 @@ void RockFaces::addSide(const Site &site, bool right)
             }
         }
         // What has come down, at its foot.
-        if (near.upM.at(kTopRow) > 1.0f && hash(index, 0, salt + 23) < 0.45) {
+        if (!site.earth && near.upM.at(kTopRow) > 1.0f && hash(index, 0, salt + 23) < 0.45) {
             const double wideM = 0.16 + 0.34 * std::pow(hash(index, 1, salt + 23), 2.0);
             const QPointF spot = near.at + near.out * (static_cast<double>(near.outM.at(0)) - 0.1 - 0.55 * hash(index, 2, salt + 23));
             const double groundUpM = (std::max(site.groundM(spot), near.baseM - 0.3) - near.baseM) * kScale;
@@ -337,7 +343,7 @@ void RockFaces::addMouth(const Site &site, const Mouth &mouth, int number)
         }
         columns.append(column);
     }
-    const Stone stone = stoneOf(site.brown);
+    const Stone stone = stoneOf(site.brown, false);
     const auto first = static_cast<quint32>(m_vertices.size());
     const QVector3D towards(static_cast<float>(-mouth.inwards.x()), static_cast<float>(-mouth.inwards.y()), 0.5f);
     for (qsizetype index = 0; index + 1 < columns.size(); ++index)

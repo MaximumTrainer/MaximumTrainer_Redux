@@ -309,6 +309,8 @@ COURSES = {
         "margin_m": 9000, "terrain_step_m": 100, "cover_margin_m": 2000,
         "near_buildings_m": 350, "tall_buildings_m": 0, "tall_min_m": 0,
         "style": "flemish", "place_signs": True, "guard_rails": False,
+        # The lower Kwaremont is a sunken lane between earth banks; paddocks with white fences up the Paterberg (photographs).
+        "earth_banks": [(1930, 2250)], "white_fences_m": [[6530, 6800]],
         "landmarks": [
             # Sint-Amandus on Kwaremont's square, and Berchem's church; they stand in for their map buildings.
             {"kind": "brickchurch", "lat": 50.77637, "lon": 3.52425, "height": 30, "replaces": 14},
@@ -1236,7 +1238,7 @@ def cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine
 
 def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, tunnels):
     """Per road point, left and right: 0 none, 1 guard rail, 2 stone wall,
-    3 fence, 4 rock the road is cut into, 5 a wall with battlements; and the street lamps along the road."""
+    3 fence, 4 rock the road is cut into (earth banks in Flanders), 5 a wall with battlements; and the street lamps along the road."""
     xy = [proj.to_map(p[1], p[2]) for p in points]
     count = len(xy)
     sides = np.zeros((count, 2), dtype=np.uint8)
@@ -1283,6 +1285,10 @@ def furniture(spec, points, route_geo, proj, fine_heights, fx0, fy0, fine_step, 
                 below = ground(*probe)
                 if below is not None and points[k][3] - below > 3.5:
                     sides[k, side] = 1
+    for start, end in spec.get("earth_banks", []):
+        for k in range(count):
+            if start <= points[k][0] <= end:
+                sides[k] = 4
     cut_into_rock(spec, points, xy, heading, sides, fine_heights, fx0, fy0, fine_step)
     from_m, to_m = spec.get("battlements", (0.0, -1.0))
     for k in range(count):
@@ -1653,6 +1659,7 @@ def build(course_id, spec):
         "buildings": footprints,
         "landmarks": landmarks,
         "road": {"step": ROADSIDE_STEP_M, "barriers": qt_compress(sides.tobytes()), "lamps": lamps,
+                 **({"whiteFences": spec["white_fences_m"]} if spec.get("white_fences_m") else {}),
                  **({"snowPoles": spec["snow_poles_m"]} if spec.get("snow_poles_m") else {})},
         "trees": trees,
         "shops": shops,
