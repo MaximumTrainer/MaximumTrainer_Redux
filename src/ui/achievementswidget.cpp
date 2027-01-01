@@ -17,6 +17,7 @@
 #include "achievementstore.h"
 #include "managerachievement.h"
 #include "riderratingcard.h"
+#include "periodgoals.h"
 #include "personalbesttracker.h"
 
 using namespace AchievementCatalog;
@@ -57,7 +58,9 @@ QString progressText(const Definition &definition, double value)
     case Kind::WeekTss:     unit = QStringLiteral(" TSS"); break;
     case Kind::RideKcal:    unit = QStringLiteral(" kcal"); break;
     case Kind::StreakDays:  unit = QStringLiteral(" days"); break;
+    case Kind::FullWeeks:
     case Kind::GoalWeeks:   unit = QStringLiteral(" weeks"); break;
+    case Kind::FullMonths:  unit = QStringLiteral(" months"); break;
     default: break;
     }
     return number(qMin(value, definition.target)) + QStringLiteral(" / ") + number(definition.target) + unit;
@@ -137,6 +140,78 @@ QWidget *AchievementsWidget::buildRatingSection(QWidget *parent)
     heading->setFont(headingFont);
     sectionLayout->addWidget(heading);
     sectionLayout->addWidget(new RiderRatingCard(rating, section));
+    return section;
+}
+
+QWidget *AchievementsWidget::buildGoalsSection(QWidget *parent)
+{
+    using namespace PeriodGoals;
+    QList<WorkoutHistorySummary> ridden = m_manager->history();
+    ridden.removeIf([](const WorkoutHistorySummary &ride) { return ride.simulated; });
+    const QDate today = QDate::currentDate();
+    const auto *account = qApp->property("Account").value<Account*>();
+    const bool rowing = account && account->rowing_mode;
+
+    auto *section = new QWidget(parent);
+    auto *row = new QHBoxLayout(section);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(10);
+    for (Period period : {Period::Week, Period::Month}) {
+        const Progress progress = progressOf(ridden, period, today);
+        const bool all = allReached(period, progress);
+        auto *card = new QFrame(section);
+        card->setObjectName(QStringLiteral("goalsCard"));
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#goalsCard { border: %1; border-radius: 10px; background: palette(base); }")
+            .arg(all ? QStringLiteral("2px solid #f2b830") : QStringLiteral("1px solid palette(mid)")));
+        auto *grid = new QGridLayout(card);
+        grid->setContentsMargins(14, 10, 14, 12);
+        grid->setHorizontalSpacing(12);
+        grid->setVerticalSpacing(8);
+        grid->setColumnStretch(1, 1);
+
+        auto *heading = new QLabel(period == Period::Week
+            ? tr("Goals of the week") : tr("Goals of the month"), card);
+        QFont headingFont = heading->font();
+        headingFont.setBold(true);
+        headingFont.setPointSizeF(headingFont.pointSizeF() + 1);
+        heading->setFont(headingFont);
+        grid->addWidget(heading, 0, 0, 1, 2);
+        const int days = daysLeft(period, today);
+        auto *left = new QLabel(all ? tr("✓ All reached") : days == 1 ? tr("Last day") : tr("%1 days left").arg(days), card);
+        left->setStyleSheet(all ? QStringLiteral("color: #d99a1c; font-weight: bold;") : QStringLiteral("color: #8a8a94;"));
+        grid->addWidget(left, 0, 2, Qt::AlignRight);
+
+        int line = 1;
+        for (Goal goal : kGoals) {
+            const double scale = goal == Goal::Distance && rowing ? kBikeKmPerRowedKm : 1.0;
+            const double wanted = target(period, goal);
+            // Never rounded up to the target before it is reached.
+            const QString count = QStringLiteral("%1 / %2").arg(
+                QLocale().toString(static_cast<int>(value(progress, goal) / scale)),
+                QLocale().toString(qRound(wanted / scale)));
+            const bool done = PeriodGoals::reached(period, goal, progress);
+            auto *name = new QLabel(goal == Goal::Rides ? tr("Rides")
+                                    : goal == Goal::Distance ? tr("Distance") : tr("One long ride"), card);
+            auto *bar = new QProgressBar(card);
+            bar->setTextVisible(false);
+            bar->setFixedHeight(8);
+            bar->setRange(0, 1000);
+            bar->setValue(static_cast<int>(qMin(1.0, value(progress, goal) / wanted) * 1000));
+            bar->setStyleSheet(QStringLiteral(
+                "QProgressBar { border: none; border-radius: 4px; background: rgba(140,140,150,70); }"
+                "QProgressBar::chunk { border-radius: 4px; background: %1; }")
+                .arg(done ? QStringLiteral("#f2b830") : QStringLiteral("#6ea8fe")));
+            auto *amount = new QLabel((done ? QStringLiteral("✓ ") : QString()) + count
+                + (goal == Goal::Distance ? tr(" km") : goal == Goal::LongRide ? tr(" min") : QString()), card);
+            amount->setStyleSheet(done ? QStringLiteral("color: #d99a1c; font-weight: bold;") : QStringLiteral("color: #8a8a94;"));
+            grid->addWidget(name, line, 0);
+            grid->addWidget(bar, line, 1);
+            grid->addWidget(amount, line, 2, Qt::AlignRight);
+            ++line;
+        }
+        row->addWidget(card, 1);
+    }
     return section;
 }
 
@@ -305,6 +380,8 @@ void AchievementsWidget::render()
 
     if (QWidget *rating = buildRatingSection(m_content))
         m_sections->addWidget(rating);
+    if (m_manager)
+        m_sections->addWidget(buildGoalsSection(m_content));
     m_sections->addWidget(buildRecordsSection(m_content));
 
     for (Category category : {Category::Milestones, Category::Endurance, Category::Consistency,

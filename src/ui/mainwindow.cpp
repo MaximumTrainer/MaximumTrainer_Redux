@@ -222,6 +222,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     // Before the pages: the weekly summary and others connect to it as they are made.
     auto *achievementManager = new ManagerAchievement(this);
     ManagerAchievement::publish(achievementManager);
+    connect(achievementManager, &ManagerAchievement::periodGoalReached, this, [](PeriodGoals::Period period) {
+        UsageStats::note(period == PeriodGoals::Period::Week ? UsageStats::Each::GoalWeek : UsageStats::Each::GoalMonth);
+    });
     ui->setupUi(this);
     this->setEnabled(false);
     ui->widget_bottomMenu->setGeneralMessage(tr("Retrieving Data...")); //will be removed when response is received

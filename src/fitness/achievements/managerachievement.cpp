@@ -9,6 +9,8 @@
 #include <QtConcurrent/QtConcurrentRun>
 #endif
 
+#include <algorithm>
+
 #include "achievementcatalog.h"
 #include "achievementchecker.h"
 #include "account.h"
@@ -120,8 +122,11 @@ void ManagerAchievement::award(const QString &key, bool announce)
 
 void ManagerAchievement::evaluateHistory(bool announce)
 {
+    const QList<WorkoutHistorySummary> before = onlyRidden(m_history);
     m_history = readHistory();
     const QList<WorkoutHistorySummary> ridden = onlyRidden(m_history);
+    if (announce)
+        announceGoals(before, ridden);
     m_stats = statsFrom(ridden);
     m_stats.bestGoalWeeks = goalStreakWeeks(ridden, weeklyGoalHours());
     if (const Account *account = qApp->property("Account").value<Account*>();
@@ -132,6 +137,32 @@ void ManagerAchievement::evaluateHistory(bool announce)
             award(definition.key, announce);
     emit achievementsChanged();
     refreshPersonalRecords();
+}
+
+void ManagerAchievement::announceGoals(const QList<WorkoutHistorySummary> &before, const QList<WorkoutHistorySummary> &now)
+{
+    using namespace PeriodGoals;
+    const QDate today = QDate::currentDate();
+    for (Period period : {Period::Week, Period::Month}) {
+        const Progress last = progressOf(before, period, today);
+        const Progress current = progressOf(now, period, today);
+        const int done = static_cast<int>(std::count_if(std::begin(kGoals), std::end(kGoals),
+            [&](Goal goal) { return PeriodGoals::reached(period, goal, current); }));
+        bool isNew = false;
+        for (Goal goal : kGoals) {
+            if (!PeriodGoals::reached(period, goal, current) || PeriodGoals::reached(period, goal, last))
+                continue;
+            isNew = true;
+            emit periodGoalReached(period);
+        }
+        if (!isNew)
+            continue;
+        const QString name = period == Period::Week ? tr("Goals of the week: %1 of 3").arg(done)
+                                                    : tr("Goals of the month: %1 of 3").arg(done);
+        LOG_INFO("Achievements", name);
+        emit achievementCompleted(Achievement(0, name, done == 3 ? tr("All reached. Well done!")
+                                                                 : tr("See what is left in Achievements."), QString()));
+    }
 }
 
 double ManagerAchievement::weeklyGoalHours()

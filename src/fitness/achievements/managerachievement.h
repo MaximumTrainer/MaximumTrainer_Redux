@@ -6,6 +6,7 @@
 #include "achievement.h"
 #include "achievementcatalog.h"
 #include "achievementlivetracker.h"
+#include "periodgoals.h"
 #include "personalbesttracker.h"
 #include "powerbests.h"
 #include "riderrating.h"
@@ -81,10 +82,13 @@ signals:
     /// Anything was earned (announced or not); the achievements page refreshes.
     void achievementsChanged();
     void weeklyGoalChanged();
+    /// One of the goals of the week or of the month was reached by the ride just saved.
+    void periodGoalReached(PeriodGoals::Period period);
     void personalRecordsChanged();
 
 private:
     void award(const QString &key, bool announce);
+    void announceGoals(const QList<WorkoutHistorySummary> &before, const QList<WorkoutHistorySummary> &now);
     void announceBests(const QVector<PersonalBestTracker::Event> &events);
     void refreshPersonalRecords();
 
