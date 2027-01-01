@@ -557,7 +557,12 @@ CoursesPage::CoursesPage(QWidget *parent)
         connect(button, &QAbstractButton::toggled, this, [this]() { showRiders(); });
     connect(m_botCount, &QSpinBox::valueChanged, this, [this]() { showRiders(); });
     auto *settingsForm = new QFormLayout();
-    settingsForm->addRow(tr("Ride"), ridersRow);
+    // Who with comes first: it decides the course for today's ride.
+    auto *whoRow = new QHBoxLayout();
+    whoRow->addWidget(new QLabel(tr("Ride"), this));
+    whoRow->addSpacing(8);
+    whoRow->addLayout(ridersRow, 1);
+    layout->insertLayout(layout->indexOf(m_workoutBanner), whoRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
     // Kept as soon as it is picked, for every ride after, restarts included.
@@ -594,7 +599,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         weatherGroup->buttons().constFirst()->setChecked(true);
     weatherRow->addStretch(1);
     settingsForm->addRow(tr("Weather"), weatherRow);
-    // The bottom row: who rides along, the weather, and the button that starts the picked course.
+    // The bottom row: the weather, and the button that starts the picked course.
     auto *bottomRow = new QHBoxLayout();
     bottomRow->addLayout(settingsForm, 1);
     m_start = makeStartButton(tr("Start course"), this);
@@ -749,8 +754,7 @@ QPushButton *CoursesPage::panelButton(const QString &objectName, const QString &
     connect(button, &QPushButton::clicked, this, [this, button, panel]() {
         showRiders();
         panel->adjustSize();
-        const QPoint corner = button->mapToGlobal(QPoint(0, -panel->height() - 4));   // above: the row is at the foot of the page
-        panel->move(corner);
+        panel->move(button->mapToGlobal(QPoint(0, button->height() + 4)));
         panel->show();
     });
     return button;
