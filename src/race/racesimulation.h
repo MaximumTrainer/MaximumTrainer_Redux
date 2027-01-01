@@ -50,6 +50,7 @@ public:
         QString name;
         bool isYou = false;
         bool isRival = false;          // RaceBot::isRival()
+        bool isPaceRider = false;      // RaceBot::isPaceRider(): shelters others, takes no shelter, so its speed is its watts
         RiderShape shape;              // the body it is drawn with
         bool isRemote = false;         // another person, over the network (addRemoteRider())
         bool away = false;             // a remote rider not on the road now (setRemoteAway()): not drawn, shelters nobody
@@ -110,6 +111,10 @@ public:
     void setYourPower(double watts);
     /// Every bot rides at \a share of its own power (1 = its usual pace).
     void setBotEffort(double share) { m_botEffort = share; }
+    /// In a workout the pace rider rides its target, \a watts, a little more or less to stay just
+    /// ahead of you; 0: no target now, back to its own steady watts.
+    void setPaceRiderTarget(double watts);
+    int paceRiderShownWatts(int riderIndex) const;
 
     /// After your finish: everyone rides on along \a road (the course's
     /// endless road: more laps, or back the way you came). Bots who finished
@@ -134,7 +139,8 @@ public:
     QVector<int> standings() const;
     /// How many are in the ride: whoever left before finishing is not.
     int fieldSize() const;
-    /// Your position in the race, 1-based.
+    /// Your position in the race, 1-based; among people only when there are others
+    /// (your pace rider is on no one else's road).
     int yourPosition() const;
     /// Time gap from you to \a riderIndex in seconds: negative = ahead of you.
     double gapToYouSec(int riderIndex) const;
@@ -145,8 +151,13 @@ public:
     /// Your ride so far: race distance at each whole second.
     const QVector<float> &yourTrack() const { return m_yourTrack; }
 
-    /// Your best finish on the course, to compare with as you go (not raced on the road).
+    /// Your best finish on the course, for the gap to it.
     void setBestRide(const RaceGhost &ride) { m_bestRide = ride; }
+    /// In a time trial that best rides the road too, as a ghost (it drafts and shelters nobody).
+    void setTimeTrial(bool timeTrial) { m_timeTrial = timeTrial; }
+    bool isTimeTrial() const { return m_timeTrial; }
+    /// Where the ghost is \a aheadSec from now; nothing once it has finished.
+    std::optional<double> rideGhostDistanceM(double aheadSec = 0.0) const;
     const std::optional<RaceGhost> &bestRide() const { return m_bestRide; }
     /// How far behind your best ride you are, in seconds (negative: ahead),
     /// at the point you have reached.
@@ -183,6 +194,8 @@ public:
 
 private:
     void updateDrafting();
+    double paceRiderWatts(const Rider &rider) const;
+    bool isOnlyYours(const Rider &rider) const { return rider.isPaceRider && !m_remote.isEmpty(); }
     void placeGroup(double dtSec);
     /// Of the road under \a rider: more on cobbles.
     double rollingResistanceOf(const Rider &rider) const;
@@ -208,6 +221,7 @@ private:
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;
+    double m_paceTargetW = 0.0;
     QVector<double> m_smoothedPowerW;   // per rider, of what they are willing to push
     QVector<double> m_smoothedSpeedMps; // per rider, over a few seconds
     QVector<double> m_strongForSec;     // per rider: how long they could have ridden past their wheel
@@ -229,6 +243,7 @@ private:
         return m_rollingOn || (!rider.isYou && (m_course.isLoop() || m_roadOn));
     }
     std::optional<RaceGhost> m_bestRide;
+    bool m_timeTrial = false;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
     std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line
     bool m_rollingOn = false;                // past your finish: everyone rides on, the results stand

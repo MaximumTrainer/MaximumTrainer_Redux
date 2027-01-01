@@ -38,6 +38,9 @@ public:
     double rivalPower(double yourWatts, double gapM, double dtSec, double metresToFinish);
     static constexpr double kRivalReserveJPerKg = 250.0;
 
+    /// The pace rider: holds its watts on any road, flat, up or down, and never sprints (RaceSimulation rides it).
+    bool isPaceRider() const { return m_paceRider; }
+
     struct FieldSettings {
         int count = 20;
         double minWattsPerKg = 1.0;
@@ -49,7 +52,12 @@ public:
         double paceWattsPerKg = kPaceWattsPerKg;
         /// Add your rival (isRival()), on top of \a count.
         bool rival = false;
+        /// Add the pace rider (isPaceRider()) at these watts, on top of \a count; 0: none.
+        int paceRiderWatts = 0;
+        /// Nobody else on the road, against your best time trial of the course.
+        bool timeTrial = false;
     };
+    static constexpr int kMinPaceWatts = 50, kMaxPaceWatts = 600;
     static constexpr double kPaceWattsPerKg = 3.0;
     static constexpr int kMaxBots = 50;
 
@@ -75,6 +83,7 @@ private:
     double m_sprintFactor = 2.3;   // slow random offset, as a fraction of target power
     QRandomGenerator m_random;
     bool m_rival = false;
+    bool m_paceRider = false;
     double m_reserveJ = 0.0;   // the rival's, above its FTP
 };
 

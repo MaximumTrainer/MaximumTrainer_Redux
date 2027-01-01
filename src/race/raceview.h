@@ -902,8 +902,13 @@ private:
         double pxPerM = 0.0;
     };
     mutable std::optional<YourBars> m_yourBars;   // unset: out of view
-    mutable double m_ghostLane = -1.0;
-    mutable double m_ghostPedalPhase = 0.0;
+    struct GhostOnRoad {
+        double lane = -1.0;
+        double pedalPhase = 0.0;
+    };
+    mutable GhostOnRoad m_climbGhost;
+    mutable GhostOnRoad m_rideGhost;
+    mutable double m_climbGhostSide = 1.0;   // the lane it takes beside yours, -1 left; the ride's ghost takes the other
     const CourseRecords *m_records = nullptr;
     struct ClimbResult {
         QString name;

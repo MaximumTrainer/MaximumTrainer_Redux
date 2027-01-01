@@ -25,6 +25,7 @@ constexpr qsizetype kMaxTracksAtOnceChars = 262144;
 
 const QString kRide = QStringLiteral("ride");
 const QString kClimb = QStringLiteral("climb");
+const QString kTimeTrial = QStringLiteral("tt-");   // before a ride's laps; an app without time trials skips those
 
 QString keyOf(const QString &course, const QString &kind, const QString &which)
 {
@@ -45,6 +46,8 @@ QJsonObject bestsHere()
         const CourseRecords records = CourseRecords::load(course);
         for (auto it = records.rides().cbegin(); it != records.rides().cend(); ++it)
             bests.insert(keyOf(course, kRide, QString::number(it.key())), record(it->seconds, it->lapDistanceM, it->date));
+        for (auto it = records.timeTrials().cbegin(); it != records.timeTrials().cend(); ++it)
+            bests.insert(keyOf(course, kRide, kTimeTrial + QString::number(it.key())), record(it->seconds, it->lapDistanceM, it->date));
         for (auto it = records.climbs().cbegin(); it != records.climbs().cend(); ++it)
             bests.insert(keyOf(course, kClimb, it.key()), record(it->seconds, it->lengthM, it->date));
     }
@@ -70,6 +73,8 @@ std::optional<Key> readKey(const QString &text)
 QString trackOf(const Key &key)
 {
     const CourseRecords records = CourseRecords::load(key.course);
+    if (key.kind == kRide && key.which.startsWith(kTimeTrial))
+        return RecordSync::packTrack(records.timeTrials().value(key.which.mid(kTimeTrial.size()).toInt()).track);
     if (key.kind == kRide)
         return RecordSync::packTrack(records.rides().value(key.which.toInt()).track);
     return RecordSync::packTrack(records.climbs().value(key.which).track);
@@ -204,8 +209,10 @@ void RecordSync::take(const QJsonObject &answer)
         const double roadM = one.value(QStringLiteral("roadM")).toDouble();
         const QDateTime date = QDateTime::fromString(one.value(QStringLiteral("at")).toString(), Qt::ISODate).toLocalTime();
         CourseRecords ours = changed.contains(key->course) ? changed.value(key->course) : CourseRecords::load(key->course);
-        if (key->kind == kRide ? ours.mergeRide({seconds, date, roadM, *track, key->which.toInt()})
-                               : ours.mergeClimb(key->which, {seconds, date, roadM, *track})) {
+        const bool timeTrial = key->kind == kRide && key->which.startsWith(kTimeTrial);
+        if (timeTrial             ? ours.mergeTimeTrial({seconds, date, roadM, *track, key->which.mid(kTimeTrial.size()).toInt()})
+            : key->kind == kRide ? ours.mergeRide({seconds, date, roadM, *track, key->which.toInt()})
+                                 : ours.mergeClimb(key->which, {seconds, date, roadM, *track})) {
             changed.insert(key->course, ours);
             ++taken;
         }

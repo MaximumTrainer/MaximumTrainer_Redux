@@ -432,6 +432,7 @@ int main(int argc, char *argv[]) {
             best.setYourPower((ghostWattsPerKg > 0.0 ? ghostWattsPerKg : 3.05) * kRiderKg);
             while (!best.youFinished())
                 best.step(0.25);
+            race.setTimeTrial(qEnvironmentVariableIsSet("MT_PREVIEW_TIME_TRIAL"));
             race.setBestRide(RaceGhost(best.yourTrack(), best.you().finishTimeSec.value_or(best.elapsedSec()),
                                        course->totalDistanceM()));
             for (const RaceSimulation::ClimbEffort &effort : best.climbEfforts()) {
@@ -509,6 +510,7 @@ int main(int argc, char *argv[]) {
         if (qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS") > 0)
             field.count = std::min(RaceBot::kMaxBots, qEnvironmentVariableIntValue("MT_RACE_VIDEO_BOTS"));
         field.rival = qEnvironmentVariableIsSet("MT_RACE_VIDEO_RIVAL");
+        field.paceRiderWatts = qEnvironmentVariableIntValue("MT_RACE_VIDEO_PACE");
         // MT_PREVIEW_GROUP=n: a group ride with n made-up friends, no bots.
         const int friends = qEnvironmentVariableIntValue("MT_PREVIEW_GROUP");
         if (friends == 0)
@@ -519,6 +521,9 @@ int main(int argc, char *argv[]) {
             best.setYourPower((ghostWattsPerKg > 0.0 ? ghostWattsPerKg : 3.3) * kRiderKg);
             while (!best.youFinished())
                 best.step(0.25);
+            race.setTimeTrial(qEnvironmentVariableIsSet("MT_PREVIEW_TIME_TRIAL"));
+            race.setBestRide(RaceGhost(best.yourTrack(), best.you().finishTimeSec.value_or(best.elapsedSec()),
+                                       course->totalDistanceM()));
             for (const RaceSimulation::ClimbEffort &effort : best.climbEfforts()) {
                 const RaceCourse::NamedClimb &climb = course->climbs().at(effort.climb);
                 if (!race.hasClimbGhost(climb.key))

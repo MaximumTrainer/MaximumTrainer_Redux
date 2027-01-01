@@ -28,7 +28,7 @@ export const EVENTS = [
   'workout_graph', 'workout_course', 'course_ride', 'ride_ended_early', 'ride_simulated',
   // what a ride used
   'ride_rowing', 'ride_group', 'ride_group_free', 'ride_test', 'ride_gears', 'ride_zwift_click', 'ride_video_web', 'ride_video_file', 'ride_radio',
-  'ride_camera', 'ride_course_sound',
+  'ride_camera', 'ride_course_sound', 'ride_time_trial', 'ride_pace_rider',
   // every upload
   'upload_strava', 'upload_intervals', 'upload_concept2',
   // group rides: rooms opened and joined, a room that could not be reached or joined, a connection lost for good

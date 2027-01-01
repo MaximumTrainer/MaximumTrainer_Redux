@@ -14,10 +14,11 @@ class QDoubleSpinBox;
 class QLabel;
 class QSpinBox;
 class QLineEdit;
+class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-/// The Courses tab: pick a real road and ride it against a field of bots.
+/// The Courses tab: pick a real road and ride it, solo (bots, a robot to follow, a time trial) or with friends.
 class CoursesPage : public QWidget
 {
     Q_OBJECT
@@ -38,7 +39,7 @@ public:
     void setSport(RaceCourse::Sport sport);
     /// Your time riding \a course alone at \a watts.
     static double estimatedSeconds(const RaceCourse &course, double watts, double riderKg, double bikeKg, double cda);
-    /// The bots as the page has them set.
+    /// Who rides along, as the page has it set.
     RaceBot::FieldSettings fieldSettings() const;
 
     /// The workouts offered under "Workout" (by name, in this order).
@@ -65,12 +66,27 @@ private:
     void setLaps(QTreeWidgetItem *item, int laps);
 
     void showWorkoutChoice();
+    /// The buttons for who rides along: what each is set to, and which ones apply.
+    void showRiders();
+    /// A button that opens \a panel over itself.
+    QPushButton *panelButton(const QString &objectName, const QString &toolTip, QWidget *panel);
+    bool withFriends() const;
+    bool isTimeTrial() const;
+    void saveRiders();
     /// Starts the course on \a item's row with the bots as set.
     void startCourse(QTreeWidgetItem *item);
     /// The profile takes the list's spare width.
     void fitProfileColumn();
     bool m_fittingColumns = false;
-    class QPushButton *m_start = nullptr;
+    QPushButton *m_start = nullptr;
+    QPushButton *m_friends = nullptr;   // the switch, beside Solo
+    QPushButton *m_join = nullptr;
+    QPushButton *m_botsButton = nullptr;
+    QPushButton *m_robotButton = nullptr;
+    QPushButton *m_timeTrial = nullptr;
+    QCheckBox *m_botsOn = nullptr;
+    QWidget *m_botOptions = nullptr;
+    QLabel *m_paceNote = nullptr;
     /// Shows the courses of the sport that match the search.
     void filterCourses();
 
@@ -96,7 +112,11 @@ private:
     QLabel *m_fieldRange = nullptr;
     QWidget *m_customRange = nullptr;
     QCheckBox *m_rival = nullptr;
+    QCheckBox *m_paceRider = nullptr;
+    QSpinBox *m_paceWatts = nullptr;
+    bool m_paceWattsPicked = false;   // else it follows your FTP
     double yourWattsPerKg() const;
+    void suggestPaceWatts();
     void showField();
 };
 

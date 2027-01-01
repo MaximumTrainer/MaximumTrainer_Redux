@@ -234,6 +234,7 @@ inline constexpr SettingKey<bool> MonthView {"calendar/month_view", false};
 namespace Courses {
 /// The bot field last chosen on the Courses page.
 inline constexpr SettingKey<int>    Bots          {"courses/bots",            20};
+inline constexpr SettingKey<bool>   BotsOn        {"courses/bots_on",         true};
 /// The boats beside you on a rowing course (one a lane).
 inline constexpr SettingKey<int>    BoatsOnWater  {"courses/boats_on_water",  5};
 inline constexpr SettingKey<double> MinWattsPerKg {"courses/min_watts_per_kg", 1.0};
@@ -243,6 +244,11 @@ inline constexpr SettingKey<bool>   BotsFollowWorkout {"courses/bots_follow_work
 inline const SettingKey<QString> Field {"courses/field", QStringLiteral("level")};
 /// A rival rides with you: your FTP, your weight, out to stay with you.
 inline constexpr SettingKey<bool>   Rival         {"courses/rival",           false};
+/// A pace rider holds steady watts for you to follow; 0 W: not picked, an easy pace from your FTP.
+inline constexpr SettingKey<bool>   PaceRider      {"courses/pace_rider",       false};
+inline constexpr SettingKey<int>    PaceRiderWatts {"courses/pace_rider_watts", 0};
+/// Alone against your best time trial of the course.
+inline constexpr SettingKey<bool>   TimeTrial     {"courses/time_trial",      false};
 /// random (each course its own each day), fair, grey or rain.
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 /// The course view's graphics: low, medium or high; empty until first guessed from the card.

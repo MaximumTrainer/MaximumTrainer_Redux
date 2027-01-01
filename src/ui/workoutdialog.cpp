@@ -2523,14 +2523,22 @@ void WorkoutDialog::ergSmoothStep()
 }
 
 
+// Bots doing the workout too: its target, as a share of each one's strength; your
+// pace rider: the target itself. With none (or once it is over), their own pace.
+void WorkoutDialog::passTargetToCourse() {
+    if (!m_race || !m_workoutOnCourse)
+        return;
+    const double target = m_freeRideAfterWorkout ? 0.0 : std::max(0.0, m_lastPowerTargetPct);
+    if (m_botsFollowWorkout)
+        m_race->setBotEffort(target > 0.0 ? target : 1.0);
+    m_race->setPaceRiderTarget(target * account->FTP);
+}
+
 void WorkoutDialog::targetPowerChanged_f(double percentageTarget, int range) {
 
     m_lastPowerTargetPct = percentageTarget;
     m_lastPowerTargetRange = range;
-    // Bots doing the workout too: its target, as a share of each one's
-    // strength; with no power target (or once it is over), their own pace.
-    if (m_race && m_botsFollowWorkout)
-        m_race->setBotEffort(percentageTarget > 0 && !m_freeRideAfterWorkout ? percentageTarget : 1.0);
+    passTargetToCourse();
 
     if (percentageTarget <= 0 || isUsingSlopeMode || !account->control_trainer_resistance
             || m_freeRideAfterWorkout) {
@@ -3746,16 +3754,19 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
     m_race = std::make_unique<RaceSimulation>(course, name, riderKg, account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    m_used.paceRider = bots.paceRiderWatts > 0;
     m_dataWorkout->setVirtualRoute(true);
     m_courseRecords = std::make_unique<CourseRecords>(CourseRecords::load(course.id()));
     m_courseSummary.courseId = course.id();
     m_courseSummary.courseName = course.name();
     m_courseSummary.laps = course.laps();
-    if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps())) {
+    m_race->setTimeTrial(bots.timeTrial);
+    if (const auto best = bestOnCourse()) {
         const RaceGhost ride(best->track, best->seconds, course.totalDistanceM());
         if (ride.isValid())
             m_race->setBestRide(ride);
     }
+    m_used.timeTrial = bots.timeTrial;
     for (const RaceCourse::NamedClimb &climb : course.climbs()) {
         if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM)) {
             const RaceGhost ghost(best->track, best->seconds, climb.lengthM);
@@ -3852,6 +3863,8 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
                                               account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
+    passTargetToCourse();   // the first interval was set before the course
+    m_used.paceRider = bots.paceRiderWatts > 0;
     m_dataWorkout->setVirtualRoute(true);
     showRaceView();
     m_raceView->setWorkoutMode(true);
@@ -3882,6 +3895,13 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
+// The time to beat: a time trial is only held against time trials.
+std::optional<CourseRecords::Ride> WorkoutDialog::bestOnCourse() const {
+    const RaceCourse &course = m_race->course();
+    return m_race->isTimeTrial() ? m_courseRecords->bestTimeTrialOn(course.lapDistanceM(), course.laps())
+                                 : m_courseRecords->bestOn(course.lapDistanceM(), course.laps());
+}
+
 void WorkoutDialog::noteCourseRecords() {
     const QVector<RaceSimulation::ClimbEffort> &efforts = m_race->climbEfforts();
     const QDateTime now = QDateTime::currentDateTime();
@@ -3908,9 +3928,14 @@ void WorkoutDialog::noteCourseRecords() {
         m_courseRecordsFinished = true;
         const RaceCourse &course = m_race->course();
         std::optional<double> previous;
-        if (const auto best = m_courseRecords->bestOn(course.lapDistanceM(), course.laps()); best && !m_simulatedDataNotice)
+        if (const auto best = bestOnCourse(); best && !m_simulatedDataNotice)
             previous = best->seconds;
-        changed |= !m_simulatedDataNotice && m_courseRecords->offerRide({*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()});
+        if (!m_simulatedDataNotice) {
+            const CourseRecords::Ride ride{*finish, now, course.lapDistanceM(), m_race->yourTrack(), course.laps()};
+            changed |= m_courseRecords->offerRide(ride);
+            if (m_race->isTimeTrial())
+                changed |= m_courseRecords->offerTimeTrial(ride);
+        }
         m_raceView->setFinishBest(previous);
         m_courseSummary.finishSec = finish;
         m_courseSummary.previousBestFinishSec = previous;

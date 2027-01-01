@@ -3,6 +3,7 @@
 
 #include <QDialog>
 
+#include "courserecords.h"
 #include "courseridesummary.h"
 #include "racebot.h"
 #include "usage_stats.h"
@@ -53,7 +54,6 @@ class TrendChart;            // live 30 s trend in a metric card
 class GroupSession;
 class GroupCourseRide;
 class RaceCourse;
-class CourseRecords;
 class RaceSimulation;
 class RaceView;
 class CourseSoundPlayer;
@@ -600,6 +600,8 @@ private:
     GroupCourseRide *m_groupCourse = nullptr;   // goes with the course view
     GroupRideCoordinator *m_groupRide = nullptr;
 
+    void passTargetToCourse();
+    std::optional<CourseRecords::Ride> bestOnCourse() const;
     void stepRace();
     void noteCourseRecords();   // climb times at each top, the ride at the finish
     void showFinishPlace();

@@ -93,6 +93,8 @@ bool RaceBot::isWoman() const
 
 RiderShape RaceBot::shape() const
 {
+    if (m_paceRider)
+        return {};
     quint32 letters = 2166136261U;   // the same on every computer, unlike qHash
     for (const QChar letter : m_name)
         letters = (letters ^ letter.unicode()) * 16777619U;
@@ -141,6 +143,13 @@ QVector<RaceBot> RaceBot::field(const FieldSettings &settings, quint32 seed, dou
         rival.m_rival = true;
         rival.m_reserveJ = kRivalReserveJPerKg * riderKg;
         bots.append(rival);
+    }
+    if (settings.paceRiderWatts > 0 && riderKg > 0.0) {
+        // Your weight, so the same watts give you its speed.
+        RaceBot pace(QCoreApplication::translate("RaceBot", "Pacer"), settings.paceRiderWatts / riderKg,
+                     riderKg, random.generate());
+        pace.m_paceRider = true;
+        bots.append(pace);
     }
     return bots;
 }

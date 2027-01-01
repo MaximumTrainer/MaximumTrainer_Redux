@@ -533,11 +533,27 @@ private slots:
         CoursesPage page;
         QSignalSpy hosting(&page, &CoursesPage::hostRequested);
         QSignalSpy joining(&page, &CoursesPage::joinRequested);
-        auto *host = page.findChild<QAction *>(QStringLiteral("coursesHostRoom"));
-        auto *join = page.findChild<QAction *>(QStringLiteral("coursesJoinRoom"));
-        QVERIFY(host && join);
-        host->trigger();
-        join->trigger();
+        QSignalSpy solo(&page, &CoursesPage::rideRequested);
+        auto *friends = page.findChild<QPushButton *>(QStringLiteral("coursesFriends"));
+        auto *start = page.findChild<QPushButton *>(QStringLiteral("coursesStart"));
+        auto *join = page.findChild<QPushButton *>(QStringLiteral("coursesJoinRoom"));
+        auto *bots = page.findChild<QPushButton *>(QStringLiteral("coursesBots"));
+        auto *robot = page.findChild<QPushButton *>(QStringLiteral("coursesRobot"));
+        auto *timeTrial = page.findChild<QPushButton *>(QStringLiteral("coursesTimeTrial"));
+        QVERIFY(friends && start && join && bots && robot && timeTrial);
+        QVERIFY(join->isHidden() && !bots->isHidden() && !timeTrial->isHidden());
+
+        // Only what goes with a group: the robot, and on a free ride only.
+        friends->click();
+        QVERIFY(!join->isHidden() && bots->isHidden() && timeTrial->isHidden());
+        QVERIFY(!robot->isHidden() && robot->isEnabled());
+        page.setWorkoutNames({QStringLiteral("Steady 20")});
+        page.selectWorkout(0);
+        QVERIFY(!robot->isEnabled());
+
+        start->click();
+        join->click();
+        QCOMPARE(solo.size(), 0);
         QCOMPARE(hosting.size(), 1);
         QCOMPARE(joining.size(), 1);
         QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
@@ -877,7 +893,12 @@ private slots:
         auto *dialog = new WorkoutDialog(workout, QList<Radio>(), nullptr);
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
         QVERIFY(course.has_value());
-        dialog->setWorkoutCourse(*course, RaceBot::FieldSettings{5, 2.0, 3.0});
+        RaceBot::FieldSettings field{5, 2.0, 3.0};
+        field.paceRiderWatts = 400;
+        dialog->setWorkoutCourse(*course, field);
+        // The pace rider rides the workout's first target, not its own watts.
+        QVERIFY(dialog->race()->riders().constLast().isPaceRider);
+        QCOMPARE(dialog->race()->paceRiderShownWatts(6), qRound(0.75 * m_account->FTP));
         dialog->resize(1350, 800);
         dialog->show();
         QVERIFY(QTest::qWaitForWindowExposed(dialog));
@@ -901,7 +922,7 @@ private slots:
         dialog->start_or_pause_workout();
         ride(dialog, kThreeWattsPerKg, 4000);
         QVERIFY(view->race()->you().distanceM > 1.0);   // from a standstill, 8 % up the Alpe
-        QCOMPARE(view->race()->riders().size(), 6);
+        QCOMPARE(view->race()->riders().size(), 7);
         QVERIFY(view->race()->course().totalDistanceM() > 100000.0);
         if (const QByteArray shot = qgetenv("MT_WORKOUT_COURSE_SHOT"); !shot.isEmpty())
             dialog->grab().save(QString::fromLocal8Bit(shot));
@@ -1224,12 +1245,12 @@ private slots:
         QVERIFY(combo && clear && follow);
         QCOMPARE(page.selectedWorkout(), 1);
         QVERIFY(clear->isVisible());
-        QVERIFY(follow->isVisible());   // only a workout has targets for the bots to follow
+        QVERIFY(!follow->isHidden());   // only a workout has targets for the bots to follow
 
         QTest::mouseClick(clear, Qt::LeftButton);
         QCOMPARE(page.selectedWorkout(), -1);
         QVERIFY(!clear->isVisible());
-        QVERIFY(!follow->isVisible());
+        QVERIFY(follow->isHidden());
         QVERIFY(!combo->isEditable());   // a click anywhere on it opens the list
 
         combo->showPopup();
@@ -1884,6 +1905,97 @@ private slots:
         delete dialog;
     }
 
+    // The robot's watts follow your FTP until you pick your own; who rides along is kept.
+    void coursesPage_keepsWhoRidesAlong()
+    {
+        namespace Keys = SettingKeys::Courses;
+        const QStringList touched{Keys::BotsOn.pathString(), Keys::PaceRider.pathString(), Keys::PaceRiderWatts.pathString(),
+                                  Keys::TimeTrial.pathString()};
+        QSettings settings;
+        for (const QString &key : touched)
+            settings.remove(key);
+        RaceBot::FieldSettings asked;
+        {
+            CoursesPage page;
+            page.setProfile(250, 72.0, 8.0, 0.30);
+            connect(&page, &CoursesPage::rideRequested, &page, [&asked](const RaceCourse &, const RaceBot::FieldSettings &bots) { asked = bots; });
+            auto *botsOn = page.findChild<QCheckBox *>(QStringLiteral("coursesBotsOn"));
+            auto *pace = page.findChild<QCheckBox *>(QStringLiteral("coursesPaceRider"));
+            auto *watts = page.findChild<QSpinBox *>(QStringLiteral("coursesPaceWatts"));
+            auto *note = page.findChild<QLabel *>(QStringLiteral("coursesPaceNote"));
+            auto *bots = page.findChild<QPushButton *>(QStringLiteral("coursesBots"));
+            auto *robot = page.findChild<QPushButton *>(QStringLiteral("coursesRobot"));
+            auto *timeTrial = page.findChild<QPushButton *>(QStringLiteral("coursesTimeTrial"));
+            auto *start = page.findChild<QPushButton *>(QStringLiteral("coursesStart"));
+            QVERIFY(botsOn && pace && watts && note && bots && robot && timeTrial && start);
+            QVERIFY(botsOn->isChecked() && !pace->isChecked() && !watts->isEnabled() && !timeTrial->isChecked());
+            QVERIFY(bots->isChecked() && !robot->isChecked());
+            QCOMPARE(watts->value(), 175);
+            page.setProfile(300, 72.0, 8.0, 0.30);
+            QCOMPARE(watts->value(), 210);
+            pace->setChecked(true);
+            QVERIFY(watts->isEnabled() && robot->isChecked());
+            watts->setValue(180);
+            QCOMPARE(note->text(), QStringLiteral("2.5 W/kg"));
+            QVERIFY2(robot->text().contains(QStringLiteral("180 W")), qPrintable(robot->text()));
+            page.setProfile(250, 72.0, 8.0, 0.30);
+            QCOMPARE(watts->value(), 180);
+            botsOn->setChecked(false);
+            QVERIFY(!bots->isChecked());
+            start->click();
+            QCOMPARE(asked.count, 0);
+            QCOMPARE(asked.paceRiderWatts, 180);
+            QVERIFY(!asked.timeTrial);
+
+            // A time trial is ridden alone.
+            botsOn->setChecked(true);
+            timeTrial->click();
+            QVERIFY(!bots->isEnabled() && !robot->isEnabled());
+            start->click();
+            QVERIFY(asked.timeTrial && !asked.rival);
+            QCOMPARE(asked.count, 0);
+            QCOMPARE(asked.paceRiderWatts, 0);
+            // But never in a workout.
+            page.setWorkoutNames({QStringLiteral("Steady 20")});
+            page.selectWorkout(0);
+            QVERIFY(!timeTrial->isEnabled() && bots->isEnabled() && robot->isEnabled());
+            QVERIFY(!page.fieldSettings().timeTrial);
+            QVERIFY(page.fieldSettings().count > 0);
+        }
+        CoursesPage later;
+        QVERIFY(later.findChild<QCheckBox *>(QStringLiteral("coursesPaceRider"))->isChecked());
+        QCOMPARE(later.findChild<QSpinBox *>(QStringLiteral("coursesPaceWatts"))->value(), 180);
+        QVERIFY(later.findChild<QPushButton *>(QStringLiteral("coursesTimeTrial"))->isChecked());
+        for (const QString &key : touched)
+            settings.remove(key);
+    }
+
+    // The column of bests shows the time trials while one is picked.
+    void coursesPage_showsTheBestsOfTheRidePicked()
+    {
+        QTemporaryDir directory;
+        CourseRecords::setDirectoryForTesting(directory.path());
+        QSettings().remove(SettingKeys::Courses::TimeTrial.pathString());
+        {
+            CoursesPage page;
+            const RaceCourse course = page.courses().constFirst();
+            CourseRecords records = CourseRecords::load(course.id());
+            QVERIFY(records.offerRide({600.0, QDateTime::currentDateTime(), course.lapDistanceM(), {0.0f}, course.laps()}));
+            QVERIFY(records.offerTimeTrial({660.0, QDateTime::currentDateTime(), course.lapDistanceM(), {0.0f}, course.laps()}));
+            QVERIFY(records.save());
+            page.refreshBests();
+            const auto found = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"))->findItems(course.name(), Qt::MatchExactly, 1);
+            QCOMPARE(found.size(), 1);
+            constexpr int kBestColumn = 6;
+            QCOMPARE(found.constFirst()->text(kBestColumn), RaceView::clockText(600.0));
+            page.findChild<QPushButton *>(QStringLiteral("coursesTimeTrial"))->click();
+            QCOMPARE(found.constFirst()->text(kBestColumn), RaceView::clockText(660.0));
+            page.findChild<QPushButton *>(QStringLiteral("coursesFriends"))->click();
+            QCOMPARE(found.constFirst()->text(kBestColumn), RaceView::clockText(600.0));
+        }
+        CourseRecords::setDirectoryForTesting(QString());
+    }
+
     // Your best time up a climb comes back as a ghost the next time you ride
     // the course, and your best finish as the gap to beat; a best ridden on
     // an older version of the road does not.
@@ -1910,6 +2022,25 @@ private slots:
         QCOMPARE(dialog->race()->bestRide()->finishSec(), 4000.0);
         QVERIFY(dialog->race()->hasClimbGhost(houde.key));
         QVERIFY(!dialog->race()->hasClimbGhost(QStringLiteral("Côte Pagnuelo")));
+        QVERIFY(!dialog->race()->rideGhostDistanceM());
+        delete dialog;
+
+        // A time trial is only held against a time trial: none yet, then its ghost rides.
+        RaceBot::FieldSettings timeTrial;
+        timeTrial.count = 0;
+        timeTrial.timeTrial = true;
+        dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, timeTrial);
+        QVERIFY(!dialog->race()->bestRide());
+        delete dialog;
+        QVERIFY(records.offerTimeTrial({4200.0, when, course->lapDistanceM(), {-3.0f, 2.0f, 8.0f, 15.0f}, course->laps()}));
+        QVERIFY(records.save());
+        dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, timeTrial);
+        QVERIFY(dialog->race()->bestRide());
+        QCOMPARE(dialog->race()->bestRide()->finishSec(), 4200.0);
+        QVERIFY(dialog->race()->rideGhostDistanceM());
+        QCOMPARE(dialog->race()->riders().size(), 1);
         delete dialog;
 
         // Another version of the road: a new first.
