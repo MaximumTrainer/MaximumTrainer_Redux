@@ -65,6 +65,10 @@ private slots:
     void onCalendarFetchFinished();
     void onWorkoutDownloadFinished();
 
+public:
+    /// Its button picks the workout for the Courses page rather than starting it.
+    void setSelectsForCourse(bool selects);
+
 protected:
     void showEvent(QShowEvent *event) override;
 
@@ -128,6 +132,7 @@ private:
     QLabel *m_updatedLabel = nullptr;
     QPushButton *m_thisWeekButton = nullptr;
     QPushButton *m_startWorkout = nullptr;
+    bool m_selectsForCourse = false;
 
     QNetworkReply *m_calendarReply  = nullptr;
     QNetworkReply *m_downloadReply  = nullptr;

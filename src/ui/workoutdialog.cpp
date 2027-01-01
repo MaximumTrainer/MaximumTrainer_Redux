@@ -3876,6 +3876,9 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     if (!m_courseCard)
         showCourseUnavailableNotice(m_raceView->roadUnavailableReason());
     connect(m_raceView, &RaceView::roadUnavailable, this, [this](const QString &why) {
+        // This computer can't draw the road: later workouts go to their graph, unless a course was asked for.
+        if (QSettings settings; !settings.contains(SettingKeys::Courses::WorkoutsOnCourse.pathString()))
+            AppSettings::write(settings, SettingKeys::Courses::WorkoutsOnCourse, false);
         if (isWorkoutOver || m_freeRideAfterWorkout)
             return;
         m_courseCard = false;

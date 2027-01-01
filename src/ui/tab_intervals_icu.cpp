@@ -723,13 +723,23 @@ void TabIntervalsIcu::pickToday()
         }
 }
 
+void TabIntervalsIcu::setSelectsForCourse(bool selects)
+{
+    m_selectsForCourse = selects;
+    m_startWorkout->setIcon(selects ? QIcon() : startIcon());
+    updateStartButton();
+}
+
 void TabIntervalsIcu::updateStartButton()
 {
     const CalendarGrid::Entry *picked = m_grid->selectedEntry();
     m_startWorkout->setEnabled(picked && !picked->dimmed && !m_downloadReply);
     QString name = picked ? picked->name : QString();
     name.replace(QLatin1Char('&'), QLatin1String("&&"));
-    m_startWorkout->setText(picked ? tr("Start %1").arg(name) : tr("Start workout"));
+    if (m_selectsForCourse)
+        m_startWorkout->setText(picked ? tr("Select %1").arg(name) : tr("Select workout"));
+    else
+        m_startWorkout->setText(picked ? tr("Start %1").arg(name) : tr("Start workout"));
     m_startWorkout->setToolTip(picked ? picked->toolTip : tr("Click a planned workout first"));
 }
 
@@ -738,7 +748,7 @@ void TabIntervalsIcu::showPickedMenu(const QPoint &globalPos)
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     const bool ready = m_startWorkout->isEnabled();
-    menu->addAction(tr("Start workout"), this, &TabIntervalsIcu::startPicked)->setEnabled(ready);
+    menu->addAction(m_selectsForCourse ? tr("Select workout") : tr("Start workout"), this, &TabIntervalsIcu::startPicked)->setEnabled(ready);
     menu->addAction(tr("Add to my workouts"), this, &TabIntervalsIcu::addPickedToLibrary)->setEnabled(ready);
     menu->popup(globalPos);
 }

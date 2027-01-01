@@ -96,6 +96,7 @@ private:
     void connectConcept2();
     void disconnectConcept2();
     QWidget *createSensorAlertsGroup();
+    QWidget *createWorkoutsOnGroup();
     QWidget *createHelpPage();
     QWidget *createFoldersGroup();
     /// Show/refresh the "FTP and LTHR synced from intervals.icu" label.

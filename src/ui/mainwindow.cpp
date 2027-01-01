@@ -26,6 +26,8 @@
 #include "usage_stats.h"
 #include "achievementswidget.h"
 #include "firstridedialog.h"
+#include "powerzones.h"
+#include "raceview.h"
 #include "racephysics.h"
 #include "ridersettings.h"
 #include <QDir>
@@ -305,7 +307,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 
     // connect Workout Dialog done with refresh Training Data page
-    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::askRideOn);
+    connect (ui->tab_workout1, &Main_WorkoutPage::executeWorkout, this, &MainWindow::startWorkout);
+    showWhereWorkoutsGo();
 
 #ifndef GC_WASM_BUILD
     connect(m_coursesPage, &CoursesPage::hostRequested, this, &MainWindow::hostGroupWorkout);
@@ -428,7 +431,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     connect(ui->tab_intervals_icu, &TabIntervalsIcu::startRequested, this, [this](const Workout &workout) {
         m_plannedWorkout = workout;
-        askRideOn(workout);
+        startWorkout(workout);
     });
 
 #ifdef GC_WASM_BUILD
@@ -518,6 +521,7 @@ void MainWindow::workoutOver() {
     this->setDisabled(false);
     isInsideWorkout = false;
     qInfo() << "Workout closed";
+    showWhereWorkoutsGo();   // the graph from now on, if the road could not be drawn
     m_recordSync->schedule();
 
     for (int i=0; i<ftb->getNumberOfTabs(); i++)
@@ -533,6 +537,7 @@ void MainWindow::leftMenuChanged(int tabSelected) {
         return;
     ui->stackedWidget_menu->setCurrentIndex(m_tabToPage.at(tabSelected));
     currentIndexLeftMenu = tabSelected;
+    showWhereWorkoutsGo();   // the setting may have changed
     const std::initializer_list<std::pair<int, const char *>> countedPages{
         {m_tabs.courses, UsageStats::Daily::PageCourses},           {m_tabs.intervals, UsageStats::Daily::PageCalendar},
         {m_tabs.history, UsageStats::Daily::PageStats},             {m_tabs.achievements, UsageStats::Daily::PageAchievements},
@@ -1584,56 +1589,37 @@ void MainWindow::refreshCourseWorkouts() {
     // Last, so the library's workouts keep their places in the Courses page's choice.
     if (m_plannedWorkout)
         m_courseWorkouts.append(*m_plannedWorkout);
-    QStringList names;
-    names.reserve(m_courseWorkouts.size());
-    for (const Workout &workout : std::as_const(m_courseWorkouts))
-        names.append(workout.getName());
-    m_coursesPage->setWorkoutNames(names);
+    m_coursesPage->setWorkouts(m_courseWorkouts, PowerZones::boundsPct(account->power_zones_pct));
 }
 
-// A workout to start, from the list or the calendar: ride it on its graph, or on a course's road
-// (the Courses page opens with the workout chosen).
-void MainWindow::askRideOn(const Workout &workout) {
+bool MainWindow::workoutsGoToCourses() const {
+    return m_tabs.courses >= 0 && RaceView::gpuWanted() && AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse);
+}
+
+void MainWindow::showWhereWorkoutsGo() {
+    const bool toCourses = workoutsGoToCourses();
+    ui->tab_workout1->setSelectsForCourse(toCourses);
+    ui->tab_intervals_icu->setSelectsForCourse(toCourses);
+}
+
+// A workout to start, from the list or the calendar: the Courses page opens with it picked,
+// to choose a road for it; or its graph, when set so or the road cannot be drawn here.
+void MainWindow::startWorkout(const Workout &workout) {
     if (isInsideWorkout || m_launchingWorkout) return;
-    if (m_tabs.courses < 0) {
+    if (!workoutsGoToCourses()) {
         executeWorkout(workout);
         return;
     }
-    auto *question = new QDialog(this);
-    question->setObjectName(QStringLiteral("rideOnDialog"));
-    question->setWindowTitle(workout.getName());
-    question->setAttribute(Qt::WA_DeleteOnClose);
-    auto *layout = new QVBoxLayout(question);
-    layout->addWidget(new QLabel(tr("Ride it on:"), question));
-    // Fixed order (the platform's button-box order put Cancel in the middle).
-    auto *buttons = new QHBoxLayout();
-    auto *graphOnly = new QPushButton(tr("Graph only"), question);
-    auto *onCourse = new QPushButton(tr("A course"), question);
-    auto *cancel = new QPushButton(tr("Cancel"), question);
-    graphOnly->setObjectName(QStringLiteral("rideOnGraph"));
-    onCourse->setObjectName(QStringLiteral("rideOnCourse"));
-    graphOnly->setDefault(true);
-    buttons->addWidget(graphOnly);
-    buttons->addWidget(onCourse);
-    buttons->addStretch(1);
-    buttons->addWidget(cancel);
-    layout->addLayout(buttons);
-    connect(cancel, &QPushButton::clicked, question, &QDialog::reject);
-    connect(graphOnly, &QPushButton::clicked, question, [this, question, workout]() {
-        question->accept();
-        QTimer::singleShot(0, this, [this, workout]() { executeWorkout(workout); });
+    refreshCourseWorkouts();
+    const auto found = std::find_if(m_courseWorkouts.cbegin(), m_courseWorkouts.cend(), [&](const Workout &candidate) {
+        return candidate.getFilePath() == workout.getFilePath() && candidate.getName() == workout.getName();
     });
-    connect(onCourse, &QPushButton::clicked, question, [this, question, workout]() {
-        question->accept();
-        refreshCourseWorkouts();
-        const auto found = std::find_if(m_courseWorkouts.cbegin(), m_courseWorkouts.cend(), [&](const Workout &candidate) {
-            return candidate.getFilePath() == workout.getFilePath() && candidate.getName() == workout.getName();
-        });
-        m_coursesPage->selectWorkout(found == m_courseWorkouts.cend()
-                                         ? -1 : static_cast<int>(found - m_courseWorkouts.cbegin()));
-        ftb->setCurrentIndex(m_tabs.courses);
-    });
-    question->open();
+    if (found == m_courseWorkouts.cend()) {
+        executeWorkout(workout);
+        return;
+    }
+    m_coursesPage->selectWorkout(static_cast<int>(found - m_courseWorkouts.cbegin()));
+    ftb->setCurrentIndex(m_tabs.courses);
 }
 
 void MainWindow::startGroupWorkout(const std::optional<Workout> &workout, const RaceCourse &course, GroupSession *session, bool keepTogether) {
