@@ -292,7 +292,7 @@ QWidget *AchievementsWidget::buildRecordsSection(QWidget *parent)
 void AchievementsWidget::reload()
 {
     if (m_manager)
-        m_manager->evaluateHistory(false);   // emits achievementsChanged -> render()
+        m_manager->catchUpWithHistory();   // emits achievementsChanged -> render()
     else
         render();
 }

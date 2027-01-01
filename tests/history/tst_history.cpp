@@ -21,6 +21,7 @@
 #include "fit_session_mesg_listener.hpp"
 
 #include "fitactivityreader.h"
+#include "ridehistory.h"
 #include "fitactivitydetailreader.h"
 #include "pmccalculator.h"
 #include "powerzones.h"
@@ -589,6 +590,57 @@ private slots:
 
         writeSampleFit(path, 60);   // no road
         QCOMPARE(FitActivityReader::readFile(path).climbM, 0.0);
+    }
+
+    void rideHistory_decodesEachRideOnce()
+    {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath("cache/rides.json");
+        QDir(dir.path()).mkdir(QStringLiteral("rides"));
+        const QString folder = dir.filePath("rides");
+        const QString first = folder + "/2026-11-01(10-00-00)-MT-user-First.fit";
+        const QString second = folder + "/2026-11-02(10-00-00)-MT-user-Second.fit";
+        writeSampleFit(first, 60);
+        writeSampleFit(second, 90);
+
+        const auto same = [](const WorkoutHistorySummary &a, const WorkoutHistorySummary &b) {
+            return a.filePath == b.filePath && a.startTime == b.startTime && a.workoutName == b.workoutName
+                && a.durationSec == b.durationSec && a.avgPowerW == b.avgPowerW && a.normalizedPower == b.normalizedPower
+                && a.avgHrBpm == b.avgHrBpm && a.avgCadence == b.avgCadence && a.tss == b.tss
+                && a.totalDistanceKm == b.totalDistanceKm && a.climbM == b.climbM && a.calories == b.calories
+                && a.maxHrBpm == b.maxHrBpm && a.totalStrokes == b.totalStrokes && a.rowing == b.rowing
+                && a.simulated == b.simulated && a.valid == b.valid;
+        };
+        for (int round = 0; round < 2; ++round) {   // decoded, then from the cache
+            const QList<WorkoutHistorySummary> history = RideHistory::read(folder, cache);
+            QCOMPARE(history.size(), 2);
+            QVERIFY(same(history.at(0), FitActivityReader::readFile(first)));
+            QVERIFY(same(history.at(1), FitActivityReader::readFile(second)));
+        }
+
+        // Same name, size and date but unreadable: only the cache can still know this ride.
+        const QDateTime saved = QFileInfo(first).lastModified();
+        const qint64 size = QFileInfo(first).size();
+        {
+            QFile file(first);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(size, 'x'));
+            file.close();
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(saved, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(RideHistory::read(folder, cache).at(0).durationSec, 60);
+
+        writeSampleFit(first, 120);   // changed
+        QCOMPARE(RideHistory::read(folder, cache).at(0).durationSec, 120);
+        QVERIFY(QFile::remove(second));
+        QCOMPARE(RideHistory::read(folder, cache).size(), 1);
+
+        QFile broken(cache);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("{not json");
+        broken.close();
+        QCOMPARE(RideHistory::read(folder, cache).at(0).durationSec, 120);
     }
 
     void summaryHandlesMissingFile()

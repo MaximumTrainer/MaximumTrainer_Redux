@@ -289,7 +289,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 
     // Catch up on achievements the ride history already earned, without popups.
-    QTimer::singleShot(0, achievementManager, [achievementManager]() { achievementManager->evaluateHistory(false); });
+    QTimer::singleShot(0, achievementManager, [achievementManager]() { achievementManager->catchUpWithHistory(); });
     m_achievementsPage = new AchievementsWidget(ui->stackedWidget_menu);
     ui->stackedWidget_menu->addWidget(m_achievementsPage);   // page 4, after the .ui pages
     m_coursesPage = new CoursesPage(ui->stackedWidget_menu);

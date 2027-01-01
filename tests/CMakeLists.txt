@@ -164,6 +164,7 @@ mt_add_test(webengine_safe_mode_tests
 mt_add_test(history_tests
     SOURCES "${SRC}/fitness/pmccalculator.cpp"
         "${SRC}/persistence/file/fitactivityreader.cpp"
+        "${SRC}/persistence/file/ridehistory.cpp"
         "${SRC}/persistence/file/fitactivitydetailreader.cpp"
         "${SRC}/ui/workouthistorymodel.cpp" "${SRC}/ui/historyfilterproxymodel.cpp"
         "${SRC}/fitness/mmpcalculator.cpp" "${SRC}/fitness/powerbests.cpp"

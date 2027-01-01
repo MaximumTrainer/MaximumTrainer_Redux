@@ -71,6 +71,9 @@ private:
     QAction                 *m_concept2Action = nullptr;
 
 
+    void showHistory(const QList<WorkoutHistorySummary> &history);
+
+    int                   m_loadGeneration = 0;
     bool                  m_loaded        = false;
     bool                  m_dateRangeInitialized = false;
 
