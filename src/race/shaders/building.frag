@@ -271,6 +271,10 @@ void main()
         float windowFootM = upM - inFloor;
         float windowGone = max(doorColumn * band(fromMiddle, -1.0, 1.2, alongPx) * step(windowFootM, vColour.a + 3.1),
                                shopBelow ? band(upM, -1.0, 3.6 + kFloorM * floor((vLook.z + 0.25) / 16.0), upPx) : 0.0);
+        // No row of windows the ground outside cuts through: the wall is plain there.
+        float sillUp = windowFootM - vColour.a;
+        if (windows > 0.0 && vColour.a < 50.0 && sillUp > -1.45 && sillUp < 0.6)
+            windowGone = 1.0;
         colour = mix(colour, mix(mix(mean, blocks, blockDetail), sharp, detail), onFloors * (1.0 - windowGone));
         if (doorColumn > 0.0) {
             vec3 wood = shutters ? vShutter.rgb * 0.78 : vShutter.a > 0.2 ? vShutter.rgb : vec3(0.36, 0.25, 0.17);

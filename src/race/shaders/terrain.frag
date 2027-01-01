@@ -245,7 +245,7 @@ void main()
         // triangle's own face, so a gentle slope at a cliff's foot, whose
         // corners lean with the cliff, stays grass.
         vec3 face = normalize(cross(dFdx(drawn), dFdy(drawn)));
-        float steep = smoothstep(0.55, 0.45, normal.y) * smoothstep(0.75, 0.65, abs(face.y));
+        float steep = smoothstep(0.66, 0.5, normal.y) * smoothstep(0.84, 0.7, abs(face.y));
         float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
         float faced = smoothstep(0.45, 0.6, steep + 0.3 * ragged);
         // A crisp, ragged edge (about a pixel wide), not a smear.
@@ -253,7 +253,9 @@ void main()
         float wall = clamp((wallShare - 0.5) / max(fwidth(wallShare), 1e-3) + 0.5, 0.0, 1.0);
         // Above it, too steep for a grassy bank (an upper leg of a hairpin
         // over a lower one): the mountain's own limestone.
-        float bare = paintedStep(kWallHighM, aboveRoadM + 1.2 * ragged) * (1.0 - paintedStep(0.54, normal.y + 0.2 * ragged));
+        // Broken up in lumps of a few metres and ledges of a few hands: smooth cut-outs of it stood in an even lawn.
+        float broken = 0.3 * (steepNoise(normal, 6.0, 43.0) - 0.5) + 0.22 * ragged + 0.14 * (steepNoise(normal, 0.8, 17.0) - 0.5);
+        float bare = paintedStep(kWallHighM, aboveRoadM + 1.2 * ragged) * (1.0 - paintedStep(0.64, normal.y + broken));
         float rock = min(1.0, wall + bare);
         if (rock > 0.0)
             colour = mix(colour, rockFace(normal, pixelM) * groundLight(normal), rock);

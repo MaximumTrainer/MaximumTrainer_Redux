@@ -5,6 +5,7 @@ layout(location = 2) in vec4 colour;
 layout(location = 0) out vec3 vColour;
 layout(location = 1) out float vDistance;
 layout(location = 2) out vec4 vSunMap;
+layout(location = 3) out vec3 vStone;      // metres along the face and up it; how far it is in the sun
 #include "frame.glsl"
 #include "shadowspace.glsl"
 #include "toon.glsl"
@@ -19,4 +20,7 @@ void main()
     vColour = toonColour(colour.rgb) * light;
     vDistance = length(fromEye);
     vSunMap = wallSunMapPoint(world, facing, vDistance, 0.3);
+    vec2 level = abs(facing.x) + abs(facing.z) > 0.01 ? normalize(vec2(-facing.z, facing.x)) : vec2(1.0, 0.0);
+    vStone = vec3(abs(facing.y) > 0.8 ? map.xy : vec2(dot(vec2(map.x, -map.y), level), map.w),
+                  smoothstep(0.02, 0.16, dot(facing, frame.toonSun.xyz)));
 }

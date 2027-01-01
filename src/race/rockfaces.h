@@ -77,4 +77,5 @@ private:
     QVector<Vertex> m_vertices;
     QHash<QPoint, QVector<quint32>> m_cells;   // the first corner of each triangle over a cell
     QVector<Chunk> m_chunks;
+    bool m_earth = false;
 };
