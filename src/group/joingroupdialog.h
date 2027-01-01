@@ -21,7 +21,8 @@ class JoinGroupDialog : public QDialog
     Q_OBJECT
 
 public:
-    JoinGroupDialog(const QUrl &relayBaseUrl, const QString &defaultName, QWidget *parent = nullptr);
+    /// \a askName: not signed in, so \a name can be typed (and is remembered).
+    JoinGroupDialog(const QUrl &relayBaseUrl, const QString &name, bool askName, QWidget *parent = nullptr);
     ~JoinGroupDialog() override;
 
     /// Rowers and riders do not share a course: the room must be for \a rowing or not.
@@ -44,6 +45,7 @@ private:
     QUrl m_relayBaseUrl;
     QLineEdit *m_codeEdit = nullptr;
     QLineEdit *m_nameEdit = nullptr;
+    bool m_askName = false;
     QLabel *m_statusLabel = nullptr;
     QPushButton *m_joinButton = nullptr;
     QPointer<GroupSession> m_session;

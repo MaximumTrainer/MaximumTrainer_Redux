@@ -391,6 +391,9 @@ void SettingsPage::addSignInRow()
     auto *row = new QHBoxLayout();
     m_signInStatus = new QLabel(ui->groupBox_intervals);
     m_signInStatus->setObjectName(QStringLiteral("settingsSignInStatus"));
+    m_signInStatus->setTextFormat(Qt::RichText);
+    m_signInStatus->setOpenExternalLinks(true);
+    m_signInStatus->setToolTip(tr("The name your friends see in a group ride. A change shows the next time you open the app."));
     m_logoutButton = new QPushButton(ui->groupBox_intervals);
     m_logoutButton->setObjectName(QStringLiteral("settingsLogout"));
     connect(m_logoutButton, &QPushButton::clicked, this, &SettingsPage::logoutRequested);
@@ -713,7 +716,9 @@ void SettingsPage::updateIntervalsAvailability()
     else if (!m_networkOnline)
         reason = tr("Intervals.icu is not available while offline. "
                     "Please check your internet connection.");
-    m_signInStatus->setText(signedIn ? tr("Signed in with Intervals.icu.") : tr("Working offline."));
+    m_signInStatus->setText(signedIn ? tr("Signed in as <b>%1</b> (<a href=\"https://intervals.icu/settings\">change your name</a>)")
+                                           .arg(account->display_name.toHtmlEscaped())
+                                     : tr("Working offline."));
     m_logoutButton->setText(signedIn ? tr("Log Out") : tr("Sign In"));
     ui->checkBox_intervalsAutoUpload->setEnabled(reason.isEmpty());
     ui->label_intervalsSignIn->setText(reason);

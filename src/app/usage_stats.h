@@ -20,6 +20,8 @@ namespace UsageStats {
 /// Sent at most once a day per computer, so its daily total is a number of people.
 namespace Daily {
 inline constexpr const char *AppOpen          = "app_open";
+inline constexpr const char *SignedIn         = "open_signed_in";   // opened it with an Intervals.icu account
+inline constexpr const char *Offline          = "open_offline";     // or without one
 inline constexpr const char *PageCourses      = "page_courses";
 inline constexpr const char *PageCalendar     = "page_calendar";
 inline constexpr const char *PageStats        = "page_stats";
@@ -96,7 +98,8 @@ QStringList rideEvents(const Ride &ride);
 QUrl countUrl();
 
 /// From here on events are counted and sent; without it every call below does nothing.
-void start(QNetworkAccessManager *network, const QUrl &url);
+/// \a account: Daily::SignedIn or Daily::Offline.
+void start(QNetworkAccessManager *network, const QUrl &url, const char *account = nullptr);
 void stop();
 
 void noteDaily(const char *event);

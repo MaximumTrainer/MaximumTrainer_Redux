@@ -829,9 +829,11 @@ int main(int argc, char *argv[]) {
             MainWindow *mainWindow = launchMainWindow();
             mainWindow->startDevices();
             QTimer::singleShot(0, mainWindow, &MainWindow::offerFirstRide);
-            if (auto *account = qApp->property("Account").value<Account *>())
+            const auto *account = qApp->property("Account").value<Account *>();
+            if (account)
                 StravaRelink::showOnceAtStartup(mainWindow, *account);
-            UsageStats::start(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), UsageStats::countUrl());
+            UsageStats::start(qApp->property("NetworkManagerWS").value<QNetworkAccessManager *>(), UsageStats::countUrl(),
+                              account && !account->intervals_icu_access_token.isEmpty() ? UsageStats::Daily::SignedIn : UsageStats::Daily::Offline);
             loginDlg->deleteLater();
         });
         QObject::connect(loginDlg, &QDialog::rejected, loginDlg, [loginDlg]() {

@@ -1469,10 +1469,16 @@ void MainWindow::slotSystemThemeChanged()
 }
 
 
+bool MainWindow::isSignedIn() const {
+    return !account->intervals_icu_access_token.isEmpty();
+}
+
+// Your Intervals.icu name; not signed in, the one typed last.
 QString MainWindow::groupDisplayName() const {
-    if (!account->first_name.trimmed().isEmpty()) return account->first_name.trimmed();
-    if (!account->display_name.trimmed().isEmpty()) return account->display_name.trimmed();
-    return tr("Rider");
+    if (!isSignedIn())
+        return AppSettings::read(SettingKeys::Courses::GroupName);
+    const QString name = account->display_name.trimmed();
+    return name.isEmpty() ? tr("Rider") : name;
 }
 
 void MainWindow::hostGroupWorkout(const RaceCourse &course) {
@@ -1481,7 +1487,7 @@ void MainWindow::hostGroupWorkout(const RaceCourse &course) {
     std::optional<Workout> workout;   // none picked: a free ride
     if (workoutIndex >= 0 && workoutIndex < m_courseWorkouts.size())
         workout = m_courseWorkouts.at(workoutIndex);
-    auto *dialog = new HostGroupDialog(workout ? workout->getName() : QString(), course.name(), groupDisplayName(), this);
+    auto *dialog = new HostGroupDialog(workout ? workout->getName() : QString(), course.name(), groupDisplayName(), !isSignedIn(), this);
     connect(dialog, &HostGroupDialog::roomRequested, this, [this, workout, course](const QString &displayName, bool keepTogether) {
         openGroupRoom(workout, course, displayName, keepTogether);
     }, Qt::QueuedConnection);
@@ -1525,7 +1531,7 @@ void MainWindow::openGroupRoom(const std::optional<Workout> &workout, const Race
 
 void MainWindow::showJoinGroupDialog() {
     if (isInsideWorkout || m_launchingWorkout) return;
-    auto *dialog = new JoinGroupDialog(GroupConfig::relayBaseUrl(), groupDisplayName(), this);
+    auto *dialog = new JoinGroupDialog(GroupConfig::relayBaseUrl(), groupDisplayName(), !isSignedIn(), this);
     connect(dialog, &JoinGroupDialog::workoutReady, this,
             [this](GroupSession *session, const std::optional<Workout> &workout, const RaceCourse &course, bool keepTogether) {
         if (isInsideWorkout || m_launchingWorkout) {

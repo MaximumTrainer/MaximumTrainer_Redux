@@ -28,6 +28,7 @@ constexpr int kSendAfterMs = 3000;       // a ride's events go together
 struct State {
     QPointer<QNetworkAccessManager> network;
     QUrl url;
+    const char *account = nullptr;
     bool sending = false;
     bool scheduled = false;
 };
@@ -156,13 +157,16 @@ QUrl countUrl()
 #endif
 }
 
-void start(QNetworkAccessManager *network, const QUrl &url)
+void start(QNetworkAccessManager *network, const QUrl &url, const char *account)
 {
     if (!network || !url.isValid())
         return;
     state().network = network;
     state().url = url;
+    state().account = account;
     noteDaily(Daily::AppOpen);
+    if (account)
+        noteDaily(account);
     scheduleSend();   // what an earlier run could not send
 }
 
@@ -181,8 +185,11 @@ void noteDaily(const char *event)
         return;
     // Left open since yesterday: whoever uses a page today is also one of today's people.
     QStringList fresh{name};
-    if (const QString open = QLatin1String(Daily::AppOpen); !noted.contains(open) && name != open)
+    if (const QString open = QLatin1String(Daily::AppOpen); !noted.contains(open) && name != open) {
         fresh.prepend(open);
+        if (state().account && name != QLatin1String(state().account))
+            fresh.append(QLatin1String(state().account));
+    }
     AppSettings::write(SettingKeys::Usage::NotedToday, noted + fresh);
     for (const QString &each : std::as_const(fresh))
         queue(each);

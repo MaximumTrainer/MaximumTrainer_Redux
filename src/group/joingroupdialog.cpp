@@ -1,4 +1,5 @@
 #include "joingroupdialog.h"
+#include "setting_keys.h"
 
 #include "groupworkoutcodec.h"
 #include "ridersettings.h"
@@ -14,8 +15,8 @@
 
 using namespace GroupProtocol;
 
-JoinGroupDialog::JoinGroupDialog(const QUrl &relayBaseUrl, const QString &defaultName, QWidget *parent)
-    : QDialog(parent), m_relayBaseUrl(relayBaseUrl)
+JoinGroupDialog::JoinGroupDialog(const QUrl &relayBaseUrl, const QString &name, bool askName, QWidget *parent)
+    : QDialog(parent), m_relayBaseUrl(relayBaseUrl), m_askName(askName)
 {
     setWindowTitle(tr("Join friends"));
     setAttribute(Qt::WA_DeleteOnClose);
@@ -30,10 +31,11 @@ JoinGroupDialog::JoinGroupDialog(const QUrl &relayBaseUrl, const QString &defaul
     m_codeEdit->setPlaceholderText(QStringLiteral("7KQ2"));
     m_codeEdit->setValidator(new QRegularExpressionValidator(
         QRegularExpression(QStringLiteral("[A-Za-z0-9-]{0,8}")), m_codeEdit));
-    m_nameEdit = new QLineEdit(defaultName, this);
+    m_nameEdit = new QLineEdit(name, this);
     m_nameEdit->setMaxLength(24);
     form->addRow(tr("Room code"), m_codeEdit);
     form->addRow(tr("Your name"), m_nameEdit);
+    form->setRowVisible(m_nameEdit, askName);
     layout->addLayout(form);
 
     m_statusLabel = new QLabel(this);
@@ -72,6 +74,8 @@ void JoinGroupDialog::join() {
         showError(tr("Enter the name the other riders will see."));
         return;
     }
+    if (m_askName)
+        AppSettings::write(SettingKeys::Courses::GroupName, name);
 
     if (m_session) m_session->deleteLater();
     m_session = new GroupSession(m_relayBaseUrl, this);

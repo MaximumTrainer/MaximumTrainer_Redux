@@ -56,7 +56,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 <script>
 'use strict';
 const NAMES = {
-  app_open: 'Opened the app', page_courses: 'Courses page', page_calendar: 'Calendar page', page_stats: 'Stats page',
+  app_open: 'Opened the app', open_signed_in: 'Signed in with Intervals.icu', open_offline: 'Offline', page_courses: 'Courses page', page_calendar: 'Calendar page', page_stats: 'Stats page',
   page_achievements: 'Achievements page', page_devices: 'Devices page', page_settings: 'Settings page',
   rider_rating: 'Rider Rating seen, confirmed by rides',
   workout_editor: 'Workout editor', workout_import: 'Workout import', rider_look: 'Rider’s looks changed',
@@ -154,6 +154,9 @@ function draw() {
     columns('People per day', 'Installs that opened the app that day', days, [
       { name: 'Desktop', colour: '--s1', values: perDay((row) => row.event === 'app_open' && row.os !== 'web') },
       { name: 'Web', colour: '--s2', values: perDay((row) => row.event === 'app_open' && row.os === 'web') }]),
+    columns('Signed in or offline', 'People per day with an Intervals.icu account, and without. Versions before January 2027 don’t say.', days, [
+      { name: NAMES.open_signed_in, colour: '--s1', values: perDay((row) => row.event === 'open_signed_in') },
+      { name: NAMES.open_offline, colour: '--s2', values: perDay((row) => row.event === 'open_offline') }]),
     columns('Rides completed per day', 'Finished, not just opened.', days, RIDES.map((event, index) => (
       { name: NAMES[event], colour: `--s${index + 1}`, values: perDay((row) => row.event === event) }))),
     bars('Pages and tools', 'Share of each day’s people who used it. Click one to see it over time.', pages, total, people),

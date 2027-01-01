@@ -6,7 +6,7 @@
 class QCheckBox;
 class QLineEdit;
 
-/// Before opening a room: what everyone will ride, your name, and whether the
+/// Before opening a room: what everyone will ride, and whether the
 /// group stays together on the road.
 class HostGroupDialog : public QDialog
 {
@@ -14,7 +14,8 @@ class HostGroupDialog : public QDialog
 
 public:
     /// An empty \a workoutName: a free ride on the course.
-    HostGroupDialog(const QString &workoutName, const QString &courseName, const QString &defaultName, QWidget *parent = nullptr);
+    /// \a askName: not signed in, so \a name can be typed (and is remembered).
+    HostGroupDialog(const QString &workoutName, const QString &courseName, const QString &name, bool askName, QWidget *parent = nullptr);
 
 signals:
     void roomRequested(const QString &displayName, bool keepTogether);
