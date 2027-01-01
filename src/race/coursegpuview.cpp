@@ -1732,6 +1732,9 @@ void CourseGpuView::buildScene(PreparedScene prepared)
                                  {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, rgba)},
                                  {0, 2, QRhiVertexInputAttribute::UNormByte4, offsetof(CourseTerrainMesh::Vertex, normal)}});
     m_terrainPipeline = pipeline(QStringLiteral("terrain"), terrainLayout, true, m_terrainLitBindings.get());
+    // A hill's far side is behind its near one: never drawn, nor in the mirror's pass.
+    m_terrainPipeline->setCullMode(QRhiGraphicsPipeline::Back);
+    m_terrainPipeline->create();
     m_sunTerrain = sunPipeline(QStringLiteral("terrain"), terrainLayout);
     m_roadPipeline.reset(m_rhi->newGraphicsPipeline());
     {
