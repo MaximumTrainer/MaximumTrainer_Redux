@@ -82,6 +82,7 @@
 #include "groupworkoutcodec.h"
 #include "hostgroupdialog.h"
 #include "joingroupdialog.h"
+#include "coursesdesktoppage.h"
 #include "coursespage.h"
 #include "sidebaricons.h"
 
@@ -251,11 +252,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         m_tabToPage.append(page);
     };
     addTab(m_tabs.workout, 0, workoutTabIcon(account->rowing_mode), tr("Workout"));
-#ifdef GC_WASM_BUILD
-    m_tabs.courses = -1;   // the road is not drawn in a browser
-#else
     addTab(m_tabs.courses, 5, CoursesPage::tabIcon(), tr("Courses"));
-#endif
     addTab(m_tabs.intervals, 1, SidebarIcons::calendar(), tr("Calendar"));
     addTab(m_tabs.history, 2, SidebarIcons::stats(), tr("Stats"));
     addTab(m_tabs.achievements, 4, QIcon(":/image/icon/trophy"), tr("Achievements"));
@@ -296,7 +293,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     m_coursesPage->setProfile(account->FTP, account->weight_kg, account->bike_weight_kg,
                               RacePhysics::cdaForHeight(account->userCda, account->height_cm));
     m_coursesPage->setSport(account->rowing_mode ? RaceCourse::Sport::Rowing : RaceCourse::Sport::Cycling);
+#ifdef GC_WASM_BUILD
+    m_coursesPage->hide();   // the road is not drawn in a browser
+    ui->stackedWidget_menu->addWidget(new CoursesDesktopPage(ui->stackedWidget_menu));   // page 5
+#else
     ui->stackedWidget_menu->addWidget(m_coursesPage);     // page 5
+#endif
     connect(m_coursesPage, &CoursesPage::rideRequested, this, &MainWindow::rideCourse);
 
 
@@ -1671,7 +1673,7 @@ void MainWindow::refreshCourseWorkouts() {
 }
 
 bool MainWindow::workoutsGoToCourses() const {
-    return m_tabs.courses >= 0 && RaceView::gpuWanted() && AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse);
+    return RaceView::gpuWanted() && AppSettings::read(SettingKeys::Courses::WorkoutsOnCourse);
 }
 
 void MainWindow::showWhereWorkoutsGo() {

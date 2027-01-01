@@ -1040,12 +1040,17 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             delete shots;
             // Leave without saving: the "not completed" question gets No.
             QMetaObject::invokeMethod(ride, "reject");
-            QTimer::singleShot(500, this, [ride = QPointer<WorkoutDialog>(ride)]() {
+            QTimer::singleShot(500, this, [this, ride = QPointer<WorkoutDialog>(ride)]() {
                 if (ride)
                     for (auto *box : ride->findChildren<QMessageBox *>())
                         if (QAbstractButton *no = box->button(QMessageBox::No))
                             no->click();
-                QTimer::singleShot(1500, qApp, []() { qApp->exit(0); });
+                // Closed as a rider would: Qt WebEngine crashes when the app just exits.
+                QTimer::singleShot(1500, this, [this, ride]() {
+                    if (ride)
+                        ride->close();
+                    close();
+                });
             });
         });
         shot->start(5000);
