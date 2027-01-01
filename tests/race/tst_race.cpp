@@ -493,6 +493,7 @@ private slots:
     void course_hairpinsRoundedForTheRoadsWidth();
     void surroundings_roadRaisesNoPeaks();
     void surroundings_housesStandOutOfTheHill();
+    void surroundings_ventouxIsBareAboveChaletReynard();
     void course_cornersBesideAHouseRoundedToo();
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_hillGoesOnFromTheTopOfACutting();
@@ -2106,6 +2107,34 @@ void TstRace::surroundings_roadRaisesNoPeaks()
                 }
         }
     }
+}
+
+void TstRace::surroundings_ventouxIsBareAboveChaletReynard()
+{
+    const RaceCourse course = loadCourse(QStringLiteral("mont-ventoux"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    // The share of bare ground around the road there: woods below the chalet, scree
+    // between the pines just above it, only stones from a kilometre further on.
+    auto bareShare = [land](const QPointF &middle) {
+        int bare = 0;
+        int all = 0;
+        for (int east = -8; east <= 8; ++east)
+            for (int north = -8; north <= 8; ++north, ++all) {
+                const RaceScenery::Cover cover = land->coverAt(middle + QPointF(east, north) * 20.0);
+                bare += cover == RaceScenery::Cover::Rock || cover == RaceScenery::Cover::Limestone ? 1 : 0;
+            }
+        return static_cast<double>(bare) / all;
+    };
+    const RaceCourse::Point origin = course.points().constFirst();
+    const double lonScale = 111320.0 * std::cos(qDegreesToRadians(origin.latitude));
+    auto roadAt = [&](double distanceM) {
+        const RaceCourse::Point point = course.pointAt(distanceM);
+        return QPointF((point.longitude - origin.longitude) * lonScale, (point.latitude - origin.latitude) * 110540.0);
+    };
+    QVERIFY(bareShare(roadAt(12000.0)) < 0.05);
+    const double atTheChalet = bareShare(roadAt(15400.0));
+    QVERIFY2(atTheChalet > 0.2 && atTheChalet < 0.9, qPrintable(QString::number(atTheChalet)));
+    QVERIFY(bareShare(roadAt(18500.0)) > 0.95);
 }
 
 void TstRace::surroundings_housesStandOutOfTheHill()

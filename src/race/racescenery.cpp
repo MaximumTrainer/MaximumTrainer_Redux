@@ -99,6 +99,10 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     if (country != QLatin1String("provence") && country != QLatin1String("riviera") && country != QLatin1String("mallorca"))
         for (QVector<quint8> *classes : {&result.m_cover, &result.m_roadsideCover})
             std::replace(classes->begin(), classes->end(), static_cast<quint8>(Cover::Vineyard), static_cast<quint8>(Cover::Farmland));
+    if (country == QLatin1String("provence")) {
+        bareTheHeights(result.m_heights, result.m_cover, *terrainGrid);
+        bareTheHeights(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
+    }
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
     layRacecourses(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
@@ -112,6 +116,8 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
             result.m_horizon = *horizonGrid;
             result.m_horizonHeights = std::move(heights);
             result.m_horizonCover = QVector<quint8>(classes.cbegin(), classes.cend());
+            if (country == QLatin1String("provence"))
+                bareTheHeights(result.m_horizonHeights, result.m_horizonCover, *horizonGrid);
         }
     }
 
@@ -344,6 +350,50 @@ QVector<float> Surroundings::readHeights(const QJsonValue &packed, const Grid &g
         }
     }
     return heights;
+}
+
+// The map calls the Ventoux wooded up to the bare summit. In truth the woods
+// break up from about Chalet Reynard: scree between stands of pines, low
+// scrub at their edges, then only stones.
+void Surroundings::bareTheHeights(const QVector<float> &heights, QVector<quint8> &cover, const Grid &grid)
+{
+    constexpr double kWoodsEndM = 1370.0;
+    constexpr double kAllBareM = 1600.0;
+    constexpr double kBareAtFirst = 0.35;
+    constexpr double kScrubShare = 0.11;
+    auto corner = [](qint64 x, qint64 y, int salt) {
+        quint64 mixed = static_cast<quint64>(x * 92821 + y * 68917) * 0x9E3779B97F4A7C15ULL + static_cast<quint64>(salt);
+        mixed ^= mixed >> 31;
+        mixed *= 0x94D049BB133111EBULL;
+        mixed ^= mixed >> 29;
+        return static_cast<double>(mixed & 0xffff) / 65535.0;
+    };
+    auto field = [&corner](double x, double y, double cellM, int salt) {
+        const double column = std::floor(x / cellM);
+        const double row = std::floor(y / cellM);
+        const double shareX = x / cellM - column;
+        const double shareY = y / cellM - row;
+        const auto cellX = static_cast<qint64>(column);
+        const auto cellY = static_cast<qint64>(row);
+        const double south = std::lerp(corner(cellX, cellY, salt), corner(cellX + 1, cellY, salt), shareX);
+        const double north = std::lerp(corner(cellX, cellY + 1, salt), corner(cellX + 1, cellY + 1, salt), shareX);
+        return std::lerp(south, north, shareY);
+    };
+    for (int row = 0; row < grid.rows; ++row)
+        for (int col = 0; col < grid.cols; ++col) {
+            const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
+            const auto here = static_cast<Cover>(cover.at(cell));
+            if (heights.at(cell) < kWoodsEndM || (here != Cover::Forest && here != Cover::Conifer && here != Cover::Meadow && here != Cover::Unknown))
+                continue;
+            const double x = grid.x0 + col * grid.step;
+            const double y = grid.y0 + row * grid.step;
+            const double stand = 0.6 * field(x, y, 48.0, 1) + 0.4 * field(x, y, 17.0, 2);
+            const double bare = kBareAtFirst + (1.0 - kBareAtFirst) * std::min(1.0, (heights.at(cell) - kWoodsEndM) / (kAllBareM - kWoodsEndM));
+            if (stand < bare)
+                cover[cell] = static_cast<quint8>(Cover::Rock);
+            else if (stand < bare + kScrubShare)
+                cover[cell] = static_cast<quint8>(Cover::Scrub);
+        }
 }
 
 // The fine grid loses a narrows thinner than about two of its cells, so a
@@ -1897,7 +1947,7 @@ void Surroundings::bakeColours()
     // Provence's bare rock is the white limestone of the Ventoux's upper
     // slopes (the map tags it rock or scree); a little under the Limestone
     // cover's white, so sunlit scree does not burn out.
-    m_rockRgb = m_houseStyle == QLatin1String("provence") ? 0xdcd8ce : coverRgb(Cover::Rock);
+    m_rockRgb = m_houseStyle == QLatin1String("provence") ? 0xd8d4cb : coverRgb(Cover::Rock);
     // Shade with the light: a slope facing away from the sun is darker.
     auto paint = [this](Cover cover, double light) {
         const quint32 rgb = localRgb(cover);

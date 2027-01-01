@@ -44,14 +44,17 @@ float paintedStep(float edge, float value)
 
 // Scree, from close to far: stones a hand or two across, each
 // its own shade with a dark gap round it; patches of cooler rubble; grass tufts.
-vec3 scree(vec3 colour, vec2 map, float pixelM)
+// \a loose (0..1): the small broken stones of a bare summit, hardly any grass.
+vec3 scree(vec3 colour, vec2 map, float pixelM, float loose)
 {
     vec3 painted = colour * vec3(0.98, 1.0, 1.03);
     float rubble = paintedStep(0.6, valueNoise(map / 6.5 + 23.0) * 0.7 + valueNoise(map / 2.2 + 9.0) * 0.3);
     painted = mix(painted, colour * vec3(0.8, 0.84, 0.93), rubble * (1.0 - smoothstep(1.0, 6.0, pixelM)));
-    float stonesShown = 1.0 - smoothstep(0.015, 0.04, pixelM);
+    float stonesShown = 1.0 - smoothstep(0.015, mix(0.04, 0.07, loose), pixelM);
+    // Too far off to tell the stones apart, as grey as they are on average.
+    painted *= mix(1.0, 0.84, loose * (1.0 - stonesShown));
     if (stonesShown > 0.0) {
-        vec2 at = map / 0.24;
+        vec2 at = map / mix(0.24, 0.13, loose);
         vec2 cell = floor(at);
         float nearest = 8.0, second = 8.0;
         vec2 nearestCell = cell;
@@ -68,11 +71,17 @@ vec3 scree(vec3 colour, vec2 map, float pixelM)
                     second = away;
                 }
             }
-        float shade = 0.82 + 0.26 * hash12(nearestCell + 2.3);
+        float shade = mix(0.82, 0.7, loose) + mix(0.26, 0.48, loose) * hash12(nearestCell + 2.3);
         float gap = 1.0 - smoothstep(0.02, 0.07, second - nearest);
-        painted = mix(painted, painted * shade * (1.0 - 0.2 * gap), stonesShown);
+        // Loose stones lie apart, each its own size, smaller ones in the shade between.
+        gap = mix(gap, smoothstep(0.0, 0.08, nearest - 0.3 - 0.25 * hash12(nearestCell + 7.9)), loose);
+        painted = mix(painted, painted * shade * (1.0 - mix(0.2, 0.36, loose) * gap), stonesShown);
     }
-    float tuft = paintedStep(0.84, valueNoise(map / 1.6 + 90.0)) * (1.0 - smoothstep(0.1, 0.6, pixelM));
+    // Loose stones too small to tell apart still leave the slope speckled.
+    float speckled = loose * (1.0 - smoothstep(0.3, 1.2, pixelM));
+    if (speckled > 0.0)
+        painted *= 1.0 + 0.45 * speckled * (0.55 * valueNoise(map / 0.34 + 14.0) + 0.45 * valueNoise(map / 0.8 + 51.0) - 0.5);
+    float tuft = paintedStep(mix(0.84, 0.93, loose), valueNoise(map / 1.6 + 90.0)) * (1.0 - smoothstep(0.1, 0.6, pixelM));
     return mix(painted, vec3(0.5, 0.56, 0.34), tuft * 0.85);
 }
 
@@ -192,13 +201,15 @@ vec3 landDetail(vec3 colour, vec2 map, vec2 place, float pixelM)
     // grey; snow is bluish): broken scree, cool rubble patches, grass tufts.
     // Tested on the cover itself: the colour here is already lit.
     float stone = 0.0;
+    float loose = 0.0;
     if (dot(colour, vec3(0.3, 0.55, 0.15)) > 0.45 && greenness < 0.5) {
         vec3 cover = coverColour(place);
         stone = smoothstep(0.5, 0.56, dot(cover, vec3(0.3, 0.55, 0.15))) * smoothstep(0.004, 0.011, cover.r - cover.g)
             * smoothstep(-0.01, 0.02, cover.r - cover.b);
+        loose = smoothstep(0.76, 0.8, dot(cover, vec3(0.3, 0.55, 0.15)));
     }
     if (stone > 0.0)
-        painted = mix(painted, scree(painted, map, pixelM), stone);
+        painted = mix(painted, scree(painted, map, pixelM, loose), stone);
     return painted;
 }
 
