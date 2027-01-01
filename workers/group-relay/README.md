@@ -23,7 +23,7 @@ an `error` frame and a close (`room_not_found`, `room_full`, `protocol_mismatch`
 | `ready`   | rider           | `ready`, `sensors{power,hr,cad}`        |
 | `ping`/`pong` | rider/relay | `t0` / `t0`, `serverMs`                 |
 | `start`   | host            | `at` (server epoch ms, ≤ 5 min ahead)   |
-| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,st`; relay adds `id` |
+| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,x,st`; relay adds `id` |
 | `leave`   | rider           |                                         |
 
 Limits: 20 riders per room, telemetry at most every 300 ms per rider, rooms

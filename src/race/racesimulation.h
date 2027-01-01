@@ -88,7 +88,8 @@ public:
     int addRemoteRider(const QString &name, double riderKg, const RiderShape &shape = {});
     /// A report from \a index's client: their power now and where they are.
     /// A position \a ageSec old is moved on by their speed first.
-    void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0);
+    void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0,
+                        std::optional<double> speedMps = std::nullopt, std::optional<double> lateralM = std::nullopt);
     /// \a index finished in \a seconds, by their own clock (the simulation's guess
     /// stands until then). They ride on past the line, where they say they are.
     void setRemoteFinish(int index, double seconds) { m_riders[index].finishTimeSec = seconds; }
@@ -215,6 +216,9 @@ private:
     struct RemoteReport {
         double watts = 0.0;
         double offsetM = 0.0;   // reported minus simulated, still to make up
+        // What their own race says, or nothing from an older app: then they ride and steer like a bot.
+        std::optional<double> speedOffsetMps;
+        std::optional<double> lateralM;
     };
     QHash<int, RemoteReport> m_remote;   // by rider index
     bool m_keepTogether = false;

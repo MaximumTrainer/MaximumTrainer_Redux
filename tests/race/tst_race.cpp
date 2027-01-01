@@ -1,6 +1,7 @@
 #include <array>
 #include <memory>
 #include <QSet>
+#include <random>
 #include <QtTest>
 #include <QMap>
 #include <QTemporaryDir>
@@ -452,6 +453,8 @@ private slots:
     void remoteRider_ridesAtTheirReportedPower();
     void remoteRider_isPulledSmoothlyToWhereTheySay();
     void remoteRider_sheltersYouLikeABot();
+    void wholeRoom_everyoneSeesTheSameRide_data();
+    void wholeRoom_everyoneSeesTheSameRide();
     void keepTogether_theGroupStaysTogetherAndYourRideIsYours();
     void keepTogether_offPutsRidersWhereTheirDistanceSays();
     void remoteRider_joiningLaterDoesNotMoveYou();
@@ -1301,12 +1304,12 @@ public:
             for (std::size_t me = 0; me < 2; ++me) {
                 if (m_sec >= m_nextReportSec.at(me)) {
                     m_nextReportSec.at(me) += 1.0;
-                    m_onTheWay.at(1 - me).append({m_sec + m_delaySec, watts.at(me), m_races.at(me)->you().distanceM});
+                    m_onTheWay.at(1 - me).append({m_sec + m_delaySec, watts.at(me), m_races.at(me)->you().distanceM, m_races.at(me)->you().speedMps, m_races.at(me)->you().lateralM});
                 }
                 RaceSimulation &race = *m_races.at(me);
                 while (!m_onTheWay.at(me).isEmpty() && m_onTheWay.at(me).constFirst().dueSec <= m_sec) {
                     const Report report = m_onTheWay.at(me).takeFirst();
-                    race.setRemoteRider(1, report.watts, report.distanceM, m_delaySec);
+                    race.setRemoteRider(1, report.watts, report.distanceM, m_delaySec, report.speedMps, report.lateralM);
                 }
                 race.setYourPower(watts.at(me));
                 race.step(kStepSec);
@@ -1320,7 +1323,7 @@ public:
     double widestM() const { return m_widestM; }
 
 private:
-    struct Report { double dueSec; double watts; double distanceM; };
+    struct Report { double dueSec; double watts; double distanceM; double speedMps; double lateralM; };
     std::array<std::unique_ptr<RaceSimulation>, 2> m_races;
     std::array<QList<Report>, 2> m_onTheWay;
     std::array<double, 2> m_nextReportSec{0.0, 0.5};
@@ -1362,7 +1365,7 @@ void TstRace::twoComputers_theWheelHoldsForFewerWatts()
         room.ride(250.0, 200.0, 240.0);
         QVERIFY2(room.widestM() < 5.0, qPrintable(QStringLiteral("lost the wheel by %1 m, %2 s late").arg(room.widestM()).arg(delaySec)));
         QVERIFY(std::abs(room.rider(0).speedMps - room.rider(1).speedMps) < 0.5);
-        QVERIFY(room.rider(0).draftReduction <= RacePhysics::kFrontRiderReduction);   // the one in front works nearly alone
+        QVERIFY(room.rider(0).draftReduction <= RacePhysics::kFrontRiderReduction + 1e-9);   // the one in front works nearly alone
     }
 }
 
@@ -1405,6 +1408,139 @@ void TstRace::twoComputers_anAttackGetsAway()
         room.ride(230.0, 200.0, 60.0);   // out of reach: the wheel is gone
         QVERIFY(room.gapM() > afterAttackM);
     }
+}
+
+namespace {
+
+// A whole room, a computer each, with an uneven network: what each computer shows against where each rider says they are.
+struct RoomReport
+{
+    double typicalOffM = 0.0, worstOffM = 0.0;       // along the road
+    double typicalAcrossM = 0.0, worstAcrossM = 0.0;
+    double ordersAgree = 0.0;                        // pairs over 2 m apart shown in their real order
+    double worstJumpM = 0.0;                         // in one picture, beyond what their speed explains
+    double meanDraft = 0.0;
+};
+
+RoomReport rideRoom(const QString &courseId, int people, double fromDelaySec, double toDelaySec, double clockErrorSec, bool spikes, bool attacks, double seconds)
+{
+    struct Report { double dueSec; int who; double watts; double distanceM; double sentSec; double speedMps; double lateralM; };
+    std::vector<std::unique_ptr<RaceSimulation>> races;
+    std::vector<QList<Report>> inbox(static_cast<std::size_t>(people));
+    std::vector<double> nextSec(static_cast<std::size_t>(people)), clock(static_cast<std::size_t>(people)), lastDue(static_cast<std::size_t>(people * people));
+    std::mt19937 random(7);
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    const auto remoteIndex = [](int me, int who) { return who < me ? who + 1 : who; };   // the others in their order, after you
+    std::vector<double> baseW;
+    for (int me = 0; me < people; ++me) {
+        const double kg = 60.0 + 25.0 * unit(random);
+        baseW.push_back(3.0 * 75.0 * (0.97 + 0.06 * unit(random)) * std::pow(kg / 75.0, 0.7));
+        races.push_back(std::make_unique<RaceSimulation>(loadCourse(courseId).endless(250000.0), QStringLiteral("You"), kg, RaceSimulation::kBotBikeMassKg, 0.30));
+        clock.at(static_cast<std::size_t>(me)) = clockErrorSec * (2.0 * unit(random) - 1.0);
+        nextSec.at(static_cast<std::size_t>(me)) = unit(random);
+        for (int who = 0; who < people; ++who)
+            if (who != me)
+                races.back()->addRemoteRider(QStringLiteral("Other"), 75.0);
+        auto &riders = const_cast<QVector<RaceSimulation::Rider> &>(races.back()->riders());
+        for (int who = 0; who < people; ++who) {
+            RaceSimulation::Rider &rider = riders[who == me ? 0 : remoteIndex(me, who)];
+            rider.distanceM = 200.0 - 1.5 * who;
+            rider.speedMps = 7.0;
+        }
+    }
+    constexpr double kStepSec = 0.04;
+    RoomReport out;
+    QVector<double> offs, across;
+    qint64 pairs = 0, agreeing = 0;
+    std::vector<double> shownBefore(static_cast<std::size_t>(people * people), -1.0);
+    double spikeUntil = -1.0;
+    for (double sec = 0.0; sec < seconds; sec += kStepSec) {
+        if (spikes && std::fmod(sec, 30.0) < kStepSec)
+            spikeUntil = sec + 2.0;   // two seconds of nothing getting through, every half minute
+        for (int me = 0; me < people; ++me) {
+            const auto mine = static_cast<std::size_t>(me);
+            double watts = baseW.at(mine) * (1.0 + 0.08 * std::sin(sec * 0.3 + me));
+            if (attacks && me == static_cast<int>(sec / 40.0) % people && std::fmod(sec, 40.0) < 12.0)
+                watts *= 2.0;
+            RaceSimulation &race = *races.at(mine);
+            if (sec >= nextSec.at(mine)) {
+                nextSec.at(mine) += 1.0;
+                for (int to = 0; to < people; ++to) {
+                    if (to == me) continue;
+                    double due = std::max(sec, spikeUntil) + fromDelaySec + (toDelaySec - fromDelaySec) * unit(random);
+                    double &last = lastDue.at(static_cast<std::size_t>(to * people + me));
+                    due = last = std::max(last, due);   // never out of order
+                    inbox.at(static_cast<std::size_t>(to)).append({due, me, watts, race.you().distanceM, sec + clock.at(mine), race.you().speedMps, race.you().lateralM});
+                }
+            }
+            auto &box = inbox.at(mine);
+            for (qsizetype at = 0; at < box.size();) {
+                if (box.at(at).dueSec > sec) { ++at; continue; }
+                const Report report = box.takeAt(at);
+                race.setRemoteRider(remoteIndex(me, report.who), report.watts, report.distanceM,
+                                    std::clamp(sec + clock.at(mine) - report.sentSec, 0.0, 5.0), report.speedMps, report.lateralM);
+            }
+            race.setYourPower(watts);
+            race.step(kStepSec);
+        }
+        for (int who = 0; who < people; ++who) {
+            const RaceSimulation::Rider &real = races.at(static_cast<std::size_t>(who))->you();
+            for (int me = 0; me < people; ++me) {
+                if (me == who) continue;
+                const RaceSimulation &race = *races.at(static_cast<std::size_t>(me));
+                const RaceSimulation::Rider &shown = race.riders().at(remoteIndex(me, who));
+                double &before = shownBefore.at(static_cast<std::size_t>(me * people + who));
+                if (sec > 20.0) {
+                    offs.append(std::abs(shown.distanceM - real.distanceM));
+                    across.append(std::abs(shown.lateralM - real.lateralM));
+                    out.worstJumpM = std::max(out.worstJumpM, std::abs(shown.distanceM - before - shown.speedMps * kStepSec));
+                    const double realGap = real.distanceM - race.you().distanceM;
+                    if (std::abs(realGap) > 2.0) { ++pairs; agreeing += (realGap > 0.0) == (shown.distanceM > race.you().distanceM) ? 1 : 0; }
+                }
+                before = shown.distanceM;
+            }
+            if (sec > 20.0) out.meanDraft += real.draftReduction;
+        }
+    }
+    out.meanDraft /= static_cast<double>(offs.size()) / (people - 1);
+    std::sort(offs.begin(), offs.end()); std::sort(across.begin(), across.end());
+    out.typicalOffM = offs.at(offs.size() / 2); out.worstOffM = offs.constLast();
+    out.typicalAcrossM = across.at(across.size() / 2); out.worstAcrossM = across.constLast();
+    out.ordersAgree = pairs ? static_cast<double>(agreeing) / static_cast<double>(pairs) : 1.0;
+    return out;
+}
+
+} // namespace
+
+void TstRace::wholeRoom_everyoneSeesTheSameRide_data()
+{
+    QTest::addColumn<QString>("course");
+    QTest::addColumn<int>("people");
+    QTest::addColumn<bool>("poorNetwork");
+    QTest::addColumn<bool>("attacks");
+    QTest::addRow("5") << "longchamp" << 5 << false << false;
+    QTest::addRow("20") << "longchamp" << 20 << false << false;
+    QTest::addRow("5, poor network") << "longchamp" << 5 << true << false;
+    QTest::addRow("10, poor network, attacks") << "longchamp" << 10 << true << true;
+    QTest::addRow("5 up Alpe d'Huez, attacks") << "alpe-dhuez" << 5 << false << true;
+}
+
+void TstRace::wholeRoom_everyoneSeesTheSameRide()
+{
+    QFETCH(QString, course);
+    QFETCH(int, people);
+    QFETCH(bool, poorNetwork);
+    QFETCH(bool, attacks);
+    const double slowestSec = poorNetwork ? 0.35 : 0.1;
+    const RoomReport room = rideRoom(course, people, 0.03, slowestSec, slowestSec / 4.0, poorNetwork, attacks, 120.0);
+    const QString found = QStringLiteral("off %1 m typically, %2 m at worst; %3 m across; %4 % in order; jumps of %5 m; draft %6 %")
+                              .arg(room.typicalOffM, 0, 'f', 2).arg(room.worstOffM, 0, 'f', 2).arg(room.worstAcrossM, 0, 'f', 2)
+                              .arg(100.0 * room.ordersAgree, 0, 'f', 2).arg(room.worstJumpM, 0, 'f', 3).arg(100.0 * room.meanDraft, 0, 'f', 0);
+    QVERIFY2(room.typicalOffM < (poorNetwork ? 1.5 : 0.5) && room.worstOffM < (poorNetwork ? 4.0 : 1.5), qPrintable(found));
+    QVERIFY2(room.worstAcrossM < 0.5, qPrintable(found));
+    QVERIFY2(room.ordersAgree > (poorNetwork ? 0.97 : 0.995), qPrintable(found));
+    QVERIFY2(room.worstJumpM < (poorNetwork ? 0.15 : 0.05), qPrintable(found));
+    QVERIFY2(room.meanDraft > 0.08, qPrintable(found));
 }
 
 void TstRace::remoteRider_sheltersYouLikeABot()
