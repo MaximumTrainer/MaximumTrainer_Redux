@@ -217,7 +217,13 @@ void main()
     vec3 light = groundLight(normal);
     colour *= light;
     float sunny = groundTakesShadow(normal);
-    float steepFace = smoothstep(0.78, 0.62, normal.y);
+    // Between two legs of a hairpin the bank may be one cell wide: its corners
+    // lean with the flat ground above and below it, the face itself stands up.
+    float kind = vColour.a * 255.0;
+    bool alongRoad = kind > 4.0 && kind < 250.0;
+    vec3 face = alongRoad ? normalize(cross(dFdx(drawn), dFdy(drawn))) : normal;
+    float lean = mix(normal.y, min(normal.y, abs(face.y)), smoothstep(0.62, 0.45, abs(face.y)));
+    float steepFace = smoothstep(0.78, 0.62, lean);
     if (!winter && cliff < 1.0) {   // rock carries its own
         vec3 bare = colour;
         if (steepFace < 1.0)
@@ -236,16 +242,14 @@ void main()
     // few metres up or down; higher, a grassy bank, or bare rock where too
     // steep for one. A ragged noise edge keeps the grid's triangles out of
     // the cut's outline.
-    float kind = vColour.a * 255.0;
-    if (kind > 4.0 && kind < 250.0 && normal.y < kGentle) {
+    if (alongRoad && lean < kGentle) {
         const float kWallHighM = 2.2;
         float aboveRoadM = abs(kind - 128.0) / 4.0;
         float ragged = steepNoise(normal, 2.3, 0.0) - 0.5;
         // Steep by its corners' normals, for a ragged outline, and by the
         // triangle's own face, so a gentle slope at a cliff's foot, whose
         // corners lean with the cliff, stays grass.
-        vec3 face = normalize(cross(dFdx(drawn), dFdy(drawn)));
-        float steep = smoothstep(0.66, 0.5, normal.y) * smoothstep(0.84, 0.7, abs(face.y));
+        float steep = smoothstep(0.66, 0.5, lean) * smoothstep(0.84, 0.7, abs(face.y));
         float low = 1.0 - smoothstep(kWallHighM - 0.3, kWallHighM + 0.3, aboveRoadM + 1.2 * ragged);
         float faced = smoothstep(0.45, 0.6, steep + 0.3 * ragged);
         // A crisp, ragged edge (about a pixel wide), not a smear.
@@ -255,7 +259,7 @@ void main()
         // over a lower one): the mountain's own limestone.
         // Broken up in lumps of a few metres and ledges of a few hands: smooth cut-outs of it stood in an even lawn.
         float broken = 0.3 * (steepNoise(normal, 6.0, 43.0) - 0.5) + 0.22 * ragged + 0.14 * (steepNoise(normal, 0.8, 17.0) - 0.5);
-        float bare = paintedStep(kWallHighM, aboveRoadM + 1.2 * ragged) * (1.0 - paintedStep(0.64, normal.y + broken));
+        float bare = paintedStep(kWallHighM, aboveRoadM + 1.2 * ragged) * (1.0 - paintedStep(0.64, lean + broken));
         float rock = min(1.0, wall + bare);
         if (rock > 0.0)
             colour = mix(colour, rockFace(normal, pixelM) * groundLight(normal), rock);
