@@ -78,6 +78,8 @@ void RockFaces::addTriangle(double baseM, const std::array<QVector3D, 3> &corner
     const bool turned = QVector3D::dotProduct(normal, world(towards)) < 0.0f;
     if (turned)
         normal = -normal;
+    if (m_earth)   // grass, lit nearer to how the ground beside it is
+        normal = (normal + QVector3D(0.0f, 1.2f, 0.0f)).normalized();
     const quint32 rgba = static_cast<quint32>(qRed(colour)) | (static_cast<quint32>(qGreen(colour)) << 8)
         | (static_cast<quint32>(qBlue(colour)) << 16) | 0xff000000U;
     for (const std::size_t index : {std::size_t(0), turned ? std::size_t(2) : std::size_t(1), turned ? std::size_t(1) : std::size_t(2)})
@@ -107,6 +109,7 @@ void RockFaces::build(const Site &site)
     m_vertices.clear();
     m_cells.clear();
     m_chunks.clear();
+    m_earth = site.earth;
     addSide(site, false);
     addSide(site, true);
     for (qsizetype index = 0; index < site.mouths.size(); ++index)
@@ -135,7 +138,7 @@ void RockFaces::addSide(const Site &site, bool right)
         const double distanceM = distanceOf(index);
         if (site.topM(distanceM, right) <= 0.0)
             continue;
-        const double wantedM = 10.5 + 5.0 * noise(distanceM / 17.0, 0.0, salt);
+        const double wantedM = site.earth ? 8.0 + 1.5 * noise(distanceM / 17.0, 0.0, salt) : 10.5 + 5.0 * noise(distanceM / 17.0, 0.0, salt);
         double reachedM = 0.0;
         for (int step = 0; 2.0 + 1.5 * step <= wantedM; ++step) {
             const double outM = 2.0 + 1.5 * step;
@@ -248,7 +251,9 @@ void RockFaces::addSide(const Site &site, bool right)
                 : face ? 0.0
                 : row <= kTopRow ? 0.6 * smooth((noise(distanceM / 2.6, bedRow, salt + 19) - 0.6) / 0.15)
                           : smooth((noise(distanceM / 4.5, bedRow * 0.6, salt + 20) + 1.25 * back - 0.75) / 0.25);
-            const QColor ground = QColor::fromRgb(site.groundColour(QPointF(d.x(), d.y())));
+            const QColor cover = QColor::fromRgb(site.groundColour(QPointF(d.x(), d.y())));
+            // Rough grass is yellower than the map's plain green, as the meadow beside it is painted.
+            const QColor ground = site.earth ? QColor::fromRgb(mixed(cover, QColor(0x80, 0x92, 0x20), 0.55, 0.95)) : cover;
             const QRgb colour = mixed(rock, ground, grown, row == 0 ? 0.92 * tone : tone);
             const QRgb other = mixed(rock, ground, grown, (row == 0 ? 0.92 : 1.0) * (tone + 0.05 * (hash(index, static_cast<qint64>(row), salt + 21) - 0.5)));
             if (hash(index, static_cast<qint64>(row), salt + 22) < 0.5) {

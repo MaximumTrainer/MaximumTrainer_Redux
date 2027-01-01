@@ -113,6 +113,15 @@ void main()
             colour = toonColour(winterGround(vMap, pixelM, 0.0) * groundLight(slope));
         else
             colour = toonColour(groundDetail(colour, vMap, pixelM, wet));
+        // Falling sheer to another leg of a hairpin, it is the wall that holds the road up.
+        vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        float walled = frame.birds.w > 0.5 ? 0.0 : 1.0 - smoothstep(0.42, 0.5, abs(face.y));
+        if (walled > 0.0) {
+            vec2 at = vec2(abs(face.x) > abs(face.z) ? vMap.y : vMap.x, vWorld.y + frame.params.x * frame.params.y);
+            vec3 wall = rubbleColour(at / 1.6, vec3(0.57, 0.55, 0.5), length(fwidth(at)) / 1.6);
+            wall = mix(wall, wall * vec3(0.66, 0.74, 0.5), 0.5 * paintedStep(0.62, valueNoise(at / vec2(1.3, 2.1) + 8.0)));   // moss
+            colour = mix(colour, toonColour(wall * groundLight(normalize(vec3(face.x, abs(face.y), face.z) * vec3(sign(face.y), 1.0, sign(face.y))))), walled);
+        }
     } else if (kind > 251.5 && kind < 252.5) {
         // Flemish cobbles: domed setts in rows, no two the same size, sunk joints of
         // dirt and here and there grass. Blue says which way the road runs there; far off only the lots they were laid in.

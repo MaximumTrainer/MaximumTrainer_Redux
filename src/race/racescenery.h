@@ -285,6 +285,9 @@ private:
     /// The land's first cell beside water back down to just over it: higher, the water's painted edge climbs the bank.
     void lowerShores();
     static void levelWater(QVector<float> &heights, QVector<quint8> &cover, const Grid &grid);
+    /// Lays cliffs over water back to a slope the grid can draw: sheer ones,
+    /// stepping along a slanting shore, stood up like a saw's teeth.
+    static void layBackShoreCliffs(QVector<float> &heights, const QVector<quint8> &cover, const Grid &grid);
     bool earthBanks() const;
     double hillSlope() const;   // up from the top of a cutting
     void bakeColours();

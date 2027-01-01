@@ -502,6 +502,7 @@ private slots:
     void surroundings_hairpinBankTakesTheLowerRoad();
     void surroundings_hillGoesOnFromTheTopOfACutting();
     void surroundings_kwaremontIsASunkenLane();
+    void surroundings_seaCliffsHaveEvenCrests();
     void rock_runsFromTheRoadsEdgeUnderTheHill();
     void ground_hasNoGapRoundTheDetailedPart();
     void surroundings_lakeStaysLevelUpToItsShore();
@@ -2396,6 +2397,27 @@ void TstRace::surroundings_kwaremontIsASunkenLane()
             }
         }
     QVERIFY(land->whiteFenceAt(6600.0) && !land->whiteFenceAt(7000.0));
+}
+
+void TstRace::surroundings_seaCliffsHaveEvenCrests()
+{
+    // Cap de Formentor's cliffs step along the grid: cells stood alone over those on every side, like teeth.
+    const RaceCourse course = loadCourse(QStringLiteral("cap-de-formentor"));
+    const RaceScenery::Surroundings *land = course.surroundings();
+    const RaceScenery::Surroundings::GridExtent grid = land->roadsideGrid();
+    int teeth = 0;
+    double highestM = 0.0;
+    for (int row = 1; row + 1 < grid.rows; ++row)
+        for (int col = 1; col + 1 < grid.cols; ++col) {
+            auto heightM = [&](int east, int north) {
+                return land->unbenchedHeightAt(QPointF(grid.x0 + (col + east + 0.5) * grid.step, grid.y0 + (row + north + 0.5) * grid.step));
+            };
+            const double roundM = std::max({heightM(-1, 0), heightM(1, 0), heightM(0, -1), heightM(0, 1)});
+            highestM = std::max(highestM, heightM(0, 0));
+            teeth += heightM(0, 0) - roundM > 0.3 * grid.step ? 1 : 0;
+        }
+    QVERIFY2(teeth < 10, qPrintable(QStringLiteral("%1 teeth").arg(teeth)));
+    QVERIFY2(highestM > 300.0, qPrintable(QStringLiteral("only %1 m high").arg(highestM)));
 }
 
 void TstRace::rock_runsFromTheRoadsEdgeUnderTheHill()

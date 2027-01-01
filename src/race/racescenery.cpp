@@ -84,6 +84,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
         return std::nullopt;
     result.m_cover = QVector<quint8>(coarse.cbegin(), coarse.cend());
     levelWater(result.m_heights, result.m_cover, *terrainGrid);
+    layBackShoreCliffs(result.m_heights, result.m_cover, *terrainGrid);
     result.m_light = lightOf(result.m_heights, *terrainGrid);
 
     result.m_roadside = *roadsideGrid;
@@ -106,6 +107,7 @@ std::optional<Surroundings> Surroundings::fromJson(const QJsonObject &scenery)
     wetUnderBridges(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideCover, *roadsideGrid);
     layRacecourses(scenery.value(QStringLiteral("landmarks")).toArray(), result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     levelWater(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
+    layBackShoreCliffs(result.m_roadsideHeights, result.m_roadsideCover, *roadsideGrid);
     result.m_roadsideLight = lightOf(result.m_roadsideHeights, *roadsideGrid);
 
     const QJsonObject horizon = scenery.value(QStringLiteral("horizon")).toObject();
@@ -500,6 +502,49 @@ void Surroundings::layAvenues()
             for (int width = -kWidths; width <= kWidths; ++width)
                 m_roadsideCover[cellAt(avenue.position + along * (kAvenueHalfLengthM * length / kLengths) + right * (kAvenueHalfWidthM * width / kWidths))]
                     = static_cast<quint8>(Cover::Town);
+    }
+}
+
+void Surroundings::layBackShoreCliffs(QVector<float> &heights, const QVector<quint8> &cover, const Grid &grid)
+{
+    constexpr double kSteepest = 1.7;   // about 60 degrees
+    const auto straightM = static_cast<float>(kSteepest * grid.step);
+    const auto slantM = static_cast<float>(kSteepest * grid.step * M_SQRT2);
+    // How high the ground may stand, from the nearest water up: one sweep each way over the grid.
+    QVector<float> highest(heights.size(), std::numeric_limits<float>::infinity());
+    for (qsizetype cell = 0; cell < heights.size(); ++cell)
+        if (cover.at(cell) == static_cast<quint8>(Cover::Water))
+            highest[cell] = heights.at(cell);
+    auto sweep = [&](int towards) {
+        const int firstRow = towards > 0 ? 0 : grid.rows - 1, firstCol = towards > 0 ? 0 : grid.cols - 1;
+        for (int row = firstRow; row >= 0 && row < grid.rows; row += towards)
+            for (int col = firstCol; col >= 0 && col < grid.cols; col += towards) {
+                float &here = highest[static_cast<qsizetype>(row) * grid.cols + col];
+                auto from = [&](int nearCol, int nearRow, float riseM) {
+                    if (nearCol >= 0 && nearRow >= 0 && nearCol < grid.cols && nearRow < grid.rows)
+                        here = std::min(here, highest.at(static_cast<qsizetype>(nearRow) * grid.cols + nearCol) + riseM);
+                };
+                from(col - towards, row, straightM);
+                from(col, row - towards, straightM);
+                from(col - towards, row - towards, slantM);
+                from(col + towards, row - towards, slantM);
+            }
+    };
+    sweep(1);
+    sweep(-1);
+    for (qsizetype cell = 0; cell < heights.size(); ++cell)
+        heights[cell] = std::min(heights.at(cell), highest.at(cell));
+    // Then the crest: no cell of it alone far over those round it.
+    const auto aloneM = static_cast<float>(0.25 * grid.step);
+    for (int pass = 0; pass < 8; ++pass) {
+        const QVector<float> before = heights;
+        for (int row = 1; row + 1 < grid.rows; ++row)
+            for (int col = 1; col + 1 < grid.cols; ++col) {
+                const qsizetype cell = static_cast<qsizetype>(row) * grid.cols + col;
+                const float roundM = (before.at(cell - 1) + before.at(cell + 1) + before.at(cell - grid.cols) + before.at(cell + grid.cols)) / 4.0f;
+                if (std::isfinite(highest.at(cell)) && before.at(cell) > roundM + aloneM)
+                    heights[cell] = roundM + aloneM;
+            }
     }
 }
 
