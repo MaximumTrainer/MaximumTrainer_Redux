@@ -104,7 +104,7 @@ private slots:
     void aDailyEventCountsOnceADay()
     {
         QNetworkAccessManager network;
-        UsageStats::start(&network, QUrl(QStringLiteral("http://127.0.0.1:1/")));
+        UsageStats::start(&network, QUrl(QStringLiteral("http://127.0.0.1:1/")), UsageStats::Daily::Offline);
         UsageStats::noteDaily(UsageStats::Daily::PageCourses);
         UsageStats::noteDaily(UsageStats::Daily::PageCourses);
         UsageStats::note(UsageStats::Each::WorkoutGraph);
@@ -112,6 +112,7 @@ private slots:
         const QStringList queued = AppSettings::read(SettingKeys::Usage::Queue);
         QCOMPARE(queued.filter(QStringLiteral("page_courses")).size(), 1);
         QCOMPARE(queued.filter(QStringLiteral("app_open")).size(), 1);
+        QCOMPARE(queued.filter(QStringLiteral("open_offline")).size(), 1);
         QCOMPARE(queued.filter(QStringLiteral("workout_graph")).size(), 2);
         // Yesterday's list does not hold back today's.
         AppSettings::write(SettingKeys::Usage::NotedToday, {QStringLiteral("2020-01-01"), QStringLiteral("page_courses")});
@@ -119,6 +120,7 @@ private slots:
         QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).filter(QStringLiteral("page_courses")).size(), 2);
         // Left open past midnight: a page opened today makes its rider one of today's people.
         QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).filter(QStringLiteral("app_open")).size(), 2);
+        QCOMPARE(AppSettings::read(SettingKeys::Usage::Queue).filter(QStringLiteral("open_offline")).size(), 2);
     }
 
     void aFailedSendIsKept()
@@ -175,7 +177,7 @@ private slots:
             const QString name = match.next().captured(1);
             QVERIFY2(known.contains(QLatin1Char('\'') + name + QLatin1Char('\'')), qPrintable(name));
         }
-        QCOMPARE(events, 43);
+        QCOMPARE(events, 45);
     }
 };
 

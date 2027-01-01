@@ -285,6 +285,7 @@ private:
     QList<Workout> m_courseWorkouts;   // the Courses page's "Workout" choices
     std::optional<Workout> m_plannedWorkout;   ///< the last one started from the calendar, for a course
     void refreshCourseWorkouts();
+    bool isSignedIn() const;
     QString groupDisplayName() const;
     QPointer<GroupSession> m_pendingGroupSession;
 

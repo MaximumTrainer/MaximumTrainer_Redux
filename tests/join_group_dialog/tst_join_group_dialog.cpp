@@ -24,7 +24,7 @@ private slots:
 void TstJoinGroupDialog::enterInRoomCodeStartsJoinWithoutClosingTheDialog()
 {
     QPointer<JoinGroupDialog> dialog =
-        new JoinGroupDialog(QUrl(QStringLiteral("ws://127.0.0.1:9")), QStringLiteral("Rider"));
+        new JoinGroupDialog(QUrl(QStringLiteral("ws://127.0.0.1:9")), QStringLiteral("Rider"), false);
     QSignalSpy rejectedSpy(dialog.data(), &QDialog::rejected);
     dialog->show();
     QVERIFY(QTest::qWaitForWindowActive(dialog.data()));

@@ -20,7 +20,7 @@ import dashboard from './dashboard.html';
 // Every event the app may send (src/app/usage_stats.h; tests/usage_stats checks they agree).
 export const EVENTS = [
   // once a day per install
-  'app_open',
+  'app_open', 'open_signed_in', 'open_offline',
   'page_courses', 'page_calendar', 'page_stats', 'page_achievements', 'page_devices', 'page_settings',
   'rider_rating',   // looked at one their rides confirm
   'workout_editor', 'workout_import', 'rider_look',

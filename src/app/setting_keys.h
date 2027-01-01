@@ -249,6 +249,8 @@ inline constexpr SettingKey<bool>   PaceRider      {"courses/pace_rider",       
 inline constexpr SettingKey<int>    PaceRiderWatts {"courses/pace_rider_watts", 0};
 /// Alone against your best time trial of the course.
 inline constexpr SettingKey<bool>   TimeTrial     {"courses/time_trial",      false};
+/// The name friends see, typed by a rider who is not signed in.
+inline const SettingKey<QString> GroupName {"courses/group_name", QString()};
 /// Starting a workout opens the Courses page to pick a road for it; off, it starts on its graph.
 inline constexpr SettingKey<bool>   WorkoutsOnCourse {"courses/workouts_on_course", true};
 /// The course last started, selected again next time.

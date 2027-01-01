@@ -566,10 +566,30 @@ private slots:
         QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
     }
 
+    // Signed in, the name is the account's; otherwise it is typed once and kept.
+    void hostDialog_asksTheNameOnlyWhenNotSignedIn()
+    {
+        QSettings().remove(SettingKeys::Courses::GroupName.pathString());
+        HostGroupDialog signedIn(QString(), QStringLiteral("Longchamp loop"), QStringLiteral("Anna Roy"), false);
+        QVERIFY(signedIn.findChild<QLineEdit *>(QStringLiteral("hostGroupName"))->isHidden());
+        HostGroupDialog offline(QString(), QStringLiteral("Longchamp loop"), QString(), true);
+        auto *name = offline.findChild<QLineEdit *>(QStringLiteral("hostGroupName"));
+        auto *open = offline.findChild<QPushButton *>(QStringLiteral("hostGroupOpen"));
+        QVERIFY(!name->isHidden() && !open->isEnabled());
+        QSignalSpy requested(&offline, &HostGroupDialog::roomRequested);
+        name->setText(QStringLiteral(" Sam "));
+        QVERIFY(open->isEnabled());
+        open->click();
+        QCOMPARE(requested.size(), 1);
+        QCOMPARE(requested.at(0).at(0).toString(), QStringLiteral("Sam"));
+        QCOMPARE(AppSettings::read(SettingKeys::Courses::GroupName), QStringLiteral("Sam"));
+        QSettings().remove(SettingKeys::Courses::GroupName.pathString());
+    }
+
     void hostDialog_keepsTheGroupTogetherUnlessTold()
     {
         for (const bool together : {true, false}) {
-            HostGroupDialog dialog(QStringLiteral("Tempo"), QStringLiteral("Longchamp loop"), QStringLiteral("Me"));
+            HostGroupDialog dialog(QStringLiteral("Tempo"), QStringLiteral("Longchamp loop"), QStringLiteral("Me"), false);
             QSignalSpy requested(&dialog, &HostGroupDialog::roomRequested);
             auto *keep = dialog.findChild<QCheckBox *>();
             QVERIFY(keep && keep->isChecked());
@@ -588,7 +608,7 @@ private slots:
     // No workout: nothing to keep together.
     void hostDialog_aFreeRideIsAtYourOwnPace()
     {
-        HostGroupDialog dialog(QString(), QStringLiteral("Longchamp loop"), QStringLiteral("Me"));
+        HostGroupDialog dialog(QString(), QStringLiteral("Longchamp loop"), QStringLiteral("Me"), false);
         QSignalSpy requested(&dialog, &HostGroupDialog::roomRequested);
         QVERIFY(dialog.findChild<QCheckBox *>()->isHidden());
         dialog.findChild<QPushButton *>(QStringLiteral("hostGroupOpen"))->click();
