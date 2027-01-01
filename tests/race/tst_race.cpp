@@ -3564,6 +3564,12 @@ void TstRace::race_recordsYourTrackAndClimbTimes()
     QVERIFY(again.you().distanceM < alpe.startM);
     QVERIFY(!again.ghostDistanceM());
     QVERIFY(qAbs(*again.bestRideGapSec()) < 0.5);
+    // The ride's own ghost is out from the start, and off the road when switched off.
+    QVERIFY(qAbs(*again.rideGhostDistanceM() - again.you().distanceM) < 3.0);
+    again.setRideGhostShown(false);
+    QVERIFY(!again.rideGhostDistanceM());
+    QVERIFY(again.bestRideGapSec());
+    again.setRideGhostShown(true);
     for (int step = 0; step < 4 * 600; ++step)
         again.step(0.25);
     QVERIFY(again.onClimb());
@@ -3576,6 +3582,13 @@ void TstRace::race_recordsYourTrackAndClimbTimes()
         again.step(0.25);
     QVERIFY(*again.climbGhostGapSec() < -5.0);
     QVERIFY(*again.bestRideGapSec() < -5.0);
+    QVERIFY(again.you().distanceM - *again.rideGhostDistanceM() > 10.0);
+    // Slower than the ghost: it finishes and leaves the road.
+    again.setYourPower(100.0);
+    while (again.elapsedSec() < finish + 1.0)
+        again.step(0.25);
+    QVERIFY(!again.youFinished());
+    QVERIFY(!again.rideGhostDistanceM());
 }
 
 QTEST_GUILESS_MAIN(TstRace)

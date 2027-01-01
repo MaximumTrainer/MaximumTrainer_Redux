@@ -519,6 +519,8 @@ int main(int argc, char *argv[]) {
             best.setYourPower((ghostWattsPerKg > 0.0 ? ghostWattsPerKg : 3.3) * kRiderKg);
             while (!best.youFinished())
                 best.step(0.25);
+            race.setBestRide(RaceGhost(best.yourTrack(), best.you().finishTimeSec.value_or(best.elapsedSec()),
+                                       course->totalDistanceM()));
             for (const RaceSimulation::ClimbEffort &effort : best.climbEfforts()) {
                 const RaceCourse::NamedClimb &climb = course->climbs().at(effort.climb);
                 if (!race.hasClimbGhost(climb.key))

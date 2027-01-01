@@ -431,6 +431,15 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_rival->setToolTip(tr("A bot with your FTP and your weight who rides to stay with you: "
                            "it answers your attacks until it runs out of punch, and sprints for the line."));
     m_rival->setChecked(AppSettings::read(settings, Keys::Rival));
+    m_rideGhost = new QCheckBox(tr("Race your best ride"), this);
+    m_rideGhost->setObjectName(QStringLiteral("coursesRideGhost"));
+    m_rideGhost->setToolTip(tr("Your fastest ride of the course rides with you as a purple ghost, from the start to the finish. "
+                               "Not in workouts or with friends."));
+    m_rideGhost->setChecked(AppSettings::read(settings, Keys::RideGhost));
+    connect(m_rideGhost, &QCheckBox::toggled, this, [](bool on) {
+        QSettings kept;
+        AppSettings::write(kept, SettingKeys::Courses::RideGhost, on);
+    });
     m_botsFollowWorkout = new QCheckBox(tr("Bots ride the workout too"), this);
     m_botsFollowWorkout->setObjectName(QStringLiteral("coursesBotsFollowWorkout"));
     m_botsFollowWorkout->setToolTip(tr("Each bot rides the workout's targets as a share of its strength: "
@@ -448,6 +457,8 @@ CoursesPage::CoursesPage(QWidget *parent)
     botsRow->addLayout(rangeRow);
     botsRow->addSpacing(16);
     botsRow->addWidget(m_rival);
+    botsRow->addSpacing(16);
+    botsRow->addWidget(m_rideGhost);
     botsRow->addSpacing(16);
     botsRow->addWidget(m_botsFollowWorkout);
     botsRow->addStretch(1);

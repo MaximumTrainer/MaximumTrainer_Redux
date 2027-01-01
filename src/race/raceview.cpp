@@ -41,6 +41,7 @@ namespace {
 
 using RaceColours::kDraft;
 using RaceColours::kGhost;
+using RaceColours::kRideGhost;
 using RaceColours::kRider;
 using RaceColours::kRoad;
 using RaceColours::kSprint;
@@ -908,7 +909,7 @@ void RaceView::paintProgressPanel(QPainter &painter, const QRectF &mapArea) cons
         painter.setPen(*behind > 0.5 ? kSprint : kDraft);
         painter.drawText(bottomRow, Qt::AlignRight | Qt::AlignVCenter, gap);
         painter.setFont(font());
-        painter.setPen(kGhost);
+        painter.setPen(kRideGhost);
         const double gapWidth = QFontMetricsF(gapFont).horizontalAdvance(gap);
         painter.drawText(bottomRow.adjusted(0, 0, -gapWidth - 6, 0), Qt::AlignRight | Qt::AlignVCenter, tr("Your best"));
     }
@@ -1069,8 +1070,10 @@ void RaceView::paintOverview(QPainter &painter, const QRectF &mapArea) const
         painter.setBrush(kRider);
         painter.drawEllipse(routePoint(alongRoad(course, m_race->riders().at(index).distanceM), box, m_projectedBounds, 10.0), 3.0, 3.0);
     }
-    if (const std::optional<double> ghostAt = m_race->ghostDistanceM()) {
-        painter.setPen(QPen(kGhost, 2));
+    for (const auto &[ghostAt, colour] : {std::pair(m_race->rideGhostDistanceM(), kRideGhost), std::pair(m_race->ghostDistanceM(), kGhost)}) {
+        if (!ghostAt)
+            continue;
+        painter.setPen(QPen(colour, 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(routePoint(*ghostAt, box, m_projectedBounds, 10.0), 4.5, 4.5);
         painter.setPen(Qt::NoPen);
@@ -2478,7 +2481,7 @@ void RaceView::paintFinish(QPainter &painter, const QRectF &area) const
     if (!m_finishCompared)
         return;
     QString verdict;
-    QColor colour = kGhost;
+    QColor colour = kRideGhost;
     if (!m_finishPreviousBest) {
         verdict = tr("Your first ride here: next time it is your ghost");
     } else if (finish < *m_finishPreviousBest) {

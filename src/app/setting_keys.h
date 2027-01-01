@@ -243,6 +243,8 @@ inline constexpr SettingKey<bool>   BotsFollowWorkout {"courses/bots_follow_work
 inline const SettingKey<QString> Field {"courses/field", QStringLiteral("level")};
 /// A rival rides with you: your FTP, your weight, out to stay with you.
 inline constexpr SettingKey<bool>   Rival         {"courses/rival",           false};
+/// Your best ride of the course rides with you as a ghost.
+inline constexpr SettingKey<bool>   RideGhost     {"courses/ride_ghost",      true};
 /// random (each course its own each day), fair, grey or rain.
 inline const SettingKey<QString> Weather {"courses/weather", QStringLiteral("random")};
 /// The course view's graphics: low, medium or high; empty until first guessed from the card.

@@ -1910,6 +1910,17 @@ private slots:
         QCOMPARE(dialog->race()->bestRide()->finishSec(), 4000.0);
         QVERIFY(dialog->race()->hasClimbGhost(houde.key));
         QVERIFY(!dialog->race()->hasClimbGhost(QStringLiteral("Côte Pagnuelo")));
+        QVERIFY(dialog->race()->rideGhostDistanceM());
+        delete dialog;
+
+        // Switched off on the Courses page: the gap stays, the ghost doesn't ride.
+        QSettings settings;
+        AppSettings::write(settings, SettingKeys::Courses::RideGhost, false);
+        dialog = new WorkoutDialog(freeRide(), QList<Radio>(), nullptr);
+        dialog->setRace(*course, RaceBot::FieldSettings());
+        QVERIFY(dialog->race()->bestRide());
+        QVERIFY(!dialog->race()->rideGhostDistanceM());
+        settings.remove(SettingKeys::Courses::RideGhost.pathString());
         delete dialog;
 
         // Another version of the road: a new first.

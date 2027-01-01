@@ -96,6 +96,7 @@ private:
     QLabel *m_fieldRange = nullptr;
     QWidget *m_customRange = nullptr;
     QCheckBox *m_rival = nullptr;
+    QCheckBox *m_rideGhost = nullptr;
     double yourWattsPerKg() const;
     void showField();
 };

@@ -145,8 +145,13 @@ public:
     /// Your ride so far: race distance at each whole second.
     const QVector<float> &yourTrack() const { return m_yourTrack; }
 
-    /// Your best finish on the course, to compare with as you go (not raced on the road).
+    /// Your best finish on the course: the gap to it, and a ghost that rides it
+    /// from the start to the line (it drafts and shelters nobody).
     void setBestRide(const RaceGhost &ride) { m_bestRide = ride; }
+    /// Off: only the gap.
+    void setRideGhostShown(bool shown) { m_rideGhostShown = shown; }
+    /// Where that ghost is \a aheadSec from now; nothing once it has finished.
+    std::optional<double> rideGhostDistanceM(double aheadSec = 0.0) const;
     const std::optional<RaceGhost> &bestRide() const { return m_bestRide; }
     /// How far behind your best ride you are, in seconds (negative: ahead),
     /// at the point you have reached.
@@ -229,6 +234,7 @@ private:
         return m_rollingOn || (!rider.isYou && (m_course.isLoop() || m_roadOn));
     }
     std::optional<RaceGhost> m_bestRide;
+    bool m_rideGhostShown = true;
     double m_finishLineM = 0.0;               // the course's finish, kept when the road goes on past it
     std::optional<double> m_yourResultSec;   // your finish time, once you ride on past the line
     bool m_rollingOn = false;                // past your finish: everyone rides on, the results stand

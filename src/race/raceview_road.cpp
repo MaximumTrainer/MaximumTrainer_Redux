@@ -9098,7 +9098,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     }
 
     // Riders where the race puts them across the road (it keeps them from riding
-    // through each other); lanes are only for the climb ghost.
+    // through each other); lanes are only for the ghosts.
     const int riderCount = static_cast<int>(riders.size());
     auto lateralOf = [](double lane) { return (lane - (kLanes - 1) / 2.0) * kLaneSpacingM; };
     const double laneStep = laneStepSec();
@@ -9175,7 +9175,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // A name tag over a solid rider, facing the camera, as many pixels tall
     // as the painted ones: \a over is the top of the helmet.
     const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
-    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, bool ghostTag) {
+    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, const std::optional<QColor> &ghostColour = std::nullopt) {
+        const bool ghostTag = ghostColour.has_value();
         QFont tagFont = font();
         tagFont.setBold(true);
         const double heightPx = ghostTag ? 19.0 : 18.0;
@@ -9183,13 +9184,19 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const auto overOnScreen = lens.project(over);
         if (!overOnScreen)
             return;
-        const QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - 4.0 - heightPx, widthPx, heightPx);
-        if (std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }))
+        double liftPx = 4.0;
+        QRectF onScreen(overOnScreen->first.x() - widthPx / 2, overOnScreen->first.y() - liftPx - heightPx, widthPx, heightPx);
+        auto covered = [&]() { return std::any_of(tags.cbegin(), tags.cend(), [&](const QRectF &other) { return other.intersects(onScreen); }); };
+        if (ghostTag && covered()) {   // two ghosts side by side: one tag above the other
+            liftPx += heightPx + 3.0;
+            onScreen.translate(0.0, -(heightPx + 3.0));
+        }
+        if (covered())
             return;
         tags.append(onScreen);
         const auto halfWidth = static_cast<float>(widthPx / 2.0 / pxPerM);
-        const auto bottom = static_cast<float>(4.0 / pxPerM);
-        const auto top = static_cast<float>((4.0 + heightPx) / pxPerM);
+        const auto bottom = static_cast<float>(liftPx / pxPerM);
+        const auto top = static_cast<float>((liftPx + heightPx) / pxPerM);
         const QVector3D upward(0, 1, 0);
         GpuPanel panel;
         panel.casts = false;
@@ -9198,16 +9205,16 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         panel.key = (ghostTag ? QStringLiteral("ghost|") : QStringLiteral("tag|")) + label;
         // Painted at twice its size on screen, so it stays sharp.
         panel.sizeM = QSizeF(2.0 * widthPx / 160.0, 2.0 * heightPx / 160.0);
-        panel.paintFace = [label, ghostTag, tagFont](QPainter &face, const QRectF &place) {
+        panel.paintFace = [label, ghostTag, colour = ghostColour.value_or(Qt::white), tagFont](QPainter &face, const QRectF &place) {
             QFont faceFont = tagFont;
             faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * (ghostTag ? 0.6 : 0.62))));
             face.setFont(faceFont);
             const double radius = place.height() * (ghostTag ? 0.47 : 0.22);
             if (ghostTag) {
-                face.setPen(QPen(RaceColours::kGhost, place.height() / 10.0));
-                face.setBrush(QColor(10, 30, 45));
+                face.setPen(QPen(colour, place.height() / 10.0));
+                face.setBrush(QColor(20, 26, 42));
                 face.drawRoundedRect(place.adjusted(1, 1, -1, -1), radius, radius);
-                face.setPen(RaceColours::kGhost.lighter(115));
+                face.setPen(colour.lighter(115));
             } else {
                 face.setPen(Qt::NoPen);
                 face.setBrush(QColor(38, 38, 38));
@@ -9340,7 +9347,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                                pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
             constexpr double kBoatNameRangeM = 80.0;
             if (!rider.isYou && std::abs(gapM(index)) <= kBoatNameRangeM && pxPerM >= 4.0)
-                tagPanel(marks.headTop, pxPerM, rider.name, false);
+                tagPanel(marks.headTop, pxPerM, rider.name);
             if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
                 placeSpeaker(index, head->first, pxPerM, oncoming ? onRoadM - yourDistance : gapM(index), opacity > 0.5);
             continue;
@@ -9601,7 +9608,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             m_gpuPanels.append(bib);
         }
         if (tagged && pxPerM >= 6.0)
-            tagPanel(marks.headTop, pxPerM, name, false);
+            tagPanel(marks.headTop, pxPerM, name);
         if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
             placeSpeaker(look.rider, head->first, pxPerM, build.aheadM, !build.hiddenByYou && opacity > 0.5);
     }
@@ -9686,43 +9693,69 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         }
     }
 
-    // Your best ride up this climb, one lane over from you so the two of you never merge.
-    if (const std::optional<double> ghostAt = m_race->ghostDistanceM();
-        ghostAt && std::abs(*ghostAt - yourDistance) <= kViewDistanceM) {
-        const double yourLane = you.lateralM / kLaneSpacingM + (kLanes - 1) / 2.0;
-        const double target = yourLane < (kLanes - 1) / 2.0 ? yourLane + 1.5 : yourLane - 1.5;
-        m_ghostLane = m_ghostLane < 0.0 ? target : glideLane(m_ghostLane, target, laneStep);
+    // Your best time up this climb one lane over from you, your best ride of the
+    // whole course on the other side: none of you ever merge.
+    const double yourLane = you.lateralM / kLaneSpacingM + (kLanes - 1) / 2.0;
+    constexpr double kBesideLanes = 1.5;
+    // Changes side only once you are well over, so the ghosts don't swap on every wobble.
+    if (yourLane + m_climbGhostSide * kBesideLanes < 0.0 || yourLane + m_climbGhostSide * kBesideLanes > kLanes - 1.0)
+        m_climbGhostSide = -m_climbGhostSide;
+    const double climbLane = yourLane + m_climbGhostSide * kBesideLanes;
+    const double otherLane = yourLane - m_climbGhostSide * kBesideLanes;
+    const double rideLane = otherLane >= 0.0 && otherLane <= kLanes - 1.0 ? otherLane : yourLane + 2.0 * m_climbGhostSide * kBesideLanes;
+    auto drawGhost = [&](GhostOnRoad &ghost, std::optional<double> ghostAt, std::optional<double> inASecond, double targetLane,
+                         const QColor &glow, const QColor &colour, const QString &tag) {
+        if (!ghostAt || std::abs(*ghostAt - yourDistance) > kViewDistanceM)
+            return;
+        ghost.lane = ghost.lane < 0.0 ? targetLane : glideLane(ghost.lane, targetLane, laneStep);
         const double distance = std::clamp(*ghostAt, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
-        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralOf(m_ghostLane);
+        // On water between your lane and the next.
+        const double lateralM = course.onWater() ? you.lateralM - RaceSimulation::kLaneWidthM / 2.0 : lateralOf(ghost.lane);
+        const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralM;
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);
         const double nearCamera = groundOnScreen ? std::clamp((groundOnScreen->second - 3.0) / 3.0, 0.0, 1.0) : 0.0;
-        if (groundOnScreen && nearCamera > 0.0) {
-            const double slope = (height(distance + 3.0) - height(distance - 3.0)) / 6.0;
-            const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
-                                                static_cast<float>(-along.y())).normalized();
-            const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
-            RiderLook look;
-            const double ghostSpeed = std::max(0.0, m_race->ghostDistanceM(1.0).value_or(*ghostAt) - *ghostAt);
-            m_ghostPedalPhase = std::fmod(m_ghostPedalPhase - 88.0 / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
-            look.pedalPhase = ghostSpeed > 0.5 ? m_ghostPedalPhase : 0.0;
+        if (!groundOnScreen || nearCamera <= 0.0)
+            return;
+        const double slope = (height(distance + 3.0) - height(distance - 3.0)) / 6.0;
+        const QVector3D forward = QVector3D(static_cast<float>(along.x()), static_cast<float>(slope),
+                                            static_cast<float>(-along.y())).normalized();
+        const QVector3D right(static_cast<float>(along.y()), 0.0f, static_cast<float>(along.x()));
+        const double speedMps = std::max(0.0, inASecond.value_or(*ghostAt) - *ghostAt);
+        const bool moving = speedMps > 0.5;
+        const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
+        const double shimmer = (0.82 + 0.12 * std::sin(QDateTime::currentMSecsSinceEpoch() / 260.0)) * nearCamera;
+        RiderLook look;
+        look.ghost = true;
+        look.shape = m_yourShape;
+        look.jersey = glow;
+        RiderMarks marks;
+        if (course.onWater()) {
+            constexpr double kStrokesPerMin = 24.0;
+            if (moving)
+                ghost.pedalPhase = std::fmod(ghost.pedalPhase + kStrokesPerMin / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
+            look.pedalPhase = ghost.pedalPhase;
+            look.effort = moving ? 0.55 : 0.0;
+            marks = buildBoat(m_gpuRidersSeeThrough, ground, forward, right, look, moving ? kStrokesPerMin : 0.0, speedMps, shimmer,
+                              pxPerM > 25.0, nullptr);
+        } else {
+            constexpr double kPedalRpm = 88.0;
+            ghost.pedalPhase = std::fmod(ghost.pedalPhase - kPedalRpm / 60.0 * 2.0 * M_PI * pedalStepSec, 2.0 * M_PI);
+            look.pedalPhase = moving ? ghost.pedalPhase : 0.0;
             look.pose = course.gradeAt(distance) >= 0.08 ? Pose::Climbing : Pose::Seated;
             look.climbShare = look.pose == Pose::Climbing ? 1.0 : 0.0;
-            const double pxPerM = lens.pixels(1.0, groundOnScreen->second);
-            const double shimmer = (0.82 + 0.12 * std::sin(QDateTime::currentMSecsSinceEpoch() / 260.0)) * nearCamera;
-            // Tagged only once clear ahead of you, so the tag never sits on you.
-            constexpr double kTagAheadM = 3.0;
-            const bool tagged = *ghostAt - yourDistance > kTagAheadM;
-            look.ghost = true;
-            look.shape = m_yourShape;
-            look.jersey = RaceColours::kGhost;
-            const RiderMarks marks = buildRider(m_gpuRidersSeeThrough, ground, forward, right, QVector3D(0, 1, 0), look,
-                                                shimmer, pxPerM > 25.0);
-            if (tagged && pxPerM >= 6.0)
-                tagPanel(marks.headTop, pxPerM, tr("Your best"), true);
+            marks = buildRider(m_gpuRidersSeeThrough, ground, forward, right, QVector3D(0, 1, 0), look, shimmer, pxPerM > 25.0);
         }
-    }
+        // Tagged only once clear ahead of you, so the tag never sits on you.
+        constexpr double kTagAheadM = 3.0;
+        if (*ghostAt - yourDistance > kTagAheadM && pxPerM >= 6.0)
+            tagPanel(marks.headTop, pxPerM, tag, colour);
+    };
+    drawGhost(m_climbGhost, m_race->ghostDistanceM(), m_race->ghostDistanceM(1.0), climbLane, RaceColours::kGhost,
+              RaceColours::kGhost, tr("Best climb"));
+    drawGhost(m_rideGhost, m_race->rideGhostDistanceM(), m_race->rideGhostDistanceM(1.0), rideLane,
+              RaceColours::kRideGhostGlow, RaceColours::kRideGhost, tr("Best ride"));
     m_draftFeet = yourFeet;
     m_draftPxPerM = yourPxPerM;
 }

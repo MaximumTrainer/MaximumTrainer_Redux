@@ -3756,6 +3756,8 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
         if (ride.isValid())
             m_race->setBestRide(ride);
     }
+    m_race->setRideGhostShown(AppSettings::read(SettingKeys::Courses::RideGhost));
+    m_used.rideGhost = m_race->rideGhostDistanceM().has_value();
     for (const RaceCourse::NamedClimb &climb : course.climbs()) {
         if (const auto best = m_courseRecords->climbOn(climb.key, climb.lengthM)) {
             const RaceGhost ghost(best->track, best->seconds, climb.lengthM);
@@ -4036,6 +4038,8 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     if (!session || !m_raceView)
         return;
     m_groupSession = session;
+    m_race->setRideGhostShown(false);   // the friends are the race
+    m_used.rideGhost = false;
     m_groupCourse = new GroupCourseRide(session, m_race.get(), m_raceView, keepTogether);
 
     m_groupRide = new GroupRideCoordinator(session, [this]() {

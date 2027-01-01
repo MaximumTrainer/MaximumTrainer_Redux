@@ -130,7 +130,7 @@ QStringList rideEvents(const Ride &ride)
         {ride.rowing, Each::Rowing},       {ride.group, Each::Group}, {ride.groupFree, Each::GroupFree}, {ride.groupLost, Each::GroupLost},           {ride.test, Each::Test},
         {ride.gears, Each::Gears},         {ride.zwiftClick, Each::ZwiftClick}, {ride.videoWeb, Each::VideoWeb},
         {ride.videoFile, Each::VideoFile}, {ride.radio, Each::Radio}, {ride.camera, Each::Camera},
-        {ride.courseSound, Each::CourseSound}};
+        {ride.courseSound, Each::CourseSound}, {ride.rideGhost, Each::RideGhost}};
     for (const auto &[was, event] : used)
         if (was)
             events.append(QLatin1String(event));

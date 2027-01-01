@@ -832,6 +832,13 @@ std::optional<double> RaceSimulation::bestRideGapSec() const
     return yourSec - *bestSec;
 }
 
+std::optional<double> RaceSimulation::rideGhostDistanceM(double aheadSec) const
+{
+    if (!m_bestRide || !m_rideGhostShown || m_elapsedSec >= m_bestRide->finishSec())
+        return std::nullopt;
+    return m_bestRide->distanceAt(m_elapsedSec + aheadSec);
+}
+
 const RaceGhost *RaceSimulation::activeClimbGhost(double *footM, double *startedAtSec) const
 {
     const std::optional<OnClimb> on = onClimb();
