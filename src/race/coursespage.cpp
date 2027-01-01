@@ -476,11 +476,11 @@ CoursesPage::CoursesPage(QWidget *parent)
     botsRow->addWidget(m_botCount);
     botsRow->addLayout(rangeRow);
     botsRow->addSpacing(16);
+    botsRow->addWidget(m_rival);
+    botsRow->addSpacing(16);
     botsRow->addWidget(m_botsFollowWorkout);
     botsRow->addStretch(1);
     auto *ridersRow = new QHBoxLayout();
-    ridersRow->addWidget(m_rival);
-    ridersRow->addSpacing(16);
     ridersRow->addWidget(m_paceRider);
     ridersRow->addWidget(m_paceWatts);
     ridersRow->addSpacing(16);
@@ -488,7 +488,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     ridersRow->addStretch(1);
     auto *settingsForm = new QFormLayout();
     settingsForm->addRow(tr("Bots (solo rides)"), botsRow);
-    settingsForm->addRow(QString(), ridersRow);
+    settingsForm->addRow(tr("Ride with"), ridersRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
     // Kept as soon as it is picked, for every ride after, restarts included.
