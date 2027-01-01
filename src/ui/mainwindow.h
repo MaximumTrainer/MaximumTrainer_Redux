@@ -179,6 +179,8 @@ public slots:
     static Workout openRideOn(const RaceCourse &course);
     void hostGroupWorkout(const RaceCourse &course);
     void showJoinGroupDialog();
+    void showDailyRoom();
+    void joinDailyRoom();
 
 
 

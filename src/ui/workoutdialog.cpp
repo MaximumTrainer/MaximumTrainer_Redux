@@ -2872,7 +2872,7 @@ void WorkoutDialog::setMessagePlot() {
         QString groupMessage;
         std::optional<int> secondsToStart;
         if (m_groupRide->joiningLate()) {
-            groupMessage = tr("Your friends are on the road: start pedalling to join them");
+            groupMessage = tr("Joining your friends on the road: start pedalling");
         } else if (m_groupRide->scheduledStartLocalMs() > 0) {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
             secondsToStart = static_cast<int>((qMax<qint64>(0, remainingMs) + 999) / 1000);
@@ -3855,8 +3855,7 @@ void WorkoutDialog::showRaceView() {
 }
 
 void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::FieldSettings &bots) {
-    // About five hours at 50 km/h: no workout reaches the end of the road.
-    constexpr double kWorkoutRoadM = 250000.0;
+    constexpr double kWorkoutRoadM = 250000.0;   // to begin with: it grows as you near its end
     constexpr quint32 kFieldSeed = 2026;
     const double riderKg = account->weight_kg;
     const QString name = account->display_name.trimmed().isEmpty() ? tr("You") : account->display_name.trimmed();
@@ -3864,6 +3863,7 @@ void WorkoutDialog::setWorkoutCourse(const RaceCourse &course, const RaceBot::Fi
     m_botsFollowWorkout = bots.followWorkout;
     m_race = std::make_unique<RaceSimulation>(course.endless(kWorkoutRoadM), name, riderKg,
                                               account->bike_weight_kg, RacePhysics::cdaForHeight(account->userCda, account->height_cm));
+    m_race->setNeverEnds();
     for (const RaceBot &bot : RaceBot::field(bots, kFieldSeed, riderKg > 0.0 ? riderKg : 72.0))
         m_race->addBot(bot);
     passTargetToCourse();   // the first interval was set before the course
@@ -3990,6 +3990,8 @@ void WorkoutDialog::writeCourseLap(bool last) {
 void WorkoutDialog::stepRace() {
     // Dropped sensor: no power for 3 s counts as freewheeling.
     constexpr qint64 kPowerStaleMs = 3000;
+    if (m_groupRide && m_groupRide->joiningLate() && m_raceView->readyToJoin())
+        m_groupRide->joinNow();
     const double dtSec = m_raceClock.restart() / 1000.0;
     // Your W/kg shows while you warm up, before the race moves.
     const bool fresh = QDateTime::currentMSecsSinceEpoch() - m_racePowerAtMs <= kPowerStaleMs;
@@ -4024,6 +4026,7 @@ void WorkoutDialog::stepRace() {
         m_raceView->addRideTime((std::min)(dtSec, 1.0));
     }
     hearCourse(true);
+    showHeldInGroup();
     if (m_workoutOnCourse || m_courseRidingOn) {   // the workout or the finish ended the ride, not the road
         m_raceView->nextFrame();
         return;
@@ -4059,6 +4062,15 @@ void WorkoutDialog::stepRace() {
         });
     }
     m_raceView->nextFrame();
+}
+
+// Joined late: how long the group still carries you.
+void WorkoutDialog::showHeldInGroup() {
+    const int seconds = static_cast<int>(std::ceil(m_race->heldForSec()));
+    if (seconds == m_heldShownSec)
+        return;
+    m_heldShownSec = seconds;
+    m_raceView->setMessage(seconds > 0 ? tr("The group carries you for %1 s: get up to speed").arg(seconds) : QString());
 }
 
 void WorkoutDialog::showFinishPlace() {
@@ -4110,24 +4122,30 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
         if (m_groupRide->cameLate())
             m_groupCourse->joinFriends();
+        m_raceView->setJoining(false);
+        m_raceClock.restart();   // from here: not the seconds the course took to load
         m_groupCourse->setRideStarted();
+        if (m_groupSession && m_groupSession->isDaily())
+            return;
         m_raceView->setStartCountdown(0);
         if (!isWorkoutStarted) start_or_pause_workout();
     });
     connect(m_groupRide, &GroupRideCoordinator::telemetrySent, m_groupCourse, &GroupCourseRide::setOwnTelemetry);
     connect(m_groupRide, &GroupRideCoordinator::statusChanged, this, &WorkoutDialog::setMessagePlot);
+    connect(m_groupRide, &GroupRideCoordinator::statusChanged, m_raceView, [this]() { m_raceView->setJoining(m_groupRide->joiningLate()); });
     const auto offerPause = [this]() { ui->widget_topMenu->setPauseOffered(!groupKeepsGoing()); };
     connect(session, &GroupSession::rosterChanged, this, offerPause);
     connect(session, &GroupSession::stateChanged, this, offerPause);
     offerPause();
-    ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
+    if (!session->isDaily())
+        ui->widget_topMenu->setStartLabel(session->isHost() ? tr("Start for everyone") : tr("Waiting for the host"));
     m_groupRide->begin();
     setMessagePlot();
 }
 
 // With others in the room the workout never pauses or skips, so everyone stays on the same second of it.
 bool WorkoutDialog::groupKeepsGoing() const {
-    return m_groupSession && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
+    return m_groupSession && !m_groupSession->isDaily() && !m_leavingRide && m_groupSession->state() != GroupSession::State::Closed
         && m_groupSession->roster().size() > 1;
 }
 

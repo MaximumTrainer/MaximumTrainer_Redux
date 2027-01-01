@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QHeaderView>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QButtonGroup>
 #include <QPainter>
 #include <QPainterPath>
@@ -513,10 +514,15 @@ CoursesPage::CoursesPage(QWidget *parent)
                              "Just you and your friends, no bots."));
     auto *solo = new QPushButton(tr("Solo"), this);
     solo->setObjectName(QStringLiteral("coursesSolo"));
-    for (QPushButton *button : {solo, m_friends}) {
+    m_daily = new QPushButton(tr("Today's ride"), this);
+    m_daily->setObjectName(QStringLiteral("coursesDaily"));
+    m_daily->setToolTip(tr("One course for everyone, a new one each day. Do your workout on it beside whoever is riding now."));
+    for (QPushButton *button : {solo, m_friends, m_daily}) {
         button->setCheckable(true);
         button->setAutoExclusive(true);
         button->setStyleSheet(kLitButton);
+        constexpr int kLitPaddingPx = 28;   // kLitButton's, which an unlit button's width does not count
+        button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + kLitPaddingPx);
     }
     solo->setChecked(true);
     m_botsButton = panelButton(QStringLiteral("coursesBots"), tr("Other riders on the road: how many and how strong"), botsPanel);
@@ -531,21 +537,32 @@ CoursesPage::CoursesPage(QWidget *parent)
     companyRow->setSpacing(0);
     companyRow->addWidget(solo);
     companyRow->addWidget(m_friends);
+    companyRow->addWidget(m_daily);
     ridersRow->addLayout(companyRow);
     ridersRow->addSpacing(20);
     ridersRow->addWidget(m_botsButton);
     ridersRow->addWidget(m_robotButton);
     ridersRow->addWidget(m_timeTrial);
+    m_dailyNote = new QLabel(this);
+    m_dailyNote->setObjectName(QStringLiteral("coursesDailyNote"));
+    ridersRow->addWidget(m_dailyNote);
     ridersRow->addStretch(1);
 #ifdef GC_WASM_BUILD
     solo->hide();
     m_friends->hide();
+    m_daily->hide();
 #endif
+    connect(m_daily, &QPushButton::toggled, this, [this]() { showDailyRoom(); });
     for (QAbstractButton *button : std::initializer_list<QAbstractButton *>{m_friends, m_timeTrial, m_botsOn, m_paceRider})
         connect(button, &QAbstractButton::toggled, this, [this]() { showRiders(); });
     connect(m_botCount, &QSpinBox::valueChanged, this, [this]() { showRiders(); });
     auto *settingsForm = new QFormLayout();
-    settingsForm->addRow(tr("Ride"), ridersRow);
+    // Who with comes first: it decides the course for today's ride.
+    auto *whoRow = new QHBoxLayout();
+    whoRow->addWidget(new QLabel(tr("Ride"), this));
+    whoRow->addSpacing(8);
+    whoRow->addLayout(ridersRow, 1);
+    layout->insertLayout(layout->indexOf(m_workoutBanner), whoRow);
     connect(m_field, &QComboBox::currentIndexChanged, this, [this]() { showField(); });
     showField();
     // Kept as soon as it is picked, for every ride after, restarts included.
@@ -582,7 +599,7 @@ CoursesPage::CoursesPage(QWidget *parent)
         weatherGroup->buttons().constFirst()->setChecked(true);
     weatherRow->addStretch(1);
     settingsForm->addRow(tr("Weather"), weatherRow);
-    // The bottom row: who rides along, the weather, and the button that starts the picked course.
+    // The bottom row: the weather, and the button that starts the picked course.
     auto *bottomRow = new QHBoxLayout();
     bottomRow->addLayout(settingsForm, 1);
     m_start = makeStartButton(tr("Start course"), this);
@@ -600,11 +617,14 @@ CoursesPage::CoursesPage(QWidget *parent)
     bottomRow->addWidget(m_start, 0, Qt::AlignBottom);
     layout->addLayout(bottomRow);
     connect(m_start, &QPushButton::clicked, this, [this]() {
-        if (QTreeWidgetItem *item = m_courseList->currentItem(); item && !item->isHidden())
+        if (inDailyRoom()) {
+            saveRiders();
+            emit dailyRoomRequested();
+        } else if (QTreeWidgetItem *item = m_courseList->currentItem(); item && !item->isHidden())
             startCourse(item);
     });
     connect(m_courseList, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-        m_start->setEnabled(item && !item->isHidden());
+        m_start->setEnabled(inDailyRoom() ? !m_dailyCourseId.isEmpty() && selectedWorkout() >= 0 : item && !item->isHidden());
     });
     m_start->setEnabled(m_courseList->currentItem() != nullptr);
     showWorkoutChoice();
@@ -665,7 +685,63 @@ bool CoursesPage::withFriends() const
 
 bool CoursesPage::isTimeTrial() const
 {
-    return m_timeTrial && m_timeTrial->isChecked() && !withFriends() && selectedWorkout() < 0;
+    return m_timeTrial && m_timeTrial->isChecked() && !withFriends() && !inDailyRoom() && selectedWorkout() < 0;
+}
+
+bool CoursesPage::inDailyRoom() const
+{
+    return m_daily && m_daily->isChecked();
+}
+
+bool CoursesPage::selectCourse(const QString &courseId)
+{
+    for (QTreeWidgetItemIterator item(m_courseList); *item; ++item) {
+        const int row = (*item)->data(ProfileColumn, kCourseIndexRole).toInt();
+        if (row >= 0 && row < m_courses.size() && m_courses.at(row).id() == courseId) {
+            m_courseList->setCurrentItem(*item);
+            m_courseList->scrollToItem(*item);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Only the day's course on the page, and the whole list back after.
+void CoursesPage::showDailyRoom()
+{
+    const bool daily = inDailyRoom();
+    m_courseList->setEnabled(!daily);
+    m_search->setVisible(!daily);
+    m_dailyCourseId.clear();
+    if (daily) {
+        m_search->clear();
+        const QTreeWidgetItem *item = m_courseList->currentItem();
+        const int row = item ? item->data(ProfileColumn, kCourseIndexRole).toInt() : -1;
+        m_ownCourseId = row >= 0 && row < m_courses.size() ? m_courses.at(row).id() : QString();
+        const int frame = 2 * m_courseList->frameWidth();
+        m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // it would cover the only row
+        m_courseList->setMaximumHeight(m_courseList->header()->sizeHint().height() + std::max(m_courseList->visualItemRect(item).height(), kProfileThumb.height()) + frame);
+        showWorkoutChoice();
+        setDailyRoom({}, tr("Looking up today's course…"));
+        emit dailyRoomShown();
+    } else {
+        m_courseList->setMaximumHeight(QWIDGETSIZE_MAX);
+        m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        filterCourses();
+        selectCourse(m_ownCourseId);
+        m_start->setEnabled(m_courseList->currentItem() && !m_courseList->currentItem()->isHidden());
+        showWorkoutChoice();
+    }
+}
+
+void CoursesPage::setDailyRoom(const QString &courseId, const QString &note)
+{
+    if (!inDailyRoom())
+        return;
+    m_dailyCourseId = courseId;
+    m_dailyNote->setText(note);
+    filterCourses();
+    showRiders();
 }
 
 QPushButton *CoursesPage::panelButton(const QString &objectName, const QString &toolTip, QWidget *panel)
@@ -680,8 +756,7 @@ QPushButton *CoursesPage::panelButton(const QString &objectName, const QString &
     connect(button, &QPushButton::clicked, this, [this, button, panel]() {
         showRiders();
         panel->adjustSize();
-        const QPoint corner = button->mapToGlobal(QPoint(0, -panel->height() - 4));   // above: the row is at the foot of the page
-        panel->move(corner);
+        panel->move(button->mapToGlobal(QPoint(0, button->height() + 4)));
         panel->show();
     });
     return button;
@@ -693,9 +768,14 @@ void CoursesPage::showRiders()
         return;
     const bool workout = selectedWorkout() >= 0;
     const bool friends = withFriends();
+    const bool daily = inDailyRoom();
     const bool timeTrial = isTimeTrial();
 
-    m_botsButton->setVisible(!friends);
+    if (daily)
+        m_start->setEnabled(!m_dailyCourseId.isEmpty() && workout);
+    m_dailyNote->setVisible(daily);
+    m_robotButton->setVisible(!daily);
+    m_botsButton->setVisible(!friends && !daily);
     m_botsButton->setEnabled(!timeTrial);
     const bool bots = m_botsOn->isChecked();
     m_botsButton->setText(bots ? tr("Bots: %1 ▾").arg(m_botCount->value()) : tr("Bots: Off ▾"));
@@ -721,15 +801,16 @@ void CoursesPage::showRiders()
                         : m_weightKg > 0.0 ? tr("%1 W/kg").arg(m_paceWatts->value() / m_weightKg, 0, 'f', 1)
                                              : QString());
 
-    m_timeTrial->setVisible(!friends);
+    m_timeTrial->setVisible(!friends && !daily);
     m_timeTrial->setEnabled(!workout);
     m_timeTrial->setText(m_timeTrial->isChecked() && !workout ? tr("Time trial: On") : tr("Time trial: Off"));
     m_timeTrial->setToolTip(workout ? tr("No time trial in a workout.")
                                     : tr("Alone on the road: no bots, no draft. Your best time trial of the course rides with you as a purple ghost."));
 
     m_join->setVisible(friends);
-    m_start->setText(friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
-    m_start->setToolTip(friends ? tr("Ride the selected course with friends: they join with the room's code")
+    m_start->setText(daily ? tr("Join today's ride") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
+    m_start->setToolTip(daily ? (workout ? tr("Start when you like, beside whoever is there") : tr("Pick a workout first"))
+                        : friends ? tr("Ride the selected course with friends: they join with the room's code")
                                 : tr("Start the selected course (or double-click it)"));
     showBests();
 }
@@ -781,11 +862,13 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
 void CoursesPage::filterCourses()
 {
     const QString needle = m_search->text().trimmed();
+    const bool daily = inDailyRoom();
     QTreeWidgetItem *firstShown = nullptr;
     for (int row = 0; row < m_courseList->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_courseList->topLevelItem(row);
         const RaceCourse &course = m_courses.at(item->data(ProfileColumn, kCourseIndexRole).toInt());
-        const bool match = course.sport() == m_sport
+        const bool match = daily ? course.id() == m_dailyCourseId
+            : course.sport() == m_sport
             && (needle.isEmpty() || course.name().contains(needle, Qt::CaseInsensitive)
                 || course.place().contains(needle, Qt::CaseInsensitive));
         item->setHidden(!match);
@@ -971,7 +1054,9 @@ void CoursesPage::showWorkoutChoice()
     m_clearWorkout->setVisible(workout);
     const bool rowing = m_sport == RaceCourse::Sport::Rowing;
     m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
-    m_intro->setText(workout  ? tr("Click Start workout, or pick another course first.")
+    m_intro->setText(inDailyRoom() ? (workout ? tr("Everyone rides the same course today. Start when you like: you ride beside whoever is there, each on their own workout.")
+                                              : tr("Everyone rides the same course today. Pick your workout above to join them."))
+                     : workout ? tr("Click Start workout, or pick another course first.")
                      : rowing ? tr("Row a real course against other boats, or with friends.")
                               : tr("Ride a real road against bots, or with friends."));
     m_workoutLabel->setText(workout ? tr("Your workout") : tr("Workout"));

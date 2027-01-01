@@ -213,7 +213,7 @@ void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, d
         putInPlace(rider, *report);
 }
 
-void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps)
+void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps, int behind)
 {
     // Everyone else where they are now, not still on their way there.
     for (auto report = m_remote.begin(); report != m_remote.end(); ++report)
@@ -225,6 +225,9 @@ void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps
     you.speedMps = speedMps;
     you.joinedLate = true;
     m_joinedAtM = distanceM;
+    m_heldBehind = behind;
+    if (behind > 0)
+        m_heldGapM = m_riders.at(behind).distanceM - distanceM;
     m_bestRide.reset();
 }
 
@@ -542,12 +545,43 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
 // You: straight in behind the nearest wheel within reach for its draft,
 // keeping to it unless another is clearly nearer (no swapping between two);
 // none near, you drift in with the bunch around you, or alone hold your line.
-// Riders never block you (you ride through).
+// Bots never block you (you ride through). Level with a friend you both make
+// room: their copy of the app moves them the same way, to the other side.
 void RaceSimulation::steerYou(double dtSec)
 {
     constexpr double kFromM = 0.3;          // a wheel at least this far ahead
     constexpr double kClearlyNearerM = 2.0;
+    constexpr double kLevelM = 1.5;         // wheels overlapping
     Rider &me = m_riders[0];
+    // A bike only goes sideways by rolling forward: stopped with a foot down, you stay put.
+    constexpr double kMostAcrossPerAlong = 0.25;
+    // Behind friends, gently: where you are across the road takes a moment to reach them, and your draft depends on it.
+    constexpr double kAmongFriendsMps = 0.3;
+    constexpr double kRoomM = 0.6;
+    const bool amongFriends = m_yourWheel > 0 && m_yourWheel < m_riders.size() && m_riders.at(m_yourWheel).isRemote;
+    double steerMps = std::min(amongFriends ? kAmongFriendsMps : kSteerMps, kMostAcrossPerAlong * me.speedMps);
+    double leftEdgeM = -kRoadHalfWidthM, rightEdgeM = kRoadHalfWidthM;   // as far as the friends beside you leave room
+    double makeRoomM = 0.0;
+    for (int index = 1; index < m_riders.size() && !m_keepTogether; ++index) {
+        const Rider &beside = m_riders.at(index);
+        const double gap = roadGapM(me, beside);
+        if (!beside.isRemote || outOfRace(beside) || std::abs(gap) >= kLevelM)
+            continue;
+        const double across = me.lateralM - beside.lateralM;
+        constexpr double kSameLineM = 0.05;
+        const double side = std::abs(across) > kSameLineM ? std::copysign(1.0, across) : std::copysign(1.0, gap);
+        makeRoomM += side * std::max(0.0, kRoomM - std::abs(across));
+        if (side > 0.0)
+            leftEdgeM = std::max(leftEdgeM, std::min(me.lateralM, beside.lateralM + kRoomM));
+        else
+            rightEdgeM = std::min(rightEdgeM, std::max(me.lateralM, beside.lateralM - kRoomM));
+    }
+    if (makeRoomM != 0.0) {
+        steerMps = std::min(steerMps, kAmongFriendsMps);
+        const double eased = makeRoomM * (1.0 - std::exp(-dtSec / kSteerEaseSec));
+        me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec), -kRoadHalfWidthM, kRoadHalfWidthM);
+        return;
+    }
     auto gapTo = [&](int index) { return roadGapM(me, m_riders.at(index)); };
     auto usable = [&](int index) {
         if (index <= 0 || index >= m_riders.size() || outOfRace(m_riders.at(index)))
@@ -567,12 +601,8 @@ void RaceSimulation::steerYou(double dtSec)
     if (m_yourWheel < 0 && !bunch)
         return;
     const double target = std::clamp(bunch ? *bunch : m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
-    // A bike only goes sideways by rolling forward: stopped with a foot down, you stay put.
-    constexpr double kMostAcrossPerAlong = 0.25;
-    const double steerMps = std::min(kSteerMps, kMostAcrossPerAlong * me.speedMps);
     const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / (bunch ? kDriftInSec : kSteerEaseSec)));
-    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec),
-                             -kRoadHalfWidthM, kRoadHalfWidthM);
+    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec), leftEdgeM, rightEdgeM);
 }
 
 void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)
@@ -737,6 +767,8 @@ void RaceSimulation::step(double dtSec)
         for (int index = 0; index < m_riders.size(); ++index)
             m_smoothedSpeedMps[index] = m_riders.at(index).speedMps;
     }
+    if (m_neverEnds || m_rollingOn)
+        growRoad();
     const double yourDistanceBefore = you().distanceM;
     const double total = m_finishLineM;
     // Past the line a bot rides easy; you ride as you like.
@@ -779,6 +811,13 @@ void RaceSimulation::step(double dtSec)
         int heldBehind = -1;
         bool strongEnough = false;
         double nextSpeed = speedAfter(index, watts, dtSec, grade, &heldBehind, &strongEnough);
+        if (rider.isYou && heldForSec() > 0.0 && !m_riders.at(m_heldBehind).away) {
+            // Never slower than that wheel; with the watts for more you ride on through.
+            constexpr double kPullPerSec = 0.5;
+            const Rider &wheel = m_riders.at(m_heldBehind);
+            const double openedM = wheel.distanceM - rider.distanceM - m_heldGapM;
+            nextSpeed = std::max(nextSpeed, wheel.speedMps + std::clamp(kPullPerSec * openedM, -1.0, 1.0));
+        }
         m_strongForSec[index] = strongEnough ? m_strongForSec.at(index) + dtSec : 0.0;
         if (m_tuckingIn.at(index) && heldBehind < 0)
             nextSpeed = std::min(nextSpeed, std::max(0.0, rider.speedMps - kTuckEase * dtSec));
@@ -847,6 +886,20 @@ void RaceSimulation::step(double dtSec)
     m_elapsedSec += dtSec;
 }
 
+void RaceSimulation::growRoad()
+{
+    constexpr double kAheadM = 5000.0;
+    double furthestM = 0.0;
+    for (const Rider &rider : std::as_const(m_riders))
+        furthestM = std::max(furthestM, rider.distanceM);
+    if (!m_course.isLoop() || furthestM + kAheadM < m_course.totalDistanceM())
+        return;
+    const int moreLaps = static_cast<int>(std::ceil((furthestM + kAheadM) / m_course.lapDistanceM()));
+    m_course = m_course.withLaps(std::max(2 * m_course.laps(), moreLaps));
+    if (m_neverEnds)   // riding on, the finish stays where it was
+        m_finishLineM = m_course.totalDistanceM();
+}
+
 void RaceSimulation::noteYourProgress(double fromM, double toM, double fromSec, double toSec)
 {
     const auto at = [&](double sec) {
@@ -864,7 +917,7 @@ void RaceSimulation::noteYourProgress(double fromM, double toM, double fromSec, 
     m_climbStartSec.resize(climbs.size());
     for (int index = 0; index < climbs.size(); ++index) {
         const RaceCourse::NamedClimb &climb = climbs.at(index);
-        if (fromM < climb.startM && toM >= climb.startM)
+        if (fromM < climb.startM && toM >= climb.startM && heldForSec() <= 0.0)   // on your own watts from the foot
             m_climbStartSec[index] = when(climb.startM);
         const std::optional<double> startedAt = m_climbStartSec.at(index);
         if (startedAt && fromM < climb.endM() && toM >= climb.endM()) {

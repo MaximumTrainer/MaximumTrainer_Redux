@@ -299,6 +299,25 @@ RaceView::~RaceView()
 
 void RaceView::setCourseLoading(bool loading)
 {
+    m_sceneLoading = loading;
+    m_framesWhenLoaded = gpuFrames();
+    showLoading(m_sceneLoading || m_joining);
+}
+
+bool RaceView::readyToJoin() const
+{
+    constexpr quint64 kWarmFrames = 5;
+    return !m_sceneLoading && (!m_gpuView || gpuFrames() >= m_framesWhenLoaded + kWarmFrames);
+}
+
+void RaceView::setJoining(bool joining)
+{
+    m_joining = joining;
+    showLoading(m_sceneLoading || m_joining);
+}
+
+void RaceView::showLoading(bool loading)
+{
     if (loading == m_courseLoading)
         return;
     m_courseLoading = loading;

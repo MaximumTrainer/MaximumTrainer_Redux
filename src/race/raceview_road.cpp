@@ -9919,6 +9919,8 @@ void RaceView::paintRoad(QPainter &painter, const QRectF &area) const
                          tr("Courses need a graphics card. Ride your workout with the graph instead."));
     }
     if (m_gpuView && m_courseLoading) {
+        if (!m_sceneLoading)   // the scene warms up behind, at the start line: you join further on
+            painter.fillRect(area, kGroundHaze);
         paintLoadingCard(painter, area);
         painter.restore();
         paintCardCached(painter, m_overviewCard, overviewCardRect(area), [&](QPainter &card) {

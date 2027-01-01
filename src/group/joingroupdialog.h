@@ -28,6 +28,7 @@ public:
     /// Rowers and riders do not share a course: the room must be for \a rowing or not.
     void setRowing(bool rowing) { m_rowing = rowing; }
     /// Why a shared ride cannot be ridden here, or empty; \a course is set when it can.
+    static QString describeRelayError(const QString &errorCode);
     static QString whyNot(const GroupProtocol::SharedWorkout &shared, bool rowing, std::optional<RaceCourse> *course);
 
 signals:
@@ -39,7 +40,6 @@ private:
     void join();
     void showError(const QString &message);
     void setBusy(bool busy, const QString &status);
-    static QString describeRelayError(const QString &errorCode);
 
     bool m_rowing = false;
     QUrl m_relayBaseUrl;

@@ -603,6 +603,60 @@ private slots:
         QVERIFY(!hosting.at(0).at(0).value<RaceCourse>().id().isEmpty());
     }
 
+    void coursesPage_todaysRideIsOneCourseForEveryone()
+    {
+        CoursesPage page;
+        page.resize(1180, 700);
+        page.setWorkouts({workoutNamed(QStringLiteral("Tempo"))}, {55, 75, 90, 105, 120, 150});
+        page.show();
+        QSignalSpy looked(&page, &CoursesPage::dailyRoomShown);
+        QSignalSpy joining(&page, &CoursesPage::dailyRoomRequested);
+        QSignalSpy solo(&page, &CoursesPage::rideRequested);
+        auto *daily = page.findChild<QPushButton *>(QStringLiteral("coursesDaily"));
+        auto *start = page.findChild<QPushButton *>(QStringLiteral("coursesStart"));
+        auto *list = page.findChild<QTreeWidget *>();
+        QVERIFY(daily && start && list);
+        const QTreeWidgetItem *own = list->currentItem();
+
+        daily->click();
+        QCOMPARE(looked.size(), 1);
+        QVERIFY(!start->isEnabled() && !list->isEnabled());
+        page.setDailyRoom({}, QStringLiteral("Sign in"));
+        QVERIFY(!start->isEnabled());
+
+        const QString other = page.courses().constLast().id();
+        page.setDailyRoom(other, QStringLiteral("3 riders there now"));
+        QVERIFY(!start->isEnabled());   // with a workout only: nobody is left behind
+        page.selectWorkout(0);
+        QVERIFY(start->isEnabled());
+        QVERIFY(list->currentItem() != own);
+        int shown = 0;
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            shown += list->topLevelItem(row)->isHidden() ? 0 : 1;
+        QCOMPARE(shown, 1);
+        QVERIFY(page.findChild<QLineEdit *>(QStringLiteral("coursesSearch"))->isHidden());
+        if (const QByteArray shot = qgetenv("MT_TODAYS_RIDE_SHOT"); !shot.isEmpty()) {
+            QTest::qWait(300);
+            page.grab().save(QString::fromLocal8Bit(shot));
+        }
+        for (const char *soloOnly : {"coursesBots", "coursesRobot", "coursesTimeTrial", "coursesJoinRoom"})
+            QVERIFY(page.findChild<QPushButton *>(QLatin1String(soloOnly))->isHidden());
+        start->click();
+        QCOMPARE(joining.size(), 1);
+        QCOMPARE(solo.size(), 0);
+
+        // Back to yours; an answer that comes late changes nothing.
+        page.findChild<QPushButton *>(QStringLiteral("coursesSolo"))->click();
+        page.setDailyRoom(other, QStringLiteral("Today"));
+        QCOMPARE(list->currentItem(), own);
+        QVERIFY(list->isEnabled() && start->isEnabled());
+        shown = 0;
+        for (int row = 0; row < list->topLevelItemCount(); ++row)
+            shown += list->topLevelItem(row)->isHidden() ? 0 : 1;
+        QVERIFY(shown > 5);
+        QVERIFY(list->maximumHeight() > 10000);
+    }
+
     // Signed in, the name is the account's; otherwise it is typed once and kept.
     void hostDialog_asksTheNameOnlyWhenNotSignedIn()
     {
@@ -1437,9 +1491,12 @@ private slots:
         });
         connect(&relay, &QWebSocketServer::newConnection, this, [&]() {
             toApp = relay.nextPendingConnection();
-            connect(toApp, &QWebSocket::textMessageReceived, this, [&sent](const QString &text) {
-                if (const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object(); message.value(QLatin1String("type")) == QLatin1String("tel"))
+            connect(toApp, &QWebSocket::textMessageReceived, this, [&sent, &say](const QString &text) {
+                const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (message.value(QLatin1String("type")) == QLatin1String("tel"))
                     sent.append(message);
+                else if (message.value(QLatin1String("type")) == QLatin1String("ping"))
+                    say({{"type", "pong"}, {"t0", message.value(QLatin1String("t0"))}, {"serverMs", static_cast<double>(QDateTime::currentMSecsSinceEpoch())}});
             });
             const auto now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
             say({{"type", "welcome"}, {"code", "7KQ2"}, {"you", "r2"}, {"token", "t"}, {"host", false}, {"serverMs", now}, {"startAt", now - 600000}});
@@ -1456,10 +1513,12 @@ private slots:
         dialog->setGroupSession(&session, false);
         QSignalSpy fitReady(dialog.get(), SIGNAL(fitFileReady(QString,QString,QString)));
         dialog->show();
-        ride(dialog.get(), 0, 3000);
-        QVERIFY(!dialog->race()->joinedLate());   // not pedalling yet: still getting ready
-        ride(dialog.get(), 900, 300);
-        QVERIFY(dialog->race()->joinedLate());
+        ride(dialog.get(), 0, 1000);
+        QVERIFY(!dialog->race()->joinedLate());   // everyone's place is still coming in
+        auto *view = dialog->findChild<RaceView *>();
+        QVERIFY(view && view->courseLoading());   // and the loading card stays, no empty start line
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->race()->joinedLate(), 5000);   // without a pedal stroke
+        QVERIFY(!view->courseLoading());
         QVERIFY2(std::abs(dialog->race()->joinedAtM() - 67.5) < 0.5, qPrintable(QString::number(dialog->race()->joinedAtM())));
         QElapsedTimer clock;
         clock.start();

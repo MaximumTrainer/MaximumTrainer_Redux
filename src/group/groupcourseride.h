@@ -50,10 +50,12 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    qint64 reportAgeMs(const GroupProtocol::RiderTelemetry &telemetry) const;
     void putOnRoad(const GroupProtocol::RiderTelemetry &telemetry);
     void closeChat();
     bool hasFinished(const GroupProtocol::RiderTelemetry &telemetry) const;
     void placeRiders();
+    bool isDaily() const;
     QString statusLine() const;
 
     QPointer<GroupSession> m_session;

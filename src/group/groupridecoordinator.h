@@ -41,6 +41,7 @@ public:
     static constexpr int kCountdownTickMs = 250;
     static constexpr qint64 kLateAfterMs = 10000;   // sooner than that you start from the line, just behind
     static constexpr qint64 kHearRoomMs = 2500;     // time for everyone's place to come in
+    static constexpr qint64 kClockAtMostMs = 5000;  // ...and for the clock that dates them, on a slow connection no longer
 
     GroupRideCoordinator(GroupSession *session, std::function<RideSnapshot()> snapshot,
                          QObject *parent = nullptr);
@@ -48,10 +49,12 @@ public:
     /// How often this rider's numbers go out while riding.
     void setTelemetryIntervalMs(int intervalMs) { m_rideIntervalMs = intervalMs; }
 
-    /// Joining a ride under way waits for your first pedal stroke (joiningLate()), to put you beside the others then.
+    /// Joining a ride under way waits (joiningLate()) for joinNow(), to put you beside the others then.
     void setLateJoinBesideOthers(bool beside) { m_lateJoinBesideOthers = beside; }
     bool joiningLate() const { return m_awaitingStart && m_joiningLate; }
     bool cameLate() const { return m_joiningLate; }
+    /// Once your course is ready, as often as you like: starts your ride as soon as everyone's place is known.
+    void joinNow();
     /// Seconds on the room's clock since its start, whenever you joined.
     double secondsSinceRoomStart() const;
 
@@ -97,8 +100,6 @@ private:
     QTimer m_startTimer;
     QTimer m_countdownTimer;
     QTimer m_telemetryTimer;
-    void pedalled(int value);
-
     bool m_awaitingStart = true;
     bool m_lateJoinBesideOthers = false;
     bool m_joiningLate = false;
@@ -106,6 +107,7 @@ private:
     qint64 m_startLocalMs = 0;
     int m_rideIntervalMs = GroupProtocol::kTelemetryIntervalMs;
     bool m_startedWithRoom = false;
+    bool m_dailyStarted = false;
     qint64 m_lastSentMs = 0;
     double m_lastSentDistanceM = 0.0;
     GroupProtocol::RiderStatus m_lastSentStatus = GroupProtocol::RiderStatus::Riding;

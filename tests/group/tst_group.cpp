@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QUrlQuery>
+#include <QWebSocket>
+#include <QWebSocketServer>
 
 #include "groupprotocol.h"
 #include "groupsession.h"
@@ -20,6 +22,8 @@ private slots:
     void normalizeRoomCode();
     void joinUrlCarriesVersionCodeNameAndToken();
     void createUrlKeepsRelayPathPrefix();
+    void dailyRoom_urlAndShortName();
+    void dailyRoom_startsWhenYouDo();
     void telemetryRoundTripsAndOmitsMissingSensors();
     void decodeWelcomeWithWorkoutAndStart();
     void decodeRoster();
@@ -36,12 +40,13 @@ private slots:
     void coordinatorFutureStartCountsDownThenRides();
     void coordinatorOmitsMissingSensorsAndStopsWhenDone();
     void coordinatorIgnoresStartAfterRideBegan();
-    void joiningLateWaitsForYourFirstPedalStroke();
+    void joiningLateWaitsForEveryonesPlace();
     void courseAndKeepTogetherAreShared();
     void aFreeRideIsACourseWithoutAWorkout();
     void coordinatorKeepsSendingPastTheFinish();
     void finishTimesCountFromTheRoomsStart();
     void aPausedRiderIsNotLost();
+    void joiningLateStillSetsTheClockRight();
     void liveTwoRidersShareStartAndTelemetry();
     void liveHostReadyAfterDelaySurvivesJoins();
 
@@ -103,6 +108,42 @@ void TstGroup::createUrlKeepsRelayPathPrefix() {
     const QUrl url = createRoomUrl(QUrl("wss://example.com/relay"), "Host");
     QCOMPARE(url.path(), QStringLiteral("/relay/ws"));
     QCOMPARE(QUrlQuery(url).queryItemValue("create"), QStringLiteral("1"));
+}
+
+void TstGroup::dailyRoom_urlAndShortName() {
+    const QUrl base(QStringLiteral("wss://relay.test"));
+    const QUrlQuery first(dailyRoomUrl(base, false, QStringLiteral("Julie R.")));
+    QCOMPARE(first.queryItemValue(QStringLiteral("daily")), QStringLiteral("cycling"));
+    QVERIFY(!first.hasQueryItem(QStringLiteral("token")) && !first.hasQueryItem(QStringLiteral("create")));
+    const QUrlQuery back(dailyRoomUrl(base, true, QStringLiteral("Julie R."), {}, QStringLiteral("DAILY-rowing-20819-1"), QStringLiteral("abc")));
+    QCOMPARE(back.queryItemValue(QStringLiteral("daily")), QStringLiteral("rowing"));
+    QCOMPARE(back.queryItemValue(QStringLiteral("code")), QStringLiteral("DAILY-rowing-20819-1"));
+    QCOMPARE(back.queryItemValue(QStringLiteral("token")), QStringLiteral("abc"));
+    QCOMPARE(shortName(QStringLiteral("Julie Roy")), QStringLiteral("Julie R."));
+    QCOMPARE(shortName(QStringLiteral(" Anne Marie de la tour ")), QStringLiteral("Anne T."));
+    QCOMPARE(shortName(QStringLiteral("Julie")), QStringLiteral("Julie"));
+    QCOMPARE(shortName(QString()), QString());
+}
+
+// Nothing goes out, and the ride has not begun, until you start yours.
+void TstGroup::dailyRoom_startsWhenYouDo() {
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:1")));
+    session.joinDailyRoom(false, QStringLiteral("Julie"));
+    bool started = false;
+    GroupRideCoordinator coordinator(&session, [&started] {
+        GroupRideCoordinator::RideSnapshot ride;
+        ride.started = started;
+        return ride;
+    });
+    QSignalSpy began(&coordinator, &GroupRideCoordinator::rideStarted);
+    QSignalSpy sent(&coordinator, &GroupRideCoordinator::telemetrySent);
+    coordinator.begin();
+    QVERIFY(!coordinator.awaitingStart());
+    QTest::qWait(1300);
+    QCOMPARE(began.size() + sent.size(), 0);
+    started = true;
+    QTRY_VERIFY_WITH_TIMEOUT(sent.size() >= 2, 4000);
+    QCOMPARE(began.size(), 1);
 }
 
 void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
@@ -458,7 +499,7 @@ void TstGroup::coordinatorIgnoresStartAfterRideBegan()
     QCOMPARE(started.count(), 1);
 }
 
-void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
+void TstGroup::joiningLateWaitsForEveryonesPlace()
 {
     GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:9")));
     GroupRideCoordinator coordinator(&session, []() { return GroupRideCoordinator::RideSnapshot{}; });
@@ -468,12 +509,14 @@ void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
     emit session.startScheduled(QDateTime::currentMSecsSinceEpoch() - 600000);
     QVERIFY(coordinator.joiningLate() && coordinator.awaitingStart());
     QVERIFY(std::abs(coordinator.secondsSinceRoomStart() - 600.0) < 1.0);
-    coordinator.recordPower(200);   // the others' places are still on their way
+    coordinator.joinNow();   // the others' places are still on their way
     QCOMPARE(started.count(), 0);
     QTest::qWait(GroupRideCoordinator::kHearRoomMs + 100);
-    coordinator.recordPower(0);
+    coordinator.joinNow();   // no clock yet to date them by
     QCOMPARE(started.count(), 0);
-    coordinator.recordCadence(60);
+    QTest::qWait(GroupRideCoordinator::kClockAtMostMs - GroupRideCoordinator::kHearRoomMs);
+    QCOMPARE(started.count(), 0);   // your course may still be loading
+    coordinator.joinNow();
     QCOMPARE(started.count(), 1);
     QVERIFY(coordinator.cameLate() && !coordinator.joiningLate());
 
@@ -537,6 +580,46 @@ void TstGroup::finishTimesCountFromTheRoomsStart()
     QCOMPARE(GroupRideCoordinator::startLagSec(524.3, 523.5), 524.3 - 523.5);
     QCOMPARE(GroupRideCoordinator::startLagSec(0.0, 523.5), 0.0);     // joined late: your own time
     QCOMPARE(GroupRideCoordinator::startLagSec(40.0, 2489.0), 0.0);   // fast forward
+}
+
+// The course is loading when the first clock probe comes back: one slow sample would put everyone else metres off.
+void TstGroup::joiningLateStillSetsTheClockRight()
+{
+    constexpr qint64 kServerAheadMs = 5000;
+    constexpr int kSlowMs = 900;
+    const auto serverMs = [] { return QDateTime::currentMSecsSinceEpoch() + kServerAheadMs; };
+    QWebSocketServer server(QStringLiteral("relay"), QWebSocketServer::NonSecureMode);
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int probes = 0;
+    connect(&server, &QWebSocketServer::newConnection, this, [&] {
+        QWebSocket *socket = server.nextPendingConnection();
+        socket->setParent(&server);   // ours to delete otherwise
+        const auto reply = [socket](const QJsonObject &message) {
+            socket->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+        };
+        connect(socket, &QWebSocket::textMessageReceived, socket, [&probes, reply, serverMs, socket](const QString &text) {
+            const QJsonObject ping = parse(text.toUtf8());
+            if (ping.value(QStringLiteral("type")) != QLatin1String("ping"))
+                return;
+            const QJsonObject pong{{QStringLiteral("type"), QStringLiteral("pong")}, {QStringLiteral("t0"), ping.value(QStringLiteral("t0"))},
+                                   {QStringLiteral("serverMs"), static_cast<double>(serverMs())}};
+            QTimer::singleShot(++probes <= 6 ? kSlowMs : 0, socket, [reply, pong] { reply(pong); });
+        });
+        reply({{QStringLiteral("type"), QStringLiteral("welcome")}, {QStringLiteral("code"), QStringLiteral("ABCD")},
+               {QStringLiteral("you"), QStringLiteral("r2")}, {QStringLiteral("token"), QStringLiteral("t")},
+               {QStringLiteral("serverMs"), static_cast<double>(serverMs())},
+               {QStringLiteral("startAt"), static_cast<double>(serverMs() - 600000)}});
+    });
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.serverPort())));
+    session.joinRoom(QStringLiteral("ABCD"), QStringLiteral("Late"));
+    QTRY_VERIFY_WITH_TIMEOUT(probes >= 7, 10000);
+    QTRY_VERIFY2_WITH_TIMEOUT(std::abs(session.serverOffsetMs() - kServerAheadMs) < 60,
+                              qPrintable(QStringLiteral("off by %1 ms").arg(session.serverOffsetMs() - kServerAheadMs)), 3000);
+    QTest::qWait(1500);
+    const int settled = probes;
+    QTest::qWait(1500);
+    QVERIFY(session.clockSettled());
+    QCOMPARE(probes, settled);   // and then no more, the relay's messages are counted
 }
 
 void TstGroup::aPausedRiderIsNotLost()

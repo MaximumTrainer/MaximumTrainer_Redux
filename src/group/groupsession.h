@@ -27,6 +27,9 @@ public:
     void joinRoom(const QString &roomCode, const QString &displayName);
     /// How the others see you on the road (RiderShape::toWire()); before hosting or joining.
     void setLook(const QString &look) { m_look = look; }
+    /// Today's open room: no host, no shared start, everyone on their own ride.
+    void joinDailyRoom(bool rowing, const QString &displayName);
+    bool isDaily() const { return m_isDaily; }
     void leave();
 
     void setReady(bool isReady, const GroupProtocol::SharedSensors &sensors);
@@ -43,6 +46,8 @@ public:
     QString riderId() const { return m_riderId; }
     bool hasClockOffset() const { return m_serverOffsetMs.has_value(); }
     qint64 serverOffsetMs() const { return m_serverOffsetMs.value_or(0); }
+    /// A clock probe came back fast since joining: the others' places can be dated.
+    bool clockSettled() const;
     qint64 lastRoundTripMs() const { return m_lastRoundTripMs; }
     const QList<GroupProtocol::RosterEntry> &roster() const { return m_roster; }
     /// Local epoch ms of the shared start, if the host has started the room.
@@ -95,6 +100,8 @@ private:
     QString m_riderId;
     QString m_rejoinToken;
     bool m_isHost = false;
+    bool m_isDaily = false;
+    bool m_rowing = false;
     bool m_leaving = false;
     bool m_everJoined = false;
     int m_reconnectAttempt = 0;
@@ -106,6 +113,8 @@ private:
     int m_clockProbesRemaining = 0;
     std::optional<qint64> m_serverOffsetMs;
     qint64 m_lastRoundTripMs = -1;
+    qint64 m_bestRoundTripMs = 0;      // since joining
+    int m_clockBurstsLeft = 0;
     std::optional<qint64> m_announcedStartServerMs;
     bool m_lastReady = false;
     bool m_readyRequested = false;

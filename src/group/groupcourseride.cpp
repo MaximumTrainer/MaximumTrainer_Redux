@@ -49,7 +49,8 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
     m_chatEdit->installEventFilter(this);
     m_chatEdit->hide();
 
-    connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
+    if (!isDaily())
+        connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
     m_refreshTimer.setInterval(kRefreshMs);
     connect(&m_refreshTimer, &QTimer::timeout, this, &GroupCourseRide::refresh);
     m_refreshTimer.start();
@@ -95,11 +96,7 @@ void GroupCourseRide::putOnRoad(const RiderTelemetry &telemetry)
         return;
     // Until a rider without a distance (an older app) says otherwise, they are where they are drawn.
     const double drawnAtM = m_race->riders().at(*index).distanceM;
-    // How old their place is. Guessed from your own connection it would be wrong both ways between
-    // a fast and a slow one, and each of the two would sit in the other's draft.
-    constexpr qint64 kOldestMs = 5000;
-    const qint64 ageMs = m_session && telemetry.sentServerMs
-        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
+    const qint64 ageMs = reportAgeMs(telemetry);
     const bool finished = hasFinished(telemetry);
     const bool riding = telemetry.status == RiderStatus::Riding || finished;
     if (telemetry.joinedLate)
@@ -111,11 +108,20 @@ void GroupCourseRide::putOnRoad(const RiderTelemetry &telemetry)
                            riding ? telemetry.speedMps : std::nullopt, telemetry.lateralM);
 }
 
+// How old their place is. Guessed from your own connection it would be wrong both ways between
+// a fast and a slow one, and each of the two would sit in the other's draft.
+qint64 GroupCourseRide::reportAgeMs(const RiderTelemetry &telemetry) const
+{
+    constexpr qint64 kOldestMs = 5000;
+    return m_session && telemetry.sentServerMs
+        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
+}
+
 bool GroupCourseRide::joinFriends()
 {
     constexpr double kBunchM = 30.0;
     constexpr double kOnTheWheelM = 2.5;
-    struct Friend { double distanceM; double lateralM; double speedMps; bool riding; };
+    struct Friend { int index; double distanceM; double lateralM; double speedMps; bool riding; };
     QList<Friend> outThere;
     for (int row = 0; row < m_riders->rowCount(); ++row) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
@@ -127,9 +133,9 @@ bool GroupCourseRide::joinFriends()
         if (!told.distanceM)
             continue;
         putOnRoad(told);   // again: their last report is a moment older now
-        const double ageSec = riding ? static_cast<double>(nowMs() - rider.lastTelemetryLocalMs) / 1000.0 : 0.0;
+        const double ageSec = riding ? static_cast<double>(reportAgeMs(told)) / 1000.0 : 0.0;
         const double speedMps = riding ? told.speedMps.value_or(0.0) : 0.0;
-        outThere.append({*told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
+        outThere.append({m_onRoad.value(rider.riderId, -1), *told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
     }
     const Friend *wheel = nullptr;
     int mostAround = 0;
@@ -147,7 +153,7 @@ bool GroupCourseRide::joinFriends()
     }
     if (!wheel || wheel->distanceM <= kOnTheWheelM)
         return false;
-    m_race->joinLate(wheel->distanceM - kOnTheWheelM, wheel->lateralM, wheel->speedMps);
+    m_race->joinLate(wheel->distanceM - kOnTheWheelM, wheel->lateralM, wheel->speedMps, wheel->riding ? wheel->index : -1);
     showNote(m_race->course().onWater() ? tr("You join at %1 km, level with the others.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1)
                                         : tr("You join at %1 km, on the last wheel.").arg(m_race->joinedAtM() / 1000.0, 0, 'f', 1));
     return true;
@@ -188,7 +194,7 @@ void GroupCourseRide::placeRiders()
             shown = m_keepTogether && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
             break;
         case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
-            shown = !m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs;
+            shown = !isDaily() && (!m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs);
             break;
         case RowState::Finished:   // across a course's line: riding on, for as long as they are heard from
             shown = !rider.isYou && rider.telemetry && hasFinished(*rider.telemetry)
@@ -215,6 +221,8 @@ QString GroupCourseRide::statusLine() const
         default: break;
         }
     }
+    if (isDaily())
+        return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
     return m_keepTogether ? (m_race->course().onWater() ? tr("Rowing together · T to chat") : tr("Riding together · T to chat")) : tr("Own pace · T to chat");
@@ -226,7 +234,7 @@ void GroupCourseRide::refresh()
     const qint64 now = nowMs();
     RaceView::GroupCard card = m_view->groupCard();
     card.shown = true;
-    card.code = m_session ? m_session->roomCode() : m_previewCode;
+    card.code = isDaily() ? tr("Today's ride") : m_session ? m_session->roomCode() : m_previewCode;
     card.status = statusLine();
     card.rows.clear();
     for (int row = 0; row < m_riders->rowCount(); ++row) {
@@ -262,6 +270,11 @@ void GroupCourseRide::refresh()
     m_view->setGroupCard(card);
 }
 
+bool GroupCourseRide::isDaily() const
+{
+    return m_session && m_session->isDaily();
+}
+
 void GroupCourseRide::showChat(const ChatMessage &message)
 {
     const bool mine = m_session && message.riderId == m_session->riderId();
@@ -289,6 +302,8 @@ void GroupCourseRide::copyRoomCode()
 
 void GroupCourseRide::openChat()
 {
+    if (isDaily())
+        return;
     constexpr int kWidth = 440;
     constexpr int kHeight = 36;
     constexpr int kFromBottom = 140;   // clear of the prompts under it

@@ -53,8 +53,13 @@ public:
     /// Your best times changed.
     void refreshBests();
     int selectedWorkout() const;
+    /// Today's open room: its course (empty: it cannot be joined) and what to say about it.
+    void setDailyRoom(const QString &courseId, const QString &note);
 
 signals:
+    /// The daily room was picked: setDailyRoom() answers.
+    void dailyRoomShown();
+    void dailyRoomRequested();
     /// Open a room for friends on \a course, with the chosen workout.
     void hostRequested(const RaceCourse &course);
     void joinRequested();
@@ -73,6 +78,9 @@ private:
     /// A button that opens \a panel over itself.
     QPushButton *panelButton(const QString &objectName, const QString &toolTip, QWidget *panel);
     bool withFriends() const;
+    bool inDailyRoom() const;
+    void showDailyRoom();
+    bool selectCourse(const QString &courseId);
     bool isTimeTrial() const;
     void saveRiders();
     /// Starts the course on \a item's row with the bots as set.
@@ -83,6 +91,10 @@ private:
     QPushButton *m_start = nullptr;
     QPushButton *m_friends = nullptr;   // the switch, beside Solo
     QPushButton *m_join = nullptr;
+    QPushButton *m_daily = nullptr;
+    QLabel *m_dailyNote = nullptr;
+    QString m_dailyCourseId;
+    QString m_ownCourseId;   // picked before the daily room took over the list
     QPushButton *m_botsButton = nullptr;
     QPushButton *m_robotButton = nullptr;
     QPushButton *m_timeTrial = nullptr;

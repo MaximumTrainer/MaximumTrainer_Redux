@@ -83,6 +83,10 @@ void GroupSimTest::start() {
                       << "; waiting for the host to start" << Qt::endl;
             }
             session->setReady(true, SharedSensors{true, true, true});
+            if (session->isDaily()) {   // each starts when they like
+                constexpr int kApartMs = 4000;
+                m_riders[index].startTimer->start(index * kApartMs);
+            }
         });
         connect(session, &GroupSession::workoutReceived, this, [this, index](const SharedWorkout &workout) {
             m_keepTogether = workout.keepTogether;
@@ -111,7 +115,12 @@ void GroupSimTest::start() {
         m_riders[0].session->hostRoom(m_riders[0].name);
         return;
     }
-    for (SimRider &rider : m_riders) rider.session->joinRoom(m_joinRoomCode, rider.name);
+    for (SimRider &rider : m_riders) {
+        if (m_joinRoomCode == QLatin1String("daily"))
+            rider.session->joinDailyRoom(false, rider.name);
+        else
+            rider.session->joinRoom(m_joinRoomCode, rider.name);
+    }
 }
 
 void GroupSimTest::onHostJoined(const QString &roomCode) {
@@ -139,7 +148,7 @@ void GroupSimTest::onRiderStart(int riderIndex) {
     rider.actualStartMs = nowMs();
     rider.telemetryTimer->start();
     // In a room of the app's, they talk in turn, so messages can be seen arriving.
-    if (!m_joinRoomCode.isEmpty()) {
+    if (!m_joinRoomCode.isEmpty() && !rider.session->isDaily()) {
         constexpr int kBetweenMessagesMs = 15000;
         static const std::array<const char *, 4> kLines{"Nice pace!", "Last one was hard", "Let's go!", "How is everyone doing?"};
         auto *talk = new QTimer(this);
@@ -245,7 +254,7 @@ void GroupSimTest::finish() {
           << "relay round trip:  " << m_riders[0].session->lastRoundTripMs() << " ms" << Qt::endl;
 
     const bool reconnectOk = !m_joinRoomCode.isEmpty() || m_droppedRiderRejoinedSameId;
-    const bool passed = startSpreadMs < 200 && deliveryRatio > 0.9 && reconnectOk;
+    const bool passed = (startSpreadMs < 200 || m_joinRoomCode == QLatin1String("daily")) && deliveryRatio > 0.9 && reconnectOk;
     out() << (passed ? "PASS" : "FAIL") << Qt::endl;
 
     for (SimRider &rider : m_riders) rider.session->leave();

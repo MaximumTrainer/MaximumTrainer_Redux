@@ -4,6 +4,7 @@
 #include <QDebug>
 
 #include <cmath>
+#include <utility>
 
 #include "groupsession.h"
 
@@ -37,6 +38,11 @@ void GroupRideCoordinator::begin()
         return;
     m_begunMs = QDateTime::currentMSecsSinceEpoch();
     m_session->setReady(true, GroupProtocol::SharedSensors{true, true, true});
+    if (m_session->isDaily()) {   // everyone starts when they like: nothing goes out until you do
+        m_awaitingStart = false;
+        m_telemetryTimer.start();
+        return;
+    }
     if (const std::optional<qint64> alreadyScheduled = m_session->scheduledStartLocalMs())
         onStartScheduled(*alreadyScheduled);
 }
@@ -62,9 +68,10 @@ double GroupRideCoordinator::secondsSinceRoomStart() const
     return m_startLocalMs > 0 ? static_cast<double>(QDateTime::currentMSecsSinceEpoch() - m_startLocalMs) / 1000.0 : 0.0;
 }
 
-void GroupRideCoordinator::pedalled(int value)
+void GroupRideCoordinator::joinNow()
 {
-    if (value > 0 && joiningLate() && QDateTime::currentMSecsSinceEpoch() - m_begunMs >= kHearRoomMs)
+    const qint64 waitedMs = QDateTime::currentMSecsSinceEpoch() - m_begunMs;
+    if (joiningLate() && waitedMs >= (m_session && m_session->clockSettled() ? kHearRoomMs : kClockAtMostMs))
         beginRide();
 }
 
@@ -83,14 +90,12 @@ void GroupRideCoordinator::record(Sample &sample, int value)
 void GroupRideCoordinator::recordPower(int watts)
 {
     record(m_power, watts);
-    pedalled(watts);
 }
 
 void GroupRideCoordinator::recordHeartRate(int bpm) { record(m_heartRate, bpm); }
 void GroupRideCoordinator::recordCadence(int rpm)
 {
     record(m_cadence, rpm);
-    pedalled(rpm);
 }
 
 void GroupRideCoordinator::onStartScheduled(qint64 localStartMs)
@@ -134,6 +139,8 @@ void GroupRideCoordinator::sendTelemetry()
     const RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
     if (!ride.started)
         return;
+    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true))
+        emit rideStarted();
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const auto fresh = [nowMs](const Sample &sample) -> std::optional<int> {
         if (sample.atMs == 0 || nowMs - sample.atMs > kSensorFreshMs)

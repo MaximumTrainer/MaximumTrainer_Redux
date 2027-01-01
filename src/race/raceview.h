@@ -61,6 +61,10 @@ public:
     ~RaceView() override;
     /// While the course's 3D world is being built: how far it is, over the road view.
     void setCourseLoading(bool loading);
+    /// Joining a ride under way: the loading card stays until you are beside the others.
+    void setJoining(bool joining);
+    /// Loaded, and the first pictures drawn: those can take seconds.
+    bool readyToJoin() const;
     /// How much of the world is built, 0 to 100, as the steps of building it
     /// report from their threads. Never goes back during a load.
     void noteLoaded(int percent) const;
@@ -623,7 +627,11 @@ private:
     bool m_overlayOnGpu = false;
     bool overlayOnGpu() const;
     void paintOverlayToGpu();
-    bool m_courseLoading = false;
+    bool m_courseLoading = false;   // the card shows: the scene is loading, or you are joining
+    bool m_sceneLoading = false;
+    bool m_joining = false;
+    quint64 m_framesWhenLoaded = 0;
+    void showLoading(bool loading);
     QElapsedTimer m_loadingClock;
     mutable std::atomic<int> m_loadedPercent{0};
     double m_shownLoadedPercent = 0.0;   // glides after m_loadedPercent
