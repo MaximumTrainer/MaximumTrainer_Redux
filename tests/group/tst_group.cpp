@@ -593,6 +593,7 @@ void TstGroup::joiningLateStillSetsTheClockRight()
     int probes = 0;
     connect(&server, &QWebSocketServer::newConnection, this, [&] {
         QWebSocket *socket = server.nextPendingConnection();
+        socket->setParent(&server);   // ours to delete otherwise
         const auto reply = [socket](const QJsonObject &message) {
             socket->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
         };
