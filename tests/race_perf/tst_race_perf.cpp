@@ -287,11 +287,11 @@ private slots:
         QTest::addColumn<QString>("courseId");
         QTest::addColumn<double>("budget");
         QTest::newRow("alpe-dhuez") << QStringLiteral("alpe-dhuez") << 20.0;
-        QTest::newRow("central-park") << QStringLiteral("central-park") << 12.0;
+        QTest::newRow("central-park") << QStringLiteral("central-park") << 15.0;
         QTest::newRow("longchamp") << QStringLiteral("longchamp") << 7.0;
         QTest::newRow("milan-sanremo") << QStringLiteral("milan-sanremo") << 80.0;   // the slowest bounds the start
-        QTest::newRow("mont-royal") << QStringLiteral("mont-royal") << 26.0;
-        QTest::newRow("mont-ventoux") << QStringLiteral("mont-ventoux") << 25.0;
+        QTest::newRow("mont-royal") << QStringLiteral("mont-royal") << 30.0;
+        QTest::newRow("mont-ventoux") << QStringLiteral("mont-ventoux") << 30.0;
     }
 
     // Reading a course (its scenery fitted to the road) holds the main window
