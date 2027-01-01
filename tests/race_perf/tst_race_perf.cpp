@@ -622,6 +622,29 @@ private slots:
         QVERIFY2(open.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(open.size()) + open.mid(0, 5).join(QStringLiteral("; "))));
     }
 
+    // The horse carriages share Central Park's drive: on the road at its right edge, and whoever passes one has moved over.
+    void carriagesShareTheDrive() {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.setSceneClockForPreview(100.0);
+        view.gpuLandmarks();
+        QCOMPARE(view.trail().size(), 0);
+        const QVector<RaceView::GpuProp> carriages = view.trailPartiesNow();
+        QCOMPARE(carriages.size(), 3);
+        constexpr double kEdgeM = RaceSimulation::kRoadHalfWidthM;
+        for (int carriage = 0; carriage < carriages.size(); ++carriage) {
+            const double at = view.carriageAtM(carriage);
+            const double besideM = view.pastCarriages(at + course->lapDistanceM(), kEdgeM);   // on any lap
+            QVERIFY2(besideM < 1.3, qPrintable(QString::number(besideM)));
+            QCOMPARE(view.pastCarriages(at, -kEdgeM), -kEdgeM);
+            QVERIFY(view.pastCarriages(at, 0.8) - view.pastCarriages(at, 0.0) > 0.55);   // still side by side
+            QCOMPARE(view.pastCarriages(at - 60.0, kEdgeM), kEdgeM);
+            QCOMPARE(view.pastCarriages(at + 40.0, kEdgeM), kEdgeM);
+        }
+    }
+
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
         for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka", "cap-de-formentor"})
