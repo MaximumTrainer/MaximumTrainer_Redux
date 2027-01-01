@@ -70,13 +70,22 @@ for src in "$SHOTS"/out/*.png; do
   fi
 done
 
+# Runs --race-video; without a graphics chip the road is missing, so nothing is kept.
+race_frames() {
+  "${RUN[@]}" --race-video "$@" 2>&1 | tee "$SHOTS/race.log"
+  if ! grep -q "Course scene and pipelines ready" "$SHOTS/race.log"; then
+    echo "error: no graphics chip here: the course was not drawn, its picture is left as it was" >&2
+    exit 1
+  fi
+}
+
 # A course ride at 1280x720: up Alpe d'Huez at 8.5 km, a cheer painted on the
 # road, the fans along the climb, the valley behind; frame 13 kept.
 if [[ -f "$DEST/screenshot_course_race.png" ]]; then
   MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 \
     MT_RACE_VIDEO_FPS=1 MT_RACE_VIDEO_FRAMES=14 MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=82 MT_RACE_VIDEO_HR=158 \
-    "${RUN[@]}" --race-video "$SHOTS/race" alpe-dhuez 5830
+    race_frames "$SHOTS/race" alpe-dhuez 5830
   cp "$SHOTS/race/frame-00013.png" "$DEST/screenshot_course_race.png"
   echo "  updated screenshot_course_race.png"
   updated=$((updated + 1))
@@ -89,7 +98,7 @@ if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
   MT_GRAPHICS=high MT_RACE_HOUR=18 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
     MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=21 MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
-    "${RUN[@]}" --race-video "$SHOTS/workout" mont-ventoux 18000
+    race_frames "$SHOTS/workout" mont-ventoux 18000
   cp "$SHOTS/workout/frame-00020.png" "$DEST/screenshot_course_workout.png"
   echo "  updated screenshot_course_workout.png"
   updated=$((updated + 1))
@@ -100,7 +109,7 @@ if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
   MT_GRAPHICS=high MT_RACE_HOUR=10 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
     MT_PREVIEW_GROUP=5 MT_PREVIEW_CHAT="1.6|Julie|Last one, hold on!" MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=31 MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
-    "${RUN[@]}" --race-video "$SHOTS/group" central-park 7000
+    race_frames "$SHOTS/group" central-park 7000
   cp "$SHOTS/group/frame-00030.png" "$DEST/screenshot_group_workout.png"
   echo "  updated screenshot_group_workout.png"
   updated=$((updated + 1))
@@ -111,7 +120,7 @@ if [[ -f "$DEST/screenshot_workout_rain.png" ]]; then
   MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=rain MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
     MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=41 MT_RACE_VIDEO_SIZE=1280x720 \
     MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
-    "${RUN[@]}" --race-video "$SHOTS/rain" central-park 16700
+    race_frames "$SHOTS/rain" central-park 16700
   cp "$SHOTS/rain/frame-00040.png" "$DEST/screenshot_workout_rain.png"
   echo "  updated screenshot_workout_rain.png"
   updated=$((updated + 1))
