@@ -50,6 +50,7 @@ const OWN_REQUESTS = 'count_requests';   // counting uses the free plan too
 const SYSTEMS = ['linux', 'windows', 'mac', 'web'];
 const WEB_ORIGINS = ['https://maximum-trainer.github.io', 'https://maximumtrainer.github.io'];
 
+const ROOM_FORGOTTEN_MS = 45 * 60000;   // a room in use reports at least every 30 minutes
 const MAX_EVENTS = 200;      // the app's own queue limit
 const MAX_BODY_BYTES = 16384;
 const OLDEST_DAYS = 31;      // rides done offline arrive later
@@ -85,6 +86,7 @@ export class UsageCounts extends DurableObject {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS counts (
       day TEXT NOT NULL, event TEXT NOT NULL, os TEXT NOT NULL, count INTEGER NOT NULL,
       PRIMARY KEY (day, event, os)) WITHOUT ROWID`);
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms_now (room TEXT PRIMARY KEY, riders INTEGER NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID');
   }
 
   add(rows) {
@@ -95,8 +97,22 @@ export class UsageCounts extends DurableObject {
   }
 
   /** Every call is one request of the free plan, so it counts itself. */
-  addAndCountCall(rows) {
+  addAndCountCall(rows, room = null) {
+    if (room) this.setRoom(room);
     this.add([...rows, { day: dayOf(Date.now()), event: OWN_REQUESTS, os: 'relay', count: 1 }]);
+  }
+
+  /** A group room's riders at this moment; an older report that comes late changes nothing. */
+  setRoom({ room, riders, at }) {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO rooms_now VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET riders = excluded.riders, at = excluded.at WHERE excluded.at >= at',
+      room, riders, at);
+    this.ctx.storage.sql.exec('DELETE FROM rooms_now WHERE at < ?', Date.now() - ROOM_FORGOTTEN_MS);
+  }
+
+  roomsNow() {
+    return this.ctx.storage.sql.exec('SELECT COUNT(*) AS rooms, COALESCE(SUM(riders), 0) AS riders FROM rooms_now WHERE riders > 0 AND at >= ?',
+      Date.now() - ROOM_FORGOTTEN_MS).one();
   }
 
   since(day) {
@@ -111,7 +127,9 @@ export class RelayUsage extends WorkerEntrypoint {
     const rows = Object.entries(RELAY_EVENTS)
       .map(([name, event]) => ({ day, event, os: 'relay', count: Math.floor(Number(totals?.[name]) || 0) }))
       .filter((row) => row.count > 0);
-    if (rows.length) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).addAndCountCall(rows);
+    const now = totals?.now;
+    const room = now ? { room: String(now.room), riders: Math.floor(Number(now.riders) || 0), at: Number(now.at) || Date.now() } : null;
+    if (rows.length || room) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).addAndCountCall(rows, room);
   }
 }
 
@@ -147,7 +165,7 @@ export default {
       const days = Math.min(Math.max(Number.parseInt(url.searchParams.get('days'), 10) || 30, 1), 730);
       const today = dayOf(Date.now());
       const from = dayOf(Date.now() - (days - 1) * DAY_MS);
-      return json({ from, to: today, events: EVENTS, rows: await counts.since(from) });
+      return json({ from, to: today, events: EVENTS, rows: await counts.since(from), now: await counts.roomsNow() });
     }
 
     if (request.method === 'GET' && url.pathname === '/health') return json({ ok: true });

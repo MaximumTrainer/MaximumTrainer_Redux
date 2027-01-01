@@ -138,7 +138,10 @@ function draw() {
     { name: 'These usage counts', colour: '--s3', values: relayPerDay('count_requests').map(share) }];
   const allowance = days.map((_, at) => limitUsed.reduce((sum, one) => sum + one.values[at], 0));
   const tile = (label, value) => el('div', { className: 'card tile' }, el('span', { textContent: label }), el('strong', { textContent: value }));
+  const now = data.now || { rooms: 0, riders: 0 };
   $('tiles').replaceChildren(
+    tile('Group rooms open right now', number(now.rooms)),
+    tile('Riders in them right now', number(now.riders)),
     tile('People today (UTC)', number(perDay((row) => row.event === 'app_open').at(-1))),
     tile('People per day, average', number(people / days.length)),
     tile('Rides completed', number(completed)),

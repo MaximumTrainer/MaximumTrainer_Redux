@@ -79,6 +79,7 @@ private:
     QPushButton *panelButton(const QString &objectName, const QString &toolTip, QWidget *panel);
     bool withFriends() const;
     bool inDailyRoom() const;
+    bool needsWorkout() const;   // today's ride, and no workout picked yet
     void showDailyRoom();
     bool selectCourse(const QString &courseId);
     bool isTimeTrial() const;
