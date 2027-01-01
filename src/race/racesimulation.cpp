@@ -179,7 +179,7 @@ int RaceSimulation::addRemoteRider(const QString &name, double riderKg, const Ri
     RaceBot placeholder(name, 0.0, riderKg, 0);
     addBot(placeholder);
     Rider &rider = m_riders.last();
-    if (m_elapsedSec > 0.0) {
+    if (m_elapsedSec > 0.0 || you.joinedLate) {
         m_riders.first() = you;
         rider.distanceM = you.distanceM;
         rider.speedMps = you.speedMps;
@@ -209,10 +209,33 @@ void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, d
     report->lateralM = lateralM;
     // Just joined, or back after a while: there at once, not racing past everyone to get there.
     constexpr double kFarOffM = 150.0;
-    if (std::abs(report->offsetM) > kFarOffM) {
-        rider.distanceM += report->offsetM;
-        report->offsetM = 0.0;
-    }
+    if (rider.away || std::abs(report->offsetM) > kFarOffM)
+        putInPlace(rider, *report);
+}
+
+void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps)
+{
+    // Everyone else where they are now, not still on their way there.
+    for (auto report = m_remote.begin(); report != m_remote.end(); ++report)
+        putInPlace(m_riders[report.key()], *report);
+    Rider &you = m_riders.first();
+    you.distanceM = distanceM;
+    if (!m_course.onWater())   // a boat keeps its lane
+        you.lateralM = lateralM;
+    you.speedMps = speedMps;
+    you.joinedLate = true;
+    m_joinedAtM = distanceM;
+    m_bestRide.reset();
+}
+
+void RaceSimulation::putInPlace(Rider &rider, RemoteReport &report) const
+{
+    rider.distanceM += std::exchange(report.offsetM, 0.0);
+    rider.speedMps += report.speedOffsetMps.value_or(0.0);
+    if (report.speedOffsetMps)
+        report.speedOffsetMps = 0.0;
+    if (report.lateralM && !m_course.onWater())
+        rider.lateralM = *report.lateralM;
 }
 
 double RaceSimulation::groupAheadM(int place)
@@ -951,14 +974,14 @@ QVector<int> RaceSimulation::standings() const
 int RaceSimulation::fieldSize() const
 {
     return static_cast<int>(std::count_if(m_riders.cbegin(), m_riders.cend(),
-                                          [this](const Rider &rider) { return (!rider.away || rider.finishTimeSec) && !isOnlyYours(rider); }));
+                                          [this](const Rider &rider) { return (!rider.away || rider.finishTimeSec) && !isOnlyYours(rider) && !rider.joinedLate; }));
 }
 
 int RaceSimulation::yourPosition() const
 {
     const QVector<int> order = standings();
     const auto you = std::find(order.cbegin(), order.cend(), 0);
-    return 1 + static_cast<int>(std::count_if(order.cbegin(), you, [this](int index) { return !isOnlyYours(m_riders.at(index)); }));
+    return 1 + static_cast<int>(std::count_if(order.cbegin(), you, [this](int index) { return !isOnlyYours(m_riders.at(index)) && !m_riders.at(index).joinedLate; }));
 }
 
 int RaceSimulation::lapsToYou(int riderIndex) const

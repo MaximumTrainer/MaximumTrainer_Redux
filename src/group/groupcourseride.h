@@ -35,6 +35,9 @@ public:
     /// Their finish times count from the room's start; your own clock began \a seconds after it.
     void setYourStartLag(double seconds) { m_yourStartLagSec = seconds; }
     void setRideStarted();
+    /// Puts you on the last wheel of the biggest bunch on the road, before your first step.
+    /// False, and nothing changed, when nobody is out there: start from the line.
+    bool joinFriends();
     void showChat(const GroupProtocol::ChatMessage &message);
     /// A line of the app's own, among the messages.
     void showNote(const QString &note);
@@ -47,6 +50,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void putOnRoad(const GroupProtocol::RiderTelemetry &telemetry);
     void closeChat();
     bool hasFinished(const GroupProtocol::RiderTelemetry &telemetry) const;
     void placeRiders();

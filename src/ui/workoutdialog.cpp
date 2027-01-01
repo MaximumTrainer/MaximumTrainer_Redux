@@ -1444,6 +1444,7 @@ void WorkoutDialog::countRide(bool completed) const
     ride.rowing = account->rowing_mode;
     ride.group = m_groupRide != nullptr;
     ride.groupFree = ride.group && !m_workoutOnCourse;
+    ride.groupLate = ride.group && m_race && m_race->joinedLate();
     ride.groupLost = ride.group && (!m_groupSession || m_groupSession->state() != GroupSession::State::Connected);
     ride.test = isTestWorkout;
     ride.videoWeb = account->display_video == 1 && !m_raceView;
@@ -1721,7 +1722,7 @@ void WorkoutDialog::sendLastSecondData(int seconds) {
         const RaceSimulation::Rider &you = m_race->you();
         const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
         const RaceCourse::Point point = m_race->course().pointAt(distanceM);
-        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, you.speedMps});
+        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM - m_race->joinedAtM(), you.speedMps});
     }
     recordRiderSecond(0, seconds);
     const RiderSecond &second = m_secondSamples.rider(0);
@@ -2870,7 +2871,9 @@ void WorkoutDialog::setMessagePlot() {
     if (!isWorkoutStarted && m_groupRide && m_groupRide->awaitingStart()) {
         QString groupMessage;
         std::optional<int> secondsToStart;
-        if (m_groupRide->scheduledStartLocalMs() > 0) {
+        if (m_groupRide->joiningLate()) {
+            groupMessage = tr("Your friends are on the road: start pedalling to join them");
+        } else if (m_groupRide->scheduledStartLocalMs() > 0) {
             const qint64 remainingMs = m_groupRide->scheduledStartLocalMs() - QDateTime::currentMSecsSinceEpoch();
             secondsToStart = static_cast<int>((qMax<qint64>(0, remainingMs) + 999) / 1000);
             groupMessage = tr("Group ride starts in %1 s").arg(*secondsToStart);
@@ -3279,7 +3282,7 @@ void WorkoutDialog::recordRideOnSecond() {
         const RaceSimulation::Rider &you = m_race->you();
         const double distanceM = std::clamp(you.distanceM, 0.0, m_race->course().totalDistanceM());
         const RaceCourse::Point point = m_race->course().pointAt(distanceM);
-        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, you.speedMps});
+        m_dataWorkout->setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM - m_race->joinedAtM(), you.speedMps});
     }
     recordRiderSecond(0, seconds);
     m_secondSamples.reset();
@@ -3929,6 +3932,12 @@ void WorkoutDialog::noteCourseRecords() {
     }
     if (const std::optional<double> finish = m_race->you().finishTimeSec; finish && !m_courseRecordsFinished) {
         m_courseRecordsFinished = true;
+        if (m_race->joinedLate()) {   // not the whole course: no time to keep or to beat
+            qInfo() << "Course finished after joining at" << m_race->joinedAtM() << "m: no time kept";
+            if (changed && !m_raceWarped && !m_courseRecords->save())
+                qWarning() << "Could not save the course records for" << m_race->course().id();
+            return;
+        }
         const RaceCourse &course = m_race->course();
         std::optional<double> previous;
         if (const auto best = bestOnCourse(); best && !m_simulatedDataNotice)
@@ -3953,6 +3962,13 @@ void WorkoutDialog::noteCourseLaps() {
     const RaceCourse &course = m_race->course();
     const RaceSimulation::Rider &you = m_race->you();
     const int lapsDone = std::min(course.laps(), static_cast<int>(std::max(0.0, you.distanceM) / course.lapDistanceM()));
+    if (m_race->joinedLate()) {   // laps in the file only: the first was not a whole one
+        if (m_courseLapsSeen < 0)
+            m_courseLapsSeen = static_cast<int>(m_race->joinedAtM() / course.lapDistanceM());
+        for (; m_courseLapsSeen < lapsDone; ++m_courseLapsSeen)
+            writeCourseLap(m_courseLapsSeen + 1 == course.laps());
+        return;
+    }
     while (m_courseSummary.lapSeconds.size() < lapsDone) {
         const bool last = m_courseSummary.lapSeconds.size() + 1 == course.laps();
         const double at = last && you.finishTimeSec ? *you.finishTimeSec : m_race->elapsedSec();
@@ -4017,12 +4033,16 @@ void WorkoutDialog::stepRace() {
     if (const std::optional<double> finish = m_race->you().finishTimeSec) {
         qInfo() << "Bot race finished" << m_race->yourPosition() << "of" << m_race->fieldSize()
                 << "in" << *finish << "s";
-        if (m_groupRide) {
-            const double crossedAgoSec = m_race->elapsedSec() - *finish;
+        const double crossedAgoSec = m_race->elapsedSec() - *finish;
+        if (m_groupRide && m_race->joinedLate()) {
+            // An app from before late joins would rank your own short time first: give the room's clock.
+            m_groupStartLagSec = m_groupRide->secondsSinceRoomStart() - crossedAgoSec - *finish;
+        } else if (m_groupRide) {
             m_groupStartLagSec = GroupRideCoordinator::startLagSec(m_groupRide->secondsSinceSharedStart() - crossedAgoSec, *finish);
             m_groupCourse->setYourStartLag(m_groupStartLagSec);
         }
-        achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
+        if (!m_race->joinedLate())
+            achievementManager->recordEvent(AchievementCatalog::Events::courseFinished(m_race->course().id()));
         workoutOver();   // save and upload, as for a workout
         // Nobody stops at the line: you and the bots ride on behind the
         // summary, which "Keep riding" folds away.
@@ -4045,7 +4065,7 @@ void WorkoutDialog::showFinishPlace() {
     if (!m_raceView)
         return;
     const int field = m_race->fieldSize();
-    m_raceView->setMessage(field > 1 ? tr("Finished %1 of %2 - riding on").arg(m_race->yourPosition()).arg(field) : tr("Finished - riding on"));
+    m_raceView->setMessage(field > 1 && !m_race->joinedLate() ? tr("Finished %1 of %2 - riding on").arg(m_race->yourPosition()).arg(field) : tr("Finished - riding on"));
     qInfo() << "Finish place" << m_race->yourPosition() << "of" << field;
 }
 
@@ -4078,6 +4098,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.distanceM = m_race->you().distanceM;
         ride.speedMps = m_race->you().speedMps;
         ride.lateralM = m_race->you().lateralM;
+        ride.joinedLate = m_race->joinedLate();
         if (!m_workoutOnCourse)
             if (const std::optional<double> finish = m_race->resultSec(0))
                 ride.finishedInSec = *finish + m_groupStartLagSec;
@@ -4085,7 +4106,10 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     }, this);
     if (keepTogether)
         m_groupRide->setTelemetryIntervalMs(GroupProtocol::kTogetherTelemetryIntervalMs);
+    m_groupRide->setLateJoinBesideOthers(!keepTogether);
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
+        if (m_groupRide->cameLate())
+            m_groupCourse->joinFriends();
         m_groupCourse->setRideStarted();
         m_raceView->setStartCountdown(0);
         if (!isWorkoutStarted) start_or_pause_workout();

@@ -68,6 +68,7 @@ public:
         int ridersSheltering = 0;      // riders within draft range ahead
         double shelterToYou = 0.0;     // share of a full wheel's draft this rider gives you
         std::optional<double> finishTimeSec;
+        bool joinedLate = false;       // not from the start line: rides along, but has no place or time in the results
     };
 
     /// \a referenceCda is the CdA of a 75 kg rider in your position; every
@@ -93,6 +94,13 @@ public:
     /// \a index finished in \a seconds, by their own clock (the simulation's guess
     /// stands until then). They ride on past the line, where they say they are.
     void setRemoteFinish(int index, double seconds) { m_riders[index].finishTimeSec = seconds; }
+    void setRemoteJoinedLate(int index) { m_riders[index].joinedLate = true; }
+    /// You join a ride under way: on the road there, at that speed, before your first step. No finish
+    /// time, place or best of yours counts then; a climb ridden from its foot does.
+    void joinLate(double distanceM, double lateralM, double speedMps);
+    bool joinedLate() const { return you().joinedLate; }
+    /// Where your ride began: 0 from the start line.
+    double joinedAtM() const { return m_joinedAtM; }
     /// Not heard from, or gone: off the road until they are back.
     void setRemoteAway(int index, bool away) { m_riders[index].away = away; }
     /// The other people ride as one group with you whatever anyone's watts:
@@ -221,7 +229,9 @@ private:
         std::optional<double> lateralM;
     };
     QHash<int, RemoteReport> m_remote;   // by rider index
+    void putInPlace(Rider &rider, RemoteReport &report) const;
     bool m_keepTogether = false;
+    double m_joinedAtM = 0.0;
     double m_referenceCda = 0.30;
     double m_yourPowerW = 0.0;
     double m_botEffort = 1.0;

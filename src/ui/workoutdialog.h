@@ -619,6 +619,7 @@ private:
     qsizetype m_climbEffortsSeen = 0;
     bool m_courseRecordsFinished = false;
     CourseRideSummary m_courseSummary;   // laps, climbs and finish, against your bests
+    int m_courseLapsSeen = -1;   // of a ride joined late
     double m_courseLapStartSec = 0.0;
     void noteCourseLaps();
     void writeCourseLap(bool last);
