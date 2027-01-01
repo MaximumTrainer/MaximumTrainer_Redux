@@ -77,7 +77,7 @@
       </div>
       <div class="showcase-shot">
         <video autoplay muted loop playsinline preload="metadata" poster="assets/videos/course_workout.jpg"
-               aria-label="A sprint to the finish through a cheering crowd, then a workout in a group: in the sun on Alpe d'Huez, towards the old stone church, shifting gears in first person by a snowy lake, then in the rain in Central Park, the interval clock counting down">
+               aria-label="A sprint to the finish through a cheering crowd, a workout in a group in the sun on Alpe d'Huez, the cobbles of Flanders, shifting gears in first person by a snowy lake, then in the rain in Central Park, the interval clock counting down">
           <source src="assets/videos/course_workout.mp4" type="video/mp4" />
         </video>
       </div>
@@ -89,7 +89,7 @@
     <div class="container showcase-grid">
       <div class="showcase-shot">
         <video autoplay muted loop playsinline preload="metadata" poster="assets/videos/group_workout.jpg"
-               aria-label="Riding a workout with five friends by the sea on Milan-San Remo, then through a cheering crowd on Alpe d'Huez: everyone's live power against their target beside the road, messages coming in">
+               aria-label="Riding a workout with five friends by the sea on Milan-San Remo, in the snow, in Central Park at night, then through a cheering crowd on Alpe d'Huez: everyone's live power against their target beside the road, messages coming in">
           <source src="assets/videos/group_workout.mp4" type="video/mp4" />
         </video>
       </div>
@@ -100,6 +100,7 @@
           <li><strong>Share a room code.</strong> Host a ride, send the code, friends join in seconds.</li>
           <li><strong>Do a workout.</strong> Everyone at their own level, and nobody gets dropped.</li>
           <li><strong>Or just ride.</strong> Draft your friends, drop them on the climb, race them to the finish.</li>
+          <li><strong>Nobody around?</strong> Today's ride is open to everyone: do your workout with others online.</li>
           <li><strong>See each other live.</strong> Everyone's power, and their messages in a bubble over their head.</li>
         </ul>
         <div class="showcase-actions">
@@ -131,6 +132,27 @@
           <h3>Ride Together</h3>
           <p><strong>Group rides</strong>: open a room, share the code, and ride a course together:
              a workout, each at your own FTP, or a free ride.</p>
+        </div>
+
+        <!-- Today's ride -->
+        <div class="feature-card">
+          <div class="feature-icon">🌍</div>
+          <h3>Today's Ride</h3>
+          <p>Open to <strong>everyone</strong>: do your own workout with others online. A different road each day, and nobody gets dropped.</p>
+        </div>
+
+        <!-- Robot -->
+        <div class="feature-card">
+          <div class="feature-icon">🤖</div>
+          <h3>A Robot to Follow</h3>
+          <p>Pick the watts, or let it follow your workout: a robot <strong>holds the pace</strong> in front of you. Just stay on its wheel.</p>
+        </div>
+
+        <!-- Time trials -->
+        <div class="feature-card">
+          <div class="feature-icon">⏱️</div>
+          <h3>Time Trials</h3>
+          <p>Alone against the clock. Your <strong>best ride</strong> comes back as a ghost to beat, and every climb keeps your best time.</p>
         </div>
 
         <div class="feature-card">
@@ -196,13 +218,6 @@
              <strong>Garmin, Wahoo or Hammerhead</strong>.</p>
         </div>
 
-        <!-- Power Balance -->
-        <div class="feature-card">
-          <div class="feature-icon"><img src="assets/images/fa-dashboard.png" alt="" class="feature-img" /></div>
-          <h3>L/R Power Balance</h3>
-          <p>See your left / right balance live with a dual-sided power meter. It is saved with your ride.</p>
-        </div>
-
         <!-- Dual power recording -->
         <div class="feature-card">
           <div class="feature-icon">⚖️</div>
@@ -222,7 +237,7 @@
         <div class="feature-card">
           <div class="feature-icon">🏆</div>
           <h3>Achievements</h3>
-          <p><strong>Achievements</strong> for milestones, consistency, power, courses and more, and a <strong>Rider Rating</strong> that shows how fast you are on the road.
+          <p><strong>Goals every week and month</strong>, achievements to earn, and a <strong>Rider Rating</strong> that shows how fast you are on the road.
              Your past rides count too.</p>
         </div>
 
@@ -248,14 +263,6 @@
           <p>Signed in with Intervals.icu, your achievements, best times and preferences are the same on every computer you use.</p>
         </div>
 
-        <!-- Workout Formats -->
-        <div class="feature-card">
-          <div class="feature-icon">📋</div>
-          <h3>Workout Formats</h3>
-          <p>Import <strong>.erg</strong> and <strong>.mrc</strong> workouts. Your rides are saved as standard
-             <strong>.FIT</strong> files.</p>
-        </div>
-
         <!-- Offline Mode -->
         <div class="feature-card">
           <div class="feature-icon">📡</div>
@@ -266,8 +273,9 @@
         <!-- Upload -->
         <div class="feature-card">
           <div class="feature-icon">☁️</div>
-          <h3>Activity Upload</h3>
-          <p>Your rides go to <strong>Strava</strong> and <strong>Intervals.icu</strong> when you finish.</p>
+          <h3>Uploads &amp; Files</h3>
+          <p>Your rides go to <strong>Strava</strong> and <strong>Intervals.icu</strong> when you finish, and stay on your computer as
+             <strong>.FIT</strong> files. Import <strong>.erg</strong> and <strong>.mrc</strong> workouts.</p>
         </div>
 
       </div>
@@ -280,17 +288,37 @@
     <div class="container">
       <h2 class="section-title">Gallery</h2>
       <p class="section-subtitle">
-        The workout list, your training calendar, a group ride with friends, courses and the workout editor.
-        Click any image to enlarge.
+        Choose how you ride, then follow your progress. Click any image to enlarge.
       </p>
 
       <div class="gallery-grid">
 
         <div class="gallery-item">
-          <img src="assets/screenshots/screenshot_main_window.png" width="1280" height="720"
-               alt="Main window - workout list with structured interval plans"
+          <img src="assets/screenshots/screenshot_todays_ride.png" width="1280" height="720"
+               alt="The Courses page on Today's ride: today's course, four riders on it, and the workout to ride"
                loading="lazy" />
-          <div class="gallery-caption">Main window - workout list</div>
+          <div class="gallery-caption">Today's ride - open to everyone: do your workout with others online</div>
+        </div>
+
+        <div class="gallery-item">
+          <img src="assets/screenshots/screenshot_courses.png" width="1280" height="720"
+               alt="The Courses page on Solo: bots, robot and time trial, and the list of courses with their profiles"
+               loading="lazy" />
+          <div class="gallery-caption">Solo - with bots, behind a robot, or against the clock</div>
+        </div>
+
+        <div class="gallery-item">
+          <img src="assets/screenshots/screenshot_group_workout.png" width="1280" height="720"
+               alt="A group ride in Central Park: a workout with five friends over the internet, everyone's live power against their target"
+               loading="lazy" />
+          <div class="gallery-caption">Group ride - a workout with friends, wherever they are</div>
+        </div>
+
+        <div class="gallery-item">
+          <img src="assets/screenshots/screenshot_achievements.png" width="1280" height="720"
+               alt="The Achievements page: Rider Rating, goals of the week and of the month, and personal records"
+               loading="lazy" />
+          <div class="gallery-caption">Goals of the week and of the month</div>
         </div>
 
         <div class="gallery-item">
@@ -301,31 +329,10 @@
         </div>
 
         <div class="gallery-item">
-          <img src="assets/screenshots/screenshot_group_workout.png" width="1280" height="720"
-               alt="Group ride: a workout on a course with friends over the internet, with everyone's live power against their target"
+          <img src="assets/screenshots/screenshot_main_window.png" width="1280" height="720"
+               alt="Main window: the workout list with structured interval plans"
                loading="lazy" />
-          <div class="gallery-caption">Group ride - a workout on the road with friends</div>
-        </div>
-
-        <div class="gallery-item">
-          <img src="assets/screenshots/screenshot_course_race.png" width="1280" height="720"
-               alt="Courses: climbing Alpe d'Huez over GO painted on the road, fans along the climb, with your power and speed, the standings, and the course profile coloured by gradient"
-               loading="lazy" />
-          <div class="gallery-caption">Courses - ride real roads like Alpe d'Huez and Mont-Royal</div>
-        </div>
-
-        <div class="gallery-item">
-          <img src="assets/screenshots/screenshot_course_workout.png" width="1280" height="720"
-               alt="A workout on Mont Ventoux in the evening sun: riding beside a bot through the vineyards with long shadows, the workout card, the power and the standings"
-               loading="lazy" />
-          <div class="gallery-caption">Workouts on a course - your intervals set the trainer while you ride the road with the bunch</div>
-        </div>
-
-        <div class="gallery-item">
-          <img src="assets/screenshots/screenshot_workout_editor.png" width="1280" height="720"
-               alt="Workout editor - build custom interval sessions"
-               loading="lazy" />
-          <div class="gallery-caption">Workout editor - custom intervals</div>
+          <div class="gallery-caption">Workouts and plans, ready to ride</div>
         </div>
 
       </div>

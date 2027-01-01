@@ -79,30 +79,22 @@ race_frames() {
   fi
 }
 
-# A course ride at 1280x720: up Alpe d'Huez at 8.5 km, a cheer painted on the
-# road, the fans along the climb, the valley behind; frame 13 kept.
-if [[ -f "$DEST/screenshot_course_race.png" ]]; then
-  MT_GRAPHICS=high MT_RACE_HOUR=16 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 \
-    MT_RACE_VIDEO_FPS=1 MT_RACE_VIDEO_FRAMES=14 MT_RACE_VIDEO_SIZE=1280x720 \
-    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=82 MT_RACE_VIDEO_HR=158 \
-    race_frames "$SHOTS/race" alpe-dhuez 5830
-  cp "$SHOTS/race/frame-00013.png" "$DEST/screenshot_course_race.png"
-  echo "  updated screenshot_course_race.png"
+# One frame of a ride at 1280x720 (--race-video: the same on any computer).
+# course_shot NAME COURSE METRES_LEFT HOUR WEATHER W/KG CADENCE HEART_RATE FRAME
+course_shot() {
+  [[ -f "$DEST/screenshot_$1.png" ]] || return 0
+  MT_GRAPHICS=high MT_RACE_HOUR=$4 MT_RACE_WEATHER=$5 MT_PREVIEW_DARK=1 \
+    MT_RACE_VIDEO_FPS=1 MT_RACE_VIDEO_FRAMES=$(($9 + 1)) MT_RACE_VIDEO_SIZE=1280x720 \
+    MT_RACE_VIDEO_WKG=$6 MT_RACE_VIDEO_CADENCE=$7 MT_RACE_VIDEO_HR=$8 \
+    race_frames "$SHOTS/$1" "$2" "$3"
+  cp "$SHOTS/$1/frame-$(printf '%05d' "$9").png" "$DEST/screenshot_$1.png"
+  echo "  updated screenshot_$1.png"
   updated=$((updated + 1))
-fi
-
-# A workout on Mont Ventoux in the evening sun, the whole window at 1280x720:
-# 3.5 km up through the vineyards beside a bot, long shadows. Rendered frame
-# by frame (--race-video), so it is the same on any computer; frame 20 kept.
-if [[ -f "$DEST/screenshot_course_workout.png" ]]; then
-  MT_GRAPHICS=high MT_RACE_HOUR=18 MT_RACE_WEATHER=fair MT_PREVIEW_DARK=1 MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 \
-    MT_RACE_VIDEO_FPS=10 MT_RACE_VIDEO_FRAMES=21 MT_RACE_VIDEO_SIZE=1280x720 \
-    MT_RACE_VIDEO_WKG=2.7 MT_RACE_VIDEO_CADENCE=92 MT_RACE_VIDEO_HR=148 \
-    race_frames "$SHOTS/workout" mont-ventoux 18000
-  cp "$SHOTS/workout/frame-00020.png" "$DEST/screenshot_course_workout.png"
-  echo "  updated screenshot_course_workout.png"
-  updated=$((updated + 1))
-fi
+}
+# Out of the saddle on Alpe d'Huez, over ALLEZ painted on the road.
+MT_RACE_VIDEO_BOTS=50 course_shot course_race alpe-dhuez 6700 15 fair 3.05 82 162 8
+# A workout near the top of Mont Ventoux, in a wheel.
+MT_PREVIEW_TOPBAR=1 MT_PREVIEW_WORKOUT=1 course_shot course_workout mont-ventoux 1500 17 fair 2.7 92 148 8
 
 # A workout with five friends on the Central Park loop, rendered frame by frame.
 if [[ -f "$DEST/screenshot_group_workout.png" ]]; then
