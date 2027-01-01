@@ -545,12 +545,43 @@ double RaceSimulation::speedAfter(int riderIndex, double watts, double dtSec, do
 // You: straight in behind the nearest wheel within reach for its draft,
 // keeping to it unless another is clearly nearer (no swapping between two);
 // none near, you drift in with the bunch around you, or alone hold your line.
-// Riders never block you (you ride through).
+// Bots never block you (you ride through). Level with a friend you both make
+// room: their copy of the app moves them the same way, to the other side.
 void RaceSimulation::steerYou(double dtSec)
 {
     constexpr double kFromM = 0.3;          // a wheel at least this far ahead
     constexpr double kClearlyNearerM = 2.0;
+    constexpr double kLevelM = 1.5;         // wheels overlapping
     Rider &me = m_riders[0];
+    // A bike only goes sideways by rolling forward: stopped with a foot down, you stay put.
+    constexpr double kMostAcrossPerAlong = 0.25;
+    // Behind friends, gently: where you are across the road takes a moment to reach them, and your draft depends on it.
+    constexpr double kAmongFriendsMps = 0.3;
+    constexpr double kRoomM = 0.6;
+    const bool amongFriends = m_yourWheel > 0 && m_yourWheel < m_riders.size() && m_riders.at(m_yourWheel).isRemote;
+    double steerMps = std::min(amongFriends ? kAmongFriendsMps : kSteerMps, kMostAcrossPerAlong * me.speedMps);
+    double leftEdgeM = -kRoadHalfWidthM, rightEdgeM = kRoadHalfWidthM;   // as far as the friends beside you leave room
+    double makeRoomM = 0.0;
+    for (int index = 1; index < m_riders.size() && !m_keepTogether; ++index) {
+        const Rider &beside = m_riders.at(index);
+        const double gap = roadGapM(me, beside);
+        if (!beside.isRemote || outOfRace(beside) || std::abs(gap) >= kLevelM)
+            continue;
+        const double across = me.lateralM - beside.lateralM;
+        constexpr double kSameLineM = 0.05;
+        const double side = std::abs(across) > kSameLineM ? std::copysign(1.0, across) : std::copysign(1.0, gap);
+        makeRoomM += side * std::max(0.0, kRoomM - std::abs(across));
+        if (side > 0.0)
+            leftEdgeM = std::max(leftEdgeM, std::min(me.lateralM, beside.lateralM + kRoomM));
+        else
+            rightEdgeM = std::min(rightEdgeM, std::max(me.lateralM, beside.lateralM - kRoomM));
+    }
+    if (makeRoomM != 0.0) {
+        steerMps = std::min(steerMps, kAmongFriendsMps);
+        const double eased = makeRoomM * (1.0 - std::exp(-dtSec / kSteerEaseSec));
+        me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec), -kRoadHalfWidthM, kRoadHalfWidthM);
+        return;
+    }
     auto gapTo = [&](int index) { return roadGapM(me, m_riders.at(index)); };
     auto usable = [&](int index) {
         if (index <= 0 || index >= m_riders.size() || outOfRace(m_riders.at(index)))
@@ -570,12 +601,8 @@ void RaceSimulation::steerYou(double dtSec)
     if (m_yourWheel < 0 && !bunch)
         return;
     const double target = std::clamp(bunch ? *bunch : m_riders.at(m_yourWheel).lateralM, -kRoadHalfWidthM, kRoadHalfWidthM);
-    // A bike only goes sideways by rolling forward: stopped with a foot down, you stay put.
-    constexpr double kMostAcrossPerAlong = 0.25;
-    const double steerMps = std::min(kSteerMps, kMostAcrossPerAlong * me.speedMps);
     const double eased = (target - me.lateralM) * (1.0 - std::exp(-dtSec / (bunch ? kDriftInSec : kSteerEaseSec)));
-    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec),
-                             -kRoadHalfWidthM, kRoadHalfWidthM);
+    me.lateralM = std::clamp(me.lateralM + std::clamp(eased, -steerMps * dtSec, steerMps * dtSec), leftEdgeM, rightEdgeM);
 }
 
 void RaceSimulation::steer(int riderIndex, int heldBehind, double dtSec)

@@ -1,5 +1,6 @@
 #include "groupsession.h"
 
+#include <limits>
 #include <QDateTime>
 #include <QLoggingCategory>
 
@@ -11,6 +12,8 @@ namespace {
 
 constexpr int kClockProbesOnJoin = 5;
 constexpr int kClockProbeSpacingMs = 200;
+constexpr int kClockBurstsRiding = 20;
+constexpr qint64 kGoodRoundTripMs = 300;
 constexpr int kClockResyncIntervalMs = 60 * 1000;
 constexpr int kMaxReconnectDelayMs = 15 * 1000;
 constexpr qint64 kSilentTooLongMs = 12000;
@@ -241,6 +244,8 @@ void GroupSession::handleWelcome(const Welcome &welcome) {
     // A rough offset straight away so a start can be shown before probing ends.
     if (!m_serverOffsetMs) m_serverOffsetMs = welcome.serverMs - nowMs();
     m_clockSamples.clear();
+    m_bestRoundTripMs = std::numeric_limits<qint64>::max();
+    m_clockBurstsLeft = kClockBurstsRiding;
     m_clockProbesRemaining = kClockProbesOnJoin;
     sendNextClockProbe();
     m_clockProbeTimer.start(kClockProbeSpacingMs);
@@ -255,21 +260,27 @@ void GroupSession::handleWelcome(const Welcome &welcome) {
 }
 
 void GroupSession::onClockProbeTimer() {
-    // The clocks only have to agree on the start.
-    if (m_announcedStartServerMs && serverToLocalMs(*m_announcedStartServerMs) < nowMs()) {
+    // Riding, a burst is enough: everyone's place on the road is dated by these
+    // clocks. One while the course loads says little, so go on until one came back fast.
+    const bool started = m_announcedStartServerMs && serverToLocalMs(*m_announcedStartServerMs) < nowMs();
+    if (started && m_clockProbesRemaining <= 0 && (m_bestRoundTripMs <= kGoodRoundTripMs || --m_clockBurstsLeft <= 0)) {
         m_clockProbeTimer.stop();
         return;
     }
     if (m_clockProbesRemaining > 0) {
         sendNextClockProbe();
-        if (m_clockProbesRemaining == 0) m_clockProbeTimer.start(kClockResyncIntervalMs);
+        if (m_clockProbesRemaining == 0 && !started) m_clockProbeTimer.start(kClockResyncIntervalMs);
         return;
     }
-    // Periodic burst to follow clock drift over a long ride.
-    m_clockSamples.clear();
+    // Periodic burst to follow clock drift over a long wait.
+    if (!started) m_clockSamples.clear();
     m_clockProbesRemaining = kClockProbesOnJoin;
     sendNextClockProbe();
     m_clockProbeTimer.start(kClockProbeSpacingMs);
+}
+
+bool GroupSession::clockSettled() const {
+    return !m_clockSamples.isEmpty() && m_bestRoundTripMs <= kGoodRoundTripMs;
 }
 
 void GroupSession::sendNextClockProbe() {
@@ -280,6 +291,7 @@ void GroupSession::sendNextClockProbe() {
 void GroupSession::handlePong(ClockSample sample) {
     m_clockSamples.append(sample);
     m_lastRoundTripMs = sample.localReceiveMs - sample.localSendMs;
+    m_bestRoundTripMs = std::min(m_bestRoundTripMs, m_lastRoundTripMs);
     const std::optional<qint64> offset = estimateServerOffsetMs(m_clockSamples);
     if (!offset) return;
     const qint64 previousOffset = m_serverOffsetMs.value_or(*offset);

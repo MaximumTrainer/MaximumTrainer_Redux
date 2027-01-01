@@ -70,7 +70,8 @@ double GroupRideCoordinator::secondsSinceRoomStart() const
 
 void GroupRideCoordinator::pedalled(int value)
 {
-    if (value > 0 && joiningLate() && QDateTime::currentMSecsSinceEpoch() - m_begunMs >= kHearRoomMs)
+    const qint64 waitedMs = QDateTime::currentMSecsSinceEpoch() - m_begunMs;
+    if (value > 0 && joiningLate() && waitedMs >= (m_session && m_session->clockSettled() ? kHearRoomMs : kClockAtMostMs))
         beginRide();
 }
 

@@ -4120,6 +4120,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
         if (m_groupRide->cameLate())
             m_groupCourse->joinFriends();
+        m_raceClock.restart();   // from here: not the seconds the course took to load
         m_groupCourse->setRideStarted();
         if (m_groupSession && m_groupSession->isDaily())
             return;

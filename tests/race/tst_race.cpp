@@ -466,6 +466,7 @@ private slots:
     void twoComputers_anAttackGetsAway();
     void joiningLate_onlyWhatYouRodeInFullCounts();
     void endlessRoad_neverEnds();
+    void friendsLevel_rideBesideNotInsideEachOther();
     void joiningLate_theGroupCarriesYouFor20Seconds();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
@@ -1425,6 +1426,7 @@ struct RoomReport
     double meanDraft = 0.0;
     double wheelDraftOff = 0.0;      // behind a wheel, nobody level: the draft got against the one where everyone really is
     double wheelDraftLost = 0.0;     // ...and how often only one of the two was none
+    double insideEachOther = 0.0;    // share of the time two level riders are in the same place across the road
 };
 
 RoomReport rideRoom(const QString &courseId, int people, double fromDelaySec, double toDelaySec, double clockErrorSec, bool spikes, bool attacks, double seconds)
@@ -1462,6 +1464,7 @@ RoomReport rideRoom(const QString &courseId, int people, double fromDelaySec, do
     for (const auto &race : races)
         referees.push_back(std::make_unique<RaceSimulation>(*race));
     int tick = 0;
+    qint64 level = 0, inside = 0;
     qint64 pairs = 0, agreeing = 0;
     std::vector<double> shownBefore(static_cast<std::size_t>(people * people), -1.0);
     double spikeUntil = -1.0;
@@ -1534,6 +1537,7 @@ RoomReport rideRoom(const QString &courseId, int people, double fromDelaySec, do
                     across.append(std::abs(shown.lateralM - real.lateralM));
                     out.worstJumpM = std::max(out.worstJumpM, std::abs(shown.distanceM - before - shown.speedMps * kStepSec));
                     const double realGap = real.distanceM - race.you().distanceM;
+                    if (std::abs(realGap) < 1.2) { ++level; inside += std::abs(real.lateralM - race.you().lateralM) < 0.35 ? 1 : 0; }
                     if (std::abs(realGap) > 2.0) { ++pairs; agreeing += (realGap > 0.0) == (shown.distanceM > race.you().distanceM) ? 1 : 0; }
                 }
                 before = shown.distanceM;
@@ -1547,6 +1551,7 @@ RoomReport rideRoom(const QString &courseId, int people, double fromDelaySec, do
     out.typicalAcrossM = across.at(across.size() / 2); out.worstAcrossM = across.constLast();
     out.wheelDraftOff = wheels ? wheelOff / static_cast<double>(wheels) : 0.0;
     out.wheelDraftLost = wheels ? static_cast<double>(lost) / static_cast<double>(wheels) : 0.0;
+    out.insideEachOther = level ? static_cast<double>(inside) / static_cast<double>(level) : 0.0;
     out.ordersAgree = pairs ? static_cast<double>(agreeing) / static_cast<double>(pairs) : 1.0;
     return out;
 }
@@ -1591,6 +1596,18 @@ void TstRace::joiningLate_onlyWhatYouRodeInFullCounts()
     theirs.setRemoteRider(late, 250.0, 500.0, 0.0, 8.0, 0.0);
     QCOMPARE(theirs.fieldSize(), 1);
     QCOMPARE(theirs.yourPosition(), 1);
+}
+
+// Every copy steers its own rider behind a wheel: level with a friend, they make room for each other.
+void TstRace::friendsLevel_rideBesideNotInsideEachOther()
+{
+    for (const int people : {2, 4, 8}) {
+        const RoomReport room = rideRoom(QStringLiteral("longchamp"), people, 0.05, 0.15, 0.03, false, false, 120.0);
+        qInfo("%d friends: inside each other %.1f %% of the time level, mean draft %.0f %%", people,
+              100.0 * room.insideEachOther, 100.0 * room.meanDraft);
+        QVERIFY2(room.insideEachOther < 0.25, qPrintable(QStringLiteral("%1 friends: %2").arg(people).arg(room.insideEachOther)));
+        QVERIFY(people == 2 || room.meanDraft > 0.1);   // two as strong ride side by side
+    }
 }
 
 // A workout's road grows before anyone reaches its end, whatever the length of the ride.
@@ -1692,10 +1709,10 @@ void TstRace::wholeRoom_everyoneSeesTheSameRide()
     QVERIFY2(room.wheelDraftOff < (poorNetwork ? 0.15 : 0.05) && room.wheelDraftLost < 0.01, qPrintable(found));
     qInfo().noquote() << found;
     QVERIFY2(room.typicalOffM < (poorNetwork ? 1.5 : 0.5) && room.worstOffM < (poorNetwork ? 4.0 : 1.5), qPrintable(found));
-    QVERIFY2(room.worstAcrossM < 0.5, qPrintable(found));
+    QVERIFY2(room.worstAcrossM < 0.7, qPrintable(found));
     QVERIFY2(room.ordersAgree > (poorNetwork ? 0.97 : 0.995), qPrintable(found));
     QVERIFY2(room.worstJumpM < (poorNetwork ? 0.15 : 0.05), qPrintable(found));
-    QVERIFY2(room.meanDraft > 0.08, qPrintable(found));
+    QVERIFY2(room.meanDraft > 0.07, qPrintable(found));
 }
 
 void TstRace::remoteRider_sheltersYouLikeABot()

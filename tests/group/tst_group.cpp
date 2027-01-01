@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QUrlQuery>
+#include <QWebSocket>
+#include <QWebSocketServer>
 
 #include "groupprotocol.h"
 #include "groupsession.h"
@@ -44,6 +46,7 @@ private slots:
     void coordinatorKeepsSendingPastTheFinish();
     void finishTimesCountFromTheRoomsStart();
     void aPausedRiderIsNotLost();
+    void joiningLateStillSetsTheClockRight();
     void liveTwoRidersShareStartAndTelemetry();
     void liveHostReadyAfterDelaySurvivesJoins();
 
@@ -509,6 +512,9 @@ void TstGroup::joiningLateWaitsForYourFirstPedalStroke()
     coordinator.recordPower(200);   // the others' places are still on their way
     QCOMPARE(started.count(), 0);
     QTest::qWait(GroupRideCoordinator::kHearRoomMs + 100);
+    coordinator.recordPower(200);   // no clock yet to date them by
+    QCOMPARE(started.count(), 0);
+    QTest::qWait(GroupRideCoordinator::kClockAtMostMs - GroupRideCoordinator::kHearRoomMs);
     coordinator.recordPower(0);
     QCOMPARE(started.count(), 0);
     coordinator.recordCadence(60);
@@ -575,6 +581,45 @@ void TstGroup::finishTimesCountFromTheRoomsStart()
     QCOMPARE(GroupRideCoordinator::startLagSec(524.3, 523.5), 524.3 - 523.5);
     QCOMPARE(GroupRideCoordinator::startLagSec(0.0, 523.5), 0.0);     // joined late: your own time
     QCOMPARE(GroupRideCoordinator::startLagSec(40.0, 2489.0), 0.0);   // fast forward
+}
+
+// The course is loading when the first clock probe comes back: one slow sample would put everyone else metres off.
+void TstGroup::joiningLateStillSetsTheClockRight()
+{
+    constexpr qint64 kServerAheadMs = 5000;
+    constexpr int kSlowMs = 900;
+    const auto serverMs = [] { return QDateTime::currentMSecsSinceEpoch() + kServerAheadMs; };
+    QWebSocketServer server(QStringLiteral("relay"), QWebSocketServer::NonSecureMode);
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int probes = 0;
+    connect(&server, &QWebSocketServer::newConnection, this, [&] {
+        QWebSocket *socket = server.nextPendingConnection();
+        const auto reply = [socket](const QJsonObject &message) {
+            socket->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+        };
+        connect(socket, &QWebSocket::textMessageReceived, socket, [&probes, reply, serverMs, socket](const QString &text) {
+            const QJsonObject ping = parse(text.toUtf8());
+            if (ping.value(QStringLiteral("type")) != QLatin1String("ping"))
+                return;
+            const QJsonObject pong{{QStringLiteral("type"), QStringLiteral("pong")}, {QStringLiteral("t0"), ping.value(QStringLiteral("t0"))},
+                                   {QStringLiteral("serverMs"), static_cast<double>(serverMs())}};
+            QTimer::singleShot(++probes <= 6 ? kSlowMs : 0, socket, [reply, pong] { reply(pong); });
+        });
+        reply({{QStringLiteral("type"), QStringLiteral("welcome")}, {QStringLiteral("code"), QStringLiteral("ABCD")},
+               {QStringLiteral("you"), QStringLiteral("r2")}, {QStringLiteral("token"), QStringLiteral("t")},
+               {QStringLiteral("serverMs"), static_cast<double>(serverMs())},
+               {QStringLiteral("startAt"), static_cast<double>(serverMs() - 600000)}});
+    });
+    GroupSession session(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.serverPort())));
+    session.joinRoom(QStringLiteral("ABCD"), QStringLiteral("Late"));
+    QTRY_VERIFY_WITH_TIMEOUT(probes >= 7, 10000);
+    QTRY_VERIFY2_WITH_TIMEOUT(std::abs(session.serverOffsetMs() - kServerAheadMs) < 60,
+                              qPrintable(QStringLiteral("off by %1 ms").arg(session.serverOffsetMs() - kServerAheadMs)), 3000);
+    QTest::qWait(1500);
+    const int settled = probes;
+    QTest::qWait(1500);
+    QVERIFY(session.clockSettled());
+    QCOMPARE(probes, settled);   // and then no more, the relay's messages are counted
 }
 
 void TstGroup::aPausedRiderIsNotLost()

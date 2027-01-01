@@ -46,6 +46,8 @@ public:
     QString riderId() const { return m_riderId; }
     bool hasClockOffset() const { return m_serverOffsetMs.has_value(); }
     qint64 serverOffsetMs() const { return m_serverOffsetMs.value_or(0); }
+    /// A clock probe came back fast since joining: the others' places can be dated.
+    bool clockSettled() const;
     qint64 lastRoundTripMs() const { return m_lastRoundTripMs; }
     const QList<GroupProtocol::RosterEntry> &roster() const { return m_roster; }
     /// Local epoch ms of the shared start, if the host has started the room.
@@ -111,6 +113,8 @@ private:
     int m_clockProbesRemaining = 0;
     std::optional<qint64> m_serverOffsetMs;
     qint64 m_lastRoundTripMs = -1;
+    qint64 m_bestRoundTripMs = 0;      // since joining
+    int m_clockBurstsLeft = 0;
     std::optional<qint64> m_announcedStartServerMs;
     bool m_lastReady = false;
     bool m_readyRequested = false;

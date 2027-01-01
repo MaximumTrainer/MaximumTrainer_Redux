@@ -1491,9 +1491,12 @@ private slots:
         });
         connect(&relay, &QWebSocketServer::newConnection, this, [&]() {
             toApp = relay.nextPendingConnection();
-            connect(toApp, &QWebSocket::textMessageReceived, this, [&sent](const QString &text) {
-                if (const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object(); message.value(QLatin1String("type")) == QLatin1String("tel"))
+            connect(toApp, &QWebSocket::textMessageReceived, this, [&sent, &say](const QString &text) {
+                const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (message.value(QLatin1String("type")) == QLatin1String("tel"))
                     sent.append(message);
+                else if (message.value(QLatin1String("type")) == QLatin1String("ping"))
+                    say({{"type", "pong"}, {"t0", message.value(QLatin1String("t0"))}, {"serverMs", static_cast<double>(QDateTime::currentMSecsSinceEpoch())}});
             });
             const auto now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
             say({{"type", "welcome"}, {"code", "7KQ2"}, {"you", "r2"}, {"token", "t"}, {"host", false}, {"serverMs", now}, {"startAt", now - 600000}});

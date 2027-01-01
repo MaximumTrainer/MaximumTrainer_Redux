@@ -719,12 +719,14 @@ void CoursesPage::showDailyRoom()
         const int row = item ? item->data(ProfileColumn, kCourseIndexRole).toInt() : -1;
         m_ownCourseId = row >= 0 && row < m_courses.size() ? m_courses.at(row).id() : QString();
         const int frame = 2 * m_courseList->frameWidth();
+        m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // it would cover the only row
         m_courseList->setMaximumHeight(m_courseList->header()->sizeHint().height() + std::max(m_courseList->visualItemRect(item).height(), kProfileThumb.height()) + frame);
         showWorkoutChoice();
         setDailyRoom({}, tr("Looking up today's course…"));
         emit dailyRoomShown();
     } else {
         m_courseList->setMaximumHeight(QWIDGETSIZE_MAX);
+        m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         filterCourses();
         selectCourse(m_ownCourseId);
         m_start->setEnabled(m_courseList->currentItem() && !m_courseList->currentItem()->isHidden());

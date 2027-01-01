@@ -41,6 +41,7 @@ public:
     static constexpr int kCountdownTickMs = 250;
     static constexpr qint64 kLateAfterMs = 10000;   // sooner than that you start from the line, just behind
     static constexpr qint64 kHearRoomMs = 2500;     // time for everyone's place to come in
+    static constexpr qint64 kClockAtMostMs = 5000;  // ...and for the clock that dates them, on a slow connection no longer
 
     GroupRideCoordinator(GroupSession *session, std::function<RideSnapshot()> snapshot,
                          QObject *parent = nullptr);

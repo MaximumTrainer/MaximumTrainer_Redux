@@ -96,11 +96,7 @@ void GroupCourseRide::putOnRoad(const RiderTelemetry &telemetry)
         return;
     // Until a rider without a distance (an older app) says otherwise, they are where they are drawn.
     const double drawnAtM = m_race->riders().at(*index).distanceM;
-    // How old their place is. Guessed from your own connection it would be wrong both ways between
-    // a fast and a slow one, and each of the two would sit in the other's draft.
-    constexpr qint64 kOldestMs = 5000;
-    const qint64 ageMs = m_session && telemetry.sentServerMs
-        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
+    const qint64 ageMs = reportAgeMs(telemetry);
     const bool finished = hasFinished(telemetry);
     const bool riding = telemetry.status == RiderStatus::Riding || finished;
     if (telemetry.joinedLate)
@@ -110,6 +106,15 @@ void GroupCourseRide::putOnRoad(const RiderTelemetry &telemetry)
     m_race->setRemoteRider(*index, riding ? telemetry.powerWatts.value_or(0) : 0.0, telemetry.distanceM.value_or(drawnAtM),
                            riding && telemetry.distanceM ? static_cast<double>(ageMs) / 1000.0 : 0.0,
                            riding ? telemetry.speedMps : std::nullopt, telemetry.lateralM);
+}
+
+// How old their place is. Guessed from your own connection it would be wrong both ways between
+// a fast and a slow one, and each of the two would sit in the other's draft.
+qint64 GroupCourseRide::reportAgeMs(const RiderTelemetry &telemetry) const
+{
+    constexpr qint64 kOldestMs = 5000;
+    return m_session && telemetry.sentServerMs
+        ? std::clamp<qint64>(m_session->localToServerMs(nowMs()) - *telemetry.sentServerMs, 0, kOldestMs) : 0;
 }
 
 bool GroupCourseRide::joinFriends()
@@ -128,7 +133,7 @@ bool GroupCourseRide::joinFriends()
         if (!told.distanceM)
             continue;
         putOnRoad(told);   // again: their last report is a moment older now
-        const double ageSec = riding ? static_cast<double>(nowMs() - rider.lastTelemetryLocalMs) / 1000.0 : 0.0;
+        const double ageSec = riding ? static_cast<double>(reportAgeMs(told)) / 1000.0 : 0.0;
         const double speedMps = riding ? told.speedMps.value_or(0.0) : 0.0;
         outThere.append({m_onRoad.value(rider.riderId, -1), *told.distanceM + speedMps * ageSec, told.lateralM.value_or(0.0), speedMps, riding});
     }
