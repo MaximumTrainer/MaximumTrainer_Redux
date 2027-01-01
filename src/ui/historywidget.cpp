@@ -6,7 +6,8 @@
 #include "workouthistorymodel.h"
 #include "historyfilterproxymodel.h"
 #include "activitydetaildialog.h"
-#include "fitactivityreader.h"
+#include "ridehistory.h"
+#include "run_in_background.h"
 #include "fitactivitydetailreader.h"
 #include "criticalpowerdialog.h"
 #include "pmccalculator.h"
@@ -171,27 +172,31 @@ void HistoryWidget::showEvent(QShowEvent *event)
 void HistoryWidget::loadHistory()
 {
     m_loaded = true;
-    m_statusLabel->setText(tr("Loading…"));
-    qApp->processEvents();
-
     const QString historyPath = Util::getSystemPathHistory();
-    QDir dir(historyPath);
-    if (!dir.exists()) {
+    if (!QDir(historyPath).exists()) {
         m_statusLabel->setText(tr("History folder not found: %1").arg(historyPath));
         return;
     }
-
-    const QStringList fitFiles = dir.entryList({QStringLiteral("*.fit")}, QDir::Files);
-
-    QList<WorkoutHistorySummary> summaries;
-    summaries.reserve(fitFiles.size());
-
-    for (const QString &fileName : fitFiles) {
-        WorkoutHistorySummary s = FitActivityReader::readFile(dir.filePath(fileName));
-        if (s.valid || !s.workoutName.isEmpty())
-            summaries.append(s);
+    if (m_model->history().isEmpty()) {
+        m_statusLabel->setText(tr("Loading…"));
+        m_cpBtn->setEnabled(false);
+        m_pmcBtn->setEnabled(false);
     }
+    const int generation = ++m_loadGeneration;
+    runInBackground(this, [historyPath, cache = RideHistory::cacheFilePath()] {
+        return RideHistory::read(historyPath, cache);
+    }, [this, generation](const QList<WorkoutHistorySummary> &history) {
+        if (generation == m_loadGeneration)
+            showHistory(history);
+    });
+}
 
+void HistoryWidget::showHistory(const QList<WorkoutHistorySummary> &history)
+{
+    QList<WorkoutHistorySummary> summaries = history;
+    summaries.removeIf([](const WorkoutHistorySummary &ride) { return !ride.valid && ride.workoutName.isEmpty(); });
+    m_cpBtn->setEnabled(true);
+    m_pmcBtn->setEnabled(true);
     m_model->setHistory(summaries);
     m_weekly->setHistory(summaries);
     if (!m_dateRangeInitialized) {
@@ -200,7 +205,7 @@ void HistoryWidget::loadHistory()
     }
 
     if (summaries.isEmpty())
-        m_statusLabel->setText(tr("No activities found in %1").arg(historyPath));
+        m_statusLabel->setText(tr("No activities found in %1").arg(Util::getSystemPathHistory()));
     else
         updateStatus();
 }
@@ -219,9 +224,6 @@ void HistoryWidget::updateStatus()
 
 void HistoryWidget::openCriticalPowerDialog()
 {
-    if (!m_loaded)
-        loadHistory();
-
     const QList<WorkoutHistorySummary> &history = m_model->history();
     // Shown non-modally via open() — exec() is fatal on WASM.
     auto *dlg = new CriticalPowerDialog(history, this);
@@ -231,9 +233,6 @@ void HistoryWidget::openCriticalPowerDialog()
 
 void HistoryWidget::openPmcDialog()
 {
-    if (!m_loaded)
-        loadHistory();
-
     const QList<PmcPoint> points = PmcCalculator::compute(m_model->history());
     auto *dlg = new PmcDialog(points, this);
     dlg->setAttribute(Qt::WA_DeleteOnClose);

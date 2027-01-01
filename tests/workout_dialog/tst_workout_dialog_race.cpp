@@ -833,6 +833,39 @@ private slots:
         QVERIFY(qAbs(reader.session->GetTotalDistance() - kSeconds * kSpeedMps) < 0.5);
     }
 
+    // History counts what the Courses page announces, whole laps included.
+    void rideFile_climbsWhatTheCourseClimbs()
+    {
+        for (const QFileInfo &file : QDir(QStringLiteral(":/courses")).entryInfoList({QStringLiteral("*.json")})) {
+            const auto course = RaceCourse::fromFile(file.filePath());
+            QVERIFY(course.has_value());
+            constexpr double kSpeedMps = 9.0;
+            constexpr double kJoinedAtM = 300.0;   // beside a group: the metres up to there are not ridden
+            const int seconds = static_cast<int>(course->totalDistanceM() / kSpeedMps);
+            FitActivityCreator fit;
+            fit.setVirtualRoute(true);
+            fit.initialize_FIT_File(QStringLiteral("test"), QStringLiteral("climb"), QDateTime::currentDateTimeUtc());
+            double skippedM = 0.0;
+            for (double at = 0.0; at < kJoinedAtM; at += 1.0)
+                skippedM += std::max(0.0, course->pointAt(at + 1.0).elevationM - course->pointAt(at).elevationM);
+            for (int second = 1; second <= seconds; ++second) {
+                const double distanceM = second * kSpeedMps;
+                if (distanceM < kJoinedAtM)
+                    continue;
+                const RaceCourse::Point point = course->pointAt(distanceM);
+                fit.setRoutePoint({point.latitude, point.longitude, point.elevationM, distanceM, kSpeedMps});
+                fit.writeRecord(second, 140, 90, 32.0, 250, -1, -1, -1);
+            }
+            fit.writeEndFile(seconds, 32.0, 90, 250, 140, 32.0, 90, 250, 140, 50, 250, 0.8, 1, 1);
+            fit.close_FIT_File();
+            const WorkoutHistorySummary summary = FitActivityReader::readFile(fit.getFilename());
+            QFile::remove(fit.getFilename());
+            const double announcedM = CoursesPage::climbM(*course) - skippedM;
+            qInfo() << file.baseName() << "announced" << qRound(announcedM) << "m, counted" << qRound(summary.climbM) << "m";
+            QVERIFY(qAbs(summary.climbM - announcedM) <= 5.0 + 0.03 * announcedM);
+        }
+    }
+
     // Closing a ride before the end and saving it ends the ride: the summary
     // opens with its upload buttons, and closing again asks nothing.
     void savingARideCutShort_opensTheSummary()

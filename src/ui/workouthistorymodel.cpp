@@ -60,6 +60,8 @@ QVariant WorkoutHistoryModel::data(const QModelIndex &index, int role) const
             return s.tss > 0.0 ? QStringLiteral("%1").arg(s.tss, 0, 'f', 1) : QStringLiteral("—");
         case ColDistance:
             return s.totalDistanceKm > 0.0 ? QStringLiteral("%1 km").arg(s.totalDistanceKm, 0, 'f', 1) : QStringLiteral("—");
+        case ColClimb:
+            return s.climbM >= 1.0 ? QStringLiteral("%1 m").arg(qRound(s.climbM)) : QStringLiteral("—");
         case ColCalories:
             return s.calories > 0 ? QStringLiteral("%1 kcal").arg(s.calories) : QStringLiteral("—");
         default:
@@ -78,6 +80,7 @@ QVariant WorkoutHistoryModel::data(const QModelIndex &index, int role) const
         case ColCadence:  return s.avgCadence;
         case ColTSS:      return s.tss;
         case ColDistance: return s.totalDistanceKm;
+        case ColClimb:    return s.climbM;
         case ColCalories: return s.calories;
         default:          break;
         }
@@ -109,6 +112,7 @@ QVariant WorkoutHistoryModel::headerData(int section, Qt::Orientation orientatio
     case ColCadence:  return QStringLiteral("Cadence");
     case ColTSS:      return QStringLiteral("TSS");
     case ColDistance: return QStringLiteral("Distance");
+    case ColClimb:    return QStringLiteral("Climbing");
     case ColCalories: return QStringLiteral("Calories");
     default:          return {};
     }

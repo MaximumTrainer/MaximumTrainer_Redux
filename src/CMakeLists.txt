@@ -47,7 +47,7 @@ target_sources(mt_core PRIVATE
     persistence/db/concept2_client.cpp persistence/db/concept2_oauth_flow.cpp
     persistence/db/concept2_result.cpp persistence/db/concept2_uploader.cpp
     persistence/file/xmlutil.cpp persistence/file/fitactivitycreator.cpp persistence/file/fitworkoutwriter.cpp
-    persistence/file/fitactivityreader.cpp persistence/file/fitactivitydetailreader.cpp
+    persistence/file/fitactivityreader.cpp persistence/file/ridehistory.cpp persistence/file/fitactivitydetailreader.cpp
     persistence/file/importerworkout.cpp persistence/file/importerworkoutzwo.cpp
     # workout
     workout/workoututil.cpp workout/sensorsecondaccumulator.cpp workout/maptesttracker.cpp workout/targetalert.cpp

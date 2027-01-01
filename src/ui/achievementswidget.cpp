@@ -53,6 +53,8 @@ QString progressText(const Definition &definition, double value)
     case Kind::WattsPerKg:  unit = QStringLiteral(" W/kg"); break;
     case Kind::TotalKm:
     case Kind::RideKm:      unit = QStringLiteral(" km");  break;
+    case Kind::TotalClimbM:
+    case Kind::RideClimbM:  unit = QStringLiteral(" m");   break;
     case Kind::RideMinutes: unit = QStringLiteral(" min"); break;
     case Kind::RideTss:
     case Kind::WeekTss:     unit = QStringLiteral(" TSS"); break;
@@ -290,7 +292,7 @@ QWidget *AchievementsWidget::buildRecordsSection(QWidget *parent)
 void AchievementsWidget::reload()
 {
     if (m_manager)
-        m_manager->evaluateHistory(false);   // emits achievementsChanged -> render()
+        m_manager->catchUpWithHistory();   // emits achievementsChanged -> render()
     else
         render();
 }

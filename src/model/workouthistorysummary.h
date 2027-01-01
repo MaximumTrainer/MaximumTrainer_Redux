@@ -16,6 +16,7 @@ struct WorkoutHistorySummary
     int       avgCadence     = 0;
     double    tss            = 0.0;
     double    totalDistanceKm= 0.0;
+    double    climbM         = 0.0;   ///< metres climbed on a course; 0 without a road
     int       calories       = 0;
     int       maxHrBpm       = 0;
     int       totalStrokes   = 0;

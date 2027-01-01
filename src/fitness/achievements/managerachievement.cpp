@@ -4,10 +4,6 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#ifndef GC_WASM_BUILD
-#include <QFutureWatcher>
-#include <QtConcurrent/QtConcurrentRun>
-#endif
 
 #include <algorithm>
 
@@ -15,7 +11,9 @@
 #include "achievementchecker.h"
 #include "account.h"
 #include "achievementstore.h"
-#include "fitactivityreader.h"
+#include "account_scope.h"
+#include "ridehistory.h"
+#include "run_in_background.h"
 #include "logger.h"
 #include "mmpcalculator.h"
 #include "powerbests.h"
@@ -27,15 +25,10 @@ using namespace AchievementCatalog;
 
 namespace {
 
-QList<WorkoutHistorySummary> readHistory()
+QList<WorkoutHistorySummary> readHistory(const QString &folder, const QString &cachePath)
 {
-    QList<WorkoutHistorySummary> history;
-    const QDir dir(Util::getSystemPathHistory());
-    for (const QString &file : dir.entryList({QStringLiteral("*.fit")}, QDir::Files)) {
-        WorkoutHistorySummary summary = FitActivityReader::readFile(dir.filePath(file));
-        if (summary.valid)
-            history.append(summary);
-    }
+    QList<WorkoutHistorySummary> history = RideHistory::read(folder, cachePath);
+    history.removeIf([](const WorkoutHistorySummary &ride) { return !ride.valid; });
     return history;
 }
 
@@ -46,9 +39,9 @@ QList<WorkoutHistorySummary> onlyRidden(QList<WorkoutHistorySummary> history)
     return history;
 }
 
-QList<PowerBests::Ride> loadPowerRides()
+QList<PowerBests::Ride> loadPowerRides(const QString &folder, const QString &cachePath)
 {
-    return PowerBests::loadRides(onlyRidden(readHistory()));
+    return PowerBests::loadRides(onlyRidden(readHistory(folder, cachePath)));
 }
 
 QVector<ManagerAchievement::PersonalRecord> personalRecordsOf(const QList<PowerBests::Ride> &rides)
@@ -65,9 +58,9 @@ QVector<ManagerAchievement::PersonalRecord> personalRecordsOf(const QList<PowerB
     return records;
 }
 
-QVector<PersonalBestTracker::Record> loadBestRecords()
+QVector<PersonalBestTracker::Record> loadBestRecords(const QString &folder, const QString &cachePath)
 {
-    const QList<PowerBests::Ride> rides = loadPowerRides();
+    const QList<PowerBests::Ride> rides = loadPowerRides(folder, cachePath);
     const QVector<PowerBests::Effort> allTime = PowerBests::bestEfforts(rides);
     const QVector<PowerBests::Effort> recent = PowerBests::bestEfforts(
         rides, QDateTime::currentDateTime().addDays(-PersonalBestTracker::kRecentDays));
@@ -79,29 +72,6 @@ QVector<PersonalBestTracker::Record> loadBestRecords()
     }
     return records;
 }
-
-/// Runs \a work on a worker thread and hands its result to \a done on
-/// \a owner's thread (synchronously on WASM, which has no worker threads).
-// The analyzer cannot see QObject parent ownership: the watcher is a child
-// of owner and deletes itself when the work finishes.
-// NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-template <typename Work, typename Done>
-void runInBackground(QObject *owner, Work work, Done done)
-{
-#ifdef GC_WASM_BUILD
-    Q_UNUSED(owner)
-    done(work());
-#else
-    using Result = decltype(work());
-    auto *watcher = new QFutureWatcher<Result>(owner);
-    QObject::connect(watcher, &QFutureWatcherBase::finished, owner, [watcher, done] {
-        done(watcher->result());
-        watcher->deleteLater();
-    });
-    watcher->setFuture(QtConcurrent::run(work));
-#endif
-}
-// NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 
 } // namespace
 
@@ -120,10 +90,29 @@ void ManagerAchievement::award(const QString &key, bool announce)
     emit achievementsChanged();
 }
 
-void ManagerAchievement::evaluateHistory(bool announce)
+void ManagerAchievement::evaluateHistory()
+{
+    ++m_historyGeneration;
+    useHistory(readHistory(Util::getSystemPathHistory(), RideHistory::cacheFilePath()), true);
+}
+
+void ManagerAchievement::catchUpWithHistory()
+{
+    const int generation = ++m_historyGeneration;
+    const QString scope = AccountScope::current().settingsPrefix;
+    runInBackground(this, [folder = Util::getSystemPathHistory(), cache = RideHistory::cacheFilePath()] {
+        return readHistory(folder, cache);
+    }, [this, generation, scope](const QList<WorkoutHistorySummary> &history) {
+        // Read again since, or another rider's account by now.
+        if (generation == m_historyGeneration && scope == AccountScope::current().settingsPrefix)
+            useHistory(history, false);
+    });
+}
+
+void ManagerAchievement::useHistory(const QList<WorkoutHistorySummary> &history, bool announce)
 {
     const QList<WorkoutHistorySummary> before = onlyRidden(m_history);
-    m_history = readHistory();
+    m_history = history;
     const QList<WorkoutHistorySummary> ridden = onlyRidden(m_history);
     if (announce)
         announceGoals(before, ridden);
@@ -175,7 +164,7 @@ void ManagerAchievement::setWeeklyGoalHours(double hours)
     AppSettings::write(SettingKeys::Training::WeeklyGoalHours, std::max(0.0, hours));
     LOG_INFO("Achievements", QStringLiteral("weekly goal set to %1 h").arg(hours));
     emit weeklyGoalChanged();
-    evaluateHistory(false);   // goal streak achievements follow the goal
+    catchUpWithHistory();   // goal streak achievements follow the goal
 }
 
 void ManagerAchievement::recordEvent(const QString &key)
@@ -245,7 +234,9 @@ void ManagerAchievement::startLiveRide()
         LOG_INFO("Achievements", QStringLiteral("power bests (90-day/all-time): ") + summary.join(QStringLiteral(", ")));
     };
     // Decoding rides that are not cached yet can take a few seconds.
-    runInBackground(this, loadBestRecords, begin);
+    runInBackground(this, [folder = Util::getSystemPathHistory(), cache = RideHistory::cacheFilePath()] {
+        return loadBestRecords(folder, cache);
+    }, begin);
 }
 
 void ManagerAchievement::refreshPersonalRecords()
@@ -258,7 +249,9 @@ void ManagerAchievement::refreshPersonalRecords()
         m_personalRecords = personalRecordsOf(rides);
         emit personalRecordsChanged();
     };
-    runInBackground(this, loadPowerRides, apply);
+    runInBackground(this, [folder = Util::getSystemPathHistory(), cache = RideHistory::cacheFilePath()] {
+        return loadPowerRides(folder, cache);
+    }, apply);
 }
 
 RiderRating::Rating ManagerAchievement::riderRating() const

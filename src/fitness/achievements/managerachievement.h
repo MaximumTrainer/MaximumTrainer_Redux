@@ -29,9 +29,10 @@ public:
     static void publish(ManagerAchievement *manager);
     static ManagerAchievement *current();
 
-    /// Awards everything the ride history has reached. With \a announce false
-    /// (startup catch-up) nothing is announced, they are just saved.
-    void evaluateHistory(bool announce = true);
+    /// A ride was just saved: awards and announces everything the history has reached.
+    void evaluateHistory();
+    /// The same without announcing anything, read in the background.
+    void catchUpWithHistory();
 
     /// The ride under way is on simulated sensors: it earns nothing. A new ride starts as a real one.
     void setSimulatedRide(bool simulated) { m_simulatedRide = simulated; }
@@ -39,7 +40,7 @@ public:
     /// Awards an event achievement (AchievementCatalog::Events).
     void recordEvent(const QString &key);
 
-    /// Ride-history totals from the last evaluateHistory(), for progress bars.
+    /// Ride-history totals last read, for progress bars.
     const AchievementCatalog::HistoryStats &historyStats() const { return m_stats; }
     /// The rides read by the last evaluateHistory() (startup and after each ride).
     const QList<WorkoutHistorySummary> &history() const { return m_history; }
@@ -87,6 +88,7 @@ signals:
     void personalRecordsChanged();
 
 private:
+    void useHistory(const QList<WorkoutHistorySummary> &history, bool announce);
     void award(const QString &key, bool announce);
     void announceGoals(const QList<WorkoutHistorySummary> &before, const QList<WorkoutHistorySummary> &now);
     void announceBests(const QVector<PersonalBestTracker::Event> &events);
@@ -101,6 +103,7 @@ private:
     QVector<PersonalRecord> m_personalRecords;
     QList<PowerBests::Ride> m_powerRides;
     int m_recordsGeneration = 0;
+    int m_historyGeneration = 0;
 };
 
 Q_DECLARE_METATYPE(ManagerAchievement*)

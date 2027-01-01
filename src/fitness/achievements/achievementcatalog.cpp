@@ -104,6 +104,10 @@ QList<Definition> buildList()
         {Events::courseFinished(QStringLiteral("flanders")),     tr("Hellingen"),         tr("Finish the Flanders hills course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("lake-minnewanka")), tr("Snow Day"),       tr("Finish the Lake Minnewanka course."), C::Courses, K::Event, 0},
         {Events::courseFinished(QStringLiteral("cap-de-formentor")), tr("To the Lighthouse"), tr("Finish the Cap de Formentor course."), C::Courses, K::Event, 0},
+        {"climb_1000",    tr("First 1,000 m"),       tr("Climb 1,000 m in total on courses."),      C::Courses, K::TotalClimbM, 1000},
+        {"climb_8849",    tr("Everest"),             tr("Climb 8,849 m in total on courses."),      C::Courses, K::TotalClimbM, 8849},
+        {"climb_44245",   tr("Five Everests"),       tr("Climb 44,245 m in total on courses."),     C::Courses, K::TotalClimbM, 44245},
+        {"ride_climb_1000", tr("Mountain Stage"),    tr("Climb 1,000 m in one ride on a course."),  C::Courses, K::RideClimbM, 1000},
     };
 }
 
@@ -164,6 +168,8 @@ HistoryStats statsFrom(const QList<WorkoutHistorySummary> &history)
         stats.maxRideTss     = std::max(stats.maxRideTss, ride.tss);
         stats.maxRideKcal    = std::max(stats.maxRideKcal, ride.calories);
         stats.maxRideKm      = std::max(stats.maxRideKm, ride.totalDistanceKm);
+        stats.climbM        += ride.climbM;
+        stats.maxRideClimbM  = std::max(stats.maxRideClimbM, ride.climbM);
         if (!ride.startTime.isValid())
             continue;
         const QDateTime local = ride.startTime.toLocalTime();
@@ -231,6 +237,8 @@ double progress(const Definition &definition, const HistoryStats &stats)
     case Kind::RideTss:     return stats.maxRideTss;
     case Kind::RideKcal:    return stats.maxRideKcal;
     case Kind::RideKm:      return stats.maxRideKm;
+    case Kind::TotalClimbM: return stats.climbM;
+    case Kind::RideClimbM:  return stats.maxRideClimbM;
     case Kind::WeekTss:     return stats.bestWeekTss;
     case Kind::WeekRides:   return stats.bestWeekRides;
     case Kind::StreakDays:  return stats.bestStreakDays;

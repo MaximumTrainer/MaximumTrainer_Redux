@@ -157,6 +157,20 @@ private slots:
         QVERIFY(!isYesNo(*find(QStringLiteral("wkg_3"))));
     }
 
+    void climbing_inTotalAndInOneRide()
+    {
+        QList<WorkoutHistorySummary> history{ride(at(1, 9), 60), ride(at(2, 9), 90), ride(at(3, 9), 45)};
+        history[0].climbM = 1070;
+        history[1].climbM = 430.5;   // the third one has no road
+        const HistoryStats stats = statsFrom(history);
+        QCOMPARE(stats.climbM, 1500.5);
+        QCOMPARE(stats.maxRideClimbM, 1070.0);
+        QVERIFY(reached(*find(QStringLiteral("climb_1000")), stats));
+        QVERIFY(reached(*find(QStringLiteral("ride_climb_1000")), stats));
+        QVERIFY(!reached(*find(QStringLiteral("climb_8849")), stats));
+        QCOMPARE(progress(*find(QStringLiteral("climb_8849")), stats), 1500.5);
+    }
+
     void goals_startAgainEveryWeekAndMonth()
     {
         using namespace PeriodGoals;
