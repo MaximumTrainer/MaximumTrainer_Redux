@@ -195,12 +195,13 @@ public:
     struct GroupCard {
         struct Row {
             QString name;
-            QString numbers;   ///< "212 / 220 W", or why there are none
+            QString numbers;   ///< "2.9 W/kg", or why there are none
             QString gap;       ///< "+120 m" up the road, when each rides at their own pace; "24 min" ridden in today's ride
             QColor colour;     ///< on or off their target
             bool isYou = false;
             bool dimmed = false;
             QString flag = {};   ///< a country's code
+            bool onWorkout = false;   ///< a small graph after the name
         };
         bool shown = false;
         QString code;          ///< the room's; a click copies it

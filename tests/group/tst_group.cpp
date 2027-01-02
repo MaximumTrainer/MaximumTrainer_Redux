@@ -187,6 +187,8 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     sent.targetPowerWatts = 290;
     sent.percentFtp = 105;
     sent.distanceM = 15321.44;
+    sent.accelMps2 = -0.25;
+    sent.groupOrder = {QStringLiteral("r3"), QStringLiteral("r1")};
     sent.speedMps = 11.236;
     sent.lateralM = -1.204;
     sent.sentServerMs = 1798544263824;
@@ -210,7 +212,9 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(message.telemetry.targetPowerWatts, std::optional<int>(290));
     QCOMPARE(message.telemetry.percentFtp, std::optional<int>(105));
     QVERIFY(!message.telemetry.heartRateBpm.has_value());
-    QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.4));
+    QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.44));
+    QCOMPARE(message.telemetry.accelMps2, -0.25);
+    QCOMPARE(message.telemetry.groupOrder, QStringList({"r3", "r1"}));
     QCOMPARE(message.telemetry.speedMps, std::optional<double>(11.24));
     QCOMPARE(message.telemetry.lateralM, std::optional<double>(-1.2));
     QCOMPARE(message.telemetry.sentServerMs, std::optional<qint64>(1798544263824));

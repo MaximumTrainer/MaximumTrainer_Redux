@@ -177,13 +177,16 @@ void GroupRideCoordinator::sendTelemetry()
         telemetry.wattsPerKg = *telemetry.powerWatts / ride.riderKg;
     telemetry.averageWattsPerKg = ride.averageWattsPerKg;
     telemetry.setsPace = ride.setsPace;
+    telemetry.groupOrder = ride.groupOrder;
+    telemetry.accelMps2 = ride.accelMps2;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;
     // Past the finish and standing still, only that you are still there.
     const bool resting = ride.finishedInSec && std::abs(ride.distanceM.value_or(0.0) - m_lastSentDistanceM) < 1.0;
     const int intervalMs = telemetry.status == GroupProtocol::RiderStatus::Paused || resting
-        ? GroupProtocol::kPausedTelemetryIntervalMs : m_rideIntervalMs;
+        ? GroupProtocol::kPausedTelemetryIntervalMs
+        : ride.setsPace ? GroupProtocol::kTelemetryIntervalMs : m_rideIntervalMs;
     constexpr int kTimerSlackMs = 100;
     if (m_session && (changed || m_lastSentMs == 0 || nowMs - m_lastSentMs >= intervalMs - kTimerSlackMs)) {
         m_session->sendTelemetry(telemetry);

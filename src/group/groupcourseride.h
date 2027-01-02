@@ -3,6 +3,7 @@
 
 #include "groupprotocol.h"
 #include "groupridersmodel.h"
+#include "racesimulation.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -12,7 +13,6 @@
 
 class GroupSession;
 class QLineEdit;
-class RaceSimulation;
 class RaceView;
 
 /// The other riders of a room on your course: puts them on the road, and
@@ -48,6 +48,8 @@ public:
     /// Kept together: your W/kg over the last seconds, and whether the group follows you.
     std::optional<double> averageToSend() const { return m_keepTogether ? std::optional(yourAverage()) : std::nullopt; }
     bool setsPace() const { return m_setsPace; }
+    /// Setting the pace: how the others line up behind you.
+    QStringList orderToSend() const { return m_setsPace ? m_bunchOrder.mid(1) : QStringList(); }
     void showChat(const GroupProtocol::ChatMessage &message);
     /// Encourages the others or says bye: an arm up on the road. Not in a boat, both hands on the oars.
     /// Every 10 s at most, and 20 an hour; the relay holds everyone to it.
@@ -85,7 +87,7 @@ private:
     QList<int> listOrder();
     void followBunch();
     void placeOnSharedRoad();
-    double placeNowM(const GroupProtocol::RiderTelemetry &telemetry) const;
+    RaceSimulation::Moving placeNow(const GroupProtocol::RiderTelemetry &telemetry) const;
     QString statusLine() const;
 
     QPointer<GroupSession> m_session;
@@ -108,8 +110,7 @@ private:
     bool m_codeCopied = false;
     QHash<QString, int> m_onRoad;   // rider id to index in the race
     QStringList m_joinOrder;
-    std::optional<double> m_bunchM;   // the front of the workout group
-    double m_bunchMps = 0.0;
+    std::optional<RaceSimulation::Moving> m_bunch;   // the front of the workout group, now
     QHash<QString, QString> m_flags;   // rider id to a country's code
     QString m_previewCode;
     QLineEdit *m_chatEdit;

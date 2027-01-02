@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include <optional>
@@ -17,7 +18,7 @@ constexpr int kProtocolVersion = 1;
 constexpr int kMaxRiders = 20;
 constexpr int kTelemetryIntervalMs = 1000;
 /// Each message counts against the relay's free daily limit. Kept together,
-/// nobody's place depends on it; paused, only that you are still there.
+/// nobody's place depends on it, unless you set the pace; paused, only that you are still there.
 constexpr int kTogetherTelemetryIntervalMs = 2000;
 constexpr int kPausedTelemetryIntervalMs = 10000;
 
@@ -33,6 +34,7 @@ struct RiderTelemetry {
     std::optional<double> distanceM;     // along the course
     std::optional<double> speedMps;      // there, and how far right of its middle; neither from an older app
     std::optional<double> lateralM;
+    double accelMps2 = 0.0;
     std::optional<qint64> sentServerMs;  // on the relay's clock, which every rider knows
     std::optional<int> percentFtp;       // power as % of the rider's FTP; FTP itself is never sent
     bool joinedLate = false;             // a ride under way, beside the others: no finish time
@@ -40,6 +42,7 @@ struct RiderTelemetry {
     std::optional<double> wattsPerKg;
     std::optional<double> averageWattsPerKg;   // kept together: over the last seconds, for their place in the group
     bool setsPace = false;               // ...the one it follows: its place is theirs
+    QStringList groupOrder = {};         // ...who says how the others line up behind, or each app would have its own order
     int intervalIndex = 0;
     RiderStatus status = RiderStatus::Riding;
 };

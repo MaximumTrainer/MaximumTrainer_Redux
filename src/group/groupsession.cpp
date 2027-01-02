@@ -15,6 +15,7 @@ constexpr int kClockProbeSpacingMs = 200;
 constexpr int kClockBurstsRiding = 20;
 constexpr qint64 kGoodRoundTripMs = 300;
 constexpr int kClockResyncIntervalMs = 60 * 1000;
+constexpr int kClockRidingIntervalMs = 120 * 1000;
 constexpr int kMaxReconnectDelayMs = 15 * 1000;
 constexpr qint64 kSilentTooLongMs = 12000;
 constexpr qint64 kStartResyncThresholdMs = 10;
@@ -271,8 +272,9 @@ void GroupSession::onClockProbeTimer() {
     // Riding, a burst is enough: everyone's place on the road is dated by these
     // clocks. One while the course loads says little, so go on until one came back fast.
     const bool started = m_announcedStartServerMs && serverToLocalMs(*m_announcedStartServerMs) < nowMs();
-    if (started && m_clockProbesRemaining <= 0 && (m_bestRoundTripMs <= kGoodRoundTripMs || --m_clockBurstsLeft <= 0)) {
-        m_clockProbeTimer.stop();
+    const bool waited = m_clockProbeTimer.interval() == kClockRidingIntervalMs;
+    if (started && !waited && m_clockProbesRemaining <= 0 && (m_bestRoundTripMs <= kGoodRoundTripMs || --m_clockBurstsLeft <= 0)) {
+        m_clockProbeTimer.start(kClockRidingIntervalMs);   // two computers' clocks drift metres apart over a long ride
         return;
     }
     if (m_clockProbesRemaining > 0) {
@@ -281,7 +283,8 @@ void GroupSession::onClockProbeTimer() {
         return;
     }
     // Periodic burst to follow clock drift over a long wait.
-    if (!started) m_clockSamples.clear();
+    // The last burst still counts: the first answer of a new one may be a slow one.
+    if (!started || waited) m_clockSamples.remove(0, std::max<qsizetype>(0, m_clockSamples.size() - kClockProbesOnJoin));
     m_clockProbesRemaining = kClockProbesOnJoin;
     sendNextClockProbe();
     m_clockProbeTimer.start(kClockProbeSpacingMs);

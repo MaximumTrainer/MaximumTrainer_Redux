@@ -61,6 +61,7 @@ public:
         double distanceM = 0.0;
         double lateralM = 0.0;         // across the road, 0 in the middle, + to the right
         double speedMps = 0.0;
+        double accelMps2 = 0.0;        // yours, over half a second: the others move you on by it
         double powerW = 0.0;           // bots push less while sheltered
         double draftReduction = 0.0;   // share of air drag saved
         double powerSaving = 0.0;      // share of power saved ("saving 24 %")
@@ -78,6 +79,14 @@ public:
 
     static constexpr double kBotBikeMassKg = 8.0;
 
+    /// Somebody on the road between two reports. Every screen moves them on with movedOn(), so all have them at the same place.
+    struct Moving {
+        double distanceM = 0.0;
+        double speedMps = 0.0;
+        double accelMps2 = 0.0;
+    };
+    static Moving movedOn(const Moving &from, double seconds);
+
     /// Bots ride your bike in your position (same bike mass), their CdA set by
     /// their own weight.
     void addBot(const RaceBot &bot);
@@ -88,9 +97,10 @@ public:
     /// in riders().
     int addRemoteRider(const QString &name, double riderKg, const RiderShape &shape = {});
     /// A report from \a index's client: their power now and where they are.
-    /// A position \a ageSec old is moved on by their speed first.
+    /// A position \a ageSec old is moved on first.
     void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0,
-                        std::optional<double> speedMps = std::nullopt, std::optional<double> lateralM = std::nullopt);
+                        std::optional<double> speedMps = std::nullopt, std::optional<double> lateralM = std::nullopt,
+                        double accelMps2 = 0.0);
     /// \a index goes exactly as setRemoteRider() says, at that speed whatever the road does under
     /// them, also in a group kept together: their own road is not where you see them.
     void setRemoteCarried(int index, bool carried);
@@ -109,7 +119,7 @@ public:
     /// Where your ride began: 0 from the start line.
     double joinedAtM() const { return m_joinedAtM; }
     /// Not heard from, or gone: off the road until they are back.
-    void setRemoteAway(int index, bool away) { m_riders[index].away = away; }
+    void setRemoteAway(int index, bool away);
     /// The other people ride as one group with you whatever anyone's watts:
     /// each in their place in it, moving with you, and nobody drafts.
     void setKeepTogether(bool together) { m_keepTogether = together; }
@@ -118,12 +128,17 @@ public:
     void setGroupOrder(const QVector<int> &order) { m_groupOrder = order; }
     const QVector<int> &groupOrder() const { return m_groupOrder; }
     /// In a group kept together: you go where it goes, at its speed, instead of on your own watts.
-    /// \a distanceM is your own place in it now. From far off you are put there, and that is not road you rode.
+    /// \a front is whoever is at the front now; yours is the place setGroupOrder() gives you behind them.
+    /// From far off you are put there, and that is not road you rode.
     /// A climb ridden this way is not timed. nullopt: on your own watts, as whoever sets the pace is.
-    void followGroup(std::optional<double> distanceM, double speedMps = 0.0);
+    void followGroup(const std::optional<Moving> &front) { m_front = front; }
     /// The \a place-th rider of the group (0: the front): metres behind the front, and across the road.
     static double groupBehindM(int place);
     static double groupLateralM(int place);
+    /// The same with everyone swaying a little, alike on every screen: by a clock they share, in seconds.
+    void setSharedClock(double seconds) { m_sharedSec = seconds; }
+    double groupBehindNowM(int place) const;
+    double groupLateralNowM(int place) const;
     /// Puts you on grid slot \a yourSlot (0 is the front row) and the bots,
     /// in the order they were added, on the others. Call before the start.
     void lineUp(int yourSlot);
@@ -221,7 +236,9 @@ private:
     double paceRiderWatts(const Rider &rider) const;
     bool isOnlyYours(const Rider &rider) const { return rider.isPaceRider && !m_remote.isEmpty(); }
     void placeGroup(double dtSec);
-    void moveWithGroup(double groupMps, double dtSec);
+    void moveWithGroup(Moving &front, double dtSec);
+    static double catchUpM(double offM, double dtSec);
+    static double settleM(double gapM, double movedM, double dtSec);
     /// Of the road under \a rider: more on cobbles.
     double rollingResistanceOf(const Rider &rider) const;
     double speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
@@ -244,7 +261,9 @@ private:
         std::optional<double> speedOffsetMps;
         std::optional<double> lateralM;
         bool carried = false;
-        double carriedMps = 0.0;
+        bool justBack = false;   // on the road again: the next report puts them in place at once
+        double theirMps = 0.0;   // moved on from the report
+        double theirMps2 = 0.0;
     };
     QHash<int, RemoteReport> m_remote;   // by rider index
     void putInPlace(Rider &rider, RemoteReport &report) const;
@@ -252,8 +271,8 @@ private:
     void moveCarried(int index, double dtSec);
     bool m_keepTogether = false;
     QVector<int> m_groupOrder;
-    std::optional<double> m_groupMps;   // while you follow it
-    double m_groupOffsetM = 0.0;        // your place in it minus where you are, still to make up
+    std::optional<Moving> m_front;   // of the group, while you follow it
+    double m_sharedSec = 0.0;
     double m_joinedAtM = 0.0;
     int m_heldBehind = -1;      // the wheel you joined late on
     double m_heldGapM = 0.0;

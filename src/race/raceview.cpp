@@ -2361,13 +2361,23 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         }
         painter.setFont(rowFont);
         const double nameWidth = cell.width() - QFontMetricsF(numbers).horizontalAdvance(rider.numbers) - 10;
-        const double gapWidth = rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8;
+        const QVector<double> bars = rider.onWorkout ? QVector<double>{0.45, 1.0, 0.6, 0.85} : QVector<double>{};
+        constexpr double kBarPx = 3.0;
+        constexpr double kBarsHighPx = 11.0;
+        const double graphWidth = bars.isEmpty() ? 0.0 : static_cast<double>(bars.size()) * (kBarPx + 1.0) + 7.0;
+        const double gapWidth = graphWidth + (rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8);
         const QString name = QFontMetrics(rowFont).elidedText(rider.name, Qt::ElideRight, static_cast<int>(nameWidth - gapWidth));
         painter.drawText(cell, Qt::AlignLeft | Qt::AlignVCenter, name);
-        if (gapWidth > 0.0) {
+        const double afterName = QFontMetricsF(rowFont).horizontalAdvance(name) + 8;
+        for (qsizetype bar = 0; bar < bars.size(); ++bar) {
+            const double high = std::round(kBarsHighPx * bars.at(bar));
+            painter.fillRect(QRectF(cell.left() + afterName + static_cast<double>(bar) * (kBarPx + 1.0), row.center().y() + kBarsHighPx / 2.0 - high, kBarPx, high),
+                             QColor(0xee, 0xf1, 0xf5, rider.dimmed ? 130 : 210));
+        }
+        if (!rider.gap.isEmpty()) {
             painter.setFont(smallFont);
             painter.setPen(QColor(0xee, 0xf1, 0xf5, 190));
-            painter.drawText(cell.adjusted(QFontMetricsF(rowFont).horizontalAdvance(name) + 8, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, rider.gap);
+            painter.drawText(cell.adjusted(afterName + graphWidth, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, rider.gap);
         }
         y += kRowHeight;
     }

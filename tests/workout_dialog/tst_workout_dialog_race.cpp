@@ -207,6 +207,8 @@ struct SharedRide {
                 told.freeRide = from.group->isFreeRide();
                 told.averageWattsPerKg = from.group->averageToSend();
                 told.setsPace = from.group->setsPace();
+                told.groupOrder = from.group->orderToSend();
+                told.accelMps2 = from.race.you().accelMps2;
                 told.elapsedWorkoutSeconds = clockSec - who.value();
                 told.wattsPerKg = from.watts / from.race.you().riderKg;
                 if (told.freeRide)
@@ -542,6 +544,37 @@ private slots:
         QVERIFY2(disagreeSec <= 2, qPrintable(QString::number(disagreeSec)));
         QCOMPARE(setsPace(), QList<int>({kBen}));
         QVERIFY(sameOnEveryScreen({"Ben", "Ana", "Eve"}) || sameOnEveryScreen({"Ben", "Eve", "Ana"}));
+    }
+
+    // Someone who starts is in their place at once, not riding past everyone at 150 km/h to get there.
+    void todaysRide_aNewRiderDoesNotRacePastTheOthers()
+    {
+        SharedRide all(QStringLiteral("longchamp"));
+        all.add(QStringLiteral("Ana"), false, 200.0);
+        all.add(QStringLiteral("Cleo"), true, 230.0);
+        all.add(QStringLiteral("Eve"), false, 250.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kCleo = 1, kEve = 2;
+        all.enter(kAna);
+        all.ride(25.0);
+        all.enter(kCleo);
+        all.ride(8.0);
+        all.enter(kEve);
+        double before = 0.0;
+        for (int tenth = 0; tenth < 80; ++tenth) {
+            all.ride(0.1);
+            const RaceSimulation::Rider &eve = all.at(kCleo).race.riders().at(2);
+            if (eve.away)
+                continue;
+            QVERIFY(std::abs(eve.distanceM - all.at(kCleo).race.riders().at(1).distanceM) < 10.0);   // from the first moment
+            if (before > 0.0)
+                QVERIFY2(eve.distanceM - before < 2.0, qPrintable(QStringLiteral("%1 m in 0.1 s, %2 s after the start, at %3 m, Ana at %4 m, %5 m/s").arg(eve.distanceM - before).arg(tenth / 10.0).arg(before).arg(all.at(kAna).race.you().distanceM).arg(eve.speedMps)));
+            before = eve.distanceM;
+        }
+        QVERIFY(before > all.at(kCleo).race.you().distanceM + 50.0);   // with the group, up the road
+        all.at(kCleo).group->refresh();
+        const auto &rows = all.at(kCleo).view.groupCard().rows;
+        QCOMPARE(std::ranges::count_if(rows, &RaceView::GroupCard::Row::onWorkout), 2);   // not Cleo
     }
 
     // Starting just after the others, or going on after a pause: in the group, not behind it with a picture of it.

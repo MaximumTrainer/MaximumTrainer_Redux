@@ -5,6 +5,7 @@
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace GroupProtocol {
@@ -145,14 +146,16 @@ QByteArray encodeTelemetry(const RiderTelemetry &telemetry) {
     if (telemetry.cadenceRpm) object.insert(QStringLiteral("cad"), *telemetry.cadenceRpm);
     if (telemetry.percentFtp) object.insert(QStringLiteral("pf"), *telemetry.percentFtp);
     if (telemetry.sentServerMs) object.insert(QStringLiteral("at"), static_cast<double>(*telemetry.sentServerMs));
-    if (telemetry.distanceM) object.insert(QStringLiteral("d"), qRound(*telemetry.distanceM * 10.0) / 10.0);
+    if (telemetry.distanceM) object.insert(QStringLiteral("d"), std::round(*telemetry.distanceM * 100.0) / 100.0);
     if (telemetry.speedMps) object.insert(QStringLiteral("v"), qRound(*telemetry.speedMps * 100.0) / 100.0);
     if (telemetry.lateralM) object.insert(QStringLiteral("x"), qRound(*telemetry.lateralM * 100.0) / 100.0);
+    if (const double accel = std::round(telemetry.accelMps2 * 100.0) / 100.0; accel != 0.0) object.insert(QStringLiteral("a"), accel);
     if (telemetry.joinedLate) object.insert(QStringLiteral("late"), true);
     if (telemetry.freeRide) object.insert(QStringLiteral("fr"), true);
     if (telemetry.wattsPerKg) object.insert(QStringLiteral("wkg"), qRound(*telemetry.wattsPerKg * 10.0) / 10.0);
     if (telemetry.averageWattsPerKg) object.insert(QStringLiteral("aw"), qRound(*telemetry.averageWattsPerKg * 10.0) / 10.0);
     if (telemetry.setsPace) object.insert(QStringLiteral("lead"), true);
+    if (!telemetry.groupOrder.isEmpty()) object.insert(QStringLiteral("ord"), QJsonArray::fromStringList(telemetry.groupOrder));
     return toFrame(object);
 }
 
@@ -243,6 +246,11 @@ IncomingMessage decode(const QByteArray &frame) {
         if (const QJsonValue average = object.value(QStringLiteral("aw")); average.isDouble())
             telemetry.averageWattsPerKg = std::clamp(average.toDouble(), 0.0, kMostWattsPerKg);
         telemetry.setsPace = object.value(QStringLiteral("lead")).toBool();
+        constexpr qsizetype kMostRiders = 100;
+        const QJsonArray order = object.value(QStringLiteral("ord")).toArray();
+        for (const QJsonValue riderId : order)
+            if (telemetry.groupOrder.size() < kMostRiders)
+                telemetry.groupOrder.append(riderId.toString());
         telemetry.powerWatts = optionalInt(object, QStringLiteral("p"));
         telemetry.targetPowerWatts = optionalInt(object, QStringLiteral("tgt"));
         telemetry.heartRateBpm = optionalInt(object, QStringLiteral("hr"));
@@ -252,6 +260,8 @@ IncomingMessage decode(const QByteArray &frame) {
             telemetry.distanceM = distance.toDouble();
         if (const QJsonValue speed = object.value(QStringLiteral("v")); speed.isDouble())
             telemetry.speedMps = std::clamp(speed.toDouble(), 0.0, 40.0);
+        constexpr double kMostAccelMps2 = 3.0;
+        telemetry.accelMps2 = std::clamp(object.value(QStringLiteral("a")).toDouble(), -kMostAccelMps2, kMostAccelMps2);
         if (const QJsonValue across = object.value(QStringLiteral("x")); across.isDouble())
             telemetry.lateralM = std::clamp(across.toDouble(), -5.0, 5.0);
         if (const QJsonValue sentAt = object.value(QStringLiteral("at")); sentAt.isDouble())
