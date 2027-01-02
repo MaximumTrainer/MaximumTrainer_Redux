@@ -349,7 +349,7 @@ private:
     int calculateNewTargetCadence();
     double calculateNewTargetHr();
     void startWorkout();
-    void workoutOver();
+    Q_INVOKABLE void workoutOver();   // by name from the app checks
     void endRideEarly();
     /// The finished or saved ride, for the usage counts.
     void countRide(bool completed) const;

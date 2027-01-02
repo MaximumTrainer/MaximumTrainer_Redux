@@ -9131,7 +9131,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kRoadFanSpacingM = 2.4;
         constexpr double kRunM = 28.0;
         constexpr double kRunFromM = 30.0;   // into the party
-        if (!winter && (!m_workoutMode || m_openRide)) {
+        if (!winter && !m_workoutMode && !m_groupCard.shown) {   // riding solo only
             for (const RaceCourse::ClimbParty &party : course.climbParties()) {
                 if (party.toM < from || party.fromM > to)
                     continue;
