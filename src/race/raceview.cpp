@@ -1,5 +1,7 @@
 #include "raceview.h"
 
+#include "countryflags.h"
+
 #include "ridersettings.h"
 #include "rowingphysics.h"
 
@@ -1825,6 +1827,11 @@ void RaceView::mousePressEvent(QMouseEvent *event)
         emit groupCodeClicked();
         return;
     }
+    for (const bool bye : {false, true})
+        if (m_groupCard.shown && m_emoteRects.at(bye ? 1 : 0).contains(event->position())) {
+            emit emoteClicked(bye);
+            return;
+        }
     if (m_workoutMode && m_workout && !m_workoutCardHidden) {
         if (m_workoutCardSkipRect.contains(event->position())) {
             emit workoutSkipClicked();
@@ -2160,8 +2167,8 @@ QFont RaceView::speechFont() const
 
 void RaceView::say(int rider, const QString &text)
 {
-    if (rider <= 0 || rider >= m_race->riders().size() || text.trimmed().isEmpty())
-        return;   // your own words are on the right
+    if (rider < 0 || rider >= m_race->riders().size() || text.trimmed().isEmpty())
+        return;
     constexpr double kMostWidthPx = 190.0;
     Speech speech;
     speech.rider = rider;
@@ -2169,6 +2176,12 @@ void RaceView::say(int rider, const QString &text)
     speech.untilMs = messageClockMs() + SpeechBubble::shownMs(text);
     m_speeches.removeIf([rider](const Speech &before) { return before.rider == rider; });
     m_speeches.prepend(speech);
+}
+
+void RaceView::gesture(int rider, RacePose::Gesture gesture)
+{
+    if (rider >= 0 && rider < m_race->riders().size())
+        m_gestures.insert(rider, {gesture, messageClockMs()});
 }
 
 QRectF RaceView::speechRect(int rider) const
@@ -2204,11 +2217,15 @@ void RaceView::paintSpeeches(QPainter &painter, const QRectF &mapArea) const
                       QPointF(standingsRect(mapArea).left() - 14.0, mapArea.bottom()));
     constexpr int kMostAtOnce = 2;   // the road stays in view
     // Over the name, on one side of the rider.
-    const auto boxOf = [&free](const Speech &speech, int side) {
+    const auto boxOf = [this, &free](const Speech &speech, int side) {
         constexpr double kOverNamePx = 40.0;
         QRectF box(QPointF(0, 0), speech.words.size);
         box.moveCenter({speech.easedHeadPx.x() + side * box.width() * 0.45, 0.0});
         box.moveBottom(speech.easedHeadPx.y() - kOverNamePx);
+        if (speech.rider == 0 && m_camera == RaceCamera::View::Behind) {   // beside you: over you, it would hide whoever is ahead
+            box.moveLeft(speech.easedHeadPx.x() + 0.45 * speech.pxPerM);
+            box.moveBottom(speech.easedHeadPx.y() + 0.1 * speech.pxPerM);
+        }
         box.moveLeft(std::clamp(box.left(), free.left(), std::max(free.left(), free.right() - box.width())));
         box.moveTop(std::max(box.top(), free.top()));
         return box;
@@ -2226,12 +2243,14 @@ void RaceView::paintSpeeches(QPainter &painter, const QRectF &mapArea) const
             if (first) {
                 // Off the middle of the road, unless someone's words are there already.
                 speech.side = speech.headPx.x() < mapArea.center().x() ? -1 : 1;
+                if (speech.rider == 0)   // clear of the arm you have up, the left one
+                    speech.side = m_camera == RaceCamera::View::Front ? -1 : 1;
                 const auto busy = [&](int side) {
                     return std::any_of(m_speeches.cbegin(), m_speeches.cend(), [&](const Speech &other) {
                         return other.rider != speech.rider && other.shownAtMs && !other.leavingAtMs && meet(other.box, boxOf(speech, side));
                     });
                 };
-                if (busy(speech.side) && !busy(-speech.side))
+                if (speech.rider != 0 && busy(speech.side) && !busy(-speech.side))
                     speech.side = -speech.side;
             }
             const QRectF box = boxOf(speech, speech.side);
@@ -2322,7 +2341,7 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     }
 
     double y = header.bottom() + 4;
-    const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight) / kRowHeight));
+    const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight - (m_groupCard.emotes ? kRowHeight + 4 : 0)) / kRowHeight));
     const int riders = static_cast<int>(m_groupCard.rows.size());
     const int shown = riders <= fit ? riders : std::max(1, fit - 1);
     for (int at = 0; at < shown; ++at) {
@@ -2340,8 +2359,14 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         numbers.setBold(rider.isYou);
         painter.setPen(rider.dimmed ? QColor(0xee, 0xf1, 0xf5, 150) : QColor(Qt::white));
         painter.setFont(numbers);
-        const QRectF cell = row.adjusted(16, 0, -8, 0);
+        QRectF cell = row.adjusted(16, 0, -8, 0);
         painter.drawText(cell, Qt::AlignRight | Qt::AlignVCenter, rider.numbers);
+        if (!rider.flag.isEmpty()) {
+            constexpr double kFlagHighPx = 13.0;
+            constexpr double kFlagWidePx = kFlagHighPx * 4.0 / 3.0;
+            CountryFlags::paint(painter, QRectF(cell.left() + 2, row.center().y() - kFlagHighPx / 2.0, kFlagWidePx, kFlagHighPx), rider.flag);
+            cell.adjust(kFlagWidePx + 9, 0, 0, 0);
+        }
         painter.setFont(rowFont);
         const double nameWidth = cell.width() - QFontMetricsF(numbers).horizontalAdvance(rider.numbers) - 10;
         const double gapWidth = rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8;
@@ -2363,6 +2388,23 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(QColor(0xee, 0xf1, 0xf5, 200));
         painter.drawText(more, Qt::AlignCenter, tr("··· %n more", nullptr, riders - shown));
         y += kGapRowHeight;
+    }
+    m_emoteRects = {};
+    if (m_groupCard.emotes) {
+        const double half = (area.width() - 4) / 2.0;
+        const bool waits = m_groupCard.emoteWaitSec > 0;
+        painter.setFont(font());
+        for (const bool bye : {false, true}) {
+            const QRectF button(area.left() + (bye ? half + 4 : 0.0), y + 2, half, kRowHeight - 2);
+            m_emoteRects.at(bye ? 1 : 0) = button;
+            painter.setPen(QPen(QColor(0xee, 0xf1, 0xf5, waits ? 40 : 110), 1));
+            painter.setBrush(shade(waits ? 110 : 200));
+            painter.drawRoundedRect(button, 5, 5);
+            painter.setPen(QColor(0xee, 0xf1, 0xf5, waits ? 110 : 240));
+            const QString wait = m_groupCard.emoteWaitSec >= 60 ? tr("%1 min").arg((m_groupCard.emoteWaitSec + 59) / 60) : tr("%1 s").arg(m_groupCard.emoteWaitSec);
+            painter.drawText(button, Qt::AlignCenter, waits ? wait : bye ? tr("Say bye · B") : tr("Encourage · E"));
+        }
+        y += kRowHeight + 4;
     }
     y += 4;
     painter.setFont(font());

@@ -198,11 +198,14 @@ public:
             QColor colour;     ///< on or off their target
             bool isYou = false;
             bool dimmed = false;
+            QString flag = {};   ///< a country's code
         };
         bool shown = false;
         QString code;          ///< the room's; a click copies it
         QString status;
         QVector<Row> rows;
+        bool emotes = false;      ///< the two buttons under the rows
+        int emoteWaitSec = 0;     ///< until the next one may be sent
     };
     void setGroupCard(const GroupCard &card) { m_groupCard = card; }
     const GroupCard &groupCard() const { return m_groupCard; }
@@ -216,6 +219,10 @@ public:
     };
     /// Rider \a rider says \a text: in a cloud over their head while they are in sight ahead.
     void say(int rider, const QString &text);
+    /// Rider \a rider, you being 0, puts an arm up.
+    void gesture(int rider, RacePose::Gesture gesture);
+    /// A country's code by rider, for the name over their head.
+    void setRiderFlags(const QHash<int, QString> &flags) { m_riderFlags = flags; }
     /// Where that cloud is now; empty when it is not shown.
     QRectF speechRect(int rider) const;
     /// Seconds to a group's start, on the start banner; 0: GO!, none: START.
@@ -521,6 +528,7 @@ public:
 
 signals:
     void groupCodeClicked();
+    void emoteClicked(bool bye);
     void gearUpClicked();
     void gearDownClicked();
     void wattsLockClicked();
@@ -874,6 +882,13 @@ private:
         std::optional<qint64> leavingAtMs;
         QRectF box;
     };
+    struct Gesturing {
+        RacePose::Gesture gesture;
+        qint64 sinceMs;
+    };
+    QHash<int, Gesturing> m_gestures;
+    QHash<int, QString> m_riderFlags;
+    mutable std::array<QRectF, 2> m_emoteRects;   // encourage, bye
     mutable QVector<Speech> m_speeches;   // the latest first
     QFont speechFont() const;
     void placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const;

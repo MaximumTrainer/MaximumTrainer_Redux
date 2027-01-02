@@ -573,6 +573,8 @@ int main(int argc, char *argv[]) {
         int frame = 0;
         // MT_PREVIEW_CHAT: a group's messages, "seconds|name|text;seconds|name|text".
         const QStringList previewChat = qEnvironmentVariable("MT_PREVIEW_CHAT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        // MT_PREVIEW_EMOTE: a group's, by rider (0: you), "seconds|rider|name|cheer or bye|phrase".
+        const QStringList previewEmotes = qEnvironmentVariable("MT_PREVIEW_EMOTE").split(QLatin1Char(';'), Qt::SkipEmptyParts);
         // MT_PREVIEW_SHIFT: gear shifts up (1) and down (-1), "seconds|1;seconds|-1".
         const QStringList previewShifts = qEnvironmentVariable("MT_PREVIEW_SHIFT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
         constexpr int kPreviewGears = 30;
@@ -584,12 +586,18 @@ int main(int argc, char *argv[]) {
         double grabTotalMs = 0.0;
         auto shoot = [&]() {
             view.setSceneClockForPreview(frame * kFrameSec);
-            if (!previewChat.isEmpty() || !previewShifts.isEmpty())
+            if (!previewChat.isEmpty() || !previewShifts.isEmpty() || !previewEmotes.isEmpty())
                 view.setMessageClockForPreview(std::llround(frame * kFrameSec * 1000.0));
             if (qEnvironmentVariableIsSet("MT_PREVIEW_WORKOUT"))
                 showPreviewWorkout(view, frame * kFrameSec, static_cast<int>(std::lround(power)));
             if (group)
                 GroupSimTest::updatePreview(group, friends, static_cast<int>(std::lround(power)), frame * kFrameSec);
+            for (const QString &emote : previewEmotes) {
+                const QStringList parts = emote.split(QLatin1Char('|'));
+                if (group && static_cast<int>(std::lround(parts.value(0).toDouble() / kFrameSec)) == frame)
+                    group->showEmote({QStringLiteral("r") + parts.value(1), parts.value(2),
+                                      parts.value(3) == QLatin1String("bye") ? GroupProtocol::Emote::Bye : GroupProtocol::Emote::Cheer, parts.value(4).toInt()});
+            }
             for (const QString &shift : previewShifts) {
                 if (static_cast<int>(std::lround(shift.section(QLatin1Char('|'), 0, 0).toDouble() / kFrameSec)) != frame)
                     continue;

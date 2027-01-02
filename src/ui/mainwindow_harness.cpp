@@ -49,6 +49,7 @@
 #include "workoutdialog.h"
 #include "racecourse.h"
 #include "raceview.h"
+#include "countryflags.h"
 #include "ridersettings.h"
 #include "workout.h"
 #include "mycreatorplot.h"
@@ -896,6 +897,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 startGroupWorkout(makeDemoWorkout(), *todays, session, true);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
+        session->setFlag(CountryFlags::yours());
         session->joinDailyRoom(false, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("You")));
     } else
     // MT_COURSE_CHECK_JOIN=code: in a room another copy of the app opened that way.
@@ -907,6 +909,7 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
                 startGroupWorkout(workout, course, session, shared.keepTogether);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
+        session->setFlag(CountryFlags::yours());
         session->joinRoom(code, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("Friend")));
     } else
     // MT_COURSE_CHECK_WORKOUT=1: the demo workout on the course, card and all.

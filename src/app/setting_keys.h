@@ -29,6 +29,8 @@ inline constexpr SettingKey<bool>   FirstRideAsked           {"account/first_rid
 inline constexpr SettingKey<double> HeightCm                 {"account/height_cm",                   0.0};
 /// "M" or "F" as on Intervals.icu; empty: not said there, Courses::Avatar decides.
 inline const SettingKey<QString>    Sex                      {"account/sex",                         QString()};
+/// The country of the Intervals.icu profile, as written there; empty: not said.
+inline const SettingKey<QString> Country {"account/country", QString()};
 inline constexpr SettingKey<int>    NbSecShowInterval        {"account/nb_sec_show_interval",        ConfigDefaults::NbSecShowInterval};
 inline constexpr SettingKey<int>    NbSecShowIntervalBefore  {"account/nb_sec_show_interval_before", ConfigDefaults::NbSecShowIntervalBefore};
 inline constexpr SettingKey<int>    ErgSmoothingDurationS    {"account/erg_smoothing_duration_s",    ConfigDefaults::ErgSmoothingDurationS};
@@ -273,6 +275,8 @@ inline constexpr SettingKey<int> HairColour {"courses/hair_colour", -1};
 inline constexpr SettingKey<int> Hair       {"courses/hair",        0};
 inline constexpr SettingKey<int> Glasses    {"courses/glasses",     0};
 inline constexpr SettingKey<int> Helmet     {"courses/helmet",      0};
+/// The flag beside your name in a group ride: a country's code, "none", or empty for where you are.
+inline const SettingKey<QString> Flag {"courses/flag", QString()};
 /// The laps picked for each loop course, as "id:laps,id:laps"; the course's own otherwise.
 inline const SettingKey<QString> Laps {"courses/laps", QString()};
 } // namespace Courses

@@ -4,12 +4,14 @@
 #include "groupsession.h"
 #include "racesimulation.h"
 #include "raceview.h"
+#include "usage_stats.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QRandomGenerator>
 
 #include <algorithm>
 #include <cmath>
@@ -52,6 +54,7 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
     if (!isDaily())
         connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
     m_refreshTimer.setInterval(kRefreshMs);
+    connect(m_view, &RaceView::emoteClicked, this, [this](bool bye) { sendEmote(bye ? Emote::Bye : Emote::Cheer); });
     connect(&m_refreshTimer, &QTimer::timeout, this, &GroupCourseRide::refresh);
     m_refreshTimer.start();
 
@@ -62,6 +65,7 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
         connect(m_session, &GroupSession::telemetryReceived, this, &GroupCourseRide::setTelemetry);
         connect(m_session, &GroupSession::stateChanged, this, &GroupCourseRide::refresh);
         connect(m_session, &GroupSession::chatReceived, this, &GroupCourseRide::showChat);
+        connect(m_session, &GroupSession::emoteReceived, this, &GroupCourseRide::showEmote);
         connect(m_session, &GroupSession::relayError, this, [this](const QString &code) {
             if (code == QLatin1String("chat_too_fast"))
                 showNote(tr("One message every 2 seconds."));
@@ -79,6 +83,14 @@ void GroupCourseRide::setRoster(const QList<RosterEntry> &roster, const QString 
     for (const RosterEntry &entry : roster)
         if (entry.riderId != yourRiderId && !m_onRoad.contains(entry.riderId))
             m_onRoad.insert(entry.riderId, m_race->addRemoteRider(entry.name, kAssumedRiderKg, RiderShape::fromWire(entry.look)));
+    m_flags.clear();
+    QHash<int, QString> onTags;
+    for (const RosterEntry &entry : roster) {
+        m_flags.insert(entry.riderId, entry.flag);
+        if (const auto index = m_onRoad.constFind(entry.riderId); index != m_onRoad.cend())
+            onTags.insert(*index, entry.flag);
+    }
+    m_view->setRiderFlags(onTags);
     refresh();
 }
 
@@ -241,7 +253,8 @@ void GroupCourseRide::refresh()
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
         const RowState state = m_riders->stateOf(rider, now);
         RaceView::GroupCard::Row shown;
-        shown.name = rider.isYou ? tr("You") : rider.name;
+        shown.name = rider.name;
+        shown.flag = m_flags.value(rider.riderId);
         shown.numbers = m_riders->powerText(rider, now);
         if (shown.numbers.isEmpty())
             shown.numbers = state == RowState::Waiting ? tr("ready")
@@ -271,6 +284,8 @@ void GroupCourseRide::refresh()
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
         card.rows.append(shown);
     }
+    card.emotes = !m_session || m_session->state() == GroupSession::State::Connected;
+    card.emoteWaitSec = static_cast<int>((emoteWaitMs() + 999) / 1000);
     m_view->setGroupCard(card);
 }
 
@@ -282,9 +297,56 @@ bool GroupCourseRide::isDaily() const
 void GroupCourseRide::showChat(const ChatMessage &message)
 {
     const bool mine = m_session && message.riderId == m_session->riderId();
-    m_view->addGroupMessage(mine ? tr("You") : message.name, message.text);
+    m_view->addGroupMessage(message.name, message.text);
     if (!mine)
         m_view->say(m_onRoad.value(message.riderId, -1), message.text);
+}
+
+QStringList GroupCourseRide::emotePhrases(Emote emote)
+{
+    return emote == Emote::Bye ? QStringList{tr("Bye, nice ride!"), tr("Thanks for the ride!"), tr("See you next time!")}
+                               : QStringList{tr("Allez, allez!"), tr("Let's go!"), tr("Keep it up!"), tr("You've got this!"), tr("Strong legs!"), tr("Nice pace!")};
+}
+
+qint64 GroupCourseRide::emoteWaitMs()
+{
+    constexpr qint64 kHourMs = 3600000;
+    const qint64 now = nowMs();
+    m_emotesSentMs.removeIf([now](qint64 sent) { return now - sent >= kHourMs; });
+    if (m_emotesSentMs.isEmpty())
+        return 0;
+    const qint64 wait = m_emotesSentMs.size() >= kMaxEmotesPerHour ? m_emotesSentMs.constFirst() + kHourMs - now
+                                                                 : m_emotesSentMs.constLast() + kMinEmoteIntervalMs - now;
+    return std::max<qint64>(0, wait);
+}
+
+void GroupCourseRide::sendEmote(Emote emote)
+{
+    if (emoteWaitMs() > 0 || (m_session && m_session->state() != GroupSession::State::Connected))
+        return;
+    const auto phrases = static_cast<int>(emotePhrases(emote).size());
+    int phrase = QRandomGenerator::global()->bounded(phrases);
+    if (phrase == m_lastPhrase)
+        phrase = (phrase + 1) % phrases;
+    m_lastPhrase = phrase;
+    m_emotesSentMs.append(nowMs());
+    UsageStats::noteDaily(UsageStats::Daily::GroupEmote);
+    if (m_session)
+        m_session->sendEmote(emote, phrase);   // shown when the relay echoes it back
+    refresh();
+}
+
+void GroupCourseRide::showEmote(const EmoteMessage &message)
+{
+    int onRoad = m_onRoad.value(message.riderId, -1);
+    for (int row = 0; row < m_riders->rowCount(); ++row)
+        if (m_riders->rowAt(row).isYou && m_riders->rowAt(row).riderId == message.riderId)
+            onRoad = 0;
+    const QStringList phrases = emotePhrases(message.emote);
+    const QString &words = phrases.at(message.phrase % phrases.size());
+    m_view->addGroupMessage(message.name, words);
+    m_view->say(onRoad, words);
+    m_view->gesture(onRoad, message.emote == Emote::Bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist);
 }
 
 void GroupCourseRide::showNote(const QString &note)

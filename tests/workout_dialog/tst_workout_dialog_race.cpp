@@ -63,6 +63,7 @@
 #include "workout.h"
 #include "workoutdialog.h"
 #include "stravarelink.h"
+#include "countryflags.h"
 #include "groupcourseride.h"
 #include "groupridersmodel.h"
 #include "groupsession.h"
@@ -224,6 +225,46 @@ private slots:
         QVERIFY(race.riders().at(1).away);
         view.resize(1280, 720);
         view.grab();   // nobody else left: nothing to trip over
+    }
+
+    void countryFlags_byNameOrCode()
+    {
+        QCOMPARE(CountryFlags::codeOf(QStringLiteral("Canada")), QStringLiteral("ca"));
+        QCOMPARE(CountryFlags::codeOf(QStringLiteral("united states")), QStringLiteral("us"));
+        QCOMPARE(CountryFlags::codeOf(QStringLiteral("GB")), QStringLiteral("gb"));
+        QVERIFY(CountryFlags::codeOf(QStringLiteral("Atlantis")).isEmpty());
+        QVERIFY(CountryFlags::known(QStringLiteral("za")) && CountryFlags::known(QStringLiteral("ad")));
+        for (const char *none : {"", "xx", "c", "CA", "..", "can"})
+            QVERIFY2(!CountryFlags::known(QLatin1String(none)), none);
+    }
+
+    // One key: an arm up, a few words over it and the next one a while away.
+    void emotes_showOnTheRoadAndAreRare()
+    {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        auto *group = new GroupCourseRide(nullptr, &race, &view, true);
+        auto you = inRoom(QStringLiteral("r1"), QStringLiteral("Max B."));
+        auto friendly = inRoom(QStringLiteral("r2"), QStringLiteral("Julie"));
+        you.flag = QStringLiteral("ca");
+        group->setRoster({you, friendly}, you.riderId);
+        QCOMPARE(view.groupCard().rows.at(0).name, QStringLiteral("Max B."));
+        QVERIFY(view.groupCard().rows.at(0).isYou);
+        QCOMPARE(view.groupCard().rows.at(0).flag, QStringLiteral("ca"));
+        QVERIFY(view.groupCard().rows.at(1).flag.isEmpty());
+
+        group->showEmote({friendly.riderId, friendly.name, GroupProtocol::Emote::Bye, 1000});   // a later app's words: some of ours
+        QCOMPARE(view.groupMessages().constLast().name, QStringLiteral("Julie"));
+        QVERIFY(GroupCourseRide::emotePhrases(GroupProtocol::Emote::Bye).contains(view.groupMessages().constLast().text));
+
+        QVERIFY(view.groupCard().emotes);
+        QCOMPARE(view.groupCard().emoteWaitSec, 0);
+        group->sendEmote(GroupProtocol::Emote::Cheer);
+        QCOMPARE(view.groupCard().emoteWaitSec, GroupProtocol::kMinEmoteIntervalMs / 1000);
+        view.resize(1280, 720);
+        view.grab();
     }
 
     // Today's ride: everyone started when they liked, so each row says how long they have been riding.
@@ -634,7 +675,6 @@ private slots:
         CoursesPage page;
         page.resize(1180, 700);
         page.setWorkouts({workoutNamed(QStringLiteral("Tempo"))}, {55, 75, 90, 105, 120, 150});
-        page.show();
         QSignalSpy looked(&page, &CoursesPage::dailyRoomShown);
         QSignalSpy joining(&page, &CoursesPage::dailyRoomRequested);
         QSignalSpy solo(&page, &CoursesPage::rideRequested);
@@ -644,8 +684,16 @@ private slots:
         QVERIFY(daily && start && list);
         const QTreeWidgetItem *own = list->currentItem();
 
-        daily->click();
+        // Where the page opens; signed out or out of reach, you are back on your own courses.
+        page.show();
+        QVERIFY(daily->isChecked());
         QCOMPARE(looked.size(), 1);
+        page.setDailyRoom({}, QStringLiteral("Out of reach"));
+        QVERIFY(page.findChild<QPushButton *>(QStringLiteral("coursesSolo"))->isChecked());
+        QVERIFY(list->isEnabled() && start->isEnabled());
+
+        daily->click();   // asked for, it says why not
+        QCOMPARE(looked.size(), 2);
         QVERIFY(!start->isEnabled() && !list->isEnabled());
         page.setDailyRoom({}, QStringLiteral("Sign in"));
         QVERIFY(!start->isEnabled());
@@ -694,6 +742,9 @@ private slots:
             shown += list->topLevelItem(row)->isHidden() ? 0 : 1;
         QVERIFY(shown > 5);
         QVERIFY(list->maximumHeight() > 10000);
+        page.hide();
+        page.show();
+        QVERIFY(!daily->isChecked());   // your pick stays
     }
 
     // Signed in, the name is the account's; otherwise it is typed once and kept.

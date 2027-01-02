@@ -57,20 +57,20 @@ GroupSession::~GroupSession() {
 
 void GroupSession::hostRoom(const QString &displayName) {
     m_displayName = displayName;
-    openSocket(createRoomUrl(m_relayBaseUrl, displayName, m_look));
+    openSocket(createRoomUrl(m_relayBaseUrl, displayName, m_look, m_flag));
 }
 
 void GroupSession::joinRoom(const QString &roomCode, const QString &displayName) {
     m_displayName = displayName;
     m_roomCode = roomCode;
-    openSocket(joinRoomUrl(m_relayBaseUrl, roomCode, displayName, QString(), m_look));
+    openSocket(joinRoomUrl(m_relayBaseUrl, roomCode, displayName, QString(), m_look, m_flag));
 }
 
 void GroupSession::joinDailyRoom(bool rowing, const QString &displayName) {
     m_isDaily = true;
     m_rowing = rowing;
     m_displayName = displayName;
-    openSocket(dailyRoomUrl(m_relayBaseUrl, rowing, displayName, m_look));
+    openSocket(dailyRoomUrl(m_relayBaseUrl, rowing, displayName, m_look, {}, {}, m_flag));
 }
 
 void GroupSession::leave() {
@@ -113,6 +113,11 @@ void GroupSession::sendTelemetry(const RiderTelemetry &telemetry) {
     if (m_isDaily) stamped.heartRateBpm.reset();   // not for strangers
     if (hasClockOffset()) stamped.sentServerMs = localToServerMs(nowMs());
     send(encodeTelemetry(stamped));
+}
+
+void GroupSession::sendEmote(Emote emote, int phrase) {
+    if (m_state == State::Connected)
+        send(encodeEmote(emote, phrase));
 }
 
 void GroupSession::sendChat(const QString &text) {
@@ -181,8 +186,8 @@ void GroupSession::checkAlive() {
 }
 
 void GroupSession::onReconnectTimer() {
-    openSocket(m_isDaily ? dailyRoomUrl(m_relayBaseUrl, m_rowing, m_displayName, m_look, m_roomCode, m_rejoinToken)
-                         : joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken, m_look));
+    openSocket(m_isDaily ? dailyRoomUrl(m_relayBaseUrl, m_rowing, m_displayName, m_look, m_roomCode, m_rejoinToken, m_flag)
+                         : joinRoomUrl(m_relayBaseUrl, m_roomCode, m_displayName, m_rejoinToken, m_look, m_flag));
 }
 
 void GroupSession::onTextMessage(const QString &frame) {
@@ -223,6 +228,9 @@ void GroupSession::onTextMessage(const QString &frame) {
     case MessageType::Chat:
         if (!message.chat.text.isEmpty())
             emit chatReceived(message.chat);
+        break;
+    case MessageType::Emote:
+        emit emoteReceived(message.emote);
         break;
     case MessageType::Keepalive:
     case MessageType::Unknown:

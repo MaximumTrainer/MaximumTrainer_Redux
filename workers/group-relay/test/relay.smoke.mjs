@@ -37,19 +37,20 @@ class Client {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const host = new Client({ create: "1", name: "Host", look: "w42" });
+const host = new Client({ create: "1", name: "Host", look: "w42", flag: "ca" });
 const hostWelcome = await host.welcome;
 assert.equal(hostWelcome.host, true);
 assert.match(hostWelcome.code, /^GRP-[0-9A-Z]{4}$/);
 const code = hostWelcome.code;
 console.log("created", code);
 
-const rider = new Client({ code: code.toLowerCase(), name: "Julie", look: "<b>" });
+const rider = new Client({ code: code.toLowerCase(), name: "Julie", look: "<b>", flag: "Canada" });
 const riderWelcome = await rider.welcome;
 assert.equal(riderWelcome.host, false);
 const roster = await host.next((m) => m.type === "roster" && m.riders.length === 2);
 assert.deepEqual(roster.riders.map((r) => r.name), ["Host", "Julie"]);
 assert.deepEqual(roster.riders.map((r) => r.look), ["w42", undefined], "only a look of the app's");
+assert.deepEqual(roster.riders.map((r) => r.flag), ["ca", undefined], "only a country's code");
 
 rider.send({ type: "workout", name: "x", xml: "<x/>" });
 assert.equal((await rider.next((m) => m.type === "error")).code, "host_only");
@@ -101,6 +102,15 @@ host.send({ type: "chat", text: "too fast" });
 assert.equal((await host.next((m) => m.type === "error")).code, "chat_too_fast");
 host.send({ type: "chat", text: "   " });
 assert.equal((await host.next((m) => m.type === "error")).code, "bad_chat");
+
+// Emotes: which one and a number, echoed to everyone, one every 10 s.
+rider.send({ type: "emote", kind: "cheer", say: 3, text: "my own words" });
+assert.deepEqual(await host.next((m) => m.type === "emote"), { type: "emote", id: riderWelcome.you, name: "Julie", kind: "cheer", say: 3 });
+assert.equal((await rider.next((m) => m.type === "emote")).kind, "cheer");
+rider.send({ type: "emote", kind: "bye", say: 0 });
+assert.equal((await rider.next((m) => m.type === "error")).code, "emote_too_fast");
+rider.send({ type: "emote", kind: "insult" });
+assert.equal((await rider.next((m) => m.type === "error")).code, "bad_emote");
 
 // Rejoin with the token keeps the id and sees the stored workout and start time.
 rider.ws.close(4000);

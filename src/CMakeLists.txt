@@ -56,7 +56,7 @@ target_sources(mt_core PRIVATE
     group/groupsimtest.cpp group/groupworkoutcodec.cpp group/groupcourseride.cpp
     group/joingroupdialog.cpp group/hostgroupdialog.cpp group/groupridersmodel.cpp
     # race
-    race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/recordsync.cpp race/climbsplits.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/speechbubble.cpp race/raceweather.cpp race/gpushapes.cpp race/rockfaces.cpp race/coursesound.cpp race/coursesoundplayer.cpp race/graphicsquality.cpp race/graphicssettings.cpp race/ridersettings.cpp race/coursespage.cpp race/coursesdesktoppage.cpp
+    race/racecourse.cpp race/racescenery.cpp race/racebot.cpp race/racesimulation.cpp race/raceghost.cpp race/courserecords.cpp race/recordsync.cpp race/climbsplits.cpp race/coursepreview.cpp race/courseridesummary.cpp race/coursesummarywidget.cpp race/raceview.cpp race/raceview_road.cpp race/speechbubble.cpp race/raceweather.cpp race/gpushapes.cpp race/rockfaces.cpp race/coursesound.cpp race/coursesoundplayer.cpp race/graphicsquality.cpp race/graphicssettings.cpp race/ridersettings.cpp race/countryflags.cpp race/coursespage.cpp race/coursesdesktoppage.cpp
     # ui
     ui/mainwindow.cpp ui/mainwindow_harness.cpp ui/workoutdialog.cpp ui/main_workoutpage.cpp
     ui/dialogconfig.cpp ui/aboutyoupage.cpp ui/firstridedialog.cpp ui/dialoglogin.cpp ui/z_stylesheet.cpp

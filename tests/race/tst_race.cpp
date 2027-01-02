@@ -530,6 +530,7 @@ private slots:
     void pose_tucksOnlyCoastingDownFast();
     void pose_dropsTakeTurnsWithTheHoods();
     void pose_drinkTakesTheBottleFromItsCage();
+    void pose_armGoesUpAndComesBack();
     void pose_botsPedalAtARealCadence();
     void start_ridersLineUpInRowsBehindTheLine();
     void surroundings_treesKnowWhereTheHousesAre();
@@ -3344,6 +3345,27 @@ void TstRace::pose_drinkTakesTheBottleFromItsCage()
             QVERIFY(drink.toMouth > 0.95);
     }
     QCOMPARE(changes, 2);
+}
+
+// An emote's arm leaves the bar and is back on it, without a jump on the way.
+void TstRace::pose_armGoesUpAndComesBack()
+{
+    using namespace RacePose;
+    for (const Gesture gesture : {Gesture::Fist, Gesture::Wave}) {
+        const double lasts = gesture == Gesture::Wave ? kWaveSec : kFistSec;
+        ArmUp before = armUpAt(gesture, 0.0);
+        QVERIFY(before.raised < 1e-9);
+        double most = 0.0;
+        for (int frame = 1; frame * 0.01 <= lasts; ++frame) {
+            const ArmUp now = armUpAt(gesture, frame * 0.01);
+            QVERIFY(std::abs(now.raised - before.raised) < 0.06 && std::abs(now.pump - before.pump) < 0.12 && std::abs(now.swing - before.swing) < 0.12);
+            most = std::max(most, now.raised);
+            before = now;
+        }
+        QVERIFY(most > 0.99);
+        QVERIFY(before.raised < 0.02);
+        QCOMPARE(armUpAt(gesture, lasts + 1.0).raised, 0.0);
+    }
 }
 
 // Bots used to turn the cranks once every 2.7 m, near 200 rpm at speed.

@@ -654,6 +654,7 @@ void Util::parseJsonIntervalsIcuAthlete(const QString &data)
     account->saveHeight(obj.value(QStringLiteral("height")).toDouble() * 100.0);
     const QString sex = obj.value(QStringLiteral("sex")).toString();
     AppSettings::write(SettingKeys::Account::Sex, sex == QLatin1String("F") || sex == QLatin1String("M") ? sex : QString());
+    AppSettings::write(SettingKeys::Account::Country, obj.value(QStringLiteral("country")).toString());
 }
 
 

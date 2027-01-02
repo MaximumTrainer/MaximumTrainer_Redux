@@ -2,6 +2,7 @@
 #include "setting_keys.h"
 
 #include "groupworkoutcodec.h"
+#include "countryflags.h"
 #include "ridersettings.h"
 #include "usage_stats.h"
 
@@ -111,6 +112,7 @@ void JoinGroupDialog::join() {
     });
 
     m_session->setLook(RiderSettings::yourShape().toWire());
+    m_session->setFlag(CountryFlags::yours());
     m_session->joinRoom(code, name);
 }
 
