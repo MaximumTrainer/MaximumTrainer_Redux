@@ -283,7 +283,7 @@ void GroupCourseRide::refresh()
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
         card.rows.append(shown);
     }
-    card.emotes = !m_session || m_session->state() == GroupSession::State::Connected;
+    card.emotes = !m_race->course().onWater() && (!m_session || m_session->state() == GroupSession::State::Connected);
     card.emoteWaitSec = static_cast<int>((emoteWaitMs() + 999) / 1000);
     m_view->setGroupCard(card);
 }
@@ -315,7 +315,7 @@ qint64 GroupCourseRide::emoteWaitMs()
 
 void GroupCourseRide::sendEmote(Emote emote)
 {
-    if (emoteWaitMs() > 0 || (m_session && m_session->state() != GroupSession::State::Connected))
+    if (m_race->course().onWater() || emoteWaitMs() > 0 || (m_session && m_session->state() != GroupSession::State::Connected))
         return;
     m_emotesSentMs.append(nowMs());
     UsageStats::noteDaily(UsageStats::Daily::GroupEmote);
@@ -330,9 +330,7 @@ void GroupCourseRide::showEmote(const EmoteMessage &message)
     for (int row = 0; row < m_riders->rowCount(); ++row)
         if (m_riders->rowAt(row).isYou && m_riders->rowAt(row).riderId == message.riderId)
             onRoad = 0;
-    const RacePose::Gesture gesture = message.emote == Emote::Bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist;
-    m_view->addGroupMessage(message.name, QString(), gesture);
-    m_view->gesture(onRoad, gesture);
+    m_view->gesture(onRoad, message.emote == Emote::Bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist);
 }
 
 void GroupCourseRide::showNote(const QString &note)

@@ -39,7 +39,7 @@ public:
     /// False, and nothing changed, when nobody is out there: start from the line.
     bool joinFriends();
     void showChat(const GroupProtocol::ChatMessage &message);
-    /// Encourages the others or says bye: an arm up on the road and an emoticon by it.
+    /// Encourages the others or says bye: an arm up on the road. Not in a boat, both hands on the oars.
     /// Every 10 s at most, and 20 an hour; the relay holds everyone to it.
     void sendEmote(GroupProtocol::Emote emote);
     void showEmote(const GroupProtocol::EmoteMessage &message);

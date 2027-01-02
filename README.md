@@ -267,8 +267,7 @@ The bundled **Polarized 3x** training plan is adapted from
 [Robin Ingelbrecht's zwift-workouts](https://github.com/robiningelbrecht/zwift-workouts)
 (MIT license).
 
-The country flags are from [flag-icons](https://github.com/lipis/flag-icons) (MIT license), the emoticons from
-[Noto Emoji](https://github.com/googlefonts/noto-emoji) (Apache License 2.0).
+The country flags are from [flag-icons](https://github.com/lipis/flag-icons) (MIT license).
 
 ## TODO
 

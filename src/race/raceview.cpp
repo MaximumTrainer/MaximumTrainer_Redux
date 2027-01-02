@@ -41,17 +41,6 @@
 
 namespace {
 
-// emotes.png: the flexed arm, then the waving hand. Pictures, as not every system draws emoji alike.
-void paintEmoticon(QPainter &painter, const QRectF &box, RacePose::Gesture gesture)
-{
-    static const QImage sheet = QImage(QStringLiteral(":/image/icon/emotes")).convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    constexpr int kSidePx = 128;
-    painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(box, sheet, QRectF(gesture == RacePose::Gesture::Wave ? kSidePx : 0, 0, kSidePx, kSidePx));
-    painter.restore();
-}
-
 using RaceColours::kDraft;
 using RaceColours::kGhost;
 using RaceColours::kRideGhost;
@@ -826,8 +815,7 @@ void RaceView::paintScene(QPaintDevice *device)
     const QRectF map = rect();
 
     paintRoad(painter, map);   // its course card ends with the progress panel
-    paintEmoticons(painter);   // under the cards
-    paintSpeeches(painter, map);
+    paintSpeeches(painter, map);   // under the cards
     paintShiftCallouts(painter, map);
     easeDashSaving();
     paintNowPanelCached(painter, map);
@@ -2159,12 +2147,12 @@ qint64 RaceView::messageClockMs() const
     return m_previewMessageMs.value_or(QDateTime::currentMSecsSinceEpoch());
 }
 
-void RaceView::addGroupMessage(const QString &name, const QString &text, RacePose::Gesture gesture)
+void RaceView::addGroupMessage(const QString &name, const QString &text)
 {
     constexpr int kMostMessages = 3;
     constexpr qint64 kShownMs = 10000;
     const qint64 nowMs = messageClockMs();
-    m_groupMessages.append({name, text, nowMs, nowMs + kShownMs, gesture});
+    m_groupMessages.append({name, text, nowMs, nowMs + kShownMs});
     if (m_groupMessages.size() > kMostMessages)
         m_groupMessages.removeFirst();
 }
@@ -2193,7 +2181,7 @@ void RaceView::say(int rider, const QString &text)
 void RaceView::gesture(int rider, RacePose::Gesture gesture)
 {
     if (rider >= 0 && rider < m_race->riders().size())
-        m_gestures.insert(rider, {gesture, messageClockMs(), {}, 0.0});
+        m_gestures.insert(rider, {gesture, messageClockMs()});
 }
 
 QRectF RaceView::speechRect(int rider) const
@@ -2210,10 +2198,6 @@ void RaceView::placeSpeaker(int rider, const QPointF &headPx, double pxPerM, dou
     constexpr double kFurthestM = 60.0;
     constexpr double kComesAtM = -0.3;
     constexpr double kGoesAtM = -1.2;
-    if (const auto gesturing = m_gestures.find(rider); gesturing != m_gestures.end()) {
-        gesturing->headPx = headPx;
-        gesturing->pxPerM = clear && aheadM < kFurthestM && aheadM > kGoesAtM ? pxPerM : 0.0;
-    }
     for (Speech &speech : m_speeches) {
         if (speech.rider != rider)
             continue;
@@ -2221,43 +2205,6 @@ void RaceView::placeSpeaker(int rider, const QPointF &headPx, double pxPerM, dou
         speech.inSight = clear && aheadM < kFurthestM && aheadM > (isUp ? kGoesAtM : kComesAtM);
         speech.headPx = headPx;
         speech.pxPerM = pxPerM;
-    }
-}
-
-void RaceView::paintEmoticons(QPainter &painter) const
-{
-    const qint64 nowMs = messageClockMs();
-    for (int rider = 0; rider < m_race->riders().size(); ++rider) {
-        const auto gesturing = m_gestures.find(rider);
-        if (gesturing == m_gestures.end())
-            continue;
-        const double sec = static_cast<double>(nowMs - gesturing->sinceMs) / 1000.0;
-        const bool waves = gesturing->gesture == RacePose::Gesture::Wave;
-        const double lasts = waves ? RacePose::kWaveSec : RacePose::kFistSec;
-        if (sec >= lasts) {
-            m_gestures.erase(gesturing);
-            continue;
-        }
-        if (gesturing->pxPerM <= 0.0)
-            continue;
-        // Pops up a little too big, moves with the arm, floats up as it goes.
-        constexpr double kPopSec = 0.28;
-        constexpr double kGoSec = 0.45;
-        const double in = std::clamp(sec / kPopSec, 0.0, 1.0);
-        const double pop = in + 0.45 * std::sin(M_PI * in) * in;
-        const double out = std::clamp((sec - lasts + kGoSec) / kGoSec, 0.0, 1.0);
-        const RacePose::ArmUp arm = RacePose::armUpAt(gesturing->gesture, sec);
-        const double sizePx = std::clamp(0.62 * gesturing->pxPerM, 30.0, 66.0);
-        // Over a name; beside you, where it hides nobody ahead.
-        const QPointF centre = rider == 0 ? gesturing->headPx + QPointF(0.42 * gesturing->pxPerM + 0.5 * sizePx, -0.1 * sizePx)
-                                          : gesturing->headPx - QPointF(0.0, 26.0 + 0.5 * sizePx);
-        painter.save();
-        painter.translate(centre - QPointF(0.0, 0.5 * sizePx * out));
-        painter.scale(pop * (1.0 + 0.16 * arm.pump), pop * (1.0 + 0.16 * arm.pump));
-        painter.rotate(20.0 * arm.swing);
-        painter.setOpacity(1.0 - out);
-        paintEmoticon(painter, QRectF(-0.5 * sizePx, -0.5 * sizePx, sizePx, sizePx), gesturing->gesture);
-        painter.restore();
     }
 }
 
@@ -2368,7 +2315,7 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     const qint64 nowMs = messageClockMs();
     constexpr double kMessagePadPx = 8.0;
     const double textWidth = area.width() - 2 * kMessagePadPx;
-    struct Bubble { QString text; double height; double opacity; double offRight; double glow; RacePose::Gesture gesture; };
+    struct Bubble { QString text; double height; double opacity; double offRight; double glow; };
     // In from the right edge, lit up at first: noticed from the corner of an eye.
     constexpr double kSlideMs = 450.0;
     constexpr double kGlowMs = 2500.0;
@@ -2377,14 +2324,13 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     for (const GroupMessage &message : m_groupMessages) {
         if (message.untilMs <= nowMs)
             continue;
-        const bool emote = message.gesture != RacePose::Gesture::None;
-        const QString text = message.name.isEmpty() || emote ? message.name + message.text : message.name + QStringLiteral(": ") + message.text;
+        const QString text = message.name.isEmpty() ? message.text : message.name + QStringLiteral(": ") + message.text;
         const double height = QFontMetricsF(font()).boundingRect(QRectF(0, 0, textWidth, 400), Qt::TextWrapAnywhere | Qt::TextWordWrap, text).height()
             + 2 * kMessagePadPx;
         const auto ageMs = static_cast<double>(nowMs - message.shownMs);
         const double toCome = 1.0 - std::clamp(ageMs / kSlideMs, 0.0, 1.0);
         bubbles.append({text, height, std::clamp(static_cast<double>(message.untilMs - nowMs) / kMessageFadeMs, 0.0, 1.0),
-                        toCome * toCome * toCome * (width() - area.left()), 1.0 - std::clamp((ageMs - kSlideMs) / kGlowMs, 0.0, 1.0), message.gesture});
+                        toCome * toCome * toCome * (width() - area.left()), 1.0 - std::clamp((ageMs - kSlideMs) / kGlowMs, 0.0, 1.0)});
         bubblesHeight += height + 4;
     }
 
@@ -2450,15 +2396,7 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
             painter.drawRoundedRect(button, 5, 5);
             painter.setPen(QColor(0xee, 0xf1, 0xf5, waits ? 110 : 240));
             const QString wait = m_groupCard.emoteWaitSec >= 60 ? tr("%1 min").arg((m_groupCard.emoteWaitSec + 59) / 60) : tr("%1 s").arg(m_groupCard.emoteWaitSec);
-            painter.drawText(button, Qt::AlignCenter, waits ? wait : QString());
-            if (!waits) {
-                constexpr double kIconPx = 20.0;
-                constexpr double kGapPx = 7.0;
-                const QString key = bye ? tr("B") : tr("E");
-                const double left = button.center().x() - (kIconPx + kGapPx + QFontMetricsF(font()).horizontalAdvance(key)) / 2.0;
-                paintEmoticon(painter, QRectF(left, button.center().y() - kIconPx / 2.0, kIconPx, kIconPx), bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist);
-                painter.drawText(button.adjusted(left + kIconPx + kGapPx - button.left(), 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, key);
-            }
+            painter.drawText(button, Qt::AlignCenter, waits ? wait : bye ? tr("Say bye · B") : tr("Encourage · E"));
         }
         y += kRowHeight + 4;
     }
@@ -2477,10 +2415,6 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(Qt::white);
         painter.drawText(box.adjusted(kMessagePadPx, kMessagePadPx, -kMessagePadPx, -kMessagePadPx),
                          Qt::AlignLeft | Qt::AlignTop | Qt::TextWrapAnywhere | Qt::TextWordWrap, bubble.text);
-        if (bubble.gesture != RacePose::Gesture::None) {
-            const double sizePx = bubble.height - 6.0;
-            paintEmoticon(painter, QRectF(box.left() + kMessagePadPx + QFontMetricsF(font()).horizontalAdvance(bubble.text) + 7.0, box.center().y() - sizePx / 2.0, sizePx, sizePx), bubble.gesture);
-        }
         y += bubble.height + 4;
     }
     painter.setOpacity(1.0);

@@ -210,19 +210,18 @@ public:
     void setGroupCard(const GroupCard &card) { m_groupCard = card; }
     const GroupCard &groupCard() const { return m_groupCard; }
     /// A message under the group card for a while; \a name empty: a note.
-    /// With \a gesture, its emoticon after the name instead of words.
-    void addGroupMessage(const QString &name, const QString &text, RacePose::Gesture gesture = RacePose::Gesture::None);
+    void addGroupMessage(const QString &name, const QString &text);
     struct GroupMessage {
         QString name;
         QString text;
         qint64 shownMs = 0;
         qint64 untilMs = 0;
-        RacePose::Gesture gesture = RacePose::Gesture::None;
     };
     /// Rider \a rider says \a text: in a cloud over their head while they are in sight ahead.
     void say(int rider, const QString &text);
-    /// Rider \a rider, you being 0, puts an arm up, its emoticon popping up by their head.
+    /// Rider \a rider, you being 0, puts an arm up.
     void gesture(int rider, RacePose::Gesture gesture);
+    RacePose::Gesture lastGesture(int rider) const { return m_gestures.value(rider).gesture; }
     /// A country's code by rider, for the name over their head.
     void setRiderFlags(const QHash<int, QString> &flags) { m_riderFlags = flags; }
     /// Where that cloud is now; empty when it is not shown.
@@ -887,17 +886,14 @@ private:
     struct Gesturing {
         RacePose::Gesture gesture = RacePose::Gesture::None;
         qint64 sinceMs = 0;
-        QPointF headPx;         // where buildGpuScene last drew the helmet
-        double pxPerM = 0.0;    // 0: not in sight
     };
-    mutable QHash<int, Gesturing> m_gestures;
+    QHash<int, Gesturing> m_gestures;
     QHash<int, QString> m_riderFlags;
     mutable std::array<QRectF, 2> m_emoteRects;   // encourage, bye
     mutable QVector<Speech> m_speeches;   // the latest first
     QFont speechFont() const;
     void placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const;
     void paintSpeeches(QPainter &painter, const QRectF &mapArea) const;
-    void paintEmoticons(QPainter &painter) const;
     qint64 messageClockMs() const;
     mutable QRectF m_groupCodeRect;
     void paintGroupCard(QPainter &painter, const QRectF &mapArea) const;

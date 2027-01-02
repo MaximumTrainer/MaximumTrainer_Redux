@@ -84,7 +84,7 @@ struct ChatMessage {
     QString text;
 };
 
-/// One key: a gesture on the road and an emoticon, no words, so strangers can be allowed it too.
+/// One key: a gesture on the road, no words, so strangers can be allowed it too.
 enum class Emote { Cheer, Bye };
 struct EmoteMessage {
     QString riderId;

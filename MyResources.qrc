@@ -28,7 +28,6 @@
         <file alias="folder">resources/images/folder.png</file>
         <file alias="chart">resources/images/line_chart.png</file>
         <file alias="trophy">resources/images/trophy.png</file>
-        <file alias="emotes">resources/images/emotes.png</file>
         <file alias="flags">resources/images/flags.png</file>
         <file alias="courses_desktop">resources/images/courses_desktop.png</file>
         <file alias="sound">resources/images/speaker.png</file>
