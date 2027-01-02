@@ -14,6 +14,8 @@
 #include <QLineEdit>
 
 #include <algorithm>
+#include <limits>
+#include <utility>
 #include <cmath>
 
 using namespace GroupProtocol;
@@ -368,6 +370,7 @@ void GroupCourseRide::refresh()
     card.code = isDaily() ? tr("Today's ride") : m_session ? m_session->roomCode() : m_previewCode;
     card.status = statusLine();
     card.rows.clear();
+    QList<std::pair<int, RaceView::GroupCard::Row>> rows;   // with how far off each is
     for (int row = 0; row < m_riders->rowCount(); ++row) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
         const RowState state = m_riders->stateOf(rider, now);
@@ -402,8 +405,21 @@ void GroupCourseRide::refresh()
         shown.colour = stateColour(state);
         shown.isYou = rider.isYou;
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
-        card.rows.append(shown);
+        int farOff = rider.isYou ? -1 : 0;
+        if (sharesRoad() && !rider.isYou) {
+            constexpr double kStepM = 100.0;   // so that two riders side by side do not keep swapping rows
+            if (index == m_onRoad.cend() || m_race->riders().at(*index).away)
+                farOff = std::numeric_limits<int>::max();
+            else if (apart)
+                farOff = static_cast<int>(std::abs(m_race->riders().at(*index).distanceM - m_race->you().distanceM) / kStepM);
+        }
+        rows.append({farOff, shown});
     }
+    // A full road has more riders than the card has rows: the nearest are the ones to show.
+    if (sharesRoad())
+        std::ranges::stable_sort(rows, {}, [](const auto &row) { return row.first; });
+    for (const auto &[farOff, shown] : std::as_const(rows))
+        card.rows.append(shown);
     m_view->setGroupCard(card);
 }
 

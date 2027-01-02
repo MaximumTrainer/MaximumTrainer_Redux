@@ -159,13 +159,14 @@ const adaWelcome = await ada.welcome;
 assert.match(adaWelcome.code, /^DAILY-cycling-\d+-\d+$/);
 assert.equal(adaWelcome.host, false);
 assert.equal(adaWelcome.startAt, null);
+assert.equal(adaWelcome.maxRiders, 50);
 assert.deepEqual([adaWelcome.workout.xml, adaWelcome.workout.course, adaWelcome.workout.together], ["", before.course, true]);
 const bob = new Client({ daily: "cycling", name: "Bob" });
 const bobWelcome = await bob.welcome;
 if (bobWelcome.code === adaWelcome.code) {
-  ada.send({ type: "tel", t: 1, p: 200, hr: 150 });
+  ada.send({ type: "tel", t: 1, p: 200, hr: 150, fr: true, g: 1200 });
   const seen = await bob.next((m) => m.type === "tel" && m.id === adaWelcome.you);
-  assert.deepEqual([seen.p, seen.hr], [200, undefined]);
+  assert.deepEqual([seen.p, seen.hr, seen.fr, seen.g], [200, undefined, true, 1200]);
 }
 assert.ok((await (await fetch(`${http}/daily`)).json()).riders >= before.riders + 2);
 ada.send({ type: "start", at: Date.now() + 1000 });
@@ -180,11 +181,11 @@ assert.equal((await adaAgain.welcome).you, adaWelcome.you);
 // Full: the next one is taken to another room of the day. Only on a local relay, which has nobody else in it.
 if (/127\.0\.0\.1|localhost/.test(base)) {
   const crowd = [];
-  for (let i = 0; i < 18; ++i) crowd.push(new Client({ daily: "cycling", name: `Crowd ${i + 1}` }));
+  for (let i = 0; i < 48; ++i) crowd.push(new Client({ daily: "cycling", name: `Crowd ${i + 1}` }));
   await Promise.all(crowd.map((c) => c.welcome));
   const next = new Client({ daily: "cycling", name: "Next" });
   assert.match((await next.welcome).code, /-2$/);
-  assert.equal((await (await fetch(`${http}/daily`)).json()).riders, 21);
+  assert.equal((await (await fetch(`${http}/daily`)).json()).riders, 51);
   await Promise.all([next, ...crowd].map((c) => c.close()));
 }
 await Promise.all([adaAgain.close(), bob.close()]);

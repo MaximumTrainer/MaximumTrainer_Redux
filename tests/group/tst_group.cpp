@@ -6,6 +6,7 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include "sharedroad.h"
 #include "groupprotocol.h"
 #include "groupsession.h"
 #include "groupridersmodel.h"
@@ -33,6 +34,8 @@ private slots:
     void ridersModelPutsYouFirstThenJoinOrder();
     void chatEncodesTrimmedAndCapped();
     void emotesAndFlagsOnTheWire();
+    void freeRidersOnTheWire();
+    void freeRideStartsNearOthers();
     void chatDecodesAndShowsForAWhile();
     void ridersModelStates();
     void ridersModelDetailShowsBehindAndAhead();
@@ -145,6 +148,34 @@ void TstGroup::dailyRoom_startsWhenYouDo() {
     started = true;
     QTRY_VERIFY_WITH_TIMEOUT(sent.size() >= 2, 4000);
     QCOMPARE(began.size(), 1);
+}
+
+void TstGroup::freeRidersOnTheWire() {
+    RiderTelemetry sent;
+    sent.freeRide = true;
+    QJsonObject object = parse(encodeTelemetry(sent));
+    QVERIFY(!object.contains("g"));
+    object.insert("id", "r3");
+    QVERIFY(decode(QJsonDocument(object).toJson(QJsonDocument::Compact)).telemetry.freeRide);
+
+    sent.freeRide = false;
+    sent.bunchM = 1234.5;
+    object = parse(encodeTelemetry(sent));
+    QVERIFY(!object.contains("fr"));
+    object.insert("id", "r3");
+    const IncomingMessage message = decode(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    QVERIFY(!message.telemetry.freeRide);
+    QCOMPARE(message.telemetry.bunchM, std::optional<double>(1234.5));
+}
+
+void TstGroup::freeRideStartsNearOthers() {
+    constexpr double kLapM = 10000.0;
+    QVERIFY(!SharedRoad::startM({}, kLapM));
+    QVERIFY(!SharedRoad::startM({5000.0, 900.0}, kLapM));
+    QVERIFY(!SharedRoad::startM({9500.0}, kLapM));     // about to come round to the line
+    QCOMPARE(SharedRoad::startM({7000.0, 4000.0}, kLapM), std::optional<double>(3700.0));
+    QCOMPARE(SharedRoad::startM({24000.0}, kLapM), std::optional<double>(3700.0));   // on their third lap
+    QCOMPARE(SharedRoad::onLap(9800.0, kLapM), -200.0);
 }
 
 void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
