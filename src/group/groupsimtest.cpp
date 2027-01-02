@@ -306,9 +306,9 @@ void GroupSimTest::updatePreview(GroupCourseRide *group, int friends, int yourWa
         telemetry.riderId = QStringLiteral("r%1").arg(index);
         const int target = yourWatts + index * 17 % 80 - 30 * (index % 2);
         telemetry.targetPowerWatts = target;
-        telemetry.wattsPerKg = *telemetry.powerWatts / 72.0;
         const auto wobble = static_cast<int>(std::lround(4.0 * std::sin(std::floor(seconds) * 1.7 + index * 2.1)));
         telemetry.powerWatts = (index % 4 == 3 ? target * 9 / 10 : target + index % 3) + (index > 0 && seconds >= 1.0 ? wobble : 0);
+        telemetry.wattsPerKg = *telemetry.powerWatts / 72.0;
         if (index == 0)
             group->setOwnTelemetry(telemetry);
         else
