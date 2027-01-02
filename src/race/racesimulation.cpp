@@ -328,7 +328,7 @@ void RaceSimulation::followGroup(std::optional<double> distanceM, double speedMp
 
 void RaceSimulation::moveWithGroup(double groupMps, double dtSec)
 {
-    constexpr double kFarOffM = 150.0;
+    constexpr double kFarOffM = 60.0;
     constexpr double kToSpeedSec = 0.7;
     constexpr double kToPlaceSec = 3.0;
     constexpr double kCatchUpMps = 4.0;

@@ -444,7 +444,7 @@ void GroupCourseRide::startAmongOthers()
         if (!m_bunchM || bunchLeaderRow() < 0 || m_riders->rowAt(bunchLeaderRow()).isYou || !told(m_riders->rowAt(bunchLeaderRow())).setsPace)
             return;
         const double atM = *m_bunchM - RaceSimulation::groupBehindM(static_cast<int>(m_bunchOrder.size()));
-        constexpr double kFromTheLineM = 100.0;
+        constexpr double kFromTheLineM = 10.0;
         if (atM < kFromTheLineM)
             return;
         m_race->joinLate(atM, m_race->you().lateralM, m_bunchMps, -1);

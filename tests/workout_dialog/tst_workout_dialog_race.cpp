@@ -544,6 +544,29 @@ private slots:
         QVERIFY(sameOnEveryScreen({"Ben", "Ana", "Eve"}) || sameOnEveryScreen({"Ben", "Eve", "Ana"}));
     }
 
+    // Starting just after the others, or going on after a pause: in the group, not behind it with a picture of it.
+    void keptTogether_youAreWhereYouSeeYourself()
+    {
+        SharedRide all(QStringLiteral("longchamp"));
+        for (const char *name : {"Ana", "Ben"})
+            all.add(QString::fromLatin1(name), false, 200.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kBen = 1;
+        const auto apartM = [&]() { return std::abs(all.at(kAna).race.you().distanceM - all.at(kBen).race.you().distanceM); };
+        all.enter(kAna);
+        all.ride(15.0);
+        all.enter(kBen);
+        all.ride(3.0);
+        QVERIFY2(apartM() < 10.0, qPrintable(QString::number(apartM())));
+        for (const double pauseSec : {8.0, 120.0}) {
+            const double since = all.startedAt.take(kBen);
+            all.ride(pauseSec);
+            all.startedAt.insert(kBen, since);
+            all.ride(12.0);
+            QVERIFY2(apartM() < 10.0, qPrintable(QStringLiteral("%1 m after %2 s").arg(apartM()).arg(pauseSec)));
+        }
+    }
+
     // By W/kg: the small one ahead of the big one with more watts.
     void keptTogether_placesAreByWattsPerKilo()
     {
