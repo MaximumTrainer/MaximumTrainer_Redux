@@ -242,8 +242,8 @@ void RaceSimulation::moveCarried(int index, double dtSec)
 // Nobody to pass: nullopt.
 std::optional<double> RaceSimulation::lineRoundOthers(int riderIndex, double wantedM) const
 {
-    constexpr double kFasterMps = 1.0;
-    constexpr double kLookAheadSec = 3.0;
+    constexpr double kFasterMps = 2.0;
+    constexpr double kLookAheadSec = 4.0;
     constexpr double kLevelM = 2.0;
     constexpr double kStepM = 0.1;
     const Rider &me = m_riders.at(riderIndex);
@@ -621,7 +621,7 @@ void RaceSimulation::steerYou(double dtSec)
     const bool amongFriends = m_yourWheel > 0 && m_yourWheel < m_riders.size() && m_riders.at(m_yourWheel).isRemote;
     double steerMps = std::min(amongFriends ? kAmongFriendsMps : kSteerMps, kMostAcrossPerAlong * me.speedMps);
     if (const std::optional<double> round = m_keepTogether ? std::nullopt : lineRoundOthers(0, me.lateralM)) {
-        constexpr double kRoundMps = 0.9;
+        constexpr double kRoundMps = 0.5;   // no faster than the others' screens can follow
         constexpr double kRoundEaseSec = 0.4;
         const double mostM = std::min(kRoundMps, kMostAcrossPerAlong * me.speedMps) * dtSec;
         me.lateralM += std::clamp((*round - me.lateralM) * (1.0 - std::exp(-dtSec / kRoundEaseSec)), -mostM, mostM);

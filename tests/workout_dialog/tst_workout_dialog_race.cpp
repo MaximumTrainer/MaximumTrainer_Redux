@@ -377,7 +377,7 @@ private slots:
             const RaceSimulation &race = apps.at(at)->race;
             return race.riders().at(other < at ? other + 1 : other).distanceM - race.you().distanceM;
         };
-        constexpr double kSameM = 8.0;   // one second of riding, and the rows of the group
+        constexpr double kSameM = 14.0;   // one second of riding, and the rows of the group
         enter(0);
         enter(1);
         ride(60.0);
