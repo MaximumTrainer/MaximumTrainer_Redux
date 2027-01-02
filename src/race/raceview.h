@@ -385,6 +385,10 @@ public:
     void hangBunting(double roadM) const;
     void setRacecourseAndMill() const;
     void layTrail() const;
+    /// How far round the lap a horse carriage is now.
+    double carriageAtM(int carriage) const;
+    /// Where a rider \a lateralM right of the middle is drawn: further left while passing a horse carriage.
+    double pastCarriages(double distanceM, double lateralM) const;
     bool onTrail(const QPointF &map, double clearM) const;
     /// A flat panel with a picture on its front (a sign, a banner's cloth) for this frame.
     struct GpuPanel {
@@ -409,6 +413,8 @@ public:
     /// Where the skiers are on their trail now, as props; none on a course without one.
     QVector<GpuProp> trailPartiesNow() const;
     const QVector<QPointF> &trail() const { return m_trail; }
+    /// Where those parties go: the trail, or all round the drive.
+    QVector<QPointF> trailPartyPath() const;
     int trailPartyKind() const { return m_trailPartyKind; }   // of GpuShapes::prop()
     /// A tuft of grass beside the road: where it stands, how tall, its colour.
     /// The way the wind blows over the course (map east, north) and how far
@@ -568,6 +574,7 @@ private:
     mutable QVector<QPointF> m_trail;   // a loop, closed from its last point to its first
     mutable QRectF m_trailBox;
     mutable int m_trailPartyKind = 88;
+    mutable bool m_carriages = false;   // horse carriages go round the course
     double m_trailStart = 0.14;   // how far round the first party sets off
     mutable QVector<GpuGrass> m_gpuGrass;
     mutable QVector<GpuGrass> m_gpuButterflies;

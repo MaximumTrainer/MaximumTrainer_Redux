@@ -622,6 +622,29 @@ private slots:
         QVERIFY2(open.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(open.size()) + open.mid(0, 5).join(QStringLiteral("; "))));
     }
 
+    // The horse carriages share Central Park's drive: on the road at its right edge, and whoever passes one has moved over.
+    void carriagesShareTheDrive() {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));
+        QVERIFY(course);
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.setSceneClockForPreview(100.0);
+        view.gpuLandmarks();
+        QCOMPARE(view.trail().size(), 0);
+        const QVector<RaceView::GpuProp> carriages = view.trailPartiesNow();
+        QCOMPARE(carriages.size(), 3);
+        constexpr double kEdgeM = RaceSimulation::kRoadHalfWidthM;
+        for (int carriage = 0; carriage < carriages.size(); ++carriage) {
+            const double at = view.carriageAtM(carriage);
+            const double besideM = view.pastCarriages(at + course->lapDistanceM(), kEdgeM);   // on any lap
+            QVERIFY2(besideM < 1.3, qPrintable(QString::number(besideM)));
+            QCOMPARE(view.pastCarriages(at, -kEdgeM), -kEdgeM);
+            QVERIFY(view.pastCarriages(at, 0.8) - view.pastCarriages(at, 0.0) > 0.55);   // still side by side
+            QCOMPARE(view.pastCarriages(at - 60.0, kEdgeM), kEdgeM);
+            QCOMPARE(view.pastCarriages(at + 40.0, kEdgeM), kEdgeM);
+        }
+    }
+
     void standsOnTheGround_data() {
         QTest::addColumn<QString>("courseId");
         for (const char *id : {"alpe-dhuez", "mont-ventoux", "mont-royal", "milan-sanremo", "longchamp", "central-park", "flanders", "lake-minnewanka", "cap-de-formentor"})
@@ -829,8 +852,9 @@ private slots:
         };
         for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
             road.insert(squareOf(view.drawnRoadAt(alongM)), view.drawnRoadAt(alongM));
+        constexpr int kHorseCarriage = 91;   // rides there
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            if (static_cast<int>(prop.kind) >= kFirstVillageKind && !offTheGround(prop))
+            if (static_cast<int>(prop.kind) >= kFirstVillageKind && static_cast<int>(prop.kind) != kHorseCarriage && !offTheGround(prop))
                 for (int square = 0; square < 9; ++square) {
                     const auto [column, row] = squareOf({prop.eastM, prop.northM});
                     for (const QPointF &at : road.values({column + square % 3 - 1, row + square / 3 - 1}))
