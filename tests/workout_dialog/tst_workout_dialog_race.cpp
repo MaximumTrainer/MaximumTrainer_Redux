@@ -1808,6 +1808,7 @@ private slots:
     {
         CoursesPage page;
         page.resize(1100, 760);
+        page.findChild<QPushButton *>(QStringLiteral("coursesSolo"))->click();
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
         auto *list = page.findChild<QTreeWidget *>(QStringLiteral("coursesList"));
