@@ -46,6 +46,8 @@ export const RELAY_EVENTS = {
   rooms: 'relay_rooms', riders: 'relay_riders', messages: 'relay_messages',
   riderData: 'rider_data_requests',
 };
+// A new name starts every total at 0; the ones before stay under the old name ('all', until 2027-01-02).
+const TOTALS = 'since-2027-01-02';
 const OWN_REQUESTS = 'count_requests';   // counting uses the free plan too
 const SYSTEMS = ['linux', 'windows', 'mac', 'web'];
 const WEB_ORIGINS = ['https://maximum-trainer.github.io', 'https://maximumtrainer.github.io'];
@@ -129,7 +131,7 @@ export class RelayUsage extends WorkerEntrypoint {
       .filter((row) => row.count > 0);
     const now = totals?.now;
     const room = now ? { room: String(now.room), riders: Math.floor(Number(now.riders) || 0), at: Number(now.at) || Date.now() } : null;
-    if (rows.length || room) await this.env.COUNTS.get(this.env.COUNTS.idFromName('all')).addAndCountCall(rows, room);
+    if (rows.length || room) await this.env.COUNTS.get(this.env.COUNTS.idFromName(TOTALS)).addAndCountCall(rows, room);
   }
 }
 
@@ -142,7 +144,7 @@ async function keyMatches(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const counts = env.COUNTS.get(env.COUNTS.idFromName('all'));
+    const counts = env.COUNTS.get(env.COUNTS.idFromName(TOTALS));
 
     if (request.method === 'POST' && url.pathname === '/count') {
       // Not a security boundary; it keeps other sites and stray bots out of the totals.
