@@ -164,9 +164,9 @@ assert.deepEqual([adaWelcome.workout.xml, adaWelcome.workout.course, adaWelcome.
 const bob = new Client({ daily: "cycling", name: "Bob" });
 const bobWelcome = await bob.welcome;
 if (bobWelcome.code === adaWelcome.code) {
-  ada.send({ type: "tel", t: 1, p: 200, hr: 150, fr: true, g: 1200 });
+  ada.send({ type: "tel", t: 1, p: 200, hr: 150, fr: true, aw: 3.1, lead: true });
   const seen = await bob.next((m) => m.type === "tel" && m.id === adaWelcome.you);
-  assert.deepEqual([seen.p, seen.hr, seen.fr, seen.g], [200, undefined, true, 1200]);
+  assert.deepEqual([seen.p, seen.hr, seen.fr, seen.aw, seen.lead], [200, undefined, true, 3.1, true]);
 }
 assert.ok((await (await fetch(`${http}/daily`)).json()).riders >= before.riders + 2);
 ada.send({ type: "start", at: Date.now() + 1000 });

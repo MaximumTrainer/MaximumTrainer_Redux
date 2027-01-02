@@ -36,8 +36,10 @@ struct RiderTelemetry {
     std::optional<qint64> sentServerMs;  // on the relay's clock, which every rider knows
     std::optional<int> percentFtp;       // power as % of the rider's FTP; FTP itself is never sent
     bool joinedLate = false;             // a ride under way, beside the others: no finish time
-    bool freeRide = false;               // today's ride without a workout: at their own place on the road
-    std::optional<double> bunchM;        // with one: where the workout group is, as their app has it
+    bool freeRide = false;               // no workout, or done with it: at their own place on the road
+    std::optional<double> wattsPerKg;    // on a free ride
+    std::optional<double> averageWattsPerKg;   // kept together: over the last seconds, for their place in the group
+    bool setsPace = false;               // ...the one it follows: its place is theirs
     int intervalIndex = 0;
     RiderStatus status = RiderStatus::Riding;
 };

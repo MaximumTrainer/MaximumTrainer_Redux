@@ -979,6 +979,12 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             });
             places->start(250);
         }
+        // MT_COURSE_CHECK_FROM_M=m: sets off m metres up the road, to have a long one's far end in a short check.
+        if (const int fromM = qEnvironmentVariableIntValue("MT_COURSE_CHECK_FROM_M"); fromM > 0 && ride->race())
+            ride->race()->joinLate(fromM, 0.0, 0.0);
+        // MT_COURSE_CHECK_WORKOUT_OVER=s: the workout ends after s seconds.
+        if (const int overAfterSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WORKOUT_OVER"); overAfterSec > 0)
+            QTimer::singleShot(overAfterSec * 1000, ride, [ride]() { QMetaObject::invokeMethod(ride, "workoutOver"); });
         // MT_COURSE_CHECK_PAUSE=from,to: paused between those seconds of the check.
         if (const QStringList pause = qEnvironmentVariable("MT_COURSE_CHECK_PAUSE").split(QLatin1Char(',')); pause.size() == 2)
             for (const QString &atSec : pause)

@@ -111,13 +111,18 @@ public:
     /// Not heard from, or gone: off the road until they are back.
     void setRemoteAway(int index, bool away) { m_riders[index].away = away; }
     /// The other people ride as one group with you whatever anyone's watts:
-    /// they are drawn just ahead of you, moving with you, and nobody drafts.
-    /// Your own ride is not touched.
+    /// each in their place in it, moving with you, and nobody drafts.
     void setKeepTogether(bool together) { m_keepTogether = together; }
     bool keepsTogether() const { return m_keepTogether; }
-    /// Where the \a place-th rider of the group (0: nearest) is drawn, from you:
-    /// metres ahead, and across the road.
-    static double groupAheadM(int place);
+    /// The group from front to back, by rider index (0: you). Until told, you are at the back.
+    void setGroupOrder(const QVector<int> &order) { m_groupOrder = order; }
+    const QVector<int> &groupOrder() const { return m_groupOrder; }
+    /// In a group kept together: you go where it goes, at its speed, instead of on your own watts.
+    /// \a distanceM is your own place in it now. From far off you are put there, and that is not road you rode.
+    /// A climb ridden this way is not timed. nullopt: on your own watts, as whoever sets the pace is.
+    void followGroup(std::optional<double> distanceM, double speedMps = 0.0);
+    /// The \a place-th rider of the group (0: the front): metres behind the front, and across the road.
+    static double groupBehindM(int place);
     static double groupLateralM(int place);
     /// Puts you on grid slot \a yourSlot (0 is the front row) and the bots,
     /// in the order they were added, on the others. Call before the start.
@@ -216,6 +221,7 @@ private:
     double paceRiderWatts(const Rider &rider) const;
     bool isOnlyYours(const Rider &rider) const { return rider.isPaceRider && !m_remote.isEmpty(); }
     void placeGroup(double dtSec);
+    void moveWithGroup(double groupMps, double dtSec);
     /// Of the road under \a rider: more on cobbles.
     double rollingResistanceOf(const Rider &rider) const;
     double speedAfter(int riderIndex, double watts, double dtSec, double grade, int *heldBehind,
@@ -245,6 +251,9 @@ private:
     bool isCarried(int index) const { return m_remote.value(index).carried; }
     void moveCarried(int index, double dtSec);
     bool m_keepTogether = false;
+    QVector<int> m_groupOrder;
+    std::optional<double> m_groupMps;   // while you follow it
+    double m_groupOffsetM = 0.0;        // your place in it minus where you are, still to make up
     double m_joinedAtM = 0.0;
     int m_heldBehind = -1;      // the wheel you joined late on
     double m_heldGapM = 0.0;

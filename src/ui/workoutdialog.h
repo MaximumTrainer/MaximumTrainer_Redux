@@ -136,6 +136,7 @@ public:
     /// A workout's description for its upload, saying which course it was ridden on.
     static QString describeWorkoutOnCourse(const QString &description, const QString &courseName, const QString &place);
     const RaceSimulation *race() const { return m_race.get(); }
+    RaceSimulation *race() { return m_race.get(); }
 
     void showHeartRateDisplayWidget(int display);
     void showPowerDisplayWidget(int display);
@@ -398,6 +399,8 @@ private:
     int  gearTargetWatts(int gear, double cadence) const;
     double gearRoadFactor() const;                // a course's grade makes every gear harder or easier
     void sendGearLoad();                          // emit setLoad for current gear
+    void leaveGroupAfterWorkout();
+    qint64 m_rodeOnAtMs = 0;
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
     bool m_wattsLockOn = false;

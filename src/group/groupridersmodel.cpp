@@ -117,7 +117,8 @@ QString GroupRidersModel::powerText(const RiderRow &row, qint64 nowLocalMs) cons
     const QString power = telemetry.powerWatts ? QString::number(*telemetry.powerWatts) : QStringLiteral("-");
     return telemetry.targetPowerWatts && *telemetry.targetPowerWatts > 0
         ? tr("%1 / %2 W").arg(power).arg(*telemetry.targetPowerWatts)
-        : tr("%1 W").arg(power);
+        : telemetry.wattsPerKg ? tr("%1 W \u00b7 %2 W/kg").arg(power).arg(*telemetry.wattsPerKg, 0, 'f', 1)
+                               : tr("%1 W").arg(power);
 }
 
 QString GroupRidersModel::detailLine(const RiderRow &row, qint64 nowLocalMs) const {

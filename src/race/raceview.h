@@ -205,6 +205,7 @@ public:
         bool shown = false;
         QString code;          ///< the room's; a click copies it
         QString status;
+        QString pace;          ///< kept together: who the group follows, in place of the draft
         QVector<Row> rows;
     };
     void setGroupCard(const GroupCard &card) { m_groupCard = card; }

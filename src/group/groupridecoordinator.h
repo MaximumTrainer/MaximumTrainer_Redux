@@ -34,7 +34,9 @@ public:
         std::optional<double> lateralM;
         bool joinedLate = false;
         bool freeRide = false;
-        std::optional<double> bunchM = {};
+        double riderKg = 0.0;             // on a free ride, for W/kg
+        std::optional<double> averageWattsPerKg = {};
+        bool setsPace = false;
         std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 

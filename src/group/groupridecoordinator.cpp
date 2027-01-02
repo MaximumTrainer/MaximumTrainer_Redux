@@ -139,6 +139,10 @@ void GroupRideCoordinator::sendTelemetry()
     RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
     if (!ride.started)
         return;
+    // Pedalling as the road appears: first hear where the others are, to set off among them.
+    if (m_session && m_session->isDaily() && !m_dailyStarted && m_session->roster().size() > 1
+        && QDateTime::currentMSecsSinceEpoch() - m_begunMs < kHearRoomMs)
+        return;
     if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true)) {
         emit rideStarted();
         ride = m_snapshot();   // a free rider has just been put among the others
@@ -169,7 +173,10 @@ void GroupRideCoordinator::sendTelemetry()
     telemetry.lateralM = ride.lateralM;
     telemetry.joinedLate = ride.joinedLate;
     telemetry.freeRide = ride.freeRide;
-    telemetry.bunchM = ride.bunchM;
+    if (telemetry.powerWatts && ride.riderKg > 0.0)
+        telemetry.wattsPerKg = *telemetry.powerWatts / ride.riderKg;
+    telemetry.averageWattsPerKg = ride.averageWattsPerKg;
+    telemetry.setsPace = ride.setsPace;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;

@@ -154,18 +154,20 @@ void TstGroup::freeRidersOnTheWire() {
     RiderTelemetry sent;
     sent.freeRide = true;
     QJsonObject object = parse(encodeTelemetry(sent));
-    QVERIFY(!object.contains("g"));
+    QVERIFY(!object.contains("aw") && !object.contains("lead") && !object.contains("wkg"));
     object.insert("id", "r3");
     QVERIFY(decode(QJsonDocument(object).toJson(QJsonDocument::Compact)).telemetry.freeRide);
 
     sent.freeRide = false;
-    sent.bunchM = 1234.5;
+    sent.averageWattsPerKg = 3.14;
+    sent.setsPace = true;
     object = parse(encodeTelemetry(sent));
     QVERIFY(!object.contains("fr"));
     object.insert("id", "r3");
     const IncomingMessage message = decode(QJsonDocument(object).toJson(QJsonDocument::Compact));
     QVERIFY(!message.telemetry.freeRide);
-    QCOMPARE(message.telemetry.bunchM, std::optional<double>(1234.5));
+    QCOMPARE(message.telemetry.averageWattsPerKg, std::optional<double>(3.1));
+    QVERIFY(message.telemetry.setsPace);
 }
 
 void TstGroup::freeRideStartsNearOthers() {

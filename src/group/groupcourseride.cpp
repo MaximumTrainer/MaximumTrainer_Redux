@@ -1,6 +1,5 @@
 #include "groupcourseride.h"
 
-#include "groupridersmodel.h"
 #include "groupsession.h"
 #include "sharedroad.h"
 #include "racesimulation.h"
@@ -14,9 +13,8 @@
 #include <QLineEdit>
 
 #include <algorithm>
-#include <limits>
-#include <utility>
 #include <cmath>
+#include <utility>
 
 using namespace GroupProtocol;
 using RowState = GroupRidersModel::RowState;
@@ -39,11 +37,18 @@ QColor stateColour(RowState state)
     }
 }
 
+/// Their last numbers; before the first, none.
+const RiderTelemetry &told(const GroupRidersModel::RiderRow &rider)
+{
+    static const RiderTelemetry kNone;
+    return rider.telemetry ? *rider.telemetry : kNone;
+}
+
 } // namespace
 
 GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, RaceView *view, bool keepTogether)
     : QObject(view), m_session(session), m_race(race), m_view(view), m_riders(new GroupRidersModel(this)),
-      m_keepTogether(keepTogether), m_chatEdit(new QLineEdit(view))
+      m_keepTogether(keepTogether), m_roomTogether(keepTogether), m_chatEdit(new QLineEdit(view))
 {
     m_race->setKeepTogether(keepTogether);
 
@@ -64,7 +69,11 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
             setRoster(roster, m_session->riderId());
         });
         connect(m_session, &GroupSession::telemetryReceived, this, &GroupCourseRide::setTelemetry);
-        connect(m_session, &GroupSession::stateChanged, this, &GroupCourseRide::refresh);
+        connect(m_session, &GroupSession::stateChanged, this, [this]() {
+            if (m_session->state() == GroupSession::State::Reconnecting)
+                m_sinceBack.start();
+            refresh();
+        });
         connect(m_session, &GroupSession::chatReceived, this, &GroupCourseRide::showChat);
         connect(m_session, &GroupSession::emoteReceived, this, &GroupCourseRide::showEmote);
         connect(m_session, &GroupSession::relayError, this, [this](const QString &code) {
@@ -179,6 +188,7 @@ bool GroupCourseRide::joinFriends()
 void GroupCourseRide::setOwnTelemetry(const RiderTelemetry &telemetry)
 {
     m_riders->updateOwnTelemetry(telemetry, nowMs());
+    averageYourEffort(telemetry);
 }
 
 void GroupCourseRide::setRideStarted()
@@ -208,7 +218,7 @@ void GroupCourseRide::placeRiders()
             shown = m_keepTogether || (rider.telemetry && rider.telemetry->distanceM);
             break;
         case RowState::Stale:   // a short gap in their connection: still beside you
-            shown = (m_keepTogether || isDaily()) && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
+            shown = (m_keepTogether || sharesRoad()) && nowMs() - rider.lastTelemetryLocalMs < GroupRidersModel::kGoneAfterMs;
             break;
         case RowState::Waiting:   // on the start line with you, and off it until their first numbers are in
             shown = !isDaily() && (!m_rideStarted || m_sinceStart.elapsed() < GroupRidersModel::kStaleAfterMs);
@@ -225,14 +235,14 @@ void GroupCourseRide::placeRiders()
     }
     for (auto rider = m_onRoad.cbegin(); rider != m_onRoad.cend(); ++rider)
         m_race->setRemoteAway(rider.value(), !onRoad.value(rider.key(), false));   // left the room: gone
-    if (sharesRoad())
+    if (sharesRoad() || m_keepTogether)
         placeOnSharedRoad();
 }
 
-// Free riders and a workout group on one road: on a bike only.
+// A workout group and free riders on one road: on a bike only.
 bool GroupCourseRide::sharesRoad() const
 {
-    return isDaily() && !m_race->course().onWater();
+    return (isDaily() || m_roomTogether) && !m_race->course().onWater();
 }
 
 double GroupCourseRide::placeNowM(const RiderTelemetry &telemetry) const
@@ -240,92 +250,210 @@ double GroupCourseRide::placeNowM(const RiderTelemetry &telemetry) const
     return telemetry.distanceM.value_or(0.0) + telemetry.speedMps.value_or(0.0) * static_cast<double>(reportAgeMs(telemetry)) / 1000.0;
 }
 
-// The one in the workout group who has been in the room the longest: every app finds the same.
+bool GroupCourseRide::isInBunch(int row) const
+{
+    const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+    const RowState state = m_riders->stateOf(rider, nowMs());
+    return rider.telemetry && !told(rider).freeRide && (!rider.isYou || m_keepTogether)
+        && (state == RowState::OnTarget || state == RowState::OffTarget);
+}
+
+void GroupCourseRide::averageYourEffort(const RiderTelemetry &telemetry)
+{
+    constexpr double kAverageSec = 10.0;   // an interval's start shows, a surge does not
+    const double effort = telemetry.powerWatts.value_or(0) / std::max(1.0, m_race->you().riderKg);
+    const double sinceSec = telemetry.elapsedWorkoutSeconds - m_averagedToSec;
+    m_yourAverage = m_averagedToSec < 0.0 || sinceSec < 0.0 ? effort : m_yourAverage + (effort - m_yourAverage) * std::min(1.0, sinceSec / kAverageSec);
+    m_averagedToSec = telemetry.elapsedWorkoutSeconds;
+}
+
+// As the others get it: to the tenth.
+double GroupCourseRide::yourAverage() const
+{
+    constexpr double kTenths = 10.0;
+    return std::round(m_yourAverage * kTenths) / kTenths;
+}
+
+// 0: does not say they set the pace. 1: does, but has only just set off, perhaps before hearing of anyone: gives way to 2.
+int GroupCourseRide::paceClaim(const GroupRidersModel::RiderRow &rider) const
+{
+    constexpr double kJustStartedSec = 10.0;
+    const bool sets = rider.isYou ? m_setsPace : told(rider).setsPace;
+    return !sets ? 0 : told(rider).elapsedWorkoutSeconds < kJustStartedSec ? 1 : 2;
+}
+
+// The group follows its strongest, by W/kg. Only you say that it is you; the others see it in your numbers,
+// and of two who say so the stronger stays, so every app soon has the same one.
+void GroupCourseRide::takeOrLeaveThePace()
+{
+    constexpr double kClearlyStronger = 1.08;
+    constexpr double kForSec = 4.0;
+    int you = -1;
+    for (int row = 0; row < m_riders->rowCount(); ++row)
+        if (m_riders->rowAt(row).isYou && isInBunch(row))
+            you = row;
+    constexpr qint64 kHearFirstMs = 5000;
+    const bool deaf = m_session && (m_session->state() == GroupSession::State::Reconnecting || (m_sinceBack.isValid() && m_sinceBack.elapsed() < kHearFirstMs));
+    if (!m_keepTogether || m_workoutDone || !m_rideStarted || you < 0 || deaf) {
+        m_setsPace = false;
+        m_strongerSinceSec = -1.0;
+        return;
+    }
+    const auto stronger = [this](int row, double effort, const QString &riderId) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        const double theirs = told(rider).averageWattsPerKg.value_or(0);
+        return theirs != effort ? theirs > effort : rider.riderId < riderId;
+    };
+    const double yours = yourAverage();
+    const QString &yourId = m_riders->rowAt(you).riderId;
+    const int pace = bunchLeaderRow();
+    const bool someoneElse = pace >= 0 && pace != you && told(m_riders->rowAt(pace)).setsPace;
+    if (m_setsPace) {
+        m_setsPace = !someoneElse;
+        return;
+    }
+    if (!someoneElse) {   // the one who did has gone: the strongest takes it on
+        m_setsPace = true;
+        for (int row = 0; row < m_riders->rowCount(); ++row)
+            if (row != you && isInBunch(row) && told(m_riders->rowAt(row)).averageWattsPerKg && stronger(row, yours, yourId))
+                m_setsPace = false;
+        return;
+    }
+    if (yours <= kClearlyStronger * told(m_riders->rowAt(pace)).averageWattsPerKg.value_or(0)) {
+        m_strongerSinceSec = -1.0;
+    } else if (m_strongerSinceSec < 0.0) {
+        m_strongerSinceSec = m_averagedToSec;
+    } else if (m_averagedToSec - m_strongerSinceSec >= kForSec) {
+        m_setsPace = true;
+        m_strongerSinceSec = -1.0;
+    }
+}
+
+// Whoever says they set the pace, the strongest of them. Nobody does (older apps): the one in the room the longest.
 int GroupCourseRide::bunchLeaderRow() const
 {
     int leader = -1;
-    qsizetype first = m_joinOrder.size();
     for (int row = 0; row < m_riders->rowCount(); ++row) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
-        const RowState state = m_riders->stateOf(rider, nowMs());
-        if (!rider.telemetry || rider.telemetry->freeRide || !rider.telemetry->distanceM || (state != RowState::OnTarget && state != RowState::OffTarget))
+        if (!isInBunch(row) || !told(rider).distanceM)
             continue;
-        if (const qsizetype at = m_joinOrder.indexOf(rider.riderId); at >= 0 && at < first) {
-            first = at;
+        if (leader < 0) {
             leader = row;
+            continue;
         }
+        const auto rank = [this](const GroupRidersModel::RiderRow &of) {
+            const int claim = paceClaim(of);
+            const double effort = of.isYou ? yourAverage() : told(of).averageWattsPerKg.value_or(0);
+            return std::pair(claim, claim > 0 ? effort : -static_cast<double>(m_joinOrder.indexOf(of.riderId)));
+        };
+        const GroupRidersModel::RiderRow &best = m_riders->rowAt(leader);
+        if (rank(rider) > rank(best) || (rank(rider) == rank(best) && rider.riderId < best.riderId))
+            leader = row;
     }
     return leader;
 }
 
-// The group moves as its leader does. When they leave, the next one takes it on from where it is.
 void GroupCourseRide::followBunch()
 {
-    const RaceSimulation::Rider &you = m_race->you();
-    const double movedM = you.distanceM - std::exchange(m_bunchMovedAtM, you.distanceM);
+    takeOrLeaveThePace();
     const int leader = bunchLeaderRow();
     if (leader < 0) {
-        if (!m_keepTogether)
-            m_bunchM.reset();
+        m_bunchM.reset();
         return;
     }
-    if (m_riders->rowAt(leader).isYou) {
-        m_bunchM = m_bunchM ? *m_bunchM + movedM : you.distanceM;
-        m_bunchMps = you.speedMps;
-        return;
+    const GroupRidersModel::RiderRow &pace = m_riders->rowAt(leader);
+    m_bunchM = pace.isYou ? m_race->you().distanceM : placeNowM(told(pace));
+    m_bunchMps = pace.isYou ? m_race->you().speedMps : told(pace).speedMps.value_or(0.0);
+}
+
+// Whoever sets the pace at the front, then by W/kg: a light rider is not always last. Two alike keep their places.
+void GroupCourseRide::orderBunch()
+{
+    constexpr double kClearlyMore = 1.05;
+    constexpr double kMore = 0.05;
+    QHash<QString, double> efforts;
+    for (int row = 0; row < m_riders->rowCount(); ++row)
+        if (const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row); isInBunch(row))
+            efforts.insert(rider.riderId, rider.isYou ? yourAverage() : told(rider).averageWattsPerKg.value_or(told(rider).powerWatts.value_or(0) / kAssumedRiderKg));
+    const int leader = bunchLeaderRow();
+    const QString front = leader >= 0 ? m_riders->rowAt(leader).riderId : QString();
+    m_bunchOrder.removeIf([&](const QString &riderId) { return !efforts.contains(riderId) || riderId == front; });
+    for (const QString &riderId : std::as_const(m_joinOrder))
+        if (efforts.contains(riderId) && riderId != front && !m_bunchOrder.contains(riderId))
+            m_bunchOrder.append(riderId);
+    for (qsizetype pass = 1; pass < m_bunchOrder.size(); ++pass)
+        for (qsizetype at = pass; at > 0 && efforts.value(m_bunchOrder.at(at)) > kClearlyMore * efforts.value(m_bunchOrder.at(at - 1)) + kMore; --at)
+            m_bunchOrder.swapItemsAt(at, at - 1);
+    if (!front.isEmpty())
+        m_bunchOrder.prepend(front);
+}
+
+void GroupCourseRide::followPace()
+{
+    QVector<int> order;
+    int yourPlace = -1;
+    for (const QString &riderId : std::as_const(m_bunchOrder)) {
+        const auto index = m_onRoad.constFind(riderId);
+        if (index == m_onRoad.cend())
+            yourPlace = static_cast<int>(order.size());
+        order.append(index == m_onRoad.cend() ? 0 : *index);
     }
-    const std::optional<RiderTelemetry> &telemetry = m_riders->rowAt(leader).telemetry;
-    if (!telemetry || !telemetry->distanceM)
-        return;
-    const RiderTelemetry &told = *telemetry;
-    // An older app does not say where the group is: then it is where they are.
-    m_bunchM = placeNowM(told) + told.bunchM.value_or(*telemetry->distanceM) - *telemetry->distanceM;
-    m_bunchMps = told.speedMps.value_or(0.0);
+    m_race->setGroupOrder(yourPlace < 0 ? QVector<int>() : order);
+    const int leader = bunchLeaderRow();
+    const bool follows = yourPlace >= 0 && m_rideStarted && !m_workoutDone && !m_setsPace && leader >= 0 && told(m_riders->rowAt(leader)).setsPace;
+    if (!follows || !m_bunchM)
+        m_race->followGroup(std::nullopt);
+    else
+        m_race->followGroup(*m_bunchM - (m_race->course().onWater() ? 0.0 : RaceSimulation::groupBehindM(yourPlace)), m_bunchMps);
 }
 
 void GroupCourseRide::placeOnSharedRoad()
 {
     followBunch();
+    orderBunch();
+    if (m_keepTogether)
+        followPace();
+    if (!sharesRoad())
+        return;
     const RaceSimulation::Rider &you = m_race->you();
     const double lapM = m_race->course().lapDistanceM();
-    int place = 0;
-    for (const QString &riderId : std::as_const(m_joinOrder)) {
-        const auto index = m_onRoad.constFind(riderId);
-        if (index == m_onRoad.cend() || m_race->riders().at(*index).away)
+    for (int row = 0; row < m_riders->rowCount(); ++row) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        const auto index = m_onRoad.constFind(rider.riderId);
+        if (index == m_onRoad.cend() || !rider.telemetry || m_race->riders().at(*index).away)
             continue;
-        const GroupRidersModel::RiderRow *rider = nullptr;
-        for (int row = 0; row < m_riders->rowCount() && !rider; ++row)
-            if (m_riders->rowAt(row).riderId == riderId)
-                rider = &m_riders->rowAt(row);
-        if (!rider || !rider->telemetry)
-            continue;
-        const RiderTelemetry &told = *rider->telemetry;
-        const double watts = told.powerWatts.value_or(0);
-        const double mps = told.speedMps.value_or(0.0);
-        if (m_keepTogether) {
-            // On a workout you are at the group's place, wherever your own ride has got to.
-            m_race->setRemoteCarried(*index, told.freeRide);
-            if (told.freeRide && m_bunchM)
-                m_race->setRemoteRider(*index, watts, you.distanceM + SharedRoad::onLap(placeNowM(told) - *m_bunchM, lapM), 0.0,
-                                       std::max(0.0, you.speedMps + mps - m_bunchMps), told.lateralM);
-        } else if (told.freeRide || !m_bunchM) {
-            m_race->setRemoteCarried(*index, false);
-            m_race->setRemoteRider(*index, watts, you.distanceM + SharedRoad::onLap(placeNowM(told) - you.distanceM, lapM), 0.0,
-                                   told.speedMps, told.lateralM);
-        } else {
-            m_race->setRemoteCarried(*index, true);
-            m_race->setRemoteRider(*index, watts, you.distanceM + SharedRoad::onLap(*m_bunchM - you.distanceM, lapM) + RaceSimulation::groupAheadM(place),
+        const RiderTelemetry &numbers = told(rider);
+        const double watts = numbers.powerWatts.value_or(0);
+        const bool inGroup = !numbers.freeRide && m_bunchM;
+        m_race->setRemoteCarried(*index, m_keepTogether ? numbers.freeRide : inGroup);
+        if (inGroup) {   // on a workout they are at the group's place, whatever their app is
+            const int place = std::max(0, static_cast<int>(m_bunchOrder.indexOf(rider.riderId)));
+            m_race->setRemoteRider(*index, watts, you.distanceM + SharedRoad::onLap(*m_bunchM - you.distanceM, lapM) - RaceSimulation::groupBehindM(place),
                                    0.0, m_bunchMps, RaceSimulation::groupLateralM(place));
-            ++place;
+        } else {
+            m_race->setRemoteRider(*index, watts, you.distanceM + SharedRoad::onLap(placeNowM(numbers) - you.distanceM, lapM), 0.0,
+                                   numbers.speedMps, numbers.lateralM);
         }
     }
 }
 
 void GroupCourseRide::startAmongOthers()
 {
-    if (!isFreeRide() || !sharesRoad())
-        return;
     followBunch();
+    if (m_keepTogether) {
+        if (!m_bunchM || bunchLeaderRow() < 0 || m_riders->rowAt(bunchLeaderRow()).isYou || !told(m_riders->rowAt(bunchLeaderRow())).setsPace)
+            return;
+        const double atM = *m_bunchM - RaceSimulation::groupBehindM(static_cast<int>(m_bunchOrder.size()));
+        constexpr double kFromTheLineM = 100.0;
+        if (atM < kFromTheLineM)
+            return;
+        m_race->joinLate(atM, m_race->you().lateralM, m_bunchMps, -1);
+        placeRiders();
+        showNote(tr("You join the group at %1 km.").arg(atM / 1000.0, 0, 'f', 1));
+        return;
+    }
+    if (!isFreeRide())
+        return;
     const double lapM = m_race->course().lapDistanceM();
     QList<double> others;
     if (m_bunchM)
@@ -344,6 +472,22 @@ void GroupCourseRide::startAmongOthers()
     showNote(tr("You start at %1 km, %2 m behind the nearest rider.").arg(*fromM / 1000.0, 0, 'f', 1).arg(qRound(SharedRoad::kChaseM)));
 }
 
+void GroupCourseRide::workoutDone()
+{
+    if (!m_keepTogether || m_workoutDone)
+        return;
+    m_workoutDone = true;
+    m_setsPace = false;
+    m_race->followGroup(std::nullopt);
+    if (!sharesRoad())   // rowing: in your lane beside them, on your own watts
+        return;
+    m_keepTogether = false;
+    m_race->setKeepTogether(false);
+    if (m_onRoad.size() > 0)
+        showNote(tr("Workout done. Stay with the group or ride away: you are free."));
+    refresh();
+}
+
 QString GroupCourseRide::statusLine() const
 {
     if (m_codeCopied)
@@ -356,12 +500,23 @@ QString GroupCourseRide::statusLine() const
         }
     }
     if (isFreeRide() && m_rideStarted)
-        return tr("Free ride: catch the others");
+        return m_workoutDone ? tr("Workout done: free ride") : tr("Free ride");
     if (isDaily())
         return m_rideStarted ? tr("Everyone on their own workout") : tr("Start when you are ready");
     if (!m_rideStarted)
         return tr("Click the code to copy it");
     return m_keepTogether ? tr("Kept together · T to chat") : tr("Own pace · T to chat");
+}
+
+// Whose ride the group is on, and at what effort.
+QString GroupCourseRide::paceText() const
+{
+    const int leader = m_keepTogether && !m_workoutDone && m_bunchOrder.size() > 1 ? bunchLeaderRow() : -1;
+    if (leader < 0 || paceClaim(m_riders->rowAt(leader)) == 0)
+        return tr("Kept together");
+    const GroupRidersModel::RiderRow &pace = m_riders->rowAt(leader);
+    return pace.isYou ? tr("Kept together \u00b7 you set the pace")
+                      : tr("Kept together \u00b7 following %1, %2 W/kg").arg(pace.name).arg(told(pace).averageWattsPerKg.value_or(0.0), 0, 'f', 1);
 }
 
 void GroupCourseRide::refresh()
@@ -372,10 +527,10 @@ void GroupCourseRide::refresh()
     card.shown = true;
     card.code = isDaily() ? tr("Today's ride") : m_session ? m_session->roomCode() : m_previewCode;
     card.status = statusLine();
+    card.pace = paceText();
     card.rows.clear();
-    QList<std::pair<int, RaceView::GroupCard::Row>> rows;   // with how far off each is
-    std::optional<double> groupOffM;
-    for (int row = 0; row < m_riders->rowCount(); ++row) {
+    const QList<int> order = listOrder();
+    for (const int row : order) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
         const RowState state = m_riders->stateOf(rider, now);
         RaceView::GroupCard::Row shown;
@@ -409,28 +564,51 @@ void GroupCourseRide::refresh()
         shown.colour = stateColour(state);
         shown.isYou = rider.isYou;
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
-        int farOff = rider.isYou ? -1 : 0;
-        if (sharesRoad() && !rider.isYou) {
-            constexpr double kStepM = 10.0;   // so that two riders side by side do not keep swapping rows
-            if (index == m_onRoad.cend() || m_race->riders().at(*index).away)
-                farOff = std::numeric_limits<int>::max();
-            else if (apart) {
-                double offM = std::abs(m_race->riders().at(*index).distanceM - m_race->you().distanceM);
-                if (rider.telemetry && !rider.telemetry->freeRide) {
-                    offM = groupOffM.value_or(offM);   // the group's rows stay in one block
-                    groupOffM = offM;
-                }
-                farOff = 2 * static_cast<int>(offM / kStepM) + (rider.telemetry && rider.telemetry->freeRide ? 1 : 0);   // as far: the group first
-            }
-        }
-        rows.append({farOff, shown});
-    }
-    // A full road has more riders than the card has rows: the nearest are the ones to show.
-    if (sharesRoad())
-        std::ranges::stable_sort(rows, {}, [](const auto &row) { return row.first; });
-    for (const auto &[farOff, shown] : std::as_const(rows))
         card.rows.append(shown);
+    }
     m_view->setGroupCard(card);
+}
+
+// As on the road, the front first: finishers in their order, and the workout group in one block by
+// W/kg. Two side by side do not keep swapping rows; whoever is not on the road comes last.
+QList<int> GroupCourseRide::listOrder()
+{
+    constexpr double kClearlyAheadM = 2.0;
+    constexpr double kFinishedM = 1e9;
+    struct Place { int row; int kind; double atM; qsizetype inBunch; };   // kind: 0 on the road, 1 not
+    QHash<QString, Place> places;
+    const double yourM = m_race->you().distanceM;
+    for (int row = 0; row < m_riders->rowCount(); ++row) {
+        const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
+        const int index = m_onRoad.value(rider.riderId, 0);
+        const qsizetype inBunch = m_bunchOrder.indexOf(rider.riderId);
+        const std::optional<double> finished = m_race->resultSec(index);
+        const double atM = finished && !m_race->riders().at(index).joinedLate ? kFinishedM - *finished
+            : inBunch < 0 || !m_bunchM ? m_race->riders().at(index).distanceM
+            : m_keepTogether           ? yourM + RaceSimulation::groupBehindM(std::max(0, static_cast<int>(m_race->groupOrder().indexOf(0))))
+                                       : yourM + SharedRoad::onLap(*m_bunchM - yourM, m_race->course().lapDistanceM());
+        places.insert(rider.riderId, {row, !rider.isYou && m_race->riders().at(index).away && !finished ? 1 : 0, atM, inBunch});
+    }
+    const auto before = [&](const QString &left, const QString &right) {
+        const Place &a = places[left];
+        const Place &b = places[right];
+        if (a.kind != b.kind)
+            return a.kind < b.kind;
+        if (a.kind == 1)
+            return false;
+        return a.inBunch >= 0 && b.inBunch >= 0 ? a.inBunch < b.inBunch : a.atM > b.atM + kClearlyAheadM;
+    };
+    m_listed.removeIf([&](const QString &riderId) { return !places.contains(riderId); });
+    for (int row = 0; row < m_riders->rowCount(); ++row)
+        if (!m_listed.contains(m_riders->rowAt(row).riderId))
+            m_listed.append(m_riders->rowAt(row).riderId);
+    for (qsizetype pass = 1; pass < m_listed.size(); ++pass)
+        for (qsizetype at = pass; at > 0 && before(m_listed.at(at), m_listed.at(at - 1)); --at)
+            m_listed.swapItemsAt(at, at - 1);
+    QList<int> rows;
+    for (const QString &riderId : std::as_const(m_listed))
+        rows.append(places.value(riderId).row);
+    return rows;
 }
 
 bool GroupCourseRide::isDaily() const

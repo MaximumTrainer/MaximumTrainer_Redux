@@ -28,11 +28,11 @@ in the room they began in.
 | `ready`   | rider           | `ready`, `sensors{power,hr,cad}`        |
 | `ping`/`pong` | rider/relay | `t0` / `t0`, `serverMs`                 |
 | `start`   | host            | `at` (server epoch ms, ≤ 5 min ahead)   |
-| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,x,st,fr,g`; relay adds `id` |
+| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,x,st,fr,wkg,aw,lead`; relay adds `id` |
 | `leave`   | rider           |                                         |
 
-In today's ride `fr` marks a rider without a workout, and `g` is where the workout group is on the road, from the
-rider on a workout who has been there longest.
+`fr` marks a rider without a workout, or done with it, and `wkg` their W/kg. In a group kept together `aw` is a
+rider's average W/kg, and `lead` marks the one whose place on the road the others follow.
 
 Limits: 20 riders per room (50 in today's ride, then another opens), telemetry at most every 300 ms per rider, rooms
 expire after 12 hours, or after 30 minutes without activity (`room_idle`; clock pings and

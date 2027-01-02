@@ -1586,7 +1586,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         const bool alongside = nearest >= 0 && gapM(nearest) < kAlongsideM;
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
-                         m_race->keepsTogether() ? tr("Kept together")
+                         m_race->keepsTogether() ? m_groupCard.pace
                          : onWheel      ? tr("On %1's wheel \u00b7 little draft at this speed").arg(m_race->riders().at(wheel).name)
                          : nearest < 0  ? tr("No draft")
                          : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
@@ -1618,7 +1618,7 @@ void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
     const QString toGo = m_workoutMode ? QString() : tr("%1 m to go").arg(qRound(toGoM));
     QString gap;
     if (m_race->keepsTogether())
-        gap = tr("Kept together");
+        gap = m_groupCard.pace;
     else if (ahead >= 0 && gapM(ahead) < 0.5)
         gap = tr("Level with %1").arg(m_race->riders().at(ahead).name);
     else if (ahead >= 0)
@@ -2333,7 +2333,10 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight) / kRowHeight));
     const int riders = static_cast<int>(m_groupCard.rows.size());
     const int shown = riders <= fit ? riders : std::max(1, fit - 1);
-    for (int at = 0; at < shown; ++at) {
+    // More riders than there is room for: the ones around you on the road.
+    const auto yourRow = static_cast<int>(std::ranges::find_if(m_groupCard.rows, &GroupCard::Row::isYou) - m_groupCard.rows.begin());
+    const int first = yourRow < riders ? std::clamp(yourRow - shown / 2, 0, riders - shown) : 0;
+    for (int at = first; at < first + shown; ++at) {
         const GroupCard::Row &rider = m_groupCard.rows.at(at);
         const QRectF row(area.left(), y, area.width(), kRowHeight - 2);
         painter.setPen(Qt::NoPen);

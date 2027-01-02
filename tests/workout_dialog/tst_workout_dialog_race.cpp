@@ -32,8 +32,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidget>
-#include <optional>
 #include <fstream>
+#include <memory>
+#include <optional>
+#include <vector>
 #include <QScopeGuard>
 
 #include "account.h"
@@ -115,6 +117,125 @@ Workout workoutNamed(const QString &name)
 }
 }
 
+static GroupProtocol::RosterEntry inRoom(const QString &riderId, const QString &name)
+{
+    GroupProtocol::RosterEntry entry;
+    entry.riderId = riderId;
+    entry.name = name;
+    entry.isReady = true;
+    return entry;
+}
+
+static GroupProtocol::RiderTelemetry numbers(const QString &riderId, int watts, double distanceM)
+{
+    GroupProtocol::RiderTelemetry telemetry;
+    telemetry.riderId = riderId;
+    telemetry.powerWatts = telemetry.targetPowerWatts = watts;
+    telemetry.distanceM = distanceM;
+    return telemetry;
+}
+
+// People in today's ride, each in their own app, hearing each other once a second.
+struct SharedRide {
+    struct App {
+        RaceSimulation race;
+        RaceView view;
+        GroupSession session;
+        GroupCourseRide *group;
+        double watts;
+        App(const RaceCourse &road, bool freeRide, double power, double riderKg)
+            : race(road, QStringLiteral("You"), riderKg, RaceSimulation::kBotBikeMassKg, 0.30), view(&race),
+              session(QUrl(QStringLiteral("ws://127.0.0.1:1"))), watts(power)
+        {
+            race.setNeverEnds();
+            session.joinDailyRoom(false, QStringLiteral("Me"));
+            session.leave();   // no relay here: what is said goes straight to the others
+            group = new GroupCourseRide(&session, &race, &view, !freeRide);
+        }
+    };
+    RaceCourse course;
+    std::vector<std::unique_ptr<App>> apps;
+    QList<GroupProtocol::RosterEntry> roster;
+    QHash<int, double> startedAt;   // who is riding
+    double clockSec = 0.0;
+
+    explicit SharedRide(const QString &courseId) : course(RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(courseId))->endless(250000.0)) {}
+    void add(const QString &name, bool freeRide, double watts, double riderKg = kRiderKg)
+    {
+        apps.push_back(std::make_unique<App>(course, freeRide, watts, riderKg));
+        roster.append(inRoom(QStringLiteral("r%1").arg(roster.size()), name));
+    }
+    App &at(int who) { return *apps.at(static_cast<std::size_t>(who)); }
+    void tellRoster()
+    {
+        QList<GroupProtocol::RosterEntry> here;
+        for (int who = 0; who < roster.size(); ++who)
+            if (!gone.contains(who))
+                here.append(roster.at(who));
+        for (int who = 0; who < roster.size(); ++who)
+            at(who).group->setRoster(here, roster.at(who).riderId);
+    }
+    void enter(int who)
+    {
+        at(who).group->startAmongOthers();
+        at(who).group->setRideStarted();
+        startedAt.insert(who, clockSec);
+    }
+    void leave(int who)
+    {
+        gone.insert(who);
+        startedAt.remove(who);
+        tellRoster();
+    }
+    void ride(double seconds)
+    {
+        constexpr double kStepSec = 0.1;
+        constexpr int kStepsASecond = 10;
+        for (int step = 0; step < qRound(seconds / kStepSec); ++step, clockSec += kStepSec) {
+            for (auto who = startedAt.cbegin(); who != startedAt.cend(); ++who) {
+                at(who.key()).race.setYourPower(at(who.key()).watts);
+                at(who.key()).race.step(kStepSec);
+            }
+            if (step % kStepsASecond != 0)
+                continue;
+            for (auto who = startedAt.cbegin(); who != startedAt.cend(); ++who) {
+                App &from = at(who.key());
+                GroupProtocol::RiderTelemetry told = numbers(roster.at(who.key()).riderId, qRound(from.watts), from.race.you().distanceM);
+                told.speedMps = from.race.you().speedMps;
+                told.lateralM = from.race.you().lateralM;
+                told.freeRide = from.group->isFreeRide();
+                told.averageWattsPerKg = from.group->averageToSend();
+                told.setsPace = from.group->setsPace();
+                told.elapsedWorkoutSeconds = clockSec - who.value();
+                if (told.freeRide) {
+                    told.wattsPerKg = from.watts / from.race.you().riderKg;
+                    told.targetPowerWatts.reset();
+                }
+                from.group->setOwnTelemetry(told);
+                for (int to = 0; to < roster.size(); ++to)
+                    if (to != who.key())
+                        at(to).group->setTelemetry(told);
+            }
+        }
+    }
+    // How far rider \a other is ahead on \a who's screen.
+    double seen(int who, int other)
+    {
+        const RaceSimulation &race = at(who).race;
+        return race.riders().at(other < who ? other + 1 : other).distanceM - race.you().distanceM;
+    }
+    QStringList listed(int who)
+    {
+        at(who).group->refresh();
+        QStringList names;
+        for (const auto &row : at(who).view.groupCard().rows)
+            names.append(row.name);
+        return names;
+    }
+    double differ(int one, int other) { return std::abs(SharedRoad::onLap(seen(one, other) + seen(other, one), course.lapDistanceM())); }
+    QSet<int> gone;
+};
+
 class TstWorkoutDialogRace : public QObject
 {
     Q_OBJECT
@@ -168,24 +289,6 @@ private slots:
         qApp->setProperty("SoundPlayer", QVariant::fromValue<SoundPlayer *>(new SoundPlayer(qApp)));
         qApp->setProperty("ManagerAchievement",
                           QVariant::fromValue<ManagerAchievement *>(new ManagerAchievement(qApp)));
-    }
-
-    static GroupProtocol::RosterEntry inRoom(const QString &riderId, const QString &name)
-    {
-        GroupProtocol::RosterEntry entry;
-        entry.riderId = riderId;
-        entry.name = name;
-        entry.isReady = true;
-        return entry;
-    }
-
-    static GroupProtocol::RiderTelemetry numbers(const QString &riderId, int watts, double distanceM)
-    {
-        GroupProtocol::RiderTelemetry telemetry;
-        telemetry.riderId = riderId;
-        telemetry.powerWatts = telemetry.targetPowerWatts = watts;
-        telemetry.distanceM = distanceM;
-        return telemetry;
     }
 
     // Friends of a room come and go on the road and on the card; the ride never minds.
@@ -311,131 +414,250 @@ private slots:
         QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("210 / 210 W"));
     }
 
-    // Two on workouts and two free riders in today's ride, each in their own app: every screen has the
-    // same gaps, also once the one who moved the workout group has left, and the long way round counts as a lap.
+    // Two on workouts and two free riders: every screen has the same gaps, also once the one who moved
+    // the workout group has left, and the long way round counts as a lap.
     void todaysRide_freeRidersSeeTheSameGapsAsTheGroup()
     {
-        const auto day = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
-        QVERIFY(day);
-        const RaceCourse course = day->endless(250000.0);
-        struct App {
-            RaceSimulation race;
-            RaceView view;
-            GroupSession session;
-            GroupCourseRide *group;
-            bool free;
-            double watts;
-            App(const RaceCourse &road, bool freeRide, double power)
-                : race(road, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30), view(&race),
-                  session(QUrl(QStringLiteral("ws://127.0.0.1:1"))), free(freeRide), watts(power)
-            {
-                race.setNeverEnds();
-                session.joinDailyRoom(false, QStringLiteral("Me"));
-                group = new GroupCourseRide(&session, &race, &view, !freeRide);
-            }
-        };
-        App ana(course, false, 200.0), ben(course, false, 150.0), cleo(course, true, 230.0), dan(course, true, 190.0);
-        const QList<App *> apps{&ana, &ben, &cleo, &dan};
-        QList<GroupProtocol::RosterEntry> roster;
-        for (int at = 0; at < apps.size(); ++at)
-            roster.append(inRoom(QStringLiteral("r%1").arg(at), QStringLiteral("Rider %1").arg(at)));
-        QSet<int> riding;
-        const auto enter = [&](int at) {
-            riding.insert(at);
-            apps.at(at)->group->setRideStarted();
-            apps.at(at)->group->startAmongOthers();
-        };
-        for (int at = 0; at < apps.size(); ++at)
-            apps.at(at)->group->setRoster(roster, roster.at(at).riderId);
-        double sinceStart = 0.0;
-        const auto ride = [&](double seconds) {
-            constexpr double kStepSec = 0.1;
-            for (int step = 0; step < qRound(seconds / kStepSec); ++step, sinceStart += kStepSec) {
-                for (const int at : std::as_const(riding)) {
-                    apps.at(at)->race.setYourPower(apps.at(at)->watts);
-                    apps.at(at)->race.step(kStepSec);
-                }
-                if (step % 10 != 0)
-                    continue;
-                for (const int at : std::as_const(riding)) {
-                    App &from = *apps.at(at);
-                    GroupProtocol::RiderTelemetry told = numbers(roster.at(at).riderId, qRound(from.watts), from.race.you().distanceM);
-                    told.speedMps = from.race.you().speedMps;
-                    told.lateralM = from.race.you().lateralM;
-                    told.freeRide = from.free;
-                    told.bunchM = from.group->bunchToSend();
-                    told.elapsedWorkoutSeconds = sinceStart;
-                    from.group->setOwnTelemetry(told);
-                    for (int to = 0; to < apps.size(); ++to)
-                        if (to != at)
-                            apps.at(to)->group->setTelemetry(told);
-                }
-            }
-        };
-        // How far rider \a other is ahead on \a at's screen.
-        const auto seen = [&](int at, int other) {
-            const RaceSimulation &race = apps.at(at)->race;
-            return race.riders().at(other < at ? other + 1 : other).distanceM - race.you().distanceM;
-        };
+        SharedRide all(QStringLiteral("longchamp"));
+        all.add(QStringLiteral("Ana"), false, 200.0);
+        all.add(QStringLiteral("Ben"), false, 150.0);
+        all.add(QStringLiteral("Cleo"), true, 230.0);
+        all.add(QStringLiteral("Dan"), true, 190.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kBen = 1, kCleo = 2, kDan = 3;
         constexpr double kSameM = 14.0;   // one second of riding, and the rows of the group
-        enter(0);
-        enter(1);
-        ride(60.0);
-        QVERIFY(std::abs(seen(0, 1)) < 6.0 && std::abs(seen(1, 0)) < 6.0);   // the workouts stay together, 50 W apart
-        enter(2);
-        QCOMPARE(cleo.race.joinedAtM(), 0.0);   // the group is not a kilometre up the road: from the line
-        ride(60.0);
-        const double behindM = seen(2, 0);
-        QVERIFY2(behindM > 100.0, qPrintable(QString::number(behindM)));
-        QVERIFY2(std::abs(seen(0, 2) + behindM) < kSameM && std::abs(seen(1, 2) + behindM) < kSameM,
-                 qPrintable(QStringLiteral("%1 %2 %3").arg(behindM).arg(seen(0, 2)).arg(seen(1, 2))));
-        ana.group->refresh();
-        cleo.group->refresh();
-        QVERIFY(ana.view.groupCard().rows.at(2).gap.startsWith(QChar(0x2212)));
-        QVERIFY(cleo.view.groupCard().rows.at(1).gap.startsWith(QLatin1Char('+')));
+        all.enter(kAna);
+        all.enter(kBen);
+        all.ride(60.0);
+        QVERIFY(std::abs(all.seen(kAna, kBen)) < 6.0 && std::abs(all.seen(kBen, kAna)) < 6.0);
+        all.enter(kCleo);
+        QCOMPARE(all.at(kCleo).race.joinedAtM(), 0.0);   // the group is not a kilometre up the road: from the line
+        all.ride(60.0);
+        QVERIFY(all.seen(kCleo, kAna) > 100.0);
+        QVERIFY(all.differ(kAna, kCleo) < kSameM && all.differ(kBen, kCleo) < kSameM);
+        QCOMPARE(all.listed(kCleo), QStringList({"Ana", "Ben", "Cleo", "Dan"}));
+        for (const int who : {kAna, kBen})
+            QCOMPARE(all.listed(who), QStringList({"Ana", "Ben", "Cleo", "Dan"}));
+        QVERIFY(all.at(kAna).view.groupCard().rows.at(2).gap.startsWith(QChar(0x2212)));
+        QVERIFY(all.at(kCleo).view.groupCard().rows.at(0).gap.startsWith(QLatin1Char('+')));
+        QCOMPARE(all.at(kCleo).view.groupCard().rows.at(2).numbers, QStringLiteral("230 W \u00b7 %1 W/kg").arg(230.0 / kRiderKg, 0, 'f', 1));
 
         // The group is beyond a kilometre up the road: the next free rider sets off behind the nearest.
-        ride(240.0);
-        enter(3);
-        QVERIFY(dan.race.joinedLate());
-        ride(3.0);
+        all.ride(240.0);
+        all.enter(kDan);
+        QVERIFY(all.at(kDan).race.joinedLate());
+        all.ride(3.0);
         double nearestM = 1e9;
-        for (const int other : {0, 2})
-            if (seen(3, other) > 0.0)
-                nearestM = std::min(nearestM, seen(3, other));
+        for (const int other : {kAna, kCleo})
+            if (all.seen(kDan, other) > 0.0)
+                nearestM = std::min(nearestM, all.seen(kDan, other));
         QVERIFY2(std::abs(nearestM - SharedRoad::kChaseM) < 60.0, qPrintable(QString::number(nearestM)));
-        QVERIFY2(std::abs(seen(2, 3) + seen(3, 2)) < kSameM, qPrintable(QStringLiteral("%1 %2").arg(seen(2, 3)).arg(seen(3, 2))));
+        QVERIFY(all.differ(kCleo, kDan) < kSameM);
 
-        // Nearest first, the group in one block: Dan is right behind one of them, and far from the other.
-        dan.group->refresh();
-        QStringList listed;
-        for (const auto &row : dan.view.groupCard().rows)
-            listed.append(row.name.right(1));
-        const bool groupNearer = std::abs(seen(3, 0)) < std::abs(seen(3, 2));
-        QCOMPARE(listed, groupNearer ? QStringList({"3", "0", "1", "2"}) : QStringList({"3", "2", "0", "1"}));
+        // Ana moved the group and leaves: Ben takes it on from there.
+        const double beforeM = all.seen(kCleo, kBen);
+        all.leave(kAna);
+        all.ride(3.0);
+        QVERIFY2(std::abs(all.seen(kCleo, kBen) - beforeM) < 15.0, qPrintable(QStringLiteral("%1 then %2").arg(beforeM).arg(all.seen(kCleo, kBen))));
+        QVERIFY(all.at(kBen).group->setsPace());
 
-        // Ana moved the group and leaves, far from where Ben's own ride has got to: nobody else sees it move.
-        const double beforeM = seen(2, 1);
-        QVERIFY(std::abs(ana.race.you().distanceM - ben.race.you().distanceM) > 200.0);
-        riding.remove(0);
-        roster.removeFirst();
-        for (int at = 1; at < apps.size(); ++at)
-            apps.at(at)->group->setRoster(roster, roster.at(at - 1).riderId);
-        roster.prepend(inRoom(QStringLiteral("gone"), QStringLiteral("Gone")));
-        ride(3.0);
-        QVERIFY2(std::abs(seen(2, 1) - beforeM) < 15.0, qPrintable(QStringLiteral("%1 then %2").arg(beforeM).arg(seen(2, 1))));
-        QVERIFY(std::abs(seen(2, 1) + seen(1, 2)) < kSameM);
-
-        // Cleo is the stronger: catches the group and rides on, past it on both screens.
-        bool caught = false;
-        for (int look = 0; look < 500 && !caught; ++look) {
-            ride(3.0);
-            caught = std::abs(seen(2, 1)) < 12.0;
-            QVERIFY2(std::abs(SharedRoad::onLap(seen(2, 1) + seen(1, 2), course.lapDistanceM())) < kSameM,
-                     qPrintable(QStringLiteral("%1 %2").arg(seen(2, 1)).arg(seen(1, 2))));
-            QVERIFY(std::abs(seen(2, 1)) <= course.lapDistanceM() / 2.0 + 20.0);
+        // Cleo is the stronger: catches the group and rides on, first in the list from there.
+        bool past = false;
+        for (int look = 0; look < 500 && !past; ++look) {
+            all.ride(3.0);
+            past = all.seen(kCleo, kBen) < -12.0 && all.seen(kCleo, kBen) > -100.0;
+            QVERIFY2(all.differ(kCleo, kBen) < kSameM, qPrintable(QStringLiteral("%1 %2").arg(all.seen(kCleo, kBen)).arg(all.seen(kBen, kCleo))));
+            QVERIFY(std::abs(all.seen(kCleo, kBen)) <= all.course.lapDistanceM() / 2.0 + 20.0);
         }
-        QVERIFY(caught);
+        QVERIFY(past);
+        QVERIFY(all.listed(kCleo).indexOf(QStringLiteral("Cleo")) < all.listed(kCleo).indexOf(QStringLiteral("Ben")));
+        QVERIFY(all.listed(kBen).indexOf(QStringLiteral("Cleo")) < all.listed(kBen).indexOf(QStringLiteral("Ben")));
+    }
+
+    // Kept together is one place on the road for everyone: the strongest's own ride, with them at the front.
+    void keptTogether_followsTheStrongest()
+    {
+        SharedRide all(QStringLiteral("longchamp"));
+        all.add(QStringLiteral("Ana"), false, 200.0);
+        all.add(QStringLiteral("Ben"), false, 150.0);
+        all.add(QStringLiteral("Eve"), false, 120.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kBen = 1, kEve = 2;
+        const auto setsPace = [&]() {
+            QList<int> who;
+            for (const int rider : {kAna, kBen, kEve})
+                if (all.at(rider).group->setsPace())
+                    who.append(rider);
+            return who;
+        };
+        const auto sameOnEveryScreen = [&](const QStringList &order) {
+            return all.listed(kAna) == order && all.listed(kBen) == order && all.listed(kEve) == order;
+        };
+        all.enter(kAna);
+        all.enter(kBen);
+        all.ride(600.0);
+        QCOMPARE(setsPace(), QList<int>({kAna}));
+        RaceSimulation alone(all.course, QStringLiteral("You"), kRiderKg, RaceSimulation::kBotBikeMassKg, 0.30);
+        alone.setYourPower(200.0);
+        for (int tick = 0; tick < 6000; ++tick)
+            alone.step(0.1);
+        constexpr double kFirstSecondsM = 40.0;   // whoever started first set the pace until then
+        const double aloneM = alone.you().distanceM - all.at(kAna).race.you().distanceM;
+        QVERIFY2(aloneM >= 0.0 && aloneM < kFirstSecondsM, qPrintable(QString::number(aloneM)));
+        QVERIFY(std::abs(alone.you().distanceM - all.at(kBen).race.you().distanceM) < kFirstSecondsM + 5.0);
+
+        // Later: with the group at once, and what you did not ride is not yours.
+        all.enter(kEve);
+        all.ride(1.0);
+        QVERIFY2(std::abs(all.seen(kEve, kAna)) < 20.0, qPrintable(QString::number(all.seen(kEve, kAna))));
+        all.ride(9.0);
+        const double eveM = all.at(kEve).race.you().distanceM;
+        QVERIFY(std::abs(eveM - all.at(kAna).race.you().distanceM) < 20.0);
+        QVERIFY(eveM - all.at(kEve).race.joinedAtM() < 200.0);
+        QVERIFY(sameOnEveryScreen({"Ana", "Ben", "Eve"}));
+        QVERIFY2(all.seen(kEve, kAna) > all.seen(kEve, kBen) && all.seen(kEve, kBen) > 0.0,   // Ben beside her
+                 qPrintable(QStringLiteral("%1 %2").arg(all.seen(kEve, kAna)).arg(all.seen(kEve, kBen))));
+        QVERIFY(all.seen(kAna, kBen) < -1.0);
+
+        // Eve's interval starts: soon at the front on every screen, and the group goes at her pace.
+        all.at(kEve).watts = 300.0;
+        const double slowMps = all.at(kAna).race.you().speedMps;
+        all.ride(40.0);
+        QCOMPARE(setsPace(), QList<int>({kEve}));
+        QVERIFY(sameOnEveryScreen({"Eve", "Ana", "Ben"}));
+        QVERIFY(all.seen(kAna, kEve) > 1.0 && all.seen(kEve, kAna) < -1.0);
+        QVERIFY(all.at(kAna).race.you().speedMps > slowMps + 1.0);
+        // A little more for a moment changes nothing.
+        all.at(kAna).watts = 310.0;
+        all.ride(20.0);
+        QCOMPARE(setsPace(), QList<int>({kEve}));
+
+        // Everyone eases off but Ben: never two at once for long.
+        all.at(kAna).watts = all.at(kEve).watts = 100.0;
+        int disagreeSec = 0;
+        for (int second = 0; second < 60; ++second) {
+            all.ride(1.0);
+            disagreeSec += setsPace().size() == 1 ? 0 : 1;
+        }
+        QVERIFY2(disagreeSec <= 2, qPrintable(QString::number(disagreeSec)));
+        QCOMPARE(setsPace(), QList<int>({kBen}));
+        QVERIFY(sameOnEveryScreen({"Ben", "Ana", "Eve"}) || sameOnEveryScreen({"Ben", "Eve", "Ana"}));
+    }
+
+    // By W/kg: the small one ahead of the big one with more watts.
+    void keptTogether_placesAreByWattsPerKilo()
+    {
+        SharedRide all(QStringLiteral("longchamp"));
+        all.add(QStringLiteral("Big"), false, 250.0, 95.0);
+        all.add(QStringLiteral("Small"), false, 190.0, 50.0);
+        all.tellRoster();
+        for (const int who : {0, 1})
+            all.enter(who);
+        all.ride(60.0);
+        for (const int who : {0, 1})
+            QCOMPARE(all.listed(who), QStringList({"Small", "Big"}));
+        QVERIFY(all.at(1).group->setsPace() && !all.at(0).group->setsPace());
+        QVERIFY(all.seen(0, 1) > 1.0);
+        QCOMPARE(all.at(0).view.groupCard().pace, QStringLiteral("Kept together \u00b7 following Small, 3.8 W/kg"));
+        QCOMPARE(all.at(1).view.groupCard().pace, QStringLiteral("Kept together \u00b7 you set the pace"));
+    }
+
+    // Your workout is over: a free rider from where the group is, still there for the others.
+    void keptTogether_yourWorkoutEndsAndYouRideOn()
+    {
+        SharedRide all(QStringLiteral("longchamp"));
+        all.add(QStringLiteral("Ana"), false, 180.0);
+        all.add(QStringLiteral("Ben"), false, 210.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kBen = 1;
+        all.enter(kAna);
+        all.enter(kBen);
+        all.ride(300.0);
+        const double atM = all.at(kBen).race.you().distanceM;
+        all.at(kBen).group->workoutDone();
+        QVERIFY(all.at(kBen).group->isFreeRide() && !all.at(kBen).race.keepsTogether());
+        QCOMPARE(all.at(kBen).race.you().distanceM, atM);
+        all.ride(5.0);
+        QVERIFY(all.at(kAna).group->setsPace());
+        QVERIFY(std::abs(all.seen(kAna, kBen)) < 15.0);
+        // Harder: away from the group, on both screens.
+        all.at(kBen).watts = 280.0;
+        all.ride(120.0);
+        QVERIFY(all.seen(kAna, kBen) > 100.0);
+        QVERIFY(all.differ(kAna, kBen) < 14.0);
+        QCOMPARE(all.listed(kAna), QStringList({"Ben", "Ana"}));
+        QCOMPARE(all.listed(kBen), QStringList({"Ben", "Ana"}));
+        // And back to it, by easing off.
+        all.at(kBen).watts = 90.0;
+        bool back = false;
+        for (int second = 0; second < 600 && !back; ++second) {
+            all.ride(1.0);
+            back = std::abs(all.seen(kBen, kAna)) < 5.0;
+        }
+        QVERIFY(back);
+    }
+
+    // A one-way road, up and back more than once: workouts, free riders, one who joins each on the way.
+    void todaysRide_oneWayRoadUpAndBack()
+    {
+        SharedRide all(QStringLiteral("alpe-dhuez"));
+        const double lapM = all.course.lapDistanceM();
+        all.add(QStringLiteral("Ana"), false, 250.0);
+        all.add(QStringLiteral("Ben"), false, 180.0);
+        all.add(QStringLiteral("Cleo"), true, 380.0);
+        all.add(QStringLiteral("Dan"), true, 160.0);
+        all.add(QStringLiteral("Eve"), false, 200.0);
+        all.add(QStringLiteral("Fay"), true, 300.0);
+        all.tellRoster();
+        constexpr int kAna = 0, kBen = 1, kCleo = 2, kDan = 3, kEve = 4, kFay = 5;
+        all.enter(kAna);
+        all.enter(kBen);
+        all.enter(kDan);
+        double worstM = 0.0;
+        int passes = 0;
+        int meetings = 0;
+        QHash<std::pair<int, int>, double> gapWas;
+        QHash<std::pair<int, int>, double> crossWas;
+        QList<double> eveAt;
+        constexpr int kSeconds = 3 * 3600;
+        for (int second = 0; second < kSeconds; second += 2) {
+            if (second == 600)
+                all.enter(kCleo);
+            if (second == 2400)
+                all.enter(kEve);
+            if (second == 4000)
+                all.enter(kFay);
+            all.ride(2.0);
+            const QList<int> riding = all.startedAt.keys();
+            for (const int one : riding)
+                for (const int other : riding) {
+                    if (one >= other)
+                        continue;
+                    if (all.clockSec - std::max(all.startedAt.value(one), all.startedAt.value(other)) > 10.0)
+                        worstM = std::max(worstM, all.differ(one, other));
+                    const double oneM = all.at(one).race.you().distanceM;
+                    const double otherM = all.at(other).race.you().distanceM;
+                    const double gapM = SharedRoad::onLap(otherM - oneM, lapM);
+                    const double was = gapWas.value({one, other}, gapM);
+                    passes += was * gapM < 0.0 && std::abs(gapM) < 100.0 && std::abs(was) < 100.0 && (one >= kCleo || other >= kCleo) ? 1 : 0;
+                    gapWas.insert({one, other}, gapM);
+                    // The same spot, one going up and the other down.
+                    const double crossM = SharedRoad::onLap(oneM + otherM, lapM);
+                    const double crossed = crossWas.value({one, other}, crossM);
+                    meetings += crossed * crossM < 0.0 && std::abs(crossM) < 100.0 && std::abs(crossed) < 100.0 && std::abs(gapM) > 500.0 ? 1 : 0;
+                    crossWas.insert({one, other}, crossM);
+                }
+        }
+        const double groupM = all.at(kAna).race.you().distanceM;
+        qInfo("Group at %.1f km, Cleo %.1f, Dan %.1f, Fay %.1f of a %.1f km lap: screens at most %.1f m apart, %d passes, %d meetings", groupM / 1000.0,
+              all.at(kCleo).race.you().distanceM / 1000.0, all.at(kDan).race.you().distanceM / 1000.0, all.at(kFay).race.you().distanceM / 1000.0,
+              lapM / 1000.0, worstM, passes, meetings);
+        QVERIFY(groupM > 1.1 * lapM && all.at(kCleo).race.you().distanceM > 1.5 * lapM);
+        for (const int other : {kBen, kEve})
+            QVERIFY(std::abs(SharedRoad::onLap(groupM - all.at(other).race.you().distanceM, lapM)) < 20.0);
+        QVERIFY(all.at(kEve).race.joinedAtM() > 1000.0);
+        QVERIFY2(worstM < 25.0, qPrintable(QString::number(worstM)));   // one second down the mountain
+        QVERIFY(passes > 0 && meetings > 0);
     }
 
     // The "In the draft" line goes the moment you are past, not a second later.
@@ -550,8 +772,9 @@ private slots:
         group->setRideStarted();
         group->setTelemetry(numbers(QStringLiteral("r2"), 210, race.you().distanceM + 400.0));
         group->refresh();
-        QVERIFY2(view.groupCard().rows.at(1).gap.startsWith(QLatin1Char('+')), qPrintable(view.groupCard().rows.at(1).gap));
-        QVERIFY(view.groupCard().rows.at(0).gap.isEmpty());
+        QCOMPARE(view.groupCard().rows.at(0).name, QStringLiteral("Julie"));   // in front, so first
+        QVERIFY2(view.groupCard().rows.at(0).gap.startsWith(QLatin1Char('+')), qPrintable(view.groupCard().rows.at(0).gap));
+        QVERIFY(view.groupCard().rows.at(1).gap.isEmpty());
     }
 
     // Joining late: the last wheel of the biggest bunch; nobody out there, and you start from the line.
@@ -611,7 +834,7 @@ private slots:
         group->refresh();
         QVERIFY(!race.riders().at(1).away);
         QCOMPARE(race.resultSec(1), std::optional<double>(3125.0));
-        QCOMPARE(view.groupCard().rows.at(1).gap, RaceView::clockText(3125.0));
+        QCOMPARE(view.groupCard().rows.at(0).gap, RaceView::clockText(3125.0));
         for (int tick = 0; tick < 40; ++tick)
             race.step(0.25);
         const RaceCourse::RoadPlace place = race.course().placeOnRoad(race.riders().at(1).distanceM);
@@ -676,7 +899,7 @@ private slots:
         group->setRideStarted();
         group->setTelemetry(numbers(QStringLiteral("r2"), 210, race.you().distanceM + course->lapDistanceM() + 50.0));
         group->refresh();
-        QCOMPARE(view.groupCard().rows.at(1).gap, QStringLiteral("+1 lap"));
+        QCOMPARE(view.groupCard().rows.at(0).gap, QStringLiteral("+1 lap"));
     }
 
     // The message box is only there while you write.

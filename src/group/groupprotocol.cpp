@@ -150,7 +150,9 @@ QByteArray encodeTelemetry(const RiderTelemetry &telemetry) {
     if (telemetry.lateralM) object.insert(QStringLiteral("x"), qRound(*telemetry.lateralM * 100.0) / 100.0);
     if (telemetry.joinedLate) object.insert(QStringLiteral("late"), true);
     if (telemetry.freeRide) object.insert(QStringLiteral("fr"), true);
-    if (telemetry.bunchM) object.insert(QStringLiteral("g"), qRound(*telemetry.bunchM * 10.0) / 10.0);
+    if (telemetry.wattsPerKg) object.insert(QStringLiteral("wkg"), qRound(*telemetry.wattsPerKg * 10.0) / 10.0);
+    if (telemetry.averageWattsPerKg) object.insert(QStringLiteral("aw"), qRound(*telemetry.averageWattsPerKg * 10.0) / 10.0);
+    if (telemetry.setsPace) object.insert(QStringLiteral("lead"), true);
     return toFrame(object);
 }
 
@@ -235,8 +237,12 @@ IncomingMessage decode(const QByteArray &frame) {
         telemetry.elapsedWorkoutSeconds = object.value(QStringLiteral("t")).toDouble();
         telemetry.joinedLate = object.value(QStringLiteral("late")).toBool();
         telemetry.freeRide = object.value(QStringLiteral("fr")).toBool();
-        if (const QJsonValue bunch = object.value(QStringLiteral("g")); bunch.isDouble())
-            telemetry.bunchM = bunch.toDouble();
+        constexpr double kMostWattsPerKg = 30.0;
+        if (const QJsonValue wattsPerKg = object.value(QStringLiteral("wkg")); wattsPerKg.isDouble())
+            telemetry.wattsPerKg = std::clamp(wattsPerKg.toDouble(), 0.0, kMostWattsPerKg);
+        if (const QJsonValue average = object.value(QStringLiteral("aw")); average.isDouble())
+            telemetry.averageWattsPerKg = std::clamp(average.toDouble(), 0.0, kMostWattsPerKg);
+        telemetry.setsPace = object.value(QStringLiteral("lead")).toBool();
         telemetry.powerWatts = optionalInt(object, QStringLiteral("p"));
         telemetry.targetPowerWatts = optionalInt(object, QStringLiteral("tgt"));
         telemetry.heartRateBpm = optionalInt(object, QStringLiteral("hr"));
