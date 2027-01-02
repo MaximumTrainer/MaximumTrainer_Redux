@@ -24,6 +24,10 @@ identifier because each install sends `app_open` and the page events (and `group
 Add it to `src/app/usage_stats.h`, to `EVENTS` in `worker.js` (a test checks they agree) and to `NAMES`
 in `dashboard.html`. Every new feature gets one.
 
+## Starting again from 0
+
+Give `TOTALS` in `worker.js` a new name: everything counts from 0 once deployed. The old totals stay under the old name.
+
 ## Free limit used
 
 The group relay reports its rooms, riders and messages, and rider data its requests, through a service
