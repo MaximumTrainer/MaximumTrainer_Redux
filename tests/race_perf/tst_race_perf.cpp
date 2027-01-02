@@ -622,6 +622,34 @@ private slots:
         QVERIFY2(open.isEmpty(), qPrintable(QStringLiteral("%1: ").arg(open.size()) + open.mid(0, 5).join(QStringLiteral("; "))));
     }
 
+    // On a climb with a party at the roadside: a race has the crowd and the wild ones on the road, a workout a few fans only.
+    void aWorkoutHasFewerFans() {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course && !course->climbParties().isEmpty());
+        const double partyM = course->climbParties().constFirst().fromM;
+        qsizetype fans[2] = {};
+        qsizetype signs[2] = {};
+        for (const bool workout : {false, true}) {
+            RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+            RaceView view(&race);
+            view.setWorkoutMode(workout);
+            view.setSceneClockForPreview(10.0);
+            while (race.you().distanceM < partyM - 5.0) {
+                race.setYourPower(300.0);
+                race.step(0.5);
+            }
+            view.gpuFrame(QSizeF(1280, 720));
+            view.buildGpuScene(QSizeF(1280, 720));
+            fans[workout ? 1 : 0] = view.fanFeet().size();
+            for (const RaceView::GpuPanel &panel : view.gpuPanels())
+                signs[workout ? 1 : 0] += panel.key.startsWith(QLatin1String("fansign")) ? 1 : 0;
+        }
+        qInfo() << "party at" << partyM << "fans" << fans[0] << fans[1] << "signs" << signs[0] << signs[1];
+        QVERIFY(fans[1] > 0 && fans[1] * 2 < fans[0]);
+        QVERIFY(signs[0] > 0);
+        QCOMPARE(signs[1], 0);
+    }
+
     // The horse carriages share Central Park's drive: on the road at its right edge, and whoever passes one has moved over.
     void carriagesShareTheDrive() {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));
