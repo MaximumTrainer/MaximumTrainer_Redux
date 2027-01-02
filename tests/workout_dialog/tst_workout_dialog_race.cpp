@@ -391,6 +391,16 @@ private slots:
         QCOMPARE(view->groupMessages().size(), 2);
         dialog->start_or_pause_workout();            // what a lost sensor or stopped pedals call
         QVERIFY(rodeOn());
+        // Nor faster than the others, even where the test keys work.
+        qputenv("MT_FAST_FORWARD", "1");
+        const auto unset = qScopeGuard([]() { qunsetenv("MT_FAST_FORWARD"); });
+        dialog->showSimulatedDataNotice();
+        for (int press = 0; press < 6; ++press)
+            QTest::keyClick(dialog, Qt::Key_BracketRight);
+        const double beforeM = view->race()->you().distanceM;
+        ride(dialog, kThreeWattsPerKg, 1500);
+        const double riddenM = view->race()->you().distanceM - beforeM;
+        QVERIFY2(riddenM < 30.0, qPrintable(QString::number(riddenM)));
 
         roster({QStringLiteral("r1")});
         QTRY_COMPARE(session.roster().size(), 1);
