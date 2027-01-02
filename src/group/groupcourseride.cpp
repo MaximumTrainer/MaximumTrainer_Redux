@@ -274,9 +274,12 @@ void GroupCourseRide::followBunch()
         m_bunchMps = you.speedMps;
         return;
     }
-    const RiderTelemetry &told = *m_riders->rowAt(leader).telemetry;
+    const std::optional<RiderTelemetry> &telemetry = m_riders->rowAt(leader).telemetry;
+    if (!telemetry || !telemetry->distanceM)
+        return;
+    const RiderTelemetry &told = *telemetry;
     // An older app does not say where the group is: then it is where they are.
-    m_bunchM = placeNowM(told) + (told.bunchM ? *told.bunchM - *told.distanceM : 0.0);
+    m_bunchM = placeNowM(told) + told.bunchM.value_or(*telemetry->distanceM) - *telemetry->distanceM;
     m_bunchMps = told.speedMps.value_or(0.0);
 }
 
@@ -371,6 +374,7 @@ void GroupCourseRide::refresh()
     card.status = statusLine();
     card.rows.clear();
     QList<std::pair<int, RaceView::GroupCard::Row>> rows;   // with how far off each is
+    std::optional<double> groupOffM;
     for (int row = 0; row < m_riders->rowCount(); ++row) {
         const GroupRidersModel::RiderRow &rider = m_riders->rowAt(row);
         const RowState state = m_riders->stateOf(rider, now);
@@ -407,11 +411,17 @@ void GroupCourseRide::refresh()
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
         int farOff = rider.isYou ? -1 : 0;
         if (sharesRoad() && !rider.isYou) {
-            constexpr double kStepM = 100.0;   // so that two riders side by side do not keep swapping rows
+            constexpr double kStepM = 10.0;   // so that two riders side by side do not keep swapping rows
             if (index == m_onRoad.cend() || m_race->riders().at(*index).away)
                 farOff = std::numeric_limits<int>::max();
-            else if (apart)
-                farOff = static_cast<int>(std::abs(m_race->riders().at(*index).distanceM - m_race->you().distanceM) / kStepM);
+            else if (apart) {
+                double offM = std::abs(m_race->riders().at(*index).distanceM - m_race->you().distanceM);
+                if (rider.telemetry && !rider.telemetry->freeRide) {
+                    offM = groupOffM.value_or(offM);   // the group's rows stay in one block
+                    groupOffM = offM;
+                }
+                farOff = 2 * static_cast<int>(offM / kStepM) + (rider.telemetry && rider.telemetry->freeRide ? 1 : 0);   // as far: the group first
+            }
         }
         rows.append({farOff, shown});
     }

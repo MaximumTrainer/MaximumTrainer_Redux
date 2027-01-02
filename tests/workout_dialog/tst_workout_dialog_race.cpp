@@ -406,6 +406,14 @@ private slots:
         QVERIFY2(std::abs(nearestM - SharedRoad::kChaseM) < 60.0, qPrintable(QString::number(nearestM)));
         QVERIFY2(std::abs(seen(2, 3) + seen(3, 2)) < kSameM, qPrintable(QStringLiteral("%1 %2").arg(seen(2, 3)).arg(seen(3, 2))));
 
+        // Nearest first, the group in one block: Dan is right behind one of them, and far from the other.
+        dan.group->refresh();
+        QStringList listed;
+        for (const auto &row : dan.view.groupCard().rows)
+            listed.append(row.name.right(1));
+        const bool groupNearer = std::abs(seen(3, 0)) < std::abs(seen(3, 2));
+        QCOMPARE(listed, groupNearer ? QStringList({"3", "0", "1", "2"}) : QStringList({"3", "2", "0", "1"}));
+
         // Ana moved the group and leaves, far from where Ben's own ride has got to: nobody else sees it move.
         const double beforeM = seen(2, 1);
         QVERIFY(std::abs(ana.race.you().distanceM - ben.race.you().distanceM) > 200.0);

@@ -263,6 +263,7 @@ private:
     QVector<bool> m_tuckingIn;          // per bot: easing back to slot in behind a rider beside it
     int m_yourWheel = -1;               // the wheel you steer in behind (steerYou())
     void steerYou(double dtSec);
+    std::optional<double> lineRoundOthers(int riderIndex, double wantedM) const;
     double m_elapsedSec = 0.0;
     QVector<float> m_yourTrack;
     // Out of the race: finished, until everyone rides on past the line.

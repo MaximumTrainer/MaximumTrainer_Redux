@@ -464,6 +464,7 @@ private slots:
     void joiningLate_onlyWhatYouRodeInFullCounts();
     void endlessRoad_neverEnds();
     void friendsLevel_rideBesideNotInsideEachOther();
+    void muchFasterFriend_goesRoundNotThrough();
     void joiningLate_theGroupCarriesYouFor20Seconds();
     void bots_followTheWorkoutsEffort();
     void youAtThreeWattsPerKg_canFollowThePaceGroupAndDraft();
@@ -1539,6 +1540,58 @@ void TstRace::joiningLate_onlyWhatYouRodeInFullCounts()
 }
 
 // Every copy steers its own rider behind a wheel: level with a friend, they make room for each other.
+void TstRace::muchFasterFriend_goesRoundNotThrough() {
+    constexpr double kStepSec = 0.05;
+    constexpr double kSlowMps = 6.5;
+    constexpr double kFastMps = 12.0;
+    constexpr double kShoulderM = 0.75;
+    const RaceCourse course = loadCourse(QStringLiteral("longchamp"));
+    const auto narrowest = [](const RaceSimulation &race, int from, double soFarM) {
+        const RaceSimulation::Rider &me = race.riders().at(from);
+        for (int other = 0; other < race.riders().size(); ++other)
+            if (const RaceSimulation::Rider &rider = race.riders().at(other); other != from && std::abs(rider.distanceM - me.distanceM) < 1.6)
+                soFarM = std::min(soFarM, std::abs(rider.lateralM - me.lateralM));
+        return soFarM;
+    };
+    for (const double yourLineM : {-1.0, -0.3, 0.0, 0.45, 1.2}) {
+        // Your screen: two friends side by side, carried along slowly, and you come past.
+        RaceSimulation yours(course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        const int one = yours.addRemoteRider(QStringLiteral("One"), 72.0);
+        const int two = yours.addRemoteRider(QStringLiteral("Two"), 72.0);
+        yours.joinLate(400.0, yourLineM, kFastMps, one);
+        for (const int index : {one, two})
+            yours.setRemoteCarried(index, true);
+        double narrowestM = 9.0;
+        for (double sec = 0.0; sec < 40.0; sec += kStepSec) {
+            yours.setRemoteRider(one, 120.0, 460.0 + kSlowMps * sec, 0.0, kSlowMps, -0.45);
+            yours.setRemoteRider(two, 120.0, 460.0 + kSlowMps * sec, 0.0, kSlowMps, 0.45);
+            yours.setYourPower(450.0);
+            yours.step(kStepSec);
+            narrowestM = narrowest(yours, 0, narrowestM);
+        }
+        QVERIFY(yours.you().distanceM > yours.riders().at(one).distanceM + 20.0);
+        QVERIFY2(narrowestM > kShoulderM && narrowestM < 9.0, qPrintable(QStringLiteral("from %1 m: %2 m").arg(yourLineM).arg(narrowestM)));
+
+        // Theirs: kept together with another friend, a free rider comes past on a line that runs into someone.
+        RaceSimulation theirs(course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        theirs.setKeepTogether(true);
+        theirs.addRemoteRider(QStringLiteral("Beside"), 72.0);
+        const int passing = theirs.addRemoteRider(QStringLiteral("Passing"), 72.0);
+        theirs.setRemoteCarried(passing, true);
+        narrowestM = 9.0;
+        double behindM = -60.0;
+        for (double sec = 0.0; sec < 40.0; sec += kStepSec) {
+            theirs.setYourPower(150.0);
+            constexpr double kFasterMps = 4.0;
+            behindM += kFasterMps * kStepSec;
+            theirs.setRemoteRider(passing, 400.0, theirs.you().distanceM + behindM, 0.0, theirs.you().speedMps + kFasterMps, yourLineM);
+            theirs.step(kStepSec);
+            narrowestM = narrowest(theirs, passing, narrowestM);
+        }
+        QVERIFY2(narrowestM > kShoulderM && narrowestM < 9.0, qPrintable(QStringLiteral("theirs, on %1 m: %2 m").arg(yourLineM).arg(narrowestM)));
+    }
+}
+
 void TstRace::friendsLevel_rideBesideNotInsideEachOther()
 {
     for (const int people : {2, 4, 8}) {
