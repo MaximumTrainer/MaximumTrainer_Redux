@@ -9493,7 +9493,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             constexpr double kBoatNameRangeM = 80.0;
             if (!rider.isYou && std::abs(gapM(index)) <= kBoatNameRangeM && pxPerM >= 4.0)
                 tagPanel(marks.headTop, pxPerM, rider.name, m_riderFlags.value(index));
-            if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
+            if (const auto head = m_speeches.isEmpty() && m_gestures.isEmpty() ? std::nullopt : lens.project(marks.headTop))
                 placeSpeaker(index, head->first, pxPerM, oncoming ? onRoadM - yourDistance : gapM(index), opacity > 0.5);
             continue;
         }
@@ -9776,7 +9776,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             backPanel(marks, pxPerM, opacity, QString::number(look.number), Qt::white, Qt::black, false);
         if (tagged && !look.robot && pxPerM >= 6.0)
             tagPanel(marks.headTop, pxPerM, name, m_riderFlags.value(look.rider));
-        if (const auto head = m_speeches.isEmpty() || look.handsOnly ? std::nullopt : lens.project(marks.headTop))
+        if (const auto head = (m_speeches.isEmpty() && m_gestures.isEmpty()) || look.handsOnly ? std::nullopt : lens.project(marks.headTop))
             placeSpeaker(look.rider, head->first, pxPerM, build.aheadM, !build.hiddenByYou && opacity > 0.5);
     }
     for (qsizetype index = 0; index < riderBuilds.size(); ++index)

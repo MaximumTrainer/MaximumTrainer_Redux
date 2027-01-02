@@ -103,11 +103,11 @@ assert.equal((await host.next((m) => m.type === "error")).code, "chat_too_fast")
 host.send({ type: "chat", text: "   " });
 assert.equal((await host.next((m) => m.type === "error")).code, "bad_chat");
 
-// Emotes: which one and a number, echoed to everyone, one every 10 s.
-rider.send({ type: "emote", kind: "cheer", say: 3, text: "my own words" });
-assert.deepEqual(await host.next((m) => m.type === "emote"), { type: "emote", id: riderWelcome.you, name: "Julie", kind: "cheer", say: 3 });
+// Emotes: only which one, echoed to everyone, one every 10 s.
+rider.send({ type: "emote", kind: "cheer", text: "my own words" });
+assert.deepEqual(await host.next((m) => m.type === "emote"), { type: "emote", id: riderWelcome.you, name: "Julie", kind: "cheer" });
 assert.equal((await rider.next((m) => m.type === "emote")).kind, "cheer");
-rider.send({ type: "emote", kind: "bye", say: 0 });
+rider.send({ type: "emote", kind: "bye" });
 assert.equal((await rider.next((m) => m.type === "error")).code, "emote_too_fast");
 rider.send({ type: "emote", kind: "insult" });
 assert.equal((await rider.next((m) => m.type === "error")).code, "bad_emote");

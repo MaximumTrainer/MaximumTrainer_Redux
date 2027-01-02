@@ -258,15 +258,13 @@ void TstGroup::chatEncodesTrimmedAndCapped() {
 }
 
 void TstGroup::emotesAndFlagsOnTheWire() {
-    const QJsonObject sent = QJsonDocument::fromJson(GroupProtocol::encodeEmote(GroupProtocol::Emote::Bye, 2)).object();
+    const QJsonObject sent = QJsonDocument::fromJson(GroupProtocol::encodeEmote(GroupProtocol::Emote::Bye)).object();
     QCOMPARE(sent.value("type").toString(), QStringLiteral("emote"));
     QCOMPARE(sent.value("kind").toString(), QStringLiteral("bye"));
-    QCOMPARE(sent.value("say").toInt(), 2);
-    const IncomingMessage cheer = decode(R"({"type":"emote","id":"r1","name":"Julie","kind":"cheer","say":3})");
+    const IncomingMessage cheer = decode(R"({"type":"emote","id":"r1","name":"Julie","kind":"cheer"})");
     QCOMPARE(cheer.type, MessageType::Emote);
     QCOMPARE(cheer.emote.emote, GroupProtocol::Emote::Cheer);
-    QCOMPARE(cheer.emote.phrase, 3);
-    QCOMPARE(decode(R"({"type":"emote","id":"r1","kind":"somersault","say":0})").type, MessageType::Unknown);
+    QCOMPARE(decode(R"({"type":"emote","id":"r1","kind":"somersault"})").type, MessageType::Unknown);
 
     QCOMPARE(QUrlQuery(joinRoomUrl(QUrl("ws://h"), "7KQ2", "A", {}, {}, "ca")).queryItemValue("flag"), QStringLiteral("ca"));
     QVERIFY(!QUrlQuery(createRoomUrl(QUrl("ws://h"), "A")).hasQueryItem("flag"));

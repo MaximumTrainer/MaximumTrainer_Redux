@@ -484,8 +484,7 @@ export class GroupRoom {
         emotes.last = now;
         att.emotes = emotes;
         ws.serializeAttachment(att);
-        const say = Number.isInteger(message.say) && message.say >= 0 && message.say < 100 ? message.say : 0;
-        this.broadcast({ type: "emote", id: att.riderId, name: rider.name, kind: message.kind, say });
+        this.broadcast({ type: "emote", id: att.riderId, name: rider.name, kind: message.kind });
         return;
       }
 

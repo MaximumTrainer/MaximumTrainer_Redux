@@ -238,7 +238,7 @@ private slots:
             QVERIFY2(!CountryFlags::known(QLatin1String(none)), none);
     }
 
-    // One key: an arm up, a few words over it and the next one a while away.
+    // One key: an arm up, an emoticon and the next one a while away.
     void emotes_showOnTheRoadAndAreRare()
     {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/longchamp.json"));
@@ -255,9 +255,9 @@ private slots:
         QCOMPARE(view.groupCard().rows.at(0).flag, QStringLiteral("ca"));
         QVERIFY(view.groupCard().rows.at(1).flag.isEmpty());
 
-        group->showEmote({friendly.riderId, friendly.name, GroupProtocol::Emote::Bye, 1000});   // a later app's words: some of ours
+        group->showEmote({friendly.riderId, friendly.name, GroupProtocol::Emote::Bye});
         QCOMPARE(view.groupMessages().constLast().name, QStringLiteral("Julie"));
-        QVERIFY(GroupCourseRide::emotePhrases(GroupProtocol::Emote::Bye).contains(view.groupMessages().constLast().text));
+        QCOMPARE(view.groupMessages().constLast().gesture, RacePose::Gesture::Wave);
 
         QVERIFY(view.groupCard().emotes);
         QCOMPARE(view.groupCard().emoteWaitSec, 0);

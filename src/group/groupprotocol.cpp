@@ -161,10 +161,9 @@ QByteArray encodeChat(const QString &text) {
                     {QStringLiteral("text"), text.trimmed().left(kMaxChatLength)}});
 }
 
-QByteArray encodeEmote(Emote emote, int phrase) {
+QByteArray encodeEmote(Emote emote) {
     return toFrame({{QStringLiteral("type"), QStringLiteral("emote")},
-                    {QStringLiteral("kind"), emote == Emote::Bye ? QStringLiteral("bye") : QStringLiteral("cheer")},
-                    {QStringLiteral("say"), phrase}});
+                    {QStringLiteral("kind"), emote == Emote::Bye ? QStringLiteral("bye") : QStringLiteral("cheer")}});
 }
 
 QString statusToWire(RiderStatus status) {
@@ -267,7 +266,7 @@ IncomingMessage decode(const QByteArray &frame) {
                type == QLatin1String("emote") && (kind == QLatin1String("cheer") || kind == QLatin1String("bye"))) {   // a later app's others: not known here
         message.type = MessageType::Emote;
         message.emote = {object.value(QStringLiteral("id")).toString(), object.value(QStringLiteral("name")).toString(),
-                         kind == QLatin1String("bye") ? Emote::Bye : Emote::Cheer, std::max(0, object.value(QStringLiteral("say")).toInt())};
+                         kind == QLatin1String("bye") ? Emote::Bye : Emote::Cheer};
     }
     return message;
 }

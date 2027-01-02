@@ -84,14 +84,12 @@ struct ChatMessage {
     QString text;
 };
 
-/// Said with one key and a gesture on the road. Only which one and a number go out:
-/// each app has its own words for them, so strangers can be allowed it too.
+/// One key: a gesture on the road and an emoticon, no words, so strangers can be allowed it too.
 enum class Emote { Cheer, Bye };
 struct EmoteMessage {
     QString riderId;
     QString name;
     Emote emote = Emote::Cheer;
-    int phrase = 0;
 };
 
 /// Kept in sync with the relay (workers/group-relay/worker.js).
@@ -143,7 +141,7 @@ QByteArray encodeStart(qint64 startAtServerMs);
 QByteArray encodeTelemetry(const RiderTelemetry &telemetry);
 QByteArray encodeLeave();
 QByteArray encodeChat(const QString &text);
-QByteArray encodeEmote(Emote emote, int phrase);
+QByteArray encodeEmote(Emote emote);
 
 IncomingMessage decode(const QByteArray &frame);
 

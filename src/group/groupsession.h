@@ -39,7 +39,7 @@ public:
     void startIn(int delayMs);                                       // host only
     void sendTelemetry(const GroupProtocol::RiderTelemetry &telemetry);
     void sendChat(const QString &text);
-    void sendEmote(GroupProtocol::Emote emote, int phrase);
+    void sendEmote(GroupProtocol::Emote emote);
     /// Kill the socket without a close handshake, as a network drop would.
     void dropConnectionForTesting() { m_socket.abort(); }
 

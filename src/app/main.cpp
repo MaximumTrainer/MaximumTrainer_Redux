@@ -573,7 +573,7 @@ int main(int argc, char *argv[]) {
         int frame = 0;
         // MT_PREVIEW_CHAT: a group's messages, "seconds|name|text;seconds|name|text".
         const QStringList previewChat = qEnvironmentVariable("MT_PREVIEW_CHAT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
-        // MT_PREVIEW_EMOTE: a group's, by rider (0: you), "seconds|rider|name|cheer or bye|phrase".
+        // MT_PREVIEW_EMOTE: a group's, by rider (0: you), "seconds|rider|name|cheer or bye".
         const QStringList previewEmotes = qEnvironmentVariable("MT_PREVIEW_EMOTE").split(QLatin1Char(';'), Qt::SkipEmptyParts);
         // MT_PREVIEW_SHIFT: gear shifts up (1) and down (-1), "seconds|1;seconds|-1".
         const QStringList previewShifts = qEnvironmentVariable("MT_PREVIEW_SHIFT").split(QLatin1Char(';'), Qt::SkipEmptyParts);
@@ -596,7 +596,7 @@ int main(int argc, char *argv[]) {
                 const QStringList parts = emote.split(QLatin1Char('|'));
                 if (group && static_cast<int>(std::lround(parts.value(0).toDouble() / kFrameSec)) == frame)
                     group->showEmote({QStringLiteral("r") + parts.value(1), parts.value(2),
-                                      parts.value(3) == QLatin1String("bye") ? GroupProtocol::Emote::Bye : GroupProtocol::Emote::Cheer, parts.value(4).toInt()});
+                                      parts.value(3) == QLatin1String("bye") ? GroupProtocol::Emote::Bye : GroupProtocol::Emote::Cheer});
             }
             for (const QString &shift : previewShifts) {
                 if (static_cast<int>(std::lround(shift.section(QLatin1Char('|'), 0, 0).toDouble() / kFrameSec)) != frame)

@@ -11,7 +11,6 @@
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QLineEdit>
-#include <QRandomGenerator>
 
 #include <algorithm>
 #include <cmath>
@@ -302,12 +301,6 @@ void GroupCourseRide::showChat(const ChatMessage &message)
         m_view->say(m_onRoad.value(message.riderId, -1), message.text);
 }
 
-QStringList GroupCourseRide::emotePhrases(Emote emote)
-{
-    return emote == Emote::Bye ? QStringList{tr("Bye, nice ride!"), tr("Thanks for the ride!"), tr("See you next time!")}
-                               : QStringList{tr("Allez, allez!"), tr("Let's go!"), tr("Keep it up!"), tr("You've got this!"), tr("Strong legs!"), tr("Nice pace!")};
-}
-
 qint64 GroupCourseRide::emoteWaitMs()
 {
     constexpr qint64 kHourMs = 3600000;
@@ -324,15 +317,10 @@ void GroupCourseRide::sendEmote(Emote emote)
 {
     if (emoteWaitMs() > 0 || (m_session && m_session->state() != GroupSession::State::Connected))
         return;
-    const auto phrases = static_cast<int>(emotePhrases(emote).size());
-    int phrase = QRandomGenerator::global()->bounded(phrases);
-    if (phrase == m_lastPhrase)
-        phrase = (phrase + 1) % phrases;
-    m_lastPhrase = phrase;
     m_emotesSentMs.append(nowMs());
     UsageStats::noteDaily(UsageStats::Daily::GroupEmote);
     if (m_session)
-        m_session->sendEmote(emote, phrase);   // shown when the relay echoes it back
+        m_session->sendEmote(emote);   // shown when the relay echoes it back
     refresh();
 }
 
@@ -342,11 +330,9 @@ void GroupCourseRide::showEmote(const EmoteMessage &message)
     for (int row = 0; row < m_riders->rowCount(); ++row)
         if (m_riders->rowAt(row).isYou && m_riders->rowAt(row).riderId == message.riderId)
             onRoad = 0;
-    const QStringList phrases = emotePhrases(message.emote);
-    const QString &words = phrases.at(message.phrase % phrases.size());
-    m_view->addGroupMessage(message.name, words);
-    m_view->say(onRoad, words);
-    m_view->gesture(onRoad, message.emote == Emote::Bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist);
+    const RacePose::Gesture gesture = message.emote == Emote::Bye ? RacePose::Gesture::Wave : RacePose::Gesture::Fist;
+    m_view->addGroupMessage(message.name, QString(), gesture);
+    m_view->gesture(onRoad, gesture);
 }
 
 void GroupCourseRide::showNote(const QString &note)

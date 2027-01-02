@@ -115,9 +115,9 @@ void GroupSession::sendTelemetry(const RiderTelemetry &telemetry) {
     send(encodeTelemetry(stamped));
 }
 
-void GroupSession::sendEmote(Emote emote, int phrase) {
+void GroupSession::sendEmote(Emote emote) {
     if (m_state == State::Connected)
-        send(encodeEmote(emote, phrase));
+        send(encodeEmote(emote));
 }
 
 void GroupSession::sendChat(const QString &text) {
