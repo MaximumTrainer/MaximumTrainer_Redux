@@ -2193,6 +2193,7 @@ void WorkoutDialog::startFreeRideAfterWorkout() {
     // A workout on a course: you ride on along the road, without the card
     // (or the graph, when the road is not drawn).
     if (m_workoutOnCourse) {
+        leaveGroupAfterWorkout();
         m_raceView->setTargetWatts(0);
         m_raceView->clearWorkout();
         ui->widget_workoutPlot->hide();
@@ -2213,6 +2214,24 @@ void WorkoutDialog::startFreeRideAfterWorkout() {
         sendSlopes(0);
     }
     updateGearIndicator();
+}
+
+// Kept together until here: your own rider again, and the others keep seeing you.
+void WorkoutDialog::leaveGroupAfterWorkout() {
+    if (!m_groupCourse || !m_race->keepsTogether())
+        return;
+    m_rodeOnAtMs = QDateTime::currentMSecsSinceEpoch();
+    m_groupCourse->workoutDone();
+    if (!m_groupCourse->isFreeRide())
+        return;
+    m_groupRide->setTelemetryIntervalMs(GroupProtocol::kTelemetryIntervalMs);
+    constexpr int kRodeOnMs = 60000;
+    const double fromM = m_race->you().distanceM;
+    QTimer::singleShot(kRodeOnMs, this, [this, fromM]() {
+        constexpr double kRodeOnM = 200.0;
+        if (m_race->you().distanceM > fromM + kRodeOnM)
+            UsageStats::note(UsageStats::Each::GroupRideOn);
+    });
 }
 
 // The road's slope, as on a course ride, re-sent as you move along it.
@@ -3798,6 +3817,15 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
+void WorkoutDialog::setOpenRoad(const RaceCourse &course) {
+    constexpr double kOpenRoadM = 250000.0;   // to begin with: it grows as you near its end
+    RaceBot::FieldSettings nobody;
+    nobody.count = 0;
+    setRace(course.endless(kOpenRoadM), nobody);
+    m_race->setNeverEnds();
+    m_raceView->setOpenRide();
+}
+
 void WorkoutDialog::showRaceView() {
     m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
     m_raceView->prepareGpu();
@@ -4115,7 +4143,21 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.distanceM = m_race->you().distanceM;
         ride.speedMps = m_race->you().speedMps;
         ride.lateralM = m_race->you().lateralM;
+        ride.accelMps2 = m_race->you().accelMps2;
         ride.joinedLate = m_race->joinedLate();
+        ride.freeRide = m_groupCourse->isFreeRide();
+        ride.riderKg = account->weight_kg;
+        ride.averageWattsPerKg = m_groupCourse->averageToSend();
+        ride.setsPace = m_groupCourse->setsPace();
+        ride.groupOrder = m_groupCourse->orderToSend();
+        if (ride.freeRide && m_workoutOnCourse) {   // done with the workout, still on the road: until you have stopped for a while
+            constexpr qint64 kRestingMs = 60000;
+            if (ride.speedMps.value_or(0.0) > 1.0)
+                m_rodeOnAtMs = QDateTime::currentMSecsSinceEpoch();
+            ride.over = false;
+            ride.paused = QDateTime::currentMSecsSinceEpoch() - m_rodeOnAtMs > kRestingMs;
+            ride.targetPowerWatts = 0;
+        }
         if (!m_workoutOnCourse)
             if (const std::optional<double> finish = m_race->resultSec(0))
                 ride.finishedInSec = *finish + m_groupStartLagSec;
@@ -4123,10 +4165,11 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     }, this);
     if (keepTogether)
         m_groupRide->setTelemetryIntervalMs(GroupProtocol::kTogetherTelemetryIntervalMs);
-    m_groupRide->setLateJoinBesideOthers(!keepTogether);
+    m_groupRide->setLateJoinBesideOthers(true);
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
-        if (m_groupRide->cameLate())
+        if (m_groupRide->cameLate() && !m_race->keepsTogether())
             m_groupCourse->joinFriends();
+        m_groupCourse->startAmongOthers();
         m_raceView->setJoining(false);
         m_raceClock.restart();   // from here: not the seconds the course took to load
         m_groupCourse->setRideStarted();

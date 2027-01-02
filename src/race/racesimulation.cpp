@@ -192,24 +192,129 @@ int RaceSimulation::addRemoteRider(const QString &name, double riderKg, const Ri
 }
 
 void RaceSimulation::setRemoteRider(int index, double watts, double distanceM, double ageSec,
-                                    std::optional<double> speedMps, std::optional<double> lateralM)
+                                    std::optional<double> speedMps, std::optional<double> lateralM, double accelMps2)
 {
     auto report = m_remote.find(index);
     if (report == m_remote.end())
         return;
     report->watts = std::max(0.0, watts);
-    if (m_keepTogether)
+    if (m_keepTogether && !report->carried)
         return;   // drawn beside you, wherever their own ride has got to
     Rider &rider = m_riders[index];
-    report->offsetM = distanceM + speedMps.value_or(rider.speedMps) * std::max(0.0, ageSec) - rider.distanceM;
+    const Moving now = movedOn({distanceM, speedMps.value_or(rider.speedMps), accelMps2}, std::max(0.0, ageSec));
+    report->offsetM = now.distanceM - rider.distanceM;
     report->speedOffsetMps.reset();
     if (speedMps)
-        report->speedOffsetMps = *speedMps - rider.speedMps;
+        report->speedOffsetMps = now.speedMps - rider.speedMps;
     report->lateralM = lateralM;
+    report->theirMps = speedMps ? now.speedMps : 0.0;
+    report->theirMps2 = now.accelMps2;
     // Just joined, or back after a while: there at once, not racing past everyone to get there.
-    constexpr double kFarOffM = 150.0;
-    if (rider.away || std::abs(report->offsetM) > kFarOffM)
+    constexpr double kFarOffM = 40.0;
+    if (rider.away || std::exchange(report->justBack, false) || std::abs(report->offsetM) > kFarOffM)
         putInPlace(rider, *report);
+}
+
+void RaceSimulation::setRemoteAway(int index, bool away)
+{
+    if (const auto report = m_remote.find(index); report != m_remote.end() && m_riders.at(index).away && !away)
+        report->justBack = true;
+    m_riders[index].away = away;
+}
+
+// A change of speed wears off: nobody goes on speeding up for long.
+RaceSimulation::Moving RaceSimulation::movedOn(const Moving &from, double seconds)
+{
+    constexpr double kWearsOffSec = 3.0;
+    const double left = std::exp(-seconds / kWearsOffSec);
+    const double gainedMps = from.accelMps2 * kWearsOffSec;
+    Moving to;
+    to.speedMps = std::max(0.0, from.speedMps + gainedMps * (1.0 - left));
+    to.accelMps2 = to.speedMps > 0.0 ? from.accelMps2 * left : 0.0;
+    to.distanceM = from.distanceM + std::max(0.0, from.speedMps * seconds + gainedMps * (seconds - kWearsOffSec * (1.0 - left)));
+    return to;
+}
+
+// What to make up of \a gapM in a step that moves everyone \a movedM: gently, and never riding backwards.
+double RaceSimulation::settleM(double gapM, double movedM, double dtSec)
+{
+    constexpr double kSettleSec = 1.0;
+    constexpr double kMostMps = 4.0;
+    const double mostM = kMostMps * dtSec;
+    return std::clamp(gapM * (1.0 - std::exp(-dtSec / kSettleSec)), -std::min(mostM, movedM), mostM);
+}
+
+// Towards where a rider says they are: soon, but not at a speed nobody rides.
+double RaceSimulation::catchUpM(double offM, double dtSec)
+{
+    constexpr double kCatchUpSec = 0.6;
+    constexpr double kMostMps = 10.0;
+    return std::clamp(offM * std::min(1.0, dtSec / kCatchUpSec), -kMostMps * dtSec, kMostMps * dtSec);
+}
+
+void RaceSimulation::setRemoteCarried(int index, bool carried)
+{
+    if (const auto report = m_remote.find(index); report != m_remote.end())
+        report->carried = carried;
+}
+
+void RaceSimulation::moveCarried(int index, double dtSec)
+{
+    constexpr double kAcrossSec = 0.5;
+    Rider &rider = m_riders[index];
+    RemoteReport &report = m_remote[index];
+    rider.powerW = report.watts;
+    const Moving moved = movedOn({0.0, report.theirMps, report.theirMps2}, dtSec);
+    report.theirMps = rider.speedMps = moved.speedMps;
+    report.theirMps2 = moved.accelMps2;
+    const double moveM = std::max(-moved.distanceM, catchUpM(report.offsetM, dtSec));
+    report.offsetM -= moveM;
+    rider.distanceM += moved.distanceM + moveM;
+    if (!report.lateralM)
+        return;
+    // They rode round the others as they saw them, which is not quite where everyone is here.
+    const double acrossM = m_keepTogether ? lineRoundOthers(index, *report.lateralM).value_or(*report.lateralM) : *report.lateralM;
+    rider.lateralM += (acrossM - rider.lateralM) * (1.0 - std::exp(-dtSec / kAcrossSec));
+}
+
+// Passing at clearly another speed: the line nearest \a wantedM that clears everyone on the way.
+// Nobody to pass: nullopt.
+std::optional<double> RaceSimulation::lineRoundOthers(int riderIndex, double wantedM) const
+{
+    constexpr double kFasterMps = 2.0;
+    constexpr double kLookAheadSec = 4.0;
+    constexpr double kLevelM = 2.0;
+    constexpr double kStepM = 0.1;
+    const Rider &me = m_riders.at(riderIndex);
+    QVector<double> taken;
+    for (int other = 0; other < m_riders.size(); ++other) {
+        const Rider &rider = m_riders.at(other);
+        if (other == riderIndex || outOfRace(rider) || !(rider.isRemote || rider.isYou))
+            continue;
+        const double gapM = roadGapM(me, rider);
+        const double closingMps = gapM >= 0.0 ? me.speedMps - rider.speedMps : rider.speedMps - me.speedMps;
+        // One coming from behind goes round you by themselves, unless they are only carried along.
+        const bool theyGoRound = gapM < 0.0 && me.isYou && !isCarried(other);
+        const bool meeting = closingMps > kFasterMps && !theyGoRound && std::abs(gapM) < closingMps * kLookAheadSec;
+        const bool level = std::abs(gapM) < kLevelM && std::abs(me.speedMps - rider.speedMps) > kFasterMps;
+        if (meeting || level)
+            taken.append(rider.lateralM);
+    }
+    if (taken.isEmpty())
+        return std::nullopt;
+    // Counting from where they are too: once on the way round one side, they do not turn back for the other.
+    std::optional<double> best;
+    double bestM = 0.0;
+    constexpr int kSteps = static_cast<int>(2.0 * kRoadHalfWidthM / kStepM);
+    for (int step = 0; step <= kSteps; ++step) {
+        const double lineM = -kRoadHalfWidthM + step * kStepM;
+        const double awayM = 1.1 * std::abs(lineM - wantedM) + std::abs(lineM - me.lateralM);
+        if ((!best || awayM < bestM) && std::ranges::all_of(taken, [lineM](double theirs) { return std::abs(lineM - theirs) >= kAbreastM; })) {
+            best = lineM;
+            bestM = awayM;
+        }
+    }
+    return best;
 }
 
 void RaceSimulation::joinLate(double distanceM, double lateralM, double speedMps, int behind)
@@ -240,45 +345,91 @@ void RaceSimulation::putInPlace(Rider &rider, RemoteReport &report) const
         rider.lateralM = *report.lateralM;
 }
 
-double RaceSimulation::groupAheadM(int place)
+double RaceSimulation::groupBehindM(int place)
 {
-    constexpr double kNearestM = 2.6;
     constexpr double kRowM = 2.3;
-    const int row = place / 2;
-    return kNearestM + row * kRowM + (place % 2) * 0.5;
+    constexpr double kStaggerM = 0.5;
+    const int row = (place + 1) / 2;
+    return row * kRowM + (place > 0 && place % 2 == 0 ? kStaggerM : 0.0);
 }
 
 double RaceSimulation::groupLateralM(int place)
 {
     constexpr double kHalfApartM = 0.55;
-    return place % 2 == 0 ? -kHalfApartM : kHalfApartM;
+    return place == 0 ? 0.0 : place % 2 == 0 ? kHalfApartM : -kHalfApartM;
 }
 
-// Two abreast up the road from you, each swaying a little of their own. On
+double RaceSimulation::groupBehindNowM(int place) const
+{
+    return groupBehindM(place) - (place > 0 ? 0.25 * std::sin(m_sharedSec * 0.23 + place * 1.7) : 0.0);
+}
+
+double RaceSimulation::groupLateralNowM(int place) const
+{
+    return groupLateralM(place) + 0.15 * std::sin(m_sharedSec * 0.17 + place * 2.3);
+}
+
+void RaceSimulation::moveWithGroup(Moving &front, double dtSec)
+{
+    constexpr double kFarOffM = 60.0;
+    Rider &me = m_riders.first();
+    me.powerW = m_yourPowerW;
+    me.powerSaving = 0.0;
+    std::ranges::fill(m_climbStartSec, std::nullopt);
+    const double frontWasM = front.distanceM;
+    front = movedOn(front, dtSec);
+    const double movedM = front.distanceM - frontWasM;
+    const double behindM = m_course.onWater() ? 0.0 : groupBehindNowM(static_cast<int>(std::max<qsizetype>(0, m_groupOrder.indexOf(0))));
+    if (const double offM = frontWasM - behindM - me.distanceM; std::abs(offM) > kFarOffM) {   // back after a pause, or a lost connection
+        me.distanceM += offM;
+        m_joinedAtM += offM;
+    }
+    const double before = me.distanceM;
+    me.speedMps = front.speedMps;
+    me.distanceM += movedM + settleM(frontWasM - behindM - before, movedM, dtSec);
+    noteYourProgress(before, me.distanceM, m_elapsedSec, m_elapsedSec + dtSec);
+    std::ranges::fill(m_climbStartSec, std::nullopt);
+}
+
+// Two abreast behind whoever is at the front, each swaying a little of their own. On
 // water: in the lanes either side of yours, a little ahead.
 void RaceSimulation::placeGroup(double dtSec)
 {
     constexpr double kSettleSec = 2.0;
     constexpr double kFirstBoatsM = 20.0;   // beside you they would be out of the picture
     constexpr double kBoatRowM = 25.0;
-    const Rider &me = m_riders.constFirst();
+    Rider &me = m_riders.first();
     const double share = 1.0 - std::exp(-dtSec / kSettleSec);
+    int others = 0;
+    for (int index = 1; index < m_riders.size(); ++index)
+        others += m_riders.at(index).isRemote && !m_riders.at(index).away && !isCarried(index) ? 1 : 0;
+    const auto placeOf = [this](int index, int unlisted) {
+        const qsizetype listed = m_groupOrder.indexOf(index);
+        return listed < 0 ? unlisted : static_cast<int>(listed);
+    };
+    const int yourPlace = placeOf(0, others);
+    if (!m_course.onWater())
+        me.lateralM += (groupLateralNowM(yourPlace) - me.lateralM) * share;
+    // From the front itself, not from you: an error of yours is not theirs too.
+    const double frontM = m_front ? m_front->distanceM : me.distanceM + groupBehindNowM(yourPlace);
     int place = 0;
     for (int index = 1; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
-        if (!rider.isRemote || rider.away)
+        if (!rider.isRemote || rider.away || isCarried(index))
             continue;
-        const double sway = std::sin(m_elapsedSec * 0.23 + index * 1.7);
-        double ahead = groupAheadM(place) + 0.25 * sway;
-        double lateral = groupLateralM(place) + 0.15 * std::sin(m_elapsedSec * 0.17 + index * 2.3);
+        const int theirPlace = placeOf(index, place);
+        double ahead = frontM - groupBehindNowM(theirPlace) - me.distanceM;
+        double lateral = groupLateralNowM(theirPlace);
         if (m_course.onWater()) {
             const int lane = place % (kMaxLanes - 1);
             const int row = place / (kMaxLanes - 1);
-            ahead = kFirstBoatsM + row * kBoatRowM + 0.6 * sway;
+            ahead = kFirstBoatsM + row * kBoatRowM + 0.6 * std::sin(m_elapsedSec * 0.23 + index * 1.7);
             lateral = me.lateralM + laneLateralM(lane + 1);
         }
         const double gap = rider.distanceM - me.distanceM;
-        rider.distanceM = me.distanceM + gap + (ahead - gap) * share;
+        constexpr double kFarOffM = 50.0;   // you have just joined them: there at once
+        const bool atOnce = std::exchange(m_remote[index].justBack, false) || std::abs(ahead - gap) > kFarOffM;
+        rider.distanceM += atOnce ? ahead - gap : settleM(ahead - gap, me.speedMps * dtSec, dtSec);
         rider.lateralM += (lateral - rider.lateralM) * share;
         rider.speedMps = me.speedMps;
         rider.powerW = m_remote.value(index).watts;
@@ -559,9 +710,16 @@ void RaceSimulation::steerYou(double dtSec)
     constexpr double kRoomM = 0.6;
     const bool amongFriends = m_yourWheel > 0 && m_yourWheel < m_riders.size() && m_riders.at(m_yourWheel).isRemote;
     double steerMps = std::min(amongFriends ? kAmongFriendsMps : kSteerMps, kMostAcrossPerAlong * me.speedMps);
+    if (const std::optional<double> round = lineRoundOthers(0, me.lateralM)) {
+        constexpr double kRoundMps = 0.5;   // no faster than the others' screens can follow
+        constexpr double kRoundEaseSec = 0.4;
+        const double mostM = std::min(kRoundMps, kMostAcrossPerAlong * me.speedMps) * dtSec;
+        me.lateralM += std::clamp((*round - me.lateralM) * (1.0 - std::exp(-dtSec / kRoundEaseSec)), -mostM, mostM);
+        return;
+    }
     double leftEdgeM = -kRoadHalfWidthM, rightEdgeM = kRoadHalfWidthM;   // as far as the friends beside you leave room
     double makeRoomM = 0.0;
-    for (int index = 1; index < m_riders.size() && !m_keepTogether; ++index) {
+    for (int index = 1; index < m_riders.size(); ++index) {
         const Rider &beside = m_riders.at(index);
         const double gap = roadGapM(me, beside);
         if (!beside.isRemote || outOfRace(beside) || std::abs(gap) >= kLevelM)
@@ -769,13 +927,23 @@ void RaceSimulation::step(double dtSec)
     if (m_neverEnds || m_rollingOn)
         growRoad();
     const double yourDistanceBefore = you().distanceM;
+    const double yourSpeedBefore = you().speedMps;
+    const double frontBefore = m_front ? m_front->distanceM : 0.0;
     const double total = m_finishLineM;
     // Past the line a bot rides easy; you ride as you like.
     constexpr double kEasyShareOfFtp = 0.55;
     for (int index = 0; index < m_riders.size(); ++index) {
         Rider &rider = m_riders[index];
+        if (!rider.away && isCarried(index)) {
+            moveCarried(index, dtSec);
+            continue;
+        }
         if (rider.away || (m_keepTogether && rider.isRemote) || (outOfRace(rider) && !rollsPastLine(rider)))
             continue;
+        if (rider.isYou && m_keepTogether && m_front) {
+            moveWithGroup(*m_front, dtSec);
+            continue;
+        }
         const bool pastLine = rider.finishTimeSec.has_value();
         const bool onRoadOn = m_roadOn && !m_course.isLoop() && rider.distanceM > total;
         const double grade = onRoadOn ? m_roadOn->gradeAt(rider.distanceM) : m_course.gradeAt(std::max(0.0, rider.distanceM));
@@ -832,20 +1000,22 @@ void RaceSimulation::step(double dtSec)
                                                : RacePhysics::powerSaving(rider.speedMps, rider.massKg, rider.cda,
                                                                           grade, rider.draftReduction, crr);
         const double before = rider.distanceM;
-        rider.distanceM += rider.speedMps * dtSec;
+        if (RemoteReport *const report = rider.isRemote ? &m_remote[index] : nullptr; report && report->speedOffsetMps) {
+            // As they ride it themselves, not as these watts would take a rider of some other weight.
+            const Moving moved = movedOn({rider.distanceM, report->theirMps, report->theirMps2}, dtSec);
+            rider.distanceM = moved.distanceM;
+            rider.speedMps = report->theirMps = moved.speedMps;
+            report->theirMps2 = moved.accelMps2;
+            report->speedOffsetMps = 0.0;
+        } else {
+            rider.distanceM += rider.speedMps * dtSec;
+        }
         if (rider.isRemote) {
-            // Where they said they are, made up over about a second: no jumps.
-            constexpr double kCatchUpSec = 1.0;
+            // Where they said they are, made up over a moment: no jumps.
             RemoteReport &report = m_remote[index];
-            const double moveM = report.offsetM * std::min(1.0, dtSec / kCatchUpSec);
+            const double moveM = catchUpM(report.offsetM, dtSec);
             rider.distanceM += moveM;
             report.offsetM -= moveM;
-            if (report.speedOffsetMps) {
-                constexpr double kToTheirSpeedSec = 0.3;
-                const double change = *report.speedOffsetMps * std::min(1.0, dtSec / kToTheirSpeedSec);
-                rider.speedMps = std::max(0.0, rider.speedMps + change);
-                *report.speedOffsetMps -= change;
-            }
         }
         double after = rider.distanceM;
         double endSec = m_elapsedSec + dtSec;
@@ -862,7 +1032,7 @@ void RaceSimulation::step(double dtSec)
         }
         if (rider.isYou)
             noteYourProgress(before, after, m_elapsedSec, endSec);
-        if (!outOfRace(rider) && !m_course.onWater()) {   // a boat keeps to its lane
+        if (!outOfRace(rider) && !m_course.onWater() && !m_keepTogether) {   // a boat keeps to its lane, a group each to their place
             if (const std::optional<double> theirs = rider.isRemote ? m_remote.value(index).lateralM : std::nullopt) {
                 constexpr double kAcrossSec = 0.5;
                 rider.lateralM += (*theirs - rider.lateralM) * (1.0 - std::exp(-dtSec / kAcrossSec));
@@ -873,12 +1043,18 @@ void RaceSimulation::step(double dtSec)
     }
     // Relative to where you were before this step, they moved with you.
     if (m_keepTogether) {
-        const double movedM = you().distanceM - yourDistanceBefore;
-        for (Rider &rider : m_riders)
-            if (rider.isRemote)
-                rider.distanceM += movedM;
+        const double movedM = m_front ? m_front->distanceM - frontBefore : you().distanceM - yourDistanceBefore;
+        for (int index = 1; index < m_riders.size(); ++index)
+            if (m_riders.at(index).isRemote && !isCarried(index))
+                m_riders[index].distanceM += movedM;
         placeGroup(dtSec);
     }
+    if (dtSec > 0.0) {
+        constexpr double kAccelerationSec = 0.5;
+        Rider &me = m_riders.first();
+        me.accelMps2 += ((me.speedMps - yourSpeedBefore) / dtSec - me.accelMps2) * std::min(1.0, dtSec / kAccelerationSec);
+    }
+    m_sharedSec += dtSec;
     m_elapsedSec += dtSec;
 }
 

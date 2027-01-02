@@ -136,11 +136,17 @@ void GroupRideCoordinator::beginRide()
 
 void GroupRideCoordinator::sendTelemetry()
 {
-    const RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
+    RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
     if (!ride.started)
         return;
-    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true))
+    // Pedalling as the road appears: first hear where the others are, to set off among them.
+    if (m_session && m_session->isDaily() && !m_dailyStarted && m_session->roster().size() > 1
+        && QDateTime::currentMSecsSinceEpoch() - m_begunMs < kHearRoomMs)
+        return;
+    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true)) {
         emit rideStarted();
+        ride = m_snapshot();   // a free rider has just been put among the others
+    }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const auto fresh = [nowMs](const Sample &sample) -> std::optional<int> {
         if (sample.atMs == 0 || nowMs - sample.atMs > kSensorFreshMs)
@@ -166,13 +172,21 @@ void GroupRideCoordinator::sendTelemetry()
     telemetry.speedMps = ride.speedMps;
     telemetry.lateralM = ride.lateralM;
     telemetry.joinedLate = ride.joinedLate;
+    telemetry.freeRide = ride.freeRide;
+    if (telemetry.powerWatts && ride.riderKg > 0.0)
+        telemetry.wattsPerKg = *telemetry.powerWatts / ride.riderKg;
+    telemetry.averageWattsPerKg = ride.averageWattsPerKg;
+    telemetry.setsPace = ride.setsPace;
+    telemetry.groupOrder = ride.groupOrder;
+    telemetry.accelMps2 = ride.accelMps2;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;
     // Past the finish and standing still, only that you are still there.
     const bool resting = ride.finishedInSec && std::abs(ride.distanceM.value_or(0.0) - m_lastSentDistanceM) < 1.0;
     const int intervalMs = telemetry.status == GroupProtocol::RiderStatus::Paused || resting
-        ? GroupProtocol::kPausedTelemetryIntervalMs : m_rideIntervalMs;
+        ? GroupProtocol::kPausedTelemetryIntervalMs
+        : ride.setsPace ? GroupProtocol::kTelemetryIntervalMs : m_rideIntervalMs;
     constexpr int kTimerSlackMs = 100;
     if (m_session && (changed || m_lastSentMs == 0 || nowMs - m_lastSentMs >= intervalMs - kTimerSlackMs)) {
         m_session->sendTelemetry(telemetry);

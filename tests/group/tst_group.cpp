@@ -6,6 +6,7 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include "sharedroad.h"
 #include "groupprotocol.h"
 #include "groupsession.h"
 #include "groupridersmodel.h"
@@ -33,6 +34,8 @@ private slots:
     void ridersModelPutsYouFirstThenJoinOrder();
     void chatEncodesTrimmedAndCapped();
     void emotesAndFlagsOnTheWire();
+    void freeRidersOnTheWire();
+    void freeRideStartsNearOthers();
     void chatDecodesAndShowsForAWhile();
     void ridersModelStates();
     void ridersModelDetailShowsBehindAndAhead();
@@ -147,6 +150,36 @@ void TstGroup::dailyRoom_startsWhenYouDo() {
     QCOMPARE(began.size(), 1);
 }
 
+void TstGroup::freeRidersOnTheWire() {
+    RiderTelemetry sent;
+    sent.freeRide = true;
+    QJsonObject object = parse(encodeTelemetry(sent));
+    QVERIFY(!object.contains("aw") && !object.contains("lead") && !object.contains("wkg"));
+    object.insert("id", "r3");
+    QVERIFY(decode(QJsonDocument(object).toJson(QJsonDocument::Compact)).telemetry.freeRide);
+
+    sent.freeRide = false;
+    sent.averageWattsPerKg = 3.14;
+    sent.setsPace = true;
+    object = parse(encodeTelemetry(sent));
+    QVERIFY(!object.contains("fr"));
+    object.insert("id", "r3");
+    const IncomingMessage message = decode(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    QVERIFY(!message.telemetry.freeRide);
+    QCOMPARE(message.telemetry.averageWattsPerKg, std::optional<double>(3.1));
+    QVERIFY(message.telemetry.setsPace);
+}
+
+void TstGroup::freeRideStartsNearOthers() {
+    constexpr double kLapM = 10000.0;
+    QVERIFY(!SharedRoad::startM({}, kLapM));
+    QVERIFY(!SharedRoad::startM({5000.0, 900.0}, kLapM));
+    QVERIFY(!SharedRoad::startM({9500.0}, kLapM));     // about to come round to the line
+    QCOMPARE(SharedRoad::startM({7000.0, 4000.0}, kLapM), std::optional<double>(3700.0));
+    QCOMPARE(SharedRoad::startM({24000.0}, kLapM), std::optional<double>(3700.0));   // on their third lap
+    QCOMPARE(SharedRoad::onLap(9800.0, kLapM), -200.0);
+}
+
 void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     RiderTelemetry sent;
     sent.elapsedWorkoutSeconds = 1934.24;
@@ -154,6 +187,8 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     sent.targetPowerWatts = 290;
     sent.percentFtp = 105;
     sent.distanceM = 15321.44;
+    sent.accelMps2 = -0.25;
+    sent.groupOrder = {QStringLiteral("r3"), QStringLiteral("r1")};
     sent.speedMps = 11.236;
     sent.lateralM = -1.204;
     sent.sentServerMs = 1798544263824;
@@ -177,7 +212,9 @@ void TstGroup::telemetryRoundTripsAndOmitsMissingSensors() {
     QCOMPARE(message.telemetry.targetPowerWatts, std::optional<int>(290));
     QCOMPARE(message.telemetry.percentFtp, std::optional<int>(105));
     QVERIFY(!message.telemetry.heartRateBpm.has_value());
-    QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.4));
+    QCOMPARE(message.telemetry.distanceM, std::optional<double>(15321.44));
+    QCOMPARE(message.telemetry.accelMps2, -0.25);
+    QCOMPARE(message.telemetry.groupOrder, QStringList({"r3", "r1"}));
     QCOMPARE(message.telemetry.speedMps, std::optional<double>(11.24));
     QCOMPARE(message.telemetry.lateralM, std::optional<double>(-1.2));
     QCOMPARE(message.telemetry.sentServerMs, std::optional<qint64>(1798544263824));
@@ -649,8 +686,9 @@ void TstGroup::aPausedRiderIsNotLost()
     telemetry.riderId = entry.riderId;
     telemetry.powerWatts = 212;
     telemetry.targetPowerWatts = 220;
+    telemetry.wattsPerKg = 2.94;
     model.updateTelemetry(telemetry, 1000);
-    QCOMPARE(model.powerText(model.rowAt(0), 1000), QStringLiteral("212 / 220 W"));
+    QCOMPARE(model.powerText(model.rowAt(0), 1000), QStringLiteral("2.9 W/kg"));
     // They send only every kPausedTelemetryIntervalMs then.
     const qint64 laterMs = 1000 + kPausedTelemetryIntervalMs + 2000;
     QCOMPARE(model.stateOf(model.rowAt(0), laterMs), GroupRidersModel::RowState::Stale);

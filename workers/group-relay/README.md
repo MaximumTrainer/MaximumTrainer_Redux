@@ -28,10 +28,13 @@ in the room they began in.
 | `ready`   | rider           | `ready`, `sensors{power,hr,cad}`        |
 | `ping`/`pong` | rider/relay | `t0` / `t0`, `serverMs`                 |
 | `start`   | host            | `at` (server epoch ms, ≤ 5 min ahead)   |
-| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,x,st`; relay adds `id` |
+| `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,a,x,st,fr,wkg,aw,lead,ord`; relay adds `id` |
 | `leave`   | rider           |                                         |
 
-Limits: 20 riders per room, telemetry at most every 300 ms per rider, rooms
+`wkg` is a rider's W/kg, the only power others see. `fr` marks one without a workout, or done with it. In a group kept together `aw` is a
+rider's average W/kg, and `lead` marks the one whose place on the road the others follow; their `ord` is how the others line up behind.
+
+Limits: 20 riders per room (50 in today's ride, then another opens), telemetry at most every 300 ms per rider, rooms
 expire after 12 hours, or after 30 minutes without activity (`room_idle`; clock pings and
 paused riders do not count).
 
@@ -60,7 +63,8 @@ curl https://mt-group-relay.<account-subdomain>.workers.dev/health
 
 Free-plan usage: 100,000 requests a day. Incoming WebSocket messages count 20:1, outgoing ones are
 free. A rider sends one message every 2 s when the group stays together (1 s at their own pace,
-10 s paused), so a day holds about 1,100 rider-hours together, or 550 apart. Rooms hibernate
+10 s paused), so a day holds about 1,100 rider-hours together, or 550 apart
+(free riders in today's ride included). Rooms hibernate
 between messages, so a quiet room uses no run time. The relay reports its rooms, riders and
 messages to the usage worker, whose dashboard shows the share of the limit used each day.
 

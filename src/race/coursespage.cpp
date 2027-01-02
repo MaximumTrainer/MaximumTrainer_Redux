@@ -692,7 +692,7 @@ bool CoursesPage::inDailyRoom() const
 
 bool CoursesPage::needsWorkout() const
 {
-    return inDailyRoom() && selectedWorkout() < 0;
+    return inDailyRoom() && m_sport == RaceCourse::Sport::Rowing && selectedWorkout() < 0;
 }
 
 bool CoursesPage::selectCourse(const QString &courseId)
@@ -824,7 +824,7 @@ void CoursesPage::showRiders()
     m_join->setVisible(friends);
     m_start->setText(needsWorkout() ? tr("Pick a workout to join") : daily ? tr("Join today's ride") : friends ? tr("Open a room…") : workout ? tr("Start workout") : tr("Start course"));
     m_start->setToolTip(needsWorkout() ? tr("Everyone in today's ride does a workout of their own")
-                        : daily ? tr("Start when you like, beside whoever is there")
+                        : daily ? (workout ? tr("Start when you like, beside whoever is there") : tr("Start when you like and catch the others"))
                         : friends ? tr("Ride the selected course with friends: they join with the room's code")
                                 : tr("Start the selected course (or double-click it)"));
     showBests();
@@ -1076,12 +1076,13 @@ void CoursesPage::showWorkoutChoice()
     const bool rowing = m_sport == RaceCourse::Sport::Rowing;
     m_title->setText(workout ? tr("Ride your workout on a course") : tr("Courses"));
     m_intro->setText(inDailyRoom() ? (workout ? tr("Everyone rides the same course today. Start when you like: you ride beside whoever is there, each on their own workout.")
-                                              : tr("Everyone rides the same course today, each on their own workout. Pick yours to join them."))
+                                     : rowing  ? tr("Everyone rides the same course today, each on their own workout. Pick yours to join them.")
+                                               : tr("Everyone rides the same course today. Ride freely and catch the others, or pick a workout and do it beside them."))
                      : workout ? tr("Click Start workout, or pick another course first.")
                      : rowing ? tr("Row a real course against other boats, or with friends.")
                               : tr("Ride a real road against bots, or with friends."));
     const bool needed = needsWorkout();
-    m_workout->setItemText(0, needed ? tr("Pick a workout…") : rowing ? tr("None - row the course") : tr("None - ride the course"));
+    m_workout->setItemText(0, needed ? tr("Pick a workout…") : rowing ? tr("None - row the course") : inDailyRoom() ? tr("None - free ride") : tr("None - ride the course"));
     m_workoutLabel->setText(workout || needed ? tr("Your workout") : tr("Workout"));
     m_workoutBanner->setStyleSheet(workout  ? QStringLiteral("#coursesWorkoutBanner { background: rgba(63, 134, 208, 60); border: 1px solid #3f86d0; border-radius: 6px; }")
                                    : needed ? QStringLiteral("#coursesWorkoutBanner { background: rgba(240, 140, 40, 50); border: 1px solid #f08c28; border-radius: 6px; }")

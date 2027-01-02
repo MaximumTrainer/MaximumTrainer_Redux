@@ -650,6 +650,29 @@ private slots:
         QCOMPARE(signs[1], 0);
     }
 
+    // In a group, whatever each of them rides: the crowd, but nobody on the road.
+    void aGroupHasNobodyOnTheRoad() {
+        const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/alpe-dhuez.json"));
+        QVERIFY(course && !course->climbParties().isEmpty());
+        const double partyM = course->climbParties().constFirst().fromM;
+        RaceSimulation race(*course, QStringLiteral("You"), 72.0, RaceSimulation::kBotBikeMassKg, 0.30);
+        RaceView view(&race);
+        view.setOpenRide();
+        RaceView::GroupCard group;
+        group.shown = true;
+        view.setGroupCard(group);
+        view.setSceneClockForPreview(10.0);
+        while (race.you().distanceM < partyM - 5.0) {
+            race.setYourPower(300.0);
+            race.step(0.5);
+        }
+        view.gpuFrame(QSizeF(1280, 720));
+        view.buildGpuScene(QSizeF(1280, 720));
+        QVERIFY(!view.fanFeet().isEmpty());
+        for (const RaceView::GpuPanel &panel : view.gpuPanels())
+            QVERIFY2(!panel.key.startsWith(QLatin1String("fansign")), qPrintable(panel.key));
+    }
+
     // The horse carriages share Central Park's drive: on the road at its right edge, and whoever passes one has moved over.
     void carriagesShareTheDrive() {
         const auto course = RaceCourse::fromFile(QStringLiteral(":/courses/central-park.json"));

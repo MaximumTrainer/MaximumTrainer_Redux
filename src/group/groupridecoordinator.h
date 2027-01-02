@@ -33,6 +33,12 @@ public:
         std::optional<double> speedMps;
         std::optional<double> lateralM;
         bool joinedLate = false;
+        bool freeRide = false;
+        double riderKg = 0.0;             // for W/kg; never sent
+        std::optional<double> averageWattsPerKg = {};
+        double accelMps2 = 0.0;
+        QStringList groupOrder = {};
+        bool setsPace = false;
         std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 

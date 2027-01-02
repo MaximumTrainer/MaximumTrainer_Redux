@@ -6,6 +6,7 @@
 
 const PROTOCOL_VERSION = 1;
 const MAX_RIDERS = 20;
+const MAX_DAILY_RIDERS = 50;
 const MAX_NAME_LENGTH = 24;
 const MAX_WORKOUT_BYTES = 64 * 1024;
 const MAX_MESSAGE_BYTES = MAX_WORKOUT_BYTES + 1024;
@@ -144,7 +145,7 @@ export default {
       for (let number = 1; number <= MAX_DAILY_ROOMS; ++number) {
         const counted = await (await forwardToDailyRoom(env, request, { sport, day: today, number })).json();
         riders += counted.riders;
-        if (counted.riders < MAX_RIDERS) break;
+        if (counted.riders < MAX_DAILY_RIDERS) break;
       }
       return json(200, { course: dailyCourse(sport, today), riders });
     }
@@ -174,7 +175,7 @@ export default {
         const response = await forwardToDailyRoom(env, request, { sport, day: today, number });
         if (response.status !== 409) return response;
       }
-      return refuse("room_full", { max: MAX_RIDERS });
+      return refuse("room_full", { max: MAX_DAILY_RIDERS });
     }
 
     const code = normalizeCode(url.searchParams.get("code"));
@@ -271,7 +272,7 @@ export class GroupRoom {
     let chat = null;
     let emotes = null;
     if (!riderId) {
-      if (this.connectedRiderIds().length >= MAX_RIDERS) {
+      if (this.connectedRiderIds().length >= (daily ? MAX_DAILY_RIDERS : MAX_RIDERS)) {
         return daily ? json(409, { error: "room_full" }) : refuse("room_full", { max: MAX_RIDERS });
       }
       riderId = "r" + this.meta.nextId++;
@@ -308,7 +309,7 @@ export class GroupRoom {
       token: this.riders[riderId].token,
       host: this.meta.hostId === riderId,
       serverMs: now,
-      maxRiders: MAX_RIDERS,
+      maxRiders: daily ? MAX_DAILY_RIDERS : MAX_RIDERS,
       startAt: this.meta.startAt,
       workout: this.workout,
     });

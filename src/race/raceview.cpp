@@ -1139,7 +1139,7 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     // On a long climb, every kilometre under it (a workout's card has that room).
     constexpr int kFewestRows = 3;
     const double roomForRows = mapArea.bottom() - 8 - card.bottom() - kSplitsHeadPx - kSplitsFootPx;
-    const int rows = m_workoutMode ? 0 : std::min(static_cast<int>(m_climbSplits.splits().size()), static_cast<int>(roomForRows / kSplitRowPx));
+    const int rows = m_workoutMode && !m_openRide ? 0 : std::min(static_cast<int>(m_climbSplits.splits().size()), static_cast<int>(roomForRows / kSplitRowPx));
     const bool splitsShown = rows >= kFewestRows || (rows > 0 && rows == m_climbSplits.splits().size());
     const QRectF table(card.left(), card.bottom(), card.width(), kSplitsHeadPx + rows * kSplitRowPx + kSplitsFootPx);
     if (splitsShown)
@@ -1586,7 +1586,7 @@ void RaceView::paintNowPanel(QPainter &painter, const QRectF &mapArea) const
         const bool alongside = nearest >= 0 && gapM(nearest) < kAlongsideM;
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(draftCell, Qt::AlignHCenter | Qt::AlignVCenter,
-                         m_race->keepsTogether() ? tr("Kept together")
+                         m_race->keepsTogether() ? m_groupCard.pace
                          : onWheel      ? tr("On %1's wheel \u00b7 little draft at this speed").arg(m_race->riders().at(wheel).name)
                          : nearest < 0  ? tr("No draft")
                          : alongside    ? tr("Beside %1 \u00b7 move in behind to draft").arg(m_race->riders().at(nearest).name)
@@ -1618,7 +1618,7 @@ void RaceView::paintBoatGapLine(QPainter &painter, const QRectF &card) const
     const QString toGo = m_workoutMode ? QString() : tr("%1 m to go").arg(qRound(toGoM));
     QString gap;
     if (m_race->keepsTogether())
-        gap = tr("Kept together");
+        gap = m_groupCard.pace;
     else if (ahead >= 0 && gapM(ahead) < 0.5)
         gap = tr("Level with %1").arg(m_race->riders().at(ahead).name);
     else if (ahead >= 0)
@@ -2333,7 +2333,10 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight) / kRowHeight));
     const int riders = static_cast<int>(m_groupCard.rows.size());
     const int shown = riders <= fit ? riders : std::max(1, fit - 1);
-    for (int at = 0; at < shown; ++at) {
+    // More riders than there is room for: the ones around you on the road.
+    const auto yourRow = static_cast<int>(std::ranges::find_if(m_groupCard.rows, &GroupCard::Row::isYou) - m_groupCard.rows.begin());
+    const int first = yourRow < riders ? std::clamp(yourRow - shown / 2, 0, riders - shown) : 0;
+    for (int at = first; at < first + shown; ++at) {
         const GroupCard::Row &rider = m_groupCard.rows.at(at);
         const QRectF row(area.left(), y, area.width(), kRowHeight - 2);
         painter.setPen(Qt::NoPen);
@@ -2358,13 +2361,23 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         }
         painter.setFont(rowFont);
         const double nameWidth = cell.width() - QFontMetricsF(numbers).horizontalAdvance(rider.numbers) - 10;
-        const double gapWidth = rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8;
+        const QVector<double> bars = rider.onWorkout ? QVector<double>{0.45, 1.0, 0.6, 0.85} : QVector<double>{};
+        constexpr double kBarPx = 3.0;
+        constexpr double kBarsHighPx = 11.0;
+        const double graphWidth = bars.isEmpty() ? 0.0 : static_cast<double>(bars.size()) * (kBarPx + 1.0) + 7.0;
+        const double gapWidth = graphWidth + (rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8);
         const QString name = QFontMetrics(rowFont).elidedText(rider.name, Qt::ElideRight, static_cast<int>(nameWidth - gapWidth));
         painter.drawText(cell, Qt::AlignLeft | Qt::AlignVCenter, name);
-        if (gapWidth > 0.0) {
+        const double afterName = QFontMetricsF(rowFont).horizontalAdvance(name) + 8;
+        for (qsizetype bar = 0; bar < bars.size(); ++bar) {
+            const double high = std::round(kBarsHighPx * bars.at(bar));
+            painter.fillRect(QRectF(cell.left() + afterName + static_cast<double>(bar) * (kBarPx + 1.0), row.center().y() + kBarsHighPx / 2.0 - high, kBarPx, high),
+                             QColor(0xee, 0xf1, 0xf5, rider.dimmed ? 130 : 210));
+        }
+        if (!rider.gap.isEmpty()) {
             painter.setFont(smallFont);
             painter.setPen(QColor(0xee, 0xf1, 0xf5, 190));
-            painter.drawText(cell.adjusted(QFontMetricsF(rowFont).horizontalAdvance(name) + 8, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, rider.gap);
+            painter.drawText(cell.adjusted(afterName + graphWidth, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, rider.gap);
         }
         y += kRowHeight;
     }

@@ -120,6 +120,8 @@ public:
     /// A workout on a course with friends (after setWorkoutCourse()): they ride
     /// on your road, and the start waits for the host's. The session is owned
     /// by the caller.
+    /// A free ride without a finish, as in today's ride.
+    void setOpenRoad(const RaceCourse &course);
     void setGroupSession(GroupSession *session, bool keepTogether);
 
     /// Bot race (hidden RACEBETA test): replaces the video and graph with the
@@ -134,6 +136,7 @@ public:
     /// A workout's description for its upload, saying which course it was ridden on.
     static QString describeWorkoutOnCourse(const QString &description, const QString &courseName, const QString &place);
     const RaceSimulation *race() const { return m_race.get(); }
+    RaceSimulation *race() { return m_race.get(); }
 
     void showHeartRateDisplayWidget(int display);
     void showPowerDisplayWidget(int display);
@@ -346,7 +349,7 @@ private:
     int calculateNewTargetCadence();
     double calculateNewTargetHr();
     void startWorkout();
-    void workoutOver();
+    Q_INVOKABLE void workoutOver();   // by name from the app checks
     void endRideEarly();
     /// The finished or saved ride, for the usage counts.
     void countRide(bool completed) const;
@@ -396,6 +399,8 @@ private:
     int  gearTargetWatts(int gear, double cadence) const;
     double gearRoadFactor() const;                // a course's grade makes every gear harder or easier
     void sendGearLoad();                          // emit setLoad for current gear
+    void leaveGroupAfterWorkout();
+    qint64 m_rodeOnAtMs = 0;
     void startFreeRideAfterWorkout();             // trainer -> gears / flat road once finished
     bool m_freeRideAfterWorkout = false;
     bool m_wattsLockOn = false;

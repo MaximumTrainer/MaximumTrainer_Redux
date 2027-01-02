@@ -141,6 +141,8 @@ public:
     /// shows the workout's target.
     void setWorkoutMode(bool workoutMode) { m_workoutMode = workoutMode; update(); }
     bool workoutMode() const { return m_workoutMode; }
+    /// A free ride on a road without a finish: laid out as a workout without its card, with a race's crowd.
+    void setOpenRide() { m_openRide = true; setWorkoutMode(true); }
     /// The race moved on to its endless road (RaceSimulation::rideOn): no
     /// finish, no standings, the profile follows you.
     void rideOn();
@@ -193,16 +195,18 @@ public:
     struct GroupCard {
         struct Row {
             QString name;
-            QString numbers;   ///< "212 / 220 W", or why there are none
+            QString numbers;   ///< "2.9 W/kg", or why there are none
             QString gap;       ///< "+120 m" up the road, when each rides at their own pace; "24 min" ridden in today's ride
             QColor colour;     ///< on or off their target
             bool isYou = false;
             bool dimmed = false;
             QString flag = {};   ///< a country's code
+            bool onWorkout = false;   ///< a small graph after the name
         };
         bool shown = false;
         QString code;          ///< the room's; a click copies it
         QString status;
+        QString pace;          ///< kept together: who the group follows, in place of the draft
         QVector<Row> rows;
     };
     void setGroupCard(const GroupCard &card) { m_groupCard = card; }
@@ -844,6 +848,7 @@ private:
     int m_gearCount = 1;
     bool m_gearVisible = false;
     bool m_workoutMode = false;
+    bool m_openRide = false;
     int m_targetWatts = 0;
     bool m_wattsLockOffered = false;
     bool m_wattsLockOn = false;

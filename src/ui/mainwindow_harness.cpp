@@ -887,14 +887,15 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             : std::optional<Workout>(qEnvironmentVariableIsSet("MT_COURSE_CHECK_FREE") ? freeInterval : makeDemoWorkout());
         openGroupRoom(workout, *course, qEnvironmentVariable("MT_COURSE_CHECK_NAME", QStringLiteral("Host")), !noWorkout && !qEnvironmentVariableIsSet("MT_COURSE_CHECK_APART"));
     } else
-    // MT_COURSE_CHECK_DAILY=1: the demo workout in today's ride, on the day's course.
+    // MT_COURSE_CHECK_DAILY=1: the demo workout in today's ride, on the day's course (MT_COURSE_CHECK_NO_WORKOUT=1: a free ride in it).
     if (qEnvironmentVariableIsSet("MT_COURSE_CHECK_DAILY")) {
         auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
         connect(session, &GroupSession::workoutReceived, this, [this, session](const GroupProtocol::SharedWorkout &shared) {
             session->disconnect(this);
             const std::optional<RaceCourse> todays = RaceCourse::fromFile(QStringLiteral(":/courses/%1.json").arg(shared.courseId));
+            const bool free = qEnvironmentVariableIsSet("MT_COURSE_CHECK_NO_WORKOUT");
             if (todays)
-                startGroupWorkout(makeDemoWorkout(), *todays, session, true);
+                startGroupWorkout(free ? std::nullopt : std::optional(makeDemoWorkout()), *todays, session, !free);
         }, Qt::QueuedConnection);
         session->setLook(RiderSettings::yourShape().toWire());
         session->setFlag(CountryFlags::yours());
@@ -978,6 +979,12 @@ void MainWindow::runCourseCheck(const QString &courseId, const QString &outDir, 
             });
             places->start(250);
         }
+        // MT_COURSE_CHECK_FROM_M=m: sets off m metres up the road, to have a long one's far end in a short check.
+        if (const int fromM = qEnvironmentVariableIntValue("MT_COURSE_CHECK_FROM_M"); fromM > 0 && ride->race())
+            ride->race()->joinLate(fromM, 0.0, 0.0);
+        // MT_COURSE_CHECK_WORKOUT_OVER=s: the workout ends after s seconds.
+        if (const int overAfterSec = qEnvironmentVariableIntValue("MT_COURSE_CHECK_WORKOUT_OVER"); overAfterSec > 0)
+            QTimer::singleShot(overAfterSec * 1000, ride, [ride]() { QMetaObject::invokeMethod(ride, "workoutOver"); });
         // MT_COURSE_CHECK_PAUSE=from,to: paused between those seconds of the check.
         if (const QStringList pause = qEnvironmentVariable("MT_COURSE_CHECK_PAUSE").split(QLatin1Char(',')); pause.size() == 2)
             for (const QString &atSec : pause)

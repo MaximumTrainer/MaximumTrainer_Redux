@@ -113,11 +113,8 @@ GroupRidersModel::RowState GroupRidersModel::stateOf(const RiderRow &row, qint64
 QString GroupRidersModel::powerText(const RiderRow &row, qint64 nowLocalMs) const {
     const RowState state = stateOf(row, nowLocalMs);
     if (!row.telemetry || (state != RowState::OnTarget && state != RowState::OffTarget)) return QString();
-    const RiderTelemetry &telemetry = *row.telemetry;
-    const QString power = telemetry.powerWatts ? QString::number(*telemetry.powerWatts) : QStringLiteral("-");
-    return telemetry.targetPowerWatts && *telemetry.targetPowerWatts > 0
-        ? tr("%1 / %2 W").arg(power).arg(*telemetry.targetPowerWatts)
-        : tr("%1 W").arg(power);
+    // Never watts: with W/kg beside them they would give away a rider's weight. Older apps send no W/kg.
+    return row.telemetry->wattsPerKg ? tr("%1 W/kg").arg(*row.telemetry->wattsPerKg, 0, 'f', 1) : QStringLiteral("-");
 }
 
 QString GroupRidersModel::detailLine(const RiderRow &row, qint64 nowLocalMs) const {
