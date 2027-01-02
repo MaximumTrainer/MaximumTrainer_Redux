@@ -64,28 +64,30 @@ QString normalizeRoomCode(const QString &userInput) {
     return code;
 }
 
-QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look) {
+QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look, const QString &flag) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
     query.addQueryItem(QStringLiteral("create"), QStringLiteral("1"));
     query.addQueryItem(QStringLiteral("name"), displayName);
     if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
+    if (!flag.isEmpty()) query.addQueryItem(QStringLiteral("flag"), flag);
     return wsUrl(relayBaseUrl, query);
 }
 
 QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
-                 const QString &displayName, const QString &rejoinToken, const QString &look) {
+                 const QString &displayName, const QString &rejoinToken, const QString &look, const QString &flag) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
     query.addQueryItem(QStringLiteral("code"), normalizeRoomCode(roomCode));
     query.addQueryItem(QStringLiteral("name"), displayName);
     if (!rejoinToken.isEmpty()) query.addQueryItem(QStringLiteral("token"), rejoinToken);
     if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
+    if (!flag.isEmpty()) query.addQueryItem(QStringLiteral("flag"), flag);
     return wsUrl(relayBaseUrl, query);
 }
 
 QUrl dailyRoomUrl(const QUrl &relayBaseUrl, bool rowing, const QString &displayName, const QString &look,
-                  const QString &roomCode, const QString &rejoinToken) {
+                  const QString &roomCode, const QString &rejoinToken, const QString &flag) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("v"), QString::number(kProtocolVersion));
     query.addQueryItem(QStringLiteral("daily"), rowing ? QStringLiteral("rowing") : QStringLiteral("cycling"));
@@ -95,6 +97,7 @@ QUrl dailyRoomUrl(const QUrl &relayBaseUrl, bool rowing, const QString &displayN
         query.addQueryItem(QStringLiteral("token"), rejoinToken);
     }
     if (!look.isEmpty()) query.addQueryItem(QStringLiteral("look"), look);
+    if (!flag.isEmpty()) query.addQueryItem(QStringLiteral("flag"), flag);
     return wsUrl(relayBaseUrl, query);
 }
 
@@ -158,6 +161,11 @@ QByteArray encodeChat(const QString &text) {
                     {QStringLiteral("text"), text.trimmed().left(kMaxChatLength)}});
 }
 
+QByteArray encodeEmote(Emote emote) {
+    return toFrame({{QStringLiteral("type"), QStringLiteral("emote")},
+                    {QStringLiteral("kind"), emote == Emote::Bye ? QStringLiteral("bye") : QStringLiteral("cheer")}});
+}
+
 QString statusToWire(RiderStatus status) {
     switch (status) {
     case RiderStatus::Paused: return QStringLiteral("paused");
@@ -206,6 +214,7 @@ IncomingMessage decode(const QByteArray &frame) {
             entry.riderId = rider.value(QStringLiteral("id")).toString();
             entry.name = rider.value(QStringLiteral("name")).toString();
             entry.look = rider.value(QStringLiteral("look")).toString();
+            entry.flag = rider.value(QStringLiteral("flag")).toString();
             entry.isHost = rider.value(QStringLiteral("host")).toBool();
             entry.isReady = rider.value(QStringLiteral("ready")).toBool();
             entry.sensors = sensorsFromJson(rider.value(QStringLiteral("sensors")).toObject());
@@ -253,6 +262,11 @@ IncomingMessage decode(const QByteArray &frame) {
         message.chat.riderId = object.value(QStringLiteral("id")).toString();
         message.chat.name = object.value(QStringLiteral("name")).toString();
         message.chat.text = object.value(QStringLiteral("text")).toString().left(kMaxChatLength);
+    } else if (const QString kind = object.value(QStringLiteral("kind")).toString();
+               type == QLatin1String("emote") && (kind == QLatin1String("cheer") || kind == QLatin1String("bye"))) {   // a later app's others: not known here
+        message.type = MessageType::Emote;
+        message.emote = {object.value(QStringLiteral("id")).toString(), object.value(QStringLiteral("name")).toString(),
+                         kind == QLatin1String("bye") ? Emote::Bye : Emote::Cheer};
     }
     return message;
 }

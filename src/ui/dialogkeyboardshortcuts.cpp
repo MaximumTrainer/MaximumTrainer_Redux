@@ -49,6 +49,7 @@ DialogKeyboardShortcuts::DialogKeyboardShortcuts(QWidget *parent)
         {tr("?  /  F1"),         tr("Show keyboard shortcuts")},
         {tr("C"),                tr("Change the camera (courses)")},
         {tr("T"),                tr("Message the group (group rides)")},
+        {tr("E / B"),            tr("Encourage the others / say bye (group rides)")},
         {tr("Escape"),           tr("Exit workout (with confirmation)")},
     };
     tabs->addTab(makeTable(workoutRows), tr("Workout Player"));

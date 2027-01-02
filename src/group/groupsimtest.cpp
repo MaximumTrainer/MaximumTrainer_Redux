@@ -281,7 +281,9 @@ GroupCourseRide *GroupSimTest::previewGroup(RaceSimulation *race, RaceView *view
     for (int index = 0; index <= friends; ++index) {
         RosterEntry entry;
         entry.riderId = QStringLiteral("r%1").arg(index);
-        entry.name = index == 0 ? QStringLiteral("You") : QString::fromUtf8(kNames.at(static_cast<std::size_t>(index - 1) % kNames.size()));
+        entry.name = index == 0 ? QStringLiteral("Max") : QString::fromUtf8(kNames.at(static_cast<std::size_t>(index - 1) % kNames.size()));
+        static const std::array<const char *, 6> kFlags{"ca", "fr", "be", "gb", "us", "ch"};
+        entry.flag = QLatin1String(kFlags.at(static_cast<std::size_t>(index) % kFlags.size()));
         entry.isHost = index == 0;
         entry.isReady = true;
         roster.append(entry);

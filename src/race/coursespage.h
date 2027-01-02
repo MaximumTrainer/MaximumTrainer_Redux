@@ -81,6 +81,7 @@ private:
     bool inDailyRoom() const;
     bool needsWorkout() const;   // today's ride, and no workout picked yet
     void showDailyRoom();
+    void lookUpDailyRoom();
     bool selectCourse(const QString &courseId);
     bool isTimeTrial() const;
     void saveRiders();
@@ -93,6 +94,8 @@ private:
     QPushButton *m_friends = nullptr;   // the switch, beside Solo
     QPushButton *m_join = nullptr;
     QPushButton *m_daily = nullptr;
+    QPushButton *m_solo = nullptr;
+    bool m_companyPicked = false;   // by you: today\'s ride is not pressed on you again
     QLabel *m_dailyNote = nullptr;
     QString m_dailyCourseId;
     QString m_ownCourseId;   // picked before the daily room took over the list

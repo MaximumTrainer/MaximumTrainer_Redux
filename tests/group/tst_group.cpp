@@ -32,6 +32,7 @@ private slots:
     void clockOffsetIgnoresImpossibleSamples();
     void ridersModelPutsYouFirstThenJoinOrder();
     void chatEncodesTrimmedAndCapped();
+    void emotesAndFlagsOnTheWire();
     void chatDecodesAndShowsForAWhile();
     void ridersModelStates();
     void ridersModelDetailShowsBehindAndAhead();
@@ -254,6 +255,21 @@ void TstGroup::chatEncodesTrimmedAndCapped() {
     QCOMPARE(sent.value("type").toString(), QStringLiteral("chat"));
     QVERIFY(sent.value("text").toString().startsWith(QStringLiteral("hi all  x")));
     QCOMPARE(sent.value("text").toString().size(), GroupProtocol::kMaxChatLength);
+}
+
+void TstGroup::emotesAndFlagsOnTheWire() {
+    const QJsonObject sent = QJsonDocument::fromJson(GroupProtocol::encodeEmote(GroupProtocol::Emote::Bye)).object();
+    QCOMPARE(sent.value("type").toString(), QStringLiteral("emote"));
+    QCOMPARE(sent.value("kind").toString(), QStringLiteral("bye"));
+    const IncomingMessage cheer = decode(R"({"type":"emote","id":"r1","name":"Julie","kind":"cheer"})");
+    QCOMPARE(cheer.type, MessageType::Emote);
+    QCOMPARE(cheer.emote.emote, GroupProtocol::Emote::Cheer);
+    QCOMPARE(decode(R"({"type":"emote","id":"r1","kind":"somersault"})").type, MessageType::Unknown);
+
+    QCOMPARE(QUrlQuery(joinRoomUrl(QUrl("ws://h"), "7KQ2", "A", {}, {}, "ca")).queryItemValue("flag"), QStringLiteral("ca"));
+    QVERIFY(!QUrlQuery(createRoomUrl(QUrl("ws://h"), "A")).hasQueryItem("flag"));
+    QCOMPARE(QUrlQuery(dailyRoomUrl(QUrl("ws://h"), false, "A", {}, {}, {}, "fr")).queryItemValue("flag"), QStringLiteral("fr"));
+    QCOMPARE(decode(R"({"type":"roster","riders":[{"id":"r1","name":"A","flag":"be"}]})").roster.at(0).flag, QStringLiteral("be"));
 }
 
 void TstGroup::chatDecodesAndShowsForAWhile() {

@@ -29,6 +29,7 @@
 #include "powerzones.h"
 #include "raceview.h"
 #include "racephysics.h"
+#include "countryflags.h"
 #include "ridersettings.h"
 #include <QDir>
 #include <QFile>
@@ -1533,6 +1534,7 @@ void MainWindow::openGroupRoom(const std::optional<Workout> &workout, const Race
                 : tr("The group server refused to open a room (%1).").arg(errorCode));
     });
     session->setLook(RiderSettings::yourShape().toWire());
+    session->setFlag(CountryFlags::yours());
     session->hostRoom(displayName);
 }
 
@@ -1616,6 +1618,7 @@ void MainWindow::joinDailyRoom() {
         startGroupWorkout(workout, *course, session, true);   // beside you, wherever they are in their own workout
     }, Qt::QueuedConnection);
     session->setLook(RiderSettings::yourShape().toWire());
+    session->setFlag(CountryFlags::yours());
     session->joinDailyRoom(account->rowing_mode, GroupProtocol::shortName(groupDisplayName()));
 }
 

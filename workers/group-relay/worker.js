@@ -14,6 +14,9 @@ const MIN_TELEMETRY_INTERVAL_MS = 300;
 const MAX_CHAT_LENGTH = 120;
 const MIN_CHAT_INTERVAL_MS = 2000;
 const MAX_CHAT_PER_HOUR = 60;
+const EMOTES = ["cheer", "bye"];
+const MIN_EMOTE_INTERVAL_MS = 9500; // the app waits 10 s
+const MAX_EMOTES_PER_HOUR = 20;
 const EMPTY_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_ROOM_AGE_MS = 12 * 60 * 60 * 1000;
 // A room nobody rides or talks in is closed (showsActivity()), so a forgotten one cannot eat into
@@ -70,7 +73,7 @@ function cleanCourseId(raw) {
 // checks and a paused or finished rider's numbers come without anyone.
 function showsActivity(message) {
   return message.type === "tel" ? message.st !== "paused" && message.st !== "done"
-                                : ["workout", "start", "chat"].includes(message.type);
+                                : ["workout", "start", "chat", "emote"].includes(message.type);
 }
 
 function randomCode() {
@@ -102,6 +105,11 @@ function sanitizeName(raw) {
 // The body and looks the others draw you with: short codes of the app's, never shown as text.
 function sanitizeLook(raw) {
   return /^[a-z0-9.-]{1,32}$/.test(raw || "") ? raw : undefined;
+}
+
+// A country's code: the flag beside the name.
+function sanitizeFlag(raw) {
+  return /^[a-z]{2}$/.test(raw || "") ? raw : undefined;
 }
 
 // Refusals are sent over an accepted socket so clients can read the reason;
@@ -233,6 +241,7 @@ export class GroupRoom {
     const create = !daily && url.searchParams.get("create") === "1";
     const name = sanitizeName(url.searchParams.get("name"));
     const look = sanitizeLook(url.searchParams.get("look"));
+    const flag = sanitizeFlag(url.searchParams.get("flag"));
     const rejoinToken = url.searchParams.get("token") || "";
     const now = Date.now();
 
@@ -260,18 +269,21 @@ export class GroupRoom {
     }
 
     let chat = null;
+    let emotes = null;
     if (!riderId) {
       if (this.connectedRiderIds().length >= MAX_RIDERS) {
         return daily ? json(409, { error: "room_full" }) : refuse("room_full", { max: MAX_RIDERS });
       }
       riderId = "r" + this.meta.nextId++;
-      this.riders[riderId] = { token: randomToken(), name, look, joinedAt: now };
+      this.riders[riderId] = { token: randomToken(), name, look, flag, joinedAt: now };
     } else {
       this.riders[riderId].name = name;
       this.riders[riderId].look = look;
+      this.riders[riderId].flag = flag;
       for (const old of this.socketsFor(riderId)) {
         // Reconnecting must not reset the chat limits.
         chat = old.deserializeAttachment().chat || chat;
+        emotes = old.deserializeAttachment().emotes || emotes;
         old.close(4001, "replaced");
       }
     }
@@ -284,7 +296,7 @@ export class GroupRoom {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ riderId, ready: false, sensors: {}, lastTelemetryAt: 0, chat,
+    server.serializeAttachment({ riderId, ready: false, sensors: {}, lastTelemetryAt: 0, chat, emotes,
                                  lastActiveAt: now, messages: 0 });
     this.reportUse({ rooms: create ? 1 : 0, riders: 1, now: this.ridersNow() });
 
@@ -333,6 +345,7 @@ export class GroupRoom {
         id,
         name: this.riders[id]?.name || "Rider",
         look: this.riders[id]?.look,
+        flag: this.riders[id]?.flag,
         host: id === this.meta.hostId,
         ready: !!att.ready,
         sensors: att.sensors || {},
@@ -454,6 +467,24 @@ export class GroupRoom {
         console.log(JSON.stringify({ event: "chat", room: this.meta.code, rider: att.riderId,
                                      name: rider.name, text }));
         this.broadcast({ type: "chat", id: att.riderId, name: rider.name, text, at: now });
+        return;
+      }
+
+      // Which of the app's own gestures, never words: allowed in the daily room too.
+      case "emote": {
+        if (!EMOTES.includes(message.kind)) { this.error(ws, "bad_emote"); return; }
+        const rider = this.riders[att.riderId];
+        if (!rider) return;
+        const now = Date.now();
+        const emotes = att.emotes && now - att.emotes.windowStart < 60 * 60 * 1000
+          ? att.emotes : { windowStart: now, count: 0, last: att.emotes?.last || 0 };
+        if (now - emotes.last < MIN_EMOTE_INTERVAL_MS) { this.error(ws, "emote_too_fast"); return; }
+        if (emotes.count >= MAX_EMOTES_PER_HOUR) { this.error(ws, "emote_hourly_limit"); return; }
+        emotes.count += 1;
+        emotes.last = now;
+        att.emotes = emotes;
+        ws.serializeAttachment(att);
+        this.broadcast({ type: "emote", id: att.riderId, name: rider.name, kind: message.kind });
         return;
       }
 

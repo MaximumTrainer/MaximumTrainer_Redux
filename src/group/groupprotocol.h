@@ -50,6 +50,7 @@ struct RosterEntry {
     QString riderId;
     QString name;
     QString look = {};                   // RiderShape::toWire(); empty: an older app
+    QString flag = {};                   // a country's code; empty: none shown
     bool isHost = false;
     bool isReady = false;
     SharedSensors sensors;
@@ -83,7 +84,17 @@ struct ChatMessage {
     QString text;
 };
 
+/// One key: a gesture on the road, no words, so strangers can be allowed it too.
+enum class Emote { Cheer, Bye };
+struct EmoteMessage {
+    QString riderId;
+    QString name;
+    Emote emote = Emote::Cheer;
+};
+
 /// Kept in sync with the relay (workers/group-relay/worker.js).
+inline constexpr int kMinEmoteIntervalMs = 10000;
+inline constexpr int kMaxEmotesPerHour = 20;
 inline constexpr int kMaxChatLength = 120;
 inline constexpr int kMinChatIntervalMs = 2000;
 
@@ -93,7 +104,7 @@ struct ClockSample {
     qint64 serverMs = 0;
 };
 
-enum class MessageType { Unknown, Welcome, Roster, Workout, Start, Telemetry, Pong, Error, Keepalive, Chat };
+enum class MessageType { Unknown, Welcome, Roster, Workout, Start, Telemetry, Pong, Error, Keepalive, Chat, Emote };
 
 struct IncomingMessage {
     MessageType type = MessageType::Unknown;
@@ -107,17 +118,19 @@ struct IncomingMessage {
     QString errorCode;
     QString errorDetail;
     ChatMessage chat;
+    EmoteMessage emote;
 };
 
 QString normalizeRoomCode(const QString &userInput);   // "grp-7kq2" -> "7KQ2", empty if invalid
 
-QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look = QString());
+/// \a look: RiderShape::toWire(), \a flag: a country's code; both for the others to see.
+QUrl createRoomUrl(const QUrl &relayBaseUrl, const QString &displayName, const QString &look = QString(), const QString &flag = QString());
 QUrl joinRoomUrl(const QUrl &relayBaseUrl, const QString &roomCode,
                  const QString &displayName, const QString &rejoinToken = QString(),
-                 const QString &look = QString());
+                 const QString &look = QString(), const QString &flag = QString());
 /// Today's open room; \a roomCode and \a rejoinToken to get back into the one you were in.
 QUrl dailyRoomUrl(const QUrl &relayBaseUrl, bool rowing, const QString &displayName, const QString &look = QString(),
-                  const QString &roomCode = QString(), const QString &rejoinToken = QString());
+                  const QString &roomCode = QString(), const QString &rejoinToken = QString(), const QString &flag = QString());
 /// "Maxime B." of a whole name: in a room open to everyone.
 QString shortName(const QString &name);
 
@@ -128,6 +141,7 @@ QByteArray encodeStart(qint64 startAtServerMs);
 QByteArray encodeTelemetry(const RiderTelemetry &telemetry);
 QByteArray encodeLeave();
 QByteArray encodeChat(const QString &text);
+QByteArray encodeEmote(Emote emote);
 
 IncomingMessage decode(const QByteArray &frame);
 

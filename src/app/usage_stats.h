@@ -34,6 +34,7 @@ inline constexpr const char *WorkoutImport    = "workout_import";
 inline constexpr const char *RiderLook        = "rider_look";       // changed their rider in Settings
 inline constexpr const char *GetDesktop       = "get_desktop";      // from the browser version's Courses page
 inline constexpr const char *GroupRider       = "group_rider";      // was in a room, whichever and however often
+inline constexpr const char *GroupEmote       = "group_emote";      // encouraged the others or said bye
 } // namespace Daily
 
 /// Sent each time.

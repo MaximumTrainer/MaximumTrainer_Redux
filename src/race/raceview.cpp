@@ -1,5 +1,7 @@
 #include "raceview.h"
 
+#include "countryflags.h"
+
 #include "ridersettings.h"
 #include "rowingphysics.h"
 
@@ -2171,6 +2173,12 @@ void RaceView::say(int rider, const QString &text)
     m_speeches.prepend(speech);
 }
 
+void RaceView::gesture(int rider, RacePose::Gesture gesture)
+{
+    if (rider >= 0 && rider < m_race->riders().size())
+        m_gestures.insert(rider, {gesture, messageClockMs()});
+}
+
 QRectF RaceView::speechRect(int rider) const
 {
     for (const Speech &speech : std::as_const(m_speeches))
@@ -2340,8 +2348,14 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         numbers.setBold(rider.isYou);
         painter.setPen(rider.dimmed ? QColor(0xee, 0xf1, 0xf5, 150) : QColor(Qt::white));
         painter.setFont(numbers);
-        const QRectF cell = row.adjusted(16, 0, -8, 0);
+        QRectF cell = row.adjusted(16, 0, -8, 0);
         painter.drawText(cell, Qt::AlignRight | Qt::AlignVCenter, rider.numbers);
+        if (!rider.flag.isEmpty()) {
+            constexpr double kFlagHighPx = 13.0;
+            constexpr double kFlagWidePx = kFlagHighPx * 4.0 / 3.0;
+            CountryFlags::paint(painter, QRectF(cell.left() + 2, row.center().y() - kFlagHighPx / 2.0, kFlagWidePx, kFlagHighPx), rider.flag);
+            cell.adjust(kFlagWidePx + 9, 0, 0, 0);
+        }
         painter.setFont(rowFont);
         const double nameWidth = cell.width() - QFontMetricsF(numbers).horizontalAdvance(rider.numbers) - 10;
         const double gapWidth = rider.gap.isEmpty() ? 0.0 : QFontMetricsF(smallFont).horizontalAdvance(rider.gap) + 8;

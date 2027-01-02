@@ -162,6 +162,40 @@ inline Drink drinkAt(double sec)
     return drink;
 }
 
+/// An arm up to the others: a fist pumped to encourage them, or a wave goodbye.
+enum class Gesture { None, Fist, Wave };
+constexpr double kFistSec = 2.9;
+constexpr double kWaveSec = 3.4;
+
+struct ArmUp {
+    Gesture gesture = Gesture::None;
+    double raised = 0.0;   // the hand from the bar to beside the head, 0..1
+    double pump = 0.0;     // the fist higher yet, 0..1
+    double swing = 0.0;    // the open hand from side to side, -1..1
+};
+
+inline ArmUp armUpAt(Gesture gesture, double sec)
+{
+    const double lasts = gesture == Gesture::Wave ? kWaveSec : kFistSec;
+    if (gesture == Gesture::None || sec < 0.0 || sec >= lasts)
+        return {};
+    auto rise = [sec](double from, double to) {
+        const double share = std::clamp((sec - from) / (to - from), 0.0, 1.0);
+        return share * share * (3.0 - 2.0 * share);
+    };
+    constexpr double kTurn = 2.0 * 3.14159265358979323846;
+    constexpr double kUpSec = 0.45;
+    ArmUp arm;
+    arm.gesture = gesture;
+    arm.raised = rise(0.0, kUpSec) - rise(lasts - 0.5, lasts);
+    const double going = rise(kUpSec - 0.1, kUpSec + 0.15) - rise(lasts - 0.65, lasts - 0.4);
+    if (gesture == Gesture::Fist)
+        arm.pump = going * (0.5 - 0.5 * std::cos(kTurn * 1.7 * (sec - kUpSec)));
+    else
+        arm.swing = going * std::sin(kTurn * 1.5 * (sec - kUpSec));
+    return arm;
+}
+
 /// What cobbles do to bike and rider, metres. The wheels jump from stone to
 /// stone; the legs, back and arms soak that up, so shoulders and head only
 /// bob, slower and together.

@@ -1,3 +1,4 @@
+#include "countryflags.h"
 #include "raceview.h"
 #include "gpushapes.h"
 
@@ -277,6 +278,7 @@ struct RiderLook {
     double tuckShare = 0.0;    // down for a descent (0..1)
     double dropsShare = 0.0;   // seated with the hands in the drops (0..1)
     RacePose::Drink drink;
+    RacePose::ArmUp armUp;
     std::array<double, 2> shiftPush{};   // changing gear, left and right hand: RacePose::shiftPushAt()
     bool ghost = false;   // no shadow, no bib: it is drawn again as a glow
     bool handsOnly = false;   // you, seen from your own eyes: the arms and the bike
@@ -2198,6 +2200,20 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
             const QVector3D bent = limbJoint(shoulder, hand, upperArmM, forearmM, outward * 0.45f - forward * 0.6f - bodyUp * 0.6f);
             seatedElbow += (bent - seatedElbow) * static_cast<float>(drops);
         }
+        // The left arm up, upright whatever the bike does: the right one drinks and shifts up.
+        const auto raisedShare = side < 0 ? static_cast<float>(look.armUp.raised) : 0.0f;
+        if (raisedShare > 0.0f) {
+            const QVector3D upright(0, 1, 0);
+            const auto size = static_cast<float>(build.size);
+            const auto pump = static_cast<float>(look.armUp.pump);
+            const auto swing = static_cast<float>(look.armUp.swing);
+            const bool waves = look.armUp.gesture == RacePose::Gesture::Wave;
+            QVector3D up = shoulder + (waves ? upright * (0.44f - 0.05f * std::abs(swing)) + outward * (0.17f + 0.15f * swing)
+                                             : upright * (0.30f + 0.15f * pump) + outward * 0.17f + forward * 0.06f) * size;
+            if (look.handsOnly)   // in front of your eyes, off to the left
+                up = at(0.66, 0.0, 1.21) + outward * (0.40f + (waves ? 0.06f * swing : 0.0f)) + upright * (waves ? 0.02f : 0.07f * pump);
+            hand += (up - hand) * raisedShare;
+        }
         QVector3D bottleAlong;   // with a bottle in this hand
         if (side > 0 && drinkShare > 0.0f) {
             const QVector3D cage = at(0.16 + 0.42 * headM, 0.045, 0.62);
@@ -2241,6 +2257,8 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
         const QVector3D sprintElbow = body(0.37 - 0.05 * pull, side * (0.3 + 0.08 * pull), 0.91 + 0.04 * pull);
         QVector3D elbow = seatedElbow * static_cast<float>(seatedShare) + climbElbow * static_cast<float>(climbShare)
             + sprintElbow * static_cast<float>(sprintShare);
+        if (raisedShare > 0.0f)
+            elbow += (limbJoint(shoulder, hand, upperArmM, forearmM, outward - forward * 0.25f - bodyUp * 0.35f) - elbow) * raisedShare;
         // A shift seen from behind, where the body hides the hands: the elbow gives a little with the push.
         const auto push = static_cast<float>(shiftPush(side));
         elbow += (outward * 0.025f + bodyUp * 0.006f) * push;
@@ -2310,6 +2328,40 @@ RiderMarks buildRider(QVector<RaceView::GpuVertex> &out, const QVector3D &ground
                        {wrist, 0.026 * m, 0.022 * m, skin}},
                       QVector3D::crossProduct(upperArm, forward).normalized());
             const QColor glove(0x26, 0x27, 0x2c);
+            if (raisedShare > 0.35f) {
+                const QVector3D upright(0, 1, 0);
+                const bool open = look.armUp.gesture == RacePose::Gesture::Wave;
+                // The hand carries the forearm on, a little straighter up; waving, it flicks over after it.
+                const QVector3D fingersUp = (reach + upright * 0.7f + outward * (open ? 0.5f * static_cast<float>(look.armUp.swing) : 0.0f)).normalized();
+                const QVector3D wide = (outward - fingersUp * QVector3D::dotProduct(outward, fingersUp)).normalized();
+                const QVector3D palm = QVector3D::crossProduct(wide, fingersUp).normalized() * (QVector3D::dotProduct(QVector3D::crossProduct(wide, fingersUp), forward) < 0.0f ? -1.0f : 1.0f);
+                const auto along = [&](double upM, double wideM = 0.0, double palmM = 0.0) {
+                    return wrist + fingersUp * static_cast<float>(upM) + wide * static_cast<float>(wideM) + palm * static_cast<float>(palmM);
+                };
+                if (open) {
+                    mesh.loft({{along(-0.02), 0.028, 0.024, glove}, {along(0.015), 0.034, 0.02, glove}, {along(0.055), 0.045, 0.019, glove}, {along(0.085), 0.043, 0.014, glove}}, wide, 12);
+                    for (int finger = 0; finger < 4; ++finger) {
+                        const double wideM = -0.033 + 0.022 * finger;
+                        const double longM = finger == 1 || finger == 2 ? 0.088 : 0.074;
+                        const QVector3D knuckle = along(0.082, wideM);
+                        const QVector3D tip = along(0.082 + longM, 1.75 * wideM);
+                        mesh.tube(knuckle, knuckle + (tip - knuckle) * 0.4f, 0.0125, 0.012, glove, 8);
+                        mesh.tube(knuckle + (tip - knuckle) * 0.4f, tip, 0.0112, 0.0095, skin, 8);
+                        mesh.ball(tip, 0.0097, skin, fingersUp, 1.0, false);
+                    }
+                    mesh.tube(along(0.03, -0.03), along(0.07, -0.07), 0.015, 0.0125, glove, 8);
+                    mesh.tube(along(0.07, -0.07), along(0.105, -0.085), 0.0122, 0.01, skin, 8);
+                } else {
+                    mesh.loft({{along(-0.02), 0.028, 0.025, glove}, {along(0.015), 0.036, 0.03, glove}, {along(0.05), 0.046, 0.04, glove},
+                               {along(0.085), 0.045, 0.039, glove}, {along(0.105), 0.033, 0.028, glove}}, wide, 12);
+                    for (int finger = 0; finger < 4; ++finger) {   // folded down over the palm
+                        const double wideM = -0.033 + 0.022 * finger;
+                        mesh.tube(along(0.092, wideM, 0.03), along(0.05, wideM, 0.046), 0.013, 0.0115, skin, 8);
+                    }
+                    mesh.tube(along(0.035, -0.04, 0.02), along(0.06, 0.0, 0.056), 0.0135, 0.0115, skin, 8);
+                }
+                continue;
+            }
             if (look.handsOnly && !bottleAlong.isNull()) {
                 const float handInkM = mesh.inkWidth();
                 mesh.setInkWidth(handInkM * 0.45f);
@@ -9321,11 +9373,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     // A name tag over a solid rider, facing the camera, as many pixels tall
     // as the painted ones: \a over is the top of the helmet.
     const QVector3D cameraRight = QVector3D::crossProduct(facing, QVector3D(0, 1, 0)).normalized();
-    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label) {
+    auto tagPanel = [&](const QVector3D &over, double pxPerM, const QString &label, const QString &flag) {
         QFont tagFont = font();
         tagFont.setBold(true);
         const double heightPx = 18.0;
-        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + 12.0;
+        const double flagPx = flag.isEmpty() ? 0.0 : 19.0;
+        const double widthPx = QFontMetricsF(tagFont).horizontalAdvance(label) + 12.0 + flagPx;
         const auto overOnScreen = lens.project(over);
         if (!overOnScreen)
             return;
@@ -9342,10 +9395,10 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         panel.casts = false;
         panel.corners = {over - cameraRight * halfWidth + upward * bottom, over + cameraRight * halfWidth + upward * bottom,
                          over + cameraRight * halfWidth + upward * top, over - cameraRight * halfWidth + upward * top};
-        panel.key = QStringLiteral("tag|") + label;
+        panel.key = QStringLiteral("tag|") + flag + QLatin1Char('|') + label;
         // Painted at twice its size on screen, so it stays sharp.
         panel.sizeM = QSizeF(2.0 * widthPx / 160.0, 2.0 * heightPx / 160.0);
-        panel.paintFace = [label, tagFont](QPainter &face, const QRectF &place) {
+        panel.paintFace = [label, tagFont, flag, flagShare = flagPx / widthPx](QPainter &face, const QRectF &place) {
             QFont faceFont = tagFont;
             faceFont.setPixelSize(std::max(6, static_cast<int>(place.height() * 0.62)));
             face.setFont(faceFont);
@@ -9353,8 +9406,13 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             face.setPen(Qt::NoPen);
             face.setBrush(QColor(38, 38, 38));
             face.drawRoundedRect(place, radius, radius);
+            const double flagRoom = flagShare * place.width();
+            if (flagRoom > 0.0) {
+                const double high = place.height() * 0.58;
+                CountryFlags::paint(face, QRectF(place.left() + place.height() * 0.3, place.center().y() - high / 2.0, high * 4.0 / 3.0, high), flag);
+            }
             face.setPen(Qt::white);
-            face.drawText(place, Qt::AlignCenter, label);
+            face.drawText(place.adjusted(flagRoom, 0, 0, 0), Qt::AlignCenter, label);
         };
         m_gpuPanels.append(panel);
     };
@@ -9481,7 +9539,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
                                                pxPerM > 20.0 ? static_cast<float>(2.4 / pxPerM) : 0.0f);
             constexpr double kBoatNameRangeM = 80.0;
             if (!rider.isYou && std::abs(gapM(index)) <= kBoatNameRangeM && pxPerM >= 4.0)
-                tagPanel(marks.headTop, pxPerM, rider.name);
+                tagPanel(marks.headTop, pxPerM, rider.name, m_riderFlags.value(index));
             if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
                 placeSpeaker(index, head->first, pxPerM, oncoming ? onRoadM - yourDistance : gapM(index), opacity > 0.5);
             continue;
@@ -9599,6 +9657,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
             look.dropsShare = motion.dropsShare;
             if (motion.drinkSec >= 0.0)
                 look.drink = RacePose::drinkAt(motion.drinkSec);
+            if (const auto gesturing = m_gestures.constFind(index); gesturing != m_gestures.cend())
+                look.armUp = RacePose::armUpAt(gesturing->gesture, static_cast<double>(messageClockMs() - gesturing->sinceMs) / 1000.0);
             if (rider.isYou)
                 look.shiftPush = m_shifts.pushesAt(messageClockMs());
             look.effort = motion.effort;
@@ -9762,8 +9822,8 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         else
             backPanel(marks, pxPerM, opacity, QString::number(look.number), Qt::white, Qt::black, false);
         if (tagged && !look.robot && pxPerM >= 6.0)
-            tagPanel(marks.headTop, pxPerM, name);
-        if (const auto head = m_speeches.isEmpty() ? std::nullopt : lens.project(marks.headTop))
+            tagPanel(marks.headTop, pxPerM, name, m_riderFlags.value(look.rider));
+        if (const auto head = m_speeches.isEmpty() || look.handsOnly ? std::nullopt : lens.project(marks.headTop))
             placeSpeaker(look.rider, head->first, pxPerM, build.aheadM, !build.hiddenByYou && opacity > 0.5);
     }
     for (qsizetype index = 0; index < riderBuilds.size(); ++index)

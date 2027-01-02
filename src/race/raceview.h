@@ -198,6 +198,7 @@ public:
             QColor colour;     ///< on or off their target
             bool isYou = false;
             bool dimmed = false;
+            QString flag = {};   ///< a country's code
         };
         bool shown = false;
         QString code;          ///< the room's; a click copies it
@@ -216,6 +217,11 @@ public:
     };
     /// Rider \a rider says \a text: in a cloud over their head while they are in sight ahead.
     void say(int rider, const QString &text);
+    /// Rider \a rider, you being 0, puts an arm up.
+    void gesture(int rider, RacePose::Gesture gesture);
+    RacePose::Gesture lastGesture(int rider) const { return m_gestures.value(rider).gesture; }
+    /// A country's code by rider, for the name over their head.
+    void setRiderFlags(const QHash<int, QString> &flags) { m_riderFlags = flags; }
     /// Where that cloud is now; empty when it is not shown.
     QRectF speechRect(int rider) const;
     /// Seconds to a group's start, on the start banner; 0: GO!, none: START.
@@ -881,6 +887,12 @@ private:
         std::optional<qint64> leavingAtMs;
         QRectF box;
     };
+    struct Gesturing {
+        RacePose::Gesture gesture = RacePose::Gesture::None;
+        qint64 sinceMs = 0;
+    };
+    QHash<int, Gesturing> m_gestures;
+    QHash<int, QString> m_riderFlags;
     mutable QVector<Speech> m_speeches;   // the latest first
     QFont speechFont() const;
     void placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const;

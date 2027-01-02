@@ -267,6 +267,8 @@ The bundled **Polarized 3x** training plan is adapted from
 [Robin Ingelbrecht's zwift-workouts](https://github.com/robiningelbrecht/zwift-workouts)
 (MIT license).
 
+The country flags are from [flag-icons](https://github.com/lipis/flag-icons) (MIT license).
+
 ## TODO
 
 Project now going through new revisions as an open-source interval trainer for indoor cycling and indoor rowing (Beta).

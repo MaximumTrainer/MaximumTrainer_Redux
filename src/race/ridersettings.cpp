@@ -1,14 +1,18 @@
 #include "ridersettings.h"
 
+#include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
+#include <QMap>
 #include <QPainter>
 #include <QPainterPath>
 #include <QSettings>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "countryflags.h"
 #include "racecolours.h"
 #include "usage_stats.h"
 
@@ -77,6 +81,23 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     form->addRow(QString(), picks(QStringLiteral("hair"), Keys::Hair, {QString(), tr("Short"), tr("Ponytail")}, {}, hair));
     form->addRow(tr("Glasses:"), picks(QStringLiteral("glasses"), Keys::Glasses, {tr("None"), tr("Dark"), tr("Red"), tr("Blue")}, {}, static_cast<int>(now.glasses)));
     form->addRow(tr("Helmet:"), picks(QStringLiteral("helmet"), Keys::Helmet, {tr("Off"), tr("On")}, {}, now.helmet ? 1 : 0));
+    auto *flag = new QComboBox(this);
+    flag->setObjectName(QStringLiteral("riderFlag"));
+    flag->setToolTip(tr("Beside your name in group rides, for the others to see"));
+    const auto countryName = [](const QString &code) { return QLocale::territoryToString(QLocale::codeToTerritory(code)); };
+    flag->addItem(tr("None"), QString::fromLatin1(CountryFlags::kNone));
+    QMap<QString, QString> countries;
+    for (int at = QLocale::AnyTerritory + 1; at <= QLocale::LastTerritory; ++at) {
+        const QString code = QLocale::territoryToCode(static_cast<QLocale::Territory>(at)).toLower();
+        if (CountryFlags::known(code))
+            countries.insert(countryName(code), code);
+    }
+    for (auto country = countries.cbegin(); country != countries.cend(); ++country)
+        flag->addItem(CountryFlags::picture(country.value()), country.key(), country.value());
+    const QString shown = CountryFlags::yours();
+    flag->setCurrentIndex(flag->findData(shown.isEmpty() ? QString::fromLatin1(CountryFlags::kNone) : shown));
+    connect(flag, &QComboBox::activated, this, [flag]() { AppSettings::write(Keys::Flag, flag->currentData().toString()); });
+    form->addRow(tr("Flag:"), flag);
     layout->addLayout(form);
     drawPortraits();
 }

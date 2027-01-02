@@ -3023,6 +3023,11 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         if (!event->isAutoRepeat())
             changeCamera();
         return;
+    case Qt::Key_E:
+    case Qt::Key_B:
+        if (m_groupCourse && !event->isAutoRepeat())
+            m_groupCourse->sendEmote(event->key() == Qt::Key_E ? GroupProtocol::Emote::Cheer : GroupProtocol::Emote::Bye);
+        return;
     case Qt::Key_T:
         if (m_groupCourse && !event->isAutoRepeat())
             m_groupCourse->openChat();

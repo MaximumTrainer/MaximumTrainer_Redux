@@ -39,6 +39,12 @@ public:
     /// False, and nothing changed, when nobody is out there: start from the line.
     bool joinFriends();
     void showChat(const GroupProtocol::ChatMessage &message);
+    /// Encourages the others or says bye: an arm up on the road. Not in a boat, both hands on the oars.
+    /// Every 10 s at most, and 20 an hour; the relay holds everyone to it.
+    void sendEmote(GroupProtocol::Emote emote);
+    /// Until you may send the next one; 0: now.
+    qint64 emoteWaitMs();
+    void showEmote(const GroupProtocol::EmoteMessage &message);
     /// A line of the app's own, among the messages.
     void showNote(const QString &note);
     /// Opens the message box over the road (the T key); it goes once sent or left.
@@ -68,8 +74,10 @@ private:
     QElapsedTimer m_sinceStart;
     bool m_codeCopied = false;
     QHash<QString, int> m_onRoad;   // rider id to index in the race
+    QHash<QString, QString> m_flags;   // rider id to a country's code
     QString m_previewCode;
     QLineEdit *m_chatEdit;
+    QList<qint64> m_emotesSentMs;   // in the last hour
     QTimer m_refreshTimer;
 };
 

@@ -506,19 +506,20 @@ CoursesPage::CoursesPage(QWidget *parent)
     m_friends->setObjectName(QStringLiteral("coursesFriends"));
     m_friends->setToolTip(tr("Ride this course with friends over the internet: the workout, each at your own targets, or a free ride. "
                              "Just you and your friends, no bots."));
-    auto *solo = new QPushButton(tr("Solo"), this);
-    solo->setObjectName(QStringLiteral("coursesSolo"));
+    m_solo = new QPushButton(tr("Solo"), this);
+    m_solo->setObjectName(QStringLiteral("coursesSolo"));
     m_daily = new QPushButton(tr("Today's ride"), this);
     m_daily->setObjectName(QStringLiteral("coursesDaily"));
     m_daily->setToolTip(tr("One course for everyone, a new one each day. Do your workout on it beside whoever is riding now."));
-    for (QPushButton *button : {solo, m_friends, m_daily}) {
+    for (QPushButton *button : {m_daily, m_friends, m_solo}) {
+        connect(button, &QPushButton::clicked, this, [this]() { m_companyPicked = true; });
         button->setCheckable(true);
         button->setAutoExclusive(true);
         button->setStyleSheet(kLitButton);
         constexpr int kLitPaddingPx = 28;   // kLitButton's, which an unlit button's width does not count
         button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + kLitPaddingPx);
     }
-    solo->setChecked(true);
+    m_solo->setChecked(true);   // until the page is shown: showEvent()
     m_botsButton = panelButton(QStringLiteral("coursesBots"), tr("Other riders on the road: how many and how strong"), botsPanel);
     m_robotButton = panelButton(QStringLiteral("coursesRobot"), QString(), robotPanel);
     m_timeTrial = new QPushButton(this);
@@ -529,9 +530,9 @@ CoursesPage::CoursesPage(QWidget *parent)
     auto *ridersRow = new QHBoxLayout();
     auto *companyRow = new QHBoxLayout();
     companyRow->setSpacing(0);
-    companyRow->addWidget(solo);
-    companyRow->addWidget(m_friends);
     companyRow->addWidget(m_daily);
+    companyRow->addWidget(m_friends);
+    companyRow->addWidget(m_solo);
     ridersRow->addLayout(companyRow);
     ridersRow->addSpacing(20);
     ridersRow->addWidget(m_botsButton);
@@ -542,7 +543,7 @@ CoursesPage::CoursesPage(QWidget *parent)
     ridersRow->addWidget(m_dailyNote);
     ridersRow->addStretch(1);
 #ifdef GC_WASM_BUILD
-    solo->hide();
+    m_solo->hide();
     m_friends->hide();
     m_daily->hide();
 #endif
@@ -723,8 +724,7 @@ void CoursesPage::showDailyRoom()
         m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // it would cover the only row
         m_courseList->setMaximumHeight(m_courseList->header()->sizeHint().height() + std::max(m_courseList->visualItemRect(item).height(), kProfileThumb.height()) + frame);
         showWorkoutChoice();
-        setDailyRoom({}, tr("Looking up today's course…"));
-        emit dailyRoomShown();
+        lookUpDailyRoom();
     } else {
         m_courseList->setMaximumHeight(QWIDGETSIZE_MAX);
         m_courseList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -735,10 +735,23 @@ void CoursesPage::showDailyRoom()
     }
 }
 
+void CoursesPage::lookUpDailyRoom()
+{
+    m_dailyCourseId.clear();
+    m_dailyNote->setText(tr("Looking up today's course…"));
+    filterCourses();
+    showRiders();
+    emit dailyRoomShown();
+}
+
 void CoursesPage::setDailyRoom(const QString &courseId, const QString &note)
 {
     if (!inDailyRoom())
         return;
+    if (courseId.isEmpty() && !m_companyPicked) {   // signed out or no connection: not what you asked for
+        m_solo->setChecked(true);
+        return;
+    }
     m_dailyCourseId = courseId;
     m_dailyNote->setText(note);
     filterCourses();
@@ -827,6 +840,13 @@ bool CoursesPage::eventFilter(QObject *watched, QEvent *event)
 void CoursesPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+#ifndef GC_WASM_BUILD
+    // Riding with others comes first, until you pick something else.
+    if (inDailyRoom())
+        emit dailyRoomShown();   // who is there now
+    else if (!m_companyPicked)
+        m_daily->setChecked(true);
+#endif
     m_courseList->scrollToItem(m_courseList->currentItem());
 }
 
@@ -855,6 +875,8 @@ void CoursesPage::setSport(RaceCourse::Sport sport)
                                     : AppSettings::read(settings, SettingKeys::Courses::Bots));
         showRiders();
         setProfile(m_ftpWatts, m_weightKg, m_bikeKg, m_cda);
+        if (inDailyRoom())   // each sport has its own
+            lookUpDailyRoom();
     }
     showWorkoutChoice();
     filterCourses();
