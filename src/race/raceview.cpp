@@ -1139,7 +1139,7 @@ void RaceView::paintClimbCard(QPainter &painter, const QRectF &mapArea) const
     // On a long climb, every kilometre under it (a workout's card has that room).
     constexpr int kFewestRows = 3;
     const double roomForRows = mapArea.bottom() - 8 - card.bottom() - kSplitsHeadPx - kSplitsFootPx;
-    const int rows = m_workoutMode ? 0 : std::min(static_cast<int>(m_climbSplits.splits().size()), static_cast<int>(roomForRows / kSplitRowPx));
+    const int rows = m_workoutMode && !m_openRide ? 0 : std::min(static_cast<int>(m_climbSplits.splits().size()), static_cast<int>(roomForRows / kSplitRowPx));
     const bool splitsShown = rows >= kFewestRows || (rows > 0 && rows == m_climbSplits.splits().size());
     const QRectF table(card.left(), card.bottom(), card.width(), kSplitsHeadPx + rows * kSplitRowPx + kSplitsFootPx);
     if (splitsShown)

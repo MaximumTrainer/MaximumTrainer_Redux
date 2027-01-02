@@ -136,11 +136,13 @@ void GroupRideCoordinator::beginRide()
 
 void GroupRideCoordinator::sendTelemetry()
 {
-    const RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
+    RideSnapshot ride = m_snapshot ? m_snapshot() : RideSnapshot{};
     if (!ride.started)
         return;
-    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true))
+    if (m_session && m_session->isDaily() && !std::exchange(m_dailyStarted, true)) {
         emit rideStarted();
+        ride = m_snapshot();   // a free rider has just been put among the others
+    }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const auto fresh = [nowMs](const Sample &sample) -> std::optional<int> {
         if (sample.atMs == 0 || nowMs - sample.atMs > kSensorFreshMs)
@@ -166,6 +168,8 @@ void GroupRideCoordinator::sendTelemetry()
     telemetry.speedMps = ride.speedMps;
     telemetry.lateralM = ride.lateralM;
     telemetry.joinedLate = ride.joinedLate;
+    telemetry.freeRide = ride.freeRide;
+    telemetry.bunchM = ride.bunchM;
 
     emit telemetrySent(telemetry);   // your own row, every second
     const bool changed = telemetry.status != m_lastSentStatus;

@@ -120,6 +120,8 @@ public:
     /// A workout on a course with friends (after setWorkoutCourse()): they ride
     /// on your road, and the start waits for the host's. The session is owned
     /// by the caller.
+    /// A free ride without a finish, as in today's ride.
+    void setOpenRoad(const RaceCourse &course);
     void setGroupSession(GroupSession *session, bool keepTogether);
 
     /// Bot race (hidden RACEBETA test): replaces the video and graph with the

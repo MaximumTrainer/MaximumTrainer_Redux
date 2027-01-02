@@ -141,6 +141,8 @@ public:
     /// shows the workout's target.
     void setWorkoutMode(bool workoutMode) { m_workoutMode = workoutMode; update(); }
     bool workoutMode() const { return m_workoutMode; }
+    /// A free ride on a road without a finish: laid out as a workout without its card, with a race's crowd.
+    void setOpenRide() { m_openRide = true; setWorkoutMode(true); }
     /// The race moved on to its endless road (RaceSimulation::rideOn): no
     /// finish, no standings, the profile follows you.
     void rideOn();
@@ -844,6 +846,7 @@ private:
     int m_gearCount = 1;
     bool m_gearVisible = false;
     bool m_workoutMode = false;
+    bool m_openRide = false;
     int m_targetWatts = 0;
     bool m_wattsLockOffered = false;
     bool m_wattsLockOn = false;

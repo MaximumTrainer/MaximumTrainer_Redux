@@ -33,6 +33,8 @@ public:
         std::optional<double> speedMps;
         std::optional<double> lateralM;
         bool joinedLate = false;
+        bool freeRide = false;
+        std::optional<double> bunchM = {};
         std::optional<double> finishedInSec;   // past the finish of a free ride, riding on
     };
 

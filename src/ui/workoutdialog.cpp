@@ -3798,6 +3798,15 @@ void WorkoutDialog::setRace(const RaceCourse &course, const RaceBot::FieldSettin
             << bots.minWattsPerKg << "-" << bots.maxWattsPerKg << "W/kg";
 }
 
+void WorkoutDialog::setOpenRoad(const RaceCourse &course) {
+    constexpr double kOpenRoadM = 250000.0;   // to begin with: it grows as you near its end
+    RaceBot::FieldSettings nobody;
+    nobody.count = 0;
+    setRace(course.endless(kOpenRoadM), nobody);
+    m_race->setNeverEnds();
+    m_raceView->setOpenRide();
+}
+
 void WorkoutDialog::showRaceView() {
     m_raceView = new RaceView(m_race.get(), ui->widgetVideo->parentWidget());
     m_raceView->prepareGpu();
@@ -4116,6 +4125,8 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.speedMps = m_race->you().speedMps;
         ride.lateralM = m_race->you().lateralM;
         ride.joinedLate = m_race->joinedLate();
+        ride.freeRide = m_groupCourse->isFreeRide();
+        ride.bunchM = m_groupCourse->bunchToSend();
         if (!m_workoutOnCourse)
             if (const std::optional<double> finish = m_race->resultSec(0))
                 ride.finishedInSec = *finish + m_groupStartLagSec;
@@ -4127,6 +4138,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
     connect(m_groupRide, &GroupRideCoordinator::rideStarted, this, [this]() {
         if (m_groupRide->cameLate())
             m_groupCourse->joinFriends();
+        m_groupCourse->startAmongOthers();
         m_raceView->setJoining(false);
         m_raceClock.restart();   // from here: not the seconds the course took to load
         m_groupCourse->setRideStarted();

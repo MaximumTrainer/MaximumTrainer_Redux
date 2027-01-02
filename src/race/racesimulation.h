@@ -91,6 +91,9 @@ public:
     /// A position \a ageSec old is moved on by their speed first.
     void setRemoteRider(int index, double watts, double distanceM, double ageSec = 0.0,
                         std::optional<double> speedMps = std::nullopt, std::optional<double> lateralM = std::nullopt);
+    /// \a index goes exactly as setRemoteRider() says, at that speed whatever the road does under
+    /// them, also in a group kept together: their own road is not where you see them.
+    void setRemoteCarried(int index, bool carried);
     /// \a index finished in \a seconds, by their own clock (the simulation's guess
     /// stands until then). They ride on past the line, where they say they are.
     void setRemoteFinish(int index, double seconds) { m_riders[index].finishTimeSec = seconds; }
@@ -234,9 +237,13 @@ private:
         // What their own race says, or nothing from an older app: then they ride and steer like a bot.
         std::optional<double> speedOffsetMps;
         std::optional<double> lateralM;
+        bool carried = false;
+        double carriedMps = 0.0;
     };
     QHash<int, RemoteReport> m_remote;   // by rider index
     void putInPlace(Rider &rider, RemoteReport &report) const;
+    bool isCarried(int index) const { return m_remote.value(index).carried; }
+    void moveCarried(int index, double dtSec);
     bool m_keepTogether = false;
     double m_joinedAtM = 0.0;
     int m_heldBehind = -1;      // the wheel you joined late on

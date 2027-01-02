@@ -1593,8 +1593,7 @@ void MainWindow::showDailyRoom() {
 void MainWindow::joinDailyRoom() {
     if (isInsideWorkout || m_launchingWorkout) return;
     const int workoutIndex = m_coursesPage->selectedWorkout();
-    if (workoutIndex < 0 || workoutIndex >= m_courseWorkouts.size()) return;
-    const Workout workout = m_courseWorkouts.at(workoutIndex);
+    const std::optional<Workout> workout = workoutIndex >= 0 && workoutIndex < m_courseWorkouts.size() ? std::optional(m_courseWorkouts.at(workoutIndex)) : std::nullopt;
     auto *session = new GroupSession(GroupConfig::relayBaseUrl(), this);
     ui->widget_bottomMenu->setGeneralMessage(tr("Joining today's ride…"), 10000);
     const auto failed = [this, session](const QString &why) {
@@ -1614,8 +1613,9 @@ void MainWindow::joinDailyRoom() {
             return;
         }
         session->disconnect(this);
-        UsageStats::note(UsageStats::Each::GroupDaily);
-        startGroupWorkout(workout, *course, session, true);   // beside you, wherever they are in their own workout
+        UsageStats::note(workout ? UsageStats::Each::GroupDaily : UsageStats::Each::GroupDailyFree);
+        // On a workout beside you, wherever they are in theirs; free riders each at their own place.
+        startGroupWorkout(workout, *course, session, workout.has_value());
     }, Qt::QueuedConnection);
     session->setLook(RiderSettings::yourShape().toWire());
     session->setFlag(CountryFlags::yours());
@@ -1714,7 +1714,7 @@ void MainWindow::startGroupWorkout(const std::optional<Workout> &workout, const 
     // rider comes along on a free ride, on your screen only.
     m_pendingRaceBots = {};
     m_pendingRaceBots.count = 0;
-    if (!workout && !keepTogether)
+    if (!workout && !keepTogether && !session->isDaily())
         m_pendingRaceBots.paceRiderWatts = m_coursesPage->fieldSettings().paceRiderWatts;
     m_pendingRaceCourse = course;
     m_pendingWorkoutOnCourse = workout.has_value();
@@ -1736,6 +1736,8 @@ void MainWindow::attachPendingGroupSession(WorkoutDialog *dialog) {
     if (m_pendingRaceCourse) {
         if (m_pendingWorkoutOnCourse)
             dialog->setWorkoutCourse(*m_pendingRaceCourse, m_pendingRaceBots);
+        else if (m_pendingGroupSession && m_pendingGroupSession->isDaily())
+            dialog->setOpenRoad(*m_pendingRaceCourse);
         else
             dialog->setRace(*m_pendingRaceCourse, m_pendingRaceBots);
         m_pendingRaceCourse.reset();
