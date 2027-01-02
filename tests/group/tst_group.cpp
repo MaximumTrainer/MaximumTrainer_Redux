@@ -682,8 +682,9 @@ void TstGroup::aPausedRiderIsNotLost()
     telemetry.riderId = entry.riderId;
     telemetry.powerWatts = 212;
     telemetry.targetPowerWatts = 220;
+    telemetry.wattsPerKg = 2.94;
     model.updateTelemetry(telemetry, 1000);
-    QCOMPARE(model.powerText(model.rowAt(0), 1000), QStringLiteral("212 / 220 W"));
+    QCOMPARE(model.powerText(model.rowAt(0), 1000), QStringLiteral("2.9 W/kg"));
     // They send only every kPausedTelemetryIntervalMs then.
     const qint64 laterMs = 1000 + kPausedTelemetryIntervalMs + 2000;
     QCOMPARE(model.stateOf(model.rowAt(0), laterMs), GroupRidersModel::RowState::Stale);

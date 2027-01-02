@@ -4145,7 +4145,7 @@ void WorkoutDialog::setGroupSession(GroupSession *session, bool keepTogether) {
         ride.lateralM = m_race->you().lateralM;
         ride.joinedLate = m_race->joinedLate();
         ride.freeRide = m_groupCourse->isFreeRide();
-        ride.riderKg = ride.freeRide || !m_workoutOnCourse ? account->weight_kg : 0.0;
+        ride.riderKg = account->weight_kg;
         ride.averageWattsPerKg = m_groupCourse->averageToSend();
         ride.setsPace = m_groupCourse->setsPace();
         if (ride.freeRide && m_workoutOnCourse) {   // done with the workout, still on the road: until you have stopped for a while

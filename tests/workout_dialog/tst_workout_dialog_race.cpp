@@ -131,6 +131,7 @@ static GroupProtocol::RiderTelemetry numbers(const QString &riderId, int watts, 
     GroupProtocol::RiderTelemetry telemetry;
     telemetry.riderId = riderId;
     telemetry.powerWatts = telemetry.targetPowerWatts = watts;
+    telemetry.wattsPerKg = watts / kRiderKg;
     telemetry.distanceM = distanceM;
     return telemetry;
 }
@@ -207,10 +208,9 @@ struct SharedRide {
                 told.averageWattsPerKg = from.group->averageToSend();
                 told.setsPace = from.group->setsPace();
                 told.elapsedWorkoutSeconds = clockSec - who.value();
-                if (told.freeRide) {
-                    told.wattsPerKg = from.watts / from.race.you().riderKg;
+                told.wattsPerKg = from.watts / from.race.you().riderKg;
+                if (told.freeRide)
                     told.targetPowerWatts.reset();
-                }
                 from.group->setOwnTelemetry(told);
                 for (int to = 0; to < roster.size(); ++to)
                     if (to != who.key())
@@ -310,7 +310,7 @@ private slots:
         group->setTelemetry(numbers(friendly.riderId, 210, 40.0));
         group->refresh();
         QCOMPARE(view.groupCard().rows.at(1).name, QStringLiteral("Julie"));
-        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("210 / 210 W"));
+        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("2.9 W/kg"));
         QVERIFY(view.groupCard().rows.at(1).gap.isEmpty());   // together: no gap to show
         QVERIFY(!race.riders().at(1).away);
 
@@ -411,7 +411,7 @@ private slots:
         group->refresh();
         QVERIFY(view.groupCard().rows.at(0).gap.isEmpty());   // not a minute yet
         QCOMPARE(view.groupCard().rows.at(1).gap, QStringLiteral("24 min"));
-        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("210 / 210 W"));
+        QCOMPARE(view.groupCard().rows.at(1).numbers, QStringLiteral("2.9 W/kg"));
     }
 
     // Two on workouts and two free riders: every screen has the same gaps, also once the one who moved
@@ -440,7 +440,7 @@ private slots:
             QCOMPARE(all.listed(who), QStringList({"Ana", "Ben", "Cleo", "Dan"}));
         QVERIFY(all.at(kAna).view.groupCard().rows.at(2).gap.startsWith(QChar(0x2212)));
         QVERIFY(all.at(kCleo).view.groupCard().rows.at(0).gap.startsWith(QLatin1Char('+')));
-        QCOMPARE(all.at(kCleo).view.groupCard().rows.at(2).numbers, QStringLiteral("230 W \u00b7 %1 W/kg").arg(230.0 / kRiderKg, 0, 'f', 1));
+        QCOMPARE(all.at(kCleo).view.groupCard().rows.at(2).numbers, QStringLiteral("3.2 W/kg"));
 
         // The group is beyond a kilometre up the road: the next free rider sets off behind the nearest.
         all.ride(240.0);

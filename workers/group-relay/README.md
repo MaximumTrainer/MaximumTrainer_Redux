@@ -31,7 +31,7 @@ in the room they began in.
 | `tel`     | rider           | `t,p,tgt,hr,cad,iv,d,v,x,st,fr,wkg,aw,lead`; relay adds `id` |
 | `leave`   | rider           |                                         |
 
-`fr` marks a rider without a workout, or done with it, and `wkg` their W/kg. In a group kept together `aw` is a
+`wkg` is a rider's W/kg, the only power others see. `fr` marks one without a workout, or done with it. In a group kept together `aw` is a
 rider's average W/kg, and `lead` marks the one whose place on the road the others follow.
 
 Limits: 20 riders per room (50 in today's ride, then another opens), telemetry at most every 300 ms per rider, rooms
