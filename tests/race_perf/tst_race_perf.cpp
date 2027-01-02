@@ -852,8 +852,9 @@ private slots:
         };
         for (double alongM = 0.0; alongM < course->lapDistanceM(); alongM += 2.0)
             road.insert(squareOf(view.drawnRoadAt(alongM)), view.drawnRoadAt(alongM));
+        constexpr int kHorseCarriage = 91;   // rides there
         for (const RaceView::GpuProp &prop : view.gpuProps())
-            if (static_cast<int>(prop.kind) >= kFirstVillageKind && !offTheGround(prop))
+            if (static_cast<int>(prop.kind) >= kFirstVillageKind && static_cast<int>(prop.kind) != kHorseCarriage && !offTheGround(prop))
                 for (int square = 0; square < 9; ++square) {
                     const auto [column, row] = squareOf({prop.eastM, prop.northM});
                     for (const QPointF &at : road.values({column + square % 3 - 1, row + square / 3 - 1}))
