@@ -654,7 +654,7 @@ RaceView::CameraPose RaceView::moveCamera() const
     const double lastDistance = course.isLoop() ? 1e12 : course.totalDistanceM();
     const double firstDistance = -kStartGridM - kLeadInM;
     const double raceSec = m_race->elapsedSec();
-    const double yourLateral = m_race->riders().constFirst().lateralM;
+    const double yourLateral = pastCarriages(yourDistance, m_race->riders().constFirst().lateralM);
     const std::optional<TurningRound> turning = turningRound(yourDistance, yourLateral);
     const QPointF origin = turning ? turning->middle : project(yourDistance);
     const double originElevation = turning ? turning->elevationM : course.elevationAt(yourDistance);
@@ -3929,19 +3929,18 @@ const QVector<RaceView::GpuShapeVertex> &RaceView::gpuLandmarks() const
     return m_gpuLandmarks;
 }
 
-// The skiers' trail, or the carriages' path: a long loop beside the road, back through the wood. Its points are a stride or two apart.
+// The skiers' trail: a long loop beside the road, back through the wood. Its points are a stride or two apart.
+// Horse carriages have none: they share the drive with you.
 void RaceView::layTrail() const
 {
     m_trail.clear();
     const RaceScenery::Surroundings &land = *m_race->course().surroundings();
     const QVector<RaceScenery::Surroundings::Landmark> &marks = land.landmarks();
-    const auto mark = std::find_if(marks.cbegin(), marks.cend(), [](const auto &each) {
-        return each.kind == QLatin1String("skitrail") || each.kind == QLatin1String("carriagepath");
-    });
+    m_carriages = std::any_of(marks.cbegin(), marks.cend(), [](const auto &each) { return each.kind == QLatin1String("carriages"); });
+    m_trailPartyKind = m_carriages ? 91 : 88;
+    const auto mark = std::find_if(marks.cbegin(), marks.cend(), [](const auto &each) { return each.kind == QLatin1String("skitrail"); });
     if (mark == marks.cend())
         return;
-    const bool carriages = mark->kind == QLatin1String("carriagepath");
-    m_trailPartyKind = carriages ? 91 : 88;
     const auto index = mark - marks.cbegin();
     const double middleM = m_landmarkRoadAt.at(index);
     const QPointF ahead = m_landmarkRoadAhead.at(index);
@@ -3974,31 +3973,16 @@ void RaceView::layTrail() const
     };
     const QColor combed(0xc6, 0xd3, 0xea), ridge(0xdc, 0xe4, 0xf2), track(0x84, 0x9a, 0xc6);
     QVector<Band> bands;
-    if (carriages) {
-        // Raked earth, a pair of wheel ruts worn in it.
-        const QColor earth(0xc2, 0xa2, 0x74), rut(0xaa, 0x8a, 0x60), edge(0xa4, 0x96, 0x5e);
-        constexpr double kRutM = 0.72;   // either side of the middle, as far apart as the wheels
-        constexpr double kRutHalfM = 0.12;
-        constexpr double kEdgeM = 0.2;
-        double fromM = -kTrailHalfWidthM;
-        for (const auto &[toM, paint] : {std::pair(-kTrailHalfWidthM + kEdgeM, edge), std::pair(-kRutM - kRutHalfM, earth), std::pair(-kRutM + kRutHalfM, rut),
-                                         std::pair(kRutM - kRutHalfM, earth), std::pair(kRutM + kRutHalfM, rut), std::pair(kTrailHalfWidthM - kEdgeM, earth),
-                                         std::pair(kTrailHalfWidthM, edge)}) {
-            bands.append({fromM, toM, paint});
-            fromM = toM;
-        }
-    } else {
-        constexpr double kGrooveM = 0.13;       // either side of the middle, as far apart as the skis
-        constexpr double kGrooveHalfM = 0.06;
-        constexpr double kBesideM = 0.5;        // smooth snow by the tracks, then the combed
-        bands.append({-kTrailHalfWidthM, -kBesideM, combed});
-        bands.append({-kBesideM, -kGrooveM - kGrooveHalfM, ridge});
-        bands.append({-kGrooveM - kGrooveHalfM, -kGrooveM + kGrooveHalfM, track});
-        bands.append({-kGrooveM + kGrooveHalfM, kGrooveM - kGrooveHalfM, ridge});
-        bands.append({kGrooveM - kGrooveHalfM, kGrooveM + kGrooveHalfM, track});
-        bands.append({kGrooveM + kGrooveHalfM, kBesideM, ridge});
-        bands.append({kBesideM, kTrailHalfWidthM, combed});
-    }
+    constexpr double kGrooveM = 0.13;       // either side of the middle, as far apart as the skis
+    constexpr double kGrooveHalfM = 0.06;
+    constexpr double kBesideM = 0.5;        // smooth snow by the tracks, then the combed
+    bands.append({-kTrailHalfWidthM, -kBesideM, combed});
+    bands.append({-kBesideM, -kGrooveM - kGrooveHalfM, ridge});
+    bands.append({-kGrooveM - kGrooveHalfM, -kGrooveM + kGrooveHalfM, track});
+    bands.append({-kGrooveM + kGrooveHalfM, kGrooveM - kGrooveHalfM, ridge});
+    bands.append({kGrooveM - kGrooveHalfM, kGrooveM + kGrooveHalfM, track});
+    bands.append({kGrooveM + kGrooveHalfM, kBesideM, ridge});
+    bands.append({kBesideM, kTrailHalfWidthM, combed});
     const qsizetype count = m_trail.size();
     auto corner = [&](qsizetype at, double acrossM, const QColor &paint) {
         const QPointF way = m_trail.at((at + 1) % count) - m_trail.at((at + count - 1) % count);
@@ -4026,10 +4010,72 @@ bool RaceView::onTrail(const QPointF &map, double clearM) const
     return std::any_of(m_trail.cbegin(), m_trail.cend(), [&](const QPointF &at) { return QLineF(at, map).length() < reachM; });
 }
 
-// Two parties on it, well apart: some laps you meet them, some they are off in the wood.
+QVector<QPointF> RaceView::trailPartyPath() const
+{
+    if (!m_carriages)
+        return m_trail;
+    constexpr double kStepM = 50.0;
+    QVector<QPointF> path;
+    const int steps = static_cast<int>(m_race->course().lapDistanceM() / kStepM);
+    for (int step = 0; step <= steps; ++step)
+        path.append(project(step * kStepM));
+    return path;
+}
+
+namespace {
+constexpr double kCarriageMps = 3.2;       // prop.vert turns the wheels to it
+constexpr double kCarriageLateralM = 2.65;  // at the road's right edge
+constexpr int kCarriages = 3;
+}
+
+double RaceView::carriageAtM(int carriage) const
+{
+    const double lapM = m_race->course().lapDistanceM();
+    return std::fmod(lapM * (m_trailStart + static_cast<double>(carriage) / kCarriages) + kCarriageMps * sceneSec(), lapM);
+}
+
+// Everyone moves over by their share of the room it takes, so a bunch closes up and nobody rides into anybody.
+double RaceView::pastCarriages(double distanceM, double lateralM) const
+{
+    if (!m_carriages)
+        return lateralM;
+    constexpr double kLeftM = -RaceSimulation::kRoadHalfWidthM;
+    constexpr double kClearOfItM = 1.25;
+    const auto smooth = [](double value, double start, double end) {
+        const double share = std::clamp((value - start) / (end - start), 0.0, 1.0);
+        return share * share * (3.0 - 2.0 * share);
+    };
+    const double lapM = m_race->course().lapDistanceM();
+    double near = 0.0;
+    for (int carriage = 0; carriage < kCarriages; ++carriage) {
+        const double aheadM = std::remainder(carriageAtM(carriage) - distanceM, lapM);
+        near = std::max(near, aheadM >= 0.0 ? 1.0 - smooth(aheadM, 12.0, 45.0) : 1.0 - smooth(-aheadM, 5.0, 25.0));
+    }
+    const double roomM = (kClearOfItM - kLeftM) / (2.0 * RaceSimulation::kRoadHalfWidthM);
+    return lateralM + near * ((lateralM - kLeftM) * roomM + kLeftM - lateralM);
+}
+
+// Two parties on the skiers' trail, well apart: some laps you meet them, some they are off in the wood.
+// The carriages go round the drive, the way you ride.
 QVector<RaceView::GpuProp> RaceView::trailPartiesNow() const
 {
     QVector<GpuProp> parties;
+    if (m_carriages) {
+        const RaceCourse &course = m_race->course();
+        constexpr double kHalfM = 2.4;
+        for (int carriage = 0; carriage < kCarriages; ++carriage) {
+            const double at = carriageAtM(carriage) + course.lapDistanceM();   // never before the start line
+            const QPointF way = project(at + 3.0 * kHalfM) - project(at - 3.0 * kHalfM);
+            const double length = std::max(0.01, std::hypot(way.x(), way.y()));
+            const QPointF map = project(at) + QPointF(way.y(), -way.x()) / length * kCarriageLateralM;
+            const double turns = std::atan2(-way.y(), way.x()) / (2.0 * M_PI);
+            const double behindM = course.elevationAt(at - kHalfM), aheadM = course.elevationAt(at + kHalfM);
+            parties.append({static_cast<float>(map.x()), static_cast<float>(map.y()), static_cast<float>((behindM + aheadM) / 2.0),
+                            static_cast<float>(m_trailPartyKind + 0.01 + 0.44 * (turns < 0.0 ? turns + 1.0 : turns)),
+                            static_cast<float>((aheadM - behindM) / (2.0 * kHalfM))});
+        }
+        return parties;
+    }
     const RaceScenery::Surroundings *land = m_race->course().surroundings();
     if (m_trail.isEmpty() || !land)
         return parties;
@@ -4047,10 +4093,9 @@ QVector<RaceView::GpuProp> RaceView::trailPartiesNow() const
         const double share = (wrapped - alongM.at(from)) / std::max(0.01, alongM.at(from + 1) - alongM.at(from));
         return m_trail.at(from) + (m_trail.at((from + 1) % count) - m_trail.at(from)) * share;
     };
-    const bool carriages = m_trailPartyKind == 91;
-    const double partyMps = carriages ? 3.2 : 3.4;   // prop.vert turns the wheels to it
-    const double partyHalfM = carriages ? 2.4 : 4.7;
-    for (const double share : {0.0, carriages ? 0.45 : 0.34}) {
+    constexpr double partyMps = 3.4;
+    constexpr double partyHalfM = 4.7;
+    for (const double share : {0.0, 0.34}) {
         const double middleM = loopM * (m_trailStart + share) + partyMps * sceneSec();
         const QPointF ahead = pointAt(middleM + partyHalfM);
         const QPointF behind = pointAt(middleM - partyHalfM);
@@ -9238,12 +9283,12 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
     if (m_shownLateralM.size() != riders.size()) {
         m_shownLateralM.resize(riders.size());
         for (qsizetype index = 0; index < riders.size(); ++index)
-            m_shownLateralM[index] = riders.at(index).lateralM;
+            m_shownLateralM[index] = pastCarriages(riders.at(index).distanceM, riders.at(index).lateralM);
     }
     constexpr double kLateralEaseSec = 0.25;
     const double lateralShare = 1.0 - std::exp(-pedalStepSec / kLateralEaseSec);
     for (qsizetype index = 0; index < riders.size(); ++index)
-        m_shownLateralM[index] += (riders.at(index).lateralM - m_shownLateralM.at(index)) * lateralShare;
+        m_shownLateralM[index] += (pastCarriages(riders.at(index).distanceM, riders.at(index).lateralM) - m_shownLateralM.at(index)) * lateralShare;
 
     // Riders follow the road's line averaged over 16 m: the course is straight
     // pieces every ~20 m, and a sharper sample would swing them at each joint.
@@ -9820,7 +9865,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         const double distance = std::clamp(*ghostAt, firstDistance, lastDistance);
         const QPointF along = smoothHeading(distance);
         // On water between your lane and the next.
-        const double lateralM = course.onWater() ? you.lateralM - RaceSimulation::kLaneWidthM / 2.0 : lateralOf(ghost.lane);
+        const double lateralM = course.onWater() ? you.lateralM - RaceSimulation::kLaneWidthM / 2.0 : pastCarriages(distance, lateralOf(ghost.lane));
         const QPointF ground2d = project(distance) + QPointF(along.y(), -along.x()) * lateralM;
         const QVector3D ground = toWorld(ground2d, height(distance));
         const auto groundOnScreen = lens.project(ground);

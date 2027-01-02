@@ -3010,8 +3010,8 @@ void WorkoutDialog::keyPressEvent(QKeyEvent *event)
         return;
     case Qt::Key_BracketRight:
     case Qt::Key_BracketLeft:
-        // Hidden, for looking courses over: simulated sensors and MT_FAST_FORWARD=1.
-        if (m_race && m_simulatedDataNotice && qEnvironmentVariableIsSet("MT_FAST_FORWARD") && !event->isAutoRepeat()) {
+        // Hidden, for looking courses over: simulated sensors and MT_FAST_FORWARD=1, never with others in the room.
+        if (m_race && !m_groupCourse && m_simulatedDataNotice && qEnvironmentVariableIsSet("MT_FAST_FORWARD") && !event->isAutoRepeat()) {
             constexpr int kFastestWarp = 64;
             m_raceWarp = event->key() == Qt::Key_BracketRight ? std::min(m_raceWarp * 2, kFastestWarp)
                                                               : std::max(m_raceWarp / 2, 1);

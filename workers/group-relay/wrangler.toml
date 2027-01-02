@@ -6,6 +6,12 @@ compatibility_date = "2026-11-17"
 name       = "ROOMS"
 class_name = "GroupRoom"
 
+# A deploy lets a room in use ride on with the code it has, for a day at most (the longest
+# allowed); it takes the new one once quiet. So old and new code must understand each other.
+[durable_objects.code_update_strategy]
+mode      = "deferred"
+max_delay = 86400
+
 # SQLite-backed Durable Objects are the only kind available on the Workers Free plan.
 [[migrations]]
 tag                = "v1"

@@ -1438,7 +1438,7 @@ void CourseGpuView::buildScene(PreparedScene prepared)
     // Skiers and carriages go round: told in or out of sight by their whole trail.
     for (PropCell &cell : m_propCells)
         if (cell.kind == m_view->trailPartyKind())
-            for (const QPointF &at : m_view->trail())
+            for (const QPointF &at : m_view->trailPartyPath())
                 cell.patch.add(static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(m_view->race()->course().surroundings()->heightAt(at)));
     m_propShapes.reset(m_rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
                                         static_cast<quint32>(propShapes.size() * sizeof(GpuShapes::Vertex))));

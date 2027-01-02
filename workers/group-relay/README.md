@@ -63,3 +63,6 @@ free. A rider sends one message every 2 s when the group stays together (1 s at 
 10 s paused), so a day holds about 1,100 rider-hours together, or 550 apart. Rooms hibernate
 between messages, so a quiet room uses no run time. The relay reports its rooms, riders and
 messages to the usage worker, whose dashboard shows the share of the limit used each day.
+
+Deploying does not disconnect rooms in use: they keep their code until they go quiet, for a day at
+most. Keep the protocol compatible with the version before.

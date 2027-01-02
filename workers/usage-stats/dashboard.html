@@ -65,7 +65,7 @@ const NAMES = {
   ride_rowing: 'Rowing', ride_group: 'Group ride', ride_group_free: 'Group free ride', ride_group_late: 'Joined a group late', ride_test: 'FTP / MAP test', ride_gears: 'Virtual gears', ride_zwift_click: 'Zwift Click',
   ride_video_web: 'Web browser video', ride_video_file: 'Video file', ride_radio: 'Radio', ride_camera: 'Course camera changed', ride_course_sound: 'Course sounds on', ride_time_trial: 'Time trial', ride_pace_rider: 'Pace rider',
   upload_strava: 'Strava upload', upload_intervals: 'Intervals.icu upload', upload_concept2: 'Concept2 upload',
-  group_host: 'Group room opened', group_host_free: 'Group free ride opened', group_join: 'Group room joined', group_daily: "Today's ride joined", group_failed: 'Group room not reached', group_lost: 'Group connection lost',
+  group_rider: 'People in group rides', group_host: 'Group room opened', group_host_free: 'Group free ride opened', group_join: 'Group room joined', group_daily: "Today's ride joined", group_failed: 'Group room not reached', group_lost: 'Group connection lost',
   goal_week: 'Goal of the week reached', goal_month: 'Goal of the month reached',
   achievements_received: 'Achievements from another computer', settings_received: 'Settings from another computer',
   records_received: 'Best times from another computer',
@@ -152,8 +152,8 @@ function draw() {
     tile('Free server limit used, busiest day', `${number(Math.max(...allowance))}%`));
 
   const freeRides = perDay((row) => row.event === 'ride_group_free');   // counted in ride_group too
-  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import|achievements_|first_|rider_look|rider_rating)/.test(event));
-  const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated');
+  const pages = data.events.filter((event) => /^(page_|workout_editor|workout_import|achievements_|first_|rider_look|rider_rating|group_rider)/.test(event));
+  const extras = data.events.filter((event) => /^(ride_|upload_|group_)/.test(event) && event !== 'ride_simulated' && event !== 'group_rider');
   $('charts').replaceChildren(
     columns('People per day', 'Installs that opened the app that day', days, [
       { name: 'Desktop', colour: '--s1', values: perDay((row) => row.event === 'app_open' && row.os !== 'web') },
@@ -170,7 +170,7 @@ function draw() {
     columns('Group rides: workout or free ride', `Free rides: ${percent(total('ride_group_free'), total('ride_group'))} of the ${number(total('ride_group'))} group rides, ${percent(total('group_host_free'), total('group_host'))} of the ${number(total('group_host'))} rooms opened. Each rider counts.`, days, [
       { name: 'Workout', colour: '--s1', values: perDay((row) => row.event === 'ride_group').map((all, at) => Math.max(0, all - freeRides[at])) },
       { name: 'Free ride', colour: '--s2', values: freeRides }]),
-    columns('Group rides: riders in rooms', 'Times someone opened, joined or rejoined a room', days, [{ name: 'Riders', colour: '--s1', values: joined }]));
+    columns('People in group rides', 'Each person once a day, however often they join. Versions before January 2027 don’t say.', days, [{ name: NAMES.group_rider, colour: '--s1', values: perDay((row) => row.event === 'group_rider') }]));
 }
 
 function table(head, body) {

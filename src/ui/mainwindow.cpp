@@ -1703,6 +1703,7 @@ void MainWindow::startWorkout(const Workout &workout) {
 }
 
 void MainWindow::startGroupWorkout(const std::optional<Workout> &workout, const RaceCourse &course, GroupSession *session, bool keepTogether) {
+    UsageStats::noteDaily(UsageStats::Daily::GroupRider);
     session->setParent(this);
     m_pendingGroupSession = session;
     m_pendingKeepTogether = keepTogether;

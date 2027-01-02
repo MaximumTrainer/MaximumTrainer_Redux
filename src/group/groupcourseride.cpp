@@ -251,6 +251,10 @@ void GroupCourseRide::refresh()
             shown.numbers = tr("finished");
             shown.gap = rider.telemetry->joinedLate ? tr("joined late") : RaceView::clockText(rider.telemetry->elapsedWorkoutSeconds);
         }
+        // Everyone started when they liked: how long each has been riding.
+        constexpr double kMinuteSec = 60.0;
+        if (isDaily() && rider.telemetry && rider.telemetry->elapsedWorkoutSeconds >= kMinuteSec && state != RowState::Waiting)
+            shown.gap = tr("%1 min").arg(static_cast<int>(rider.telemetry->elapsedWorkoutSeconds / kMinuteSec));
         const auto index = m_onRoad.constFind(rider.riderId);
         if (shown.gap.isEmpty() && !m_keepTogether && m_rideStarted && index != m_onRoad.cend() && !m_race->riders().at(*index).away) {
             // Once you have finished: how far they still have to the line.
