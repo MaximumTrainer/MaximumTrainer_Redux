@@ -55,27 +55,8 @@ QPixmap picture(const QString &code)
     return known(code) ? QPixmap::fromImage(sheet().copy(placeOf(code))) : QPixmap();
 }
 
-QString codeOf(const QString &country)
-{
-    const QString name = country.trimmed();
-    if (name.size() == 2 && known(name.toLower()))
-        return name.toLower();
-    if (name.isEmpty())
-        return {};
-    for (int at = QLocale::AnyTerritory + 1; at <= QLocale::LastTerritory; ++at) {
-        const auto territory = static_cast<QLocale::Territory>(at);
-        if (QLocale::territoryToString(territory).compare(name, Qt::CaseInsensitive) == 0) {
-            const QString code = QLocale::territoryToCode(territory).toLower();
-            return known(code) ? code : QString();
-        }
-    }
-    return {};
-}
-
 QString detected()
 {
-    if (const QString code = codeOf(AppSettings::read(SettingKeys::Account::Country)); !code.isEmpty())
-        return code;
 #if QT_CONFIG(timezone)
     const QLocale::Territory territory = QTimeZone::systemTimeZone().territory();
 #else   // the web version has no time zones

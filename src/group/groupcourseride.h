@@ -42,6 +42,8 @@ public:
     /// Encourages the others or says bye: an arm up on the road. Not in a boat, both hands on the oars.
     /// Every 10 s at most, and 20 an hour; the relay holds everyone to it.
     void sendEmote(GroupProtocol::Emote emote);
+    /// Until you may send the next one; 0: now.
+    qint64 emoteWaitMs();
     void showEmote(const GroupProtocol::EmoteMessage &message);
     /// A line of the app's own, among the messages.
     void showNote(const QString &note);
@@ -57,7 +59,6 @@ private:
     qint64 reportAgeMs(const GroupProtocol::RiderTelemetry &telemetry) const;
     void putOnRoad(const GroupProtocol::RiderTelemetry &telemetry);
     void closeChat();
-    qint64 emoteWaitMs();
     bool hasFinished(const GroupProtocol::RiderTelemetry &telemetry) const;
     void placeRiders();
     bool isDaily() const;

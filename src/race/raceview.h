@@ -204,8 +204,6 @@ public:
         QString code;          ///< the room's; a click copies it
         QString status;
         QVector<Row> rows;
-        bool emotes = false;      ///< the two buttons under the rows
-        int emoteWaitSec = 0;     ///< until the next one may be sent
     };
     void setGroupCard(const GroupCard &card) { m_groupCard = card; }
     const GroupCard &groupCard() const { return m_groupCard; }
@@ -529,7 +527,6 @@ public:
 
 signals:
     void groupCodeClicked();
-    void emoteClicked(bool bye);
     void gearUpClicked();
     void gearDownClicked();
     void wattsLockClicked();
@@ -889,7 +886,6 @@ private:
     };
     QHash<int, Gesturing> m_gestures;
     QHash<int, QString> m_riderFlags;
-    mutable std::array<QRectF, 2> m_emoteRects;   // encourage, bye
     mutable QVector<Speech> m_speeches;   // the latest first
     QFont speechFont() const;
     void placeSpeaker(int rider, const QPointF &headPx, double pxPerM, double aheadM, bool clear) const;

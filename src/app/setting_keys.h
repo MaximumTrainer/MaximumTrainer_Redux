@@ -29,8 +29,6 @@ inline constexpr SettingKey<bool>   FirstRideAsked           {"account/first_rid
 inline constexpr SettingKey<double> HeightCm                 {"account/height_cm",                   0.0};
 /// "M" or "F" as on Intervals.icu; empty: not said there, Courses::Avatar decides.
 inline const SettingKey<QString>    Sex                      {"account/sex",                         QString()};
-/// The country of the Intervals.icu profile, as written there; empty: not said.
-inline const SettingKey<QString> Country {"account/country", QString()};
 inline constexpr SettingKey<int>    NbSecShowInterval        {"account/nb_sec_show_interval",        ConfigDefaults::NbSecShowInterval};
 inline constexpr SettingKey<int>    NbSecShowIntervalBefore  {"account/nb_sec_show_interval_before", ConfigDefaults::NbSecShowIntervalBefore};
 inline constexpr SettingKey<int>    ErgSmoothingDurationS    {"account/erg_smoothing_duration_s",    ConfigDefaults::ErgSmoothingDurationS};

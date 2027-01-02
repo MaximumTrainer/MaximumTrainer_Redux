@@ -145,7 +145,6 @@ void adoptPending(const QString &id)
                               QLatin1String(SettingKeys::Account::Ftp.path), QLatin1String(SettingKeys::Account::Lthr.path),
                               QLatin1String(SettingKeys::Account::WeightKg.path),
                               QLatin1String(SettingKeys::Account::HeightCm.path), QLatin1String(SettingKeys::Account::Sex.path),
-                              QLatin1String(SettingKeys::Account::Country.path),
                               QLatin1String(SettingKeys::Login::IntervalsIcuProfileSyncedAt.path)};
     for (const auto &[key, value] : std::as_const(values))
         if (fetched.contains(key) || !settings.contains(target.settingsPrefix + key))

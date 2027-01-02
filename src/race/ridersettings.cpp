@@ -84,9 +84,7 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     auto *flag = new QComboBox(this);
     flag->setObjectName(QStringLiteral("riderFlag"));
     flag->setToolTip(tr("Beside your name in group rides, for the others to see"));
-    const QString here = CountryFlags::detected();
     const auto countryName = [](const QString &code) { return QLocale::territoryToString(QLocale::codeToTerritory(code)); };
-    flag->addItem(CountryFlags::picture(here), here.isEmpty() ? tr("Automatic") : tr("Automatic (%1)").arg(countryName(here)), QString());
     flag->addItem(tr("None"), QString::fromLatin1(CountryFlags::kNone));
     QMap<QString, QString> countries;
     for (int at = QLocale::AnyTerritory + 1; at <= QLocale::LastTerritory; ++at) {
@@ -96,7 +94,8 @@ RiderSettings::RiderSettings(QWidget *parent) : QGroupBox(tr("Your rider"), pare
     }
     for (auto country = countries.cbegin(); country != countries.cend(); ++country)
         flag->addItem(CountryFlags::picture(country.value()), country.key(), country.value());
-    flag->setCurrentIndex(std::max(0, flag->findData(AppSettings::read(Keys::Flag))));
+    const QString shown = CountryFlags::yours();
+    flag->setCurrentIndex(flag->findData(shown.isEmpty() ? QString::fromLatin1(CountryFlags::kNone) : shown));
     connect(flag, &QComboBox::activated, this, [flag]() { AppSettings::write(Keys::Flag, flag->currentData().toString()); });
     form->addRow(tr("Flag:"), flag);
     layout->addLayout(form);

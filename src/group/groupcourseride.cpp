@@ -53,7 +53,6 @@ GroupCourseRide::GroupCourseRide(GroupSession *session, RaceSimulation *race, Ra
     if (!isDaily())
         connect(m_view, &RaceView::groupCodeClicked, this, &GroupCourseRide::copyRoomCode);
     m_refreshTimer.setInterval(kRefreshMs);
-    connect(m_view, &RaceView::emoteClicked, this, [this](bool bye) { sendEmote(bye ? Emote::Bye : Emote::Cheer); });
     connect(&m_refreshTimer, &QTimer::timeout, this, &GroupCourseRide::refresh);
     m_refreshTimer.start();
 
@@ -283,8 +282,6 @@ void GroupCourseRide::refresh()
         shown.dimmed = state == RowState::Connecting || state == RowState::Stale || state == RowState::Paused;
         card.rows.append(shown);
     }
-    card.emotes = !m_race->course().onWater() && (!m_session || m_session->state() == GroupSession::State::Connected);
-    card.emoteWaitSec = static_cast<int>((emoteWaitMs() + 999) / 1000);
     m_view->setGroupCard(card);
 }
 
@@ -321,7 +318,6 @@ void GroupCourseRide::sendEmote(Emote emote)
     UsageStats::noteDaily(UsageStats::Daily::GroupEmote);
     if (m_session)
         m_session->sendEmote(emote);   // shown when the relay echoes it back
-    refresh();
 }
 
 void GroupCourseRide::showEmote(const EmoteMessage &message)

@@ -1827,11 +1827,6 @@ void RaceView::mousePressEvent(QMouseEvent *event)
         emit groupCodeClicked();
         return;
     }
-    for (const bool bye : {false, true})
-        if (m_groupCard.shown && m_emoteRects.at(bye ? 1 : 0).contains(event->position())) {
-            emit emoteClicked(bye);
-            return;
-        }
     if (m_workoutMode && m_workout && !m_workoutCardHidden) {
         if (m_workoutCardSkipRect.contains(event->position())) {
             emit workoutSkipClicked();
@@ -2335,7 +2330,7 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
     }
 
     double y = header.bottom() + 4;
-    const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight - (m_groupCard.emotes ? kRowHeight + 4 : 0)) / kRowHeight));
+    const int fit = std::max(1, static_cast<int>((area.bottom() - y - bubblesHeight) / kRowHeight));
     const int riders = static_cast<int>(m_groupCard.rows.size());
     const int shown = riders <= fit ? riders : std::max(1, fit - 1);
     for (int at = 0; at < shown; ++at) {
@@ -2382,23 +2377,6 @@ void RaceView::paintGroupCard(QPainter &painter, const QRectF &mapArea) const
         painter.setPen(QColor(0xee, 0xf1, 0xf5, 200));
         painter.drawText(more, Qt::AlignCenter, tr("··· %n more", nullptr, riders - shown));
         y += kGapRowHeight;
-    }
-    m_emoteRects = {};
-    if (m_groupCard.emotes) {
-        const double half = (area.width() - 4) / 2.0;
-        const bool waits = m_groupCard.emoteWaitSec > 0;
-        painter.setFont(font());
-        for (const bool bye : {false, true}) {
-            const QRectF button(area.left() + (bye ? half + 4 : 0.0), y + 2, half, kRowHeight - 2);
-            m_emoteRects.at(bye ? 1 : 0) = button;
-            painter.setPen(QPen(QColor(0xee, 0xf1, 0xf5, waits ? 40 : 110), 1));
-            painter.setBrush(shade(waits ? 110 : 200));
-            painter.drawRoundedRect(button, 5, 5);
-            painter.setPen(QColor(0xee, 0xf1, 0xf5, waits ? 110 : 240));
-            const QString wait = m_groupCard.emoteWaitSec >= 60 ? tr("%1 min").arg((m_groupCard.emoteWaitSec + 59) / 60) : tr("%1 s").arg(m_groupCard.emoteWaitSec);
-            painter.drawText(button, Qt::AlignCenter, waits ? wait : bye ? tr("Say bye · B") : tr("Encourage · E"));
-        }
-        y += kRowHeight + 4;
     }
     y += 4;
     painter.setFont(font());

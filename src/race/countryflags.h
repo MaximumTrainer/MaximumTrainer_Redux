@@ -15,9 +15,7 @@ bool known(const QString &code);
 void paint(QPainter &painter, const QRectF &box, const QString &code);
 QPixmap picture(const QString &code);
 
-/// The code of a country named in English ("Canada"), as Intervals.icu profiles do, or given by its code; empty: none such.
-QString codeOf(const QString &country);
-/// Where you are: your Intervals.icu profile's country, else your computer's time zone's.
+/// Where your computer's time zone is.
 QString detected();
 /// What the others in a room see: your pick in Settings, or detected(); empty: no flag.
 QString yours();

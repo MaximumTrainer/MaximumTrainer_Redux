@@ -227,12 +227,29 @@ private slots:
         view.grab();   // nobody else left: nothing to trip over
     }
 
-    void countryFlags_byNameOrCode()
+    void countryFlags_yoursIsYourTimeZonesUntilYouPick()
     {
-        QCOMPARE(CountryFlags::codeOf(QStringLiteral("Canada")), QStringLiteral("ca"));
-        QCOMPARE(CountryFlags::codeOf(QStringLiteral("united states")), QStringLiteral("us"));
-        QCOMPARE(CountryFlags::codeOf(QStringLiteral("GB")), QStringLiteral("gb"));
-        QVERIFY(CountryFlags::codeOf(QStringLiteral("Atlantis")).isEmpty());
+#ifdef Q_OS_LINUX   // where the time zone can be set for one program
+        const QByteArray zone = qgetenv("TZ");
+        const auto back = qScopeGuard([zone]() {
+            zone.isNull() ? qunsetenv("TZ") : qputenv("TZ", zone);
+            AppSettings::write(SettingKeys::Courses::Flag, QString());
+        });
+        qputenv("TZ", "America/Toronto");
+        AppSettings::write(SettingKeys::Courses::Flag, QString());
+        QCOMPARE(CountryFlags::yours(), QStringLiteral("ca"));
+        {
+            RiderSettings settings;
+            const auto *list = settings.findChild<QComboBox *>(QStringLiteral("riderFlag"));
+            QVERIFY(list && list->count() > 200);
+            QCOMPARE(list->currentText(), QStringLiteral("Canada"));
+        }
+        AppSettings::write(SettingKeys::Courses::Flag, QStringLiteral("fr"));
+        QCOMPARE(CountryFlags::yours(), QStringLiteral("fr"));
+        AppSettings::write(SettingKeys::Courses::Flag, QString::fromLatin1(CountryFlags::kNone));
+        QVERIFY(CountryFlags::yours().isEmpty());
+        QCOMPARE(RiderSettings().findChild<QComboBox *>(QStringLiteral("riderFlag"))->currentText(), QStringLiteral("None"));
+#endif
         QVERIFY(CountryFlags::known(QStringLiteral("za")) && CountryFlags::known(QStringLiteral("ad")));
         for (const char *none : {"", "xx", "c", "CA", "..", "can"})
             QVERIFY2(!CountryFlags::known(QLatin1String(none)), none);
@@ -260,10 +277,9 @@ private slots:
         QCOMPARE(view.lastGesture(1), RacePose::Gesture::Wave);
         QCOMPARE(view.groupMessages().size(), messages);
 
-        QVERIFY(view.groupCard().emotes);
-        QCOMPARE(view.groupCard().emoteWaitSec, 0);
+        QCOMPARE(group->emoteWaitMs(), 0);
         group->sendEmote(GroupProtocol::Emote::Cheer);
-        QCOMPARE(view.groupCard().emoteWaitSec, GroupProtocol::kMinEmoteIntervalMs / 1000);
+        QVERIFY(group->emoteWaitMs() > GroupProtocol::kMinEmoteIntervalMs - 2000);
         view.resize(1280, 720);
         view.grab();
     }
