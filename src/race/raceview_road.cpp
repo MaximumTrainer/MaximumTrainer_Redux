@@ -8828,7 +8828,9 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         };
         for (auto slot = static_cast<qint64>(std::ceil(from / kFanSpacingM)); slot * kFanSpacingM <= to; ++slot) {
             const double distance = static_cast<double>(slot) * kFanSpacingM;
-            const double density = course.crowdAt(distance);
+            // A workout is nobody's race: a few at the roadside, and no one on the road.
+            constexpr double kWorkoutCrowdShare = 0.35;
+            const double density = course.crowdAt(distance) * (m_workoutMode ? kWorkoutCrowdShare : 1.0);
             if (density <= 0.0)
                 continue;
             // Nobody in the arch's legs.
@@ -9032,7 +9034,7 @@ void RaceView::buildGpuScene(const QSizeF &areaPx) const
         constexpr double kRoadFanSpacingM = 2.4;
         constexpr double kRunM = 28.0;
         constexpr double kRunFromM = 30.0;   // into the party
-        if (!winter) {
+        if (!winter && !m_workoutMode) {
             for (const RaceCourse::ClimbParty &party : course.climbParties()) {
                 if (party.toM < from || party.fromM > to)
                     continue;
