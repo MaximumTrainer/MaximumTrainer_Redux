@@ -76,7 +76,12 @@ QString detected()
 {
     if (const QString code = codeOf(AppSettings::read(SettingKeys::Account::Country)); !code.isEmpty())
         return code;
-    const QString code = QLocale::territoryToCode(QTimeZone::systemTimeZone().territory()).toLower();
+#if QT_CONFIG(timezone)
+    const QLocale::Territory territory = QTimeZone::systemTimeZone().territory();
+#else   // the web version has no time zones
+    const QLocale::Territory territory = QLocale::system().territory();
+#endif
+    const QString code = QLocale::territoryToCode(territory).toLower();
     return known(code) ? code : QString();
 }
 
